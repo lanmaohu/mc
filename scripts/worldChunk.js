@@ -1,9 +1,18 @@
 import * as THREE from 'three';
 import { SimplexNoise } from 'three/examples/jsm/math/SimplexNoise.js';
 import { RNG } from './rng';
-import { blocks, resources } from './blocks';
+import { blocks, resources, isSolidBlockId, isOpaqueBlockId } from './blocks';
 
 const geometry = new THREE.BoxGeometry();
+const BLOCK_BY_ID = new Map(
+  Object.values(blocks)
+    .filter((b) => b.id !== blocks.empty.id)
+    .map((b) => [b.id, b])
+);
+const _rotQuat = new THREE.Quaternion();
+const _euler = new THREE.Euler();
+const _pos = new THREE.Vector3();
+const _scale = new THREE.Vector3(1, 1, 1);
 
 export class WorldChunk extends THREE.Group {
   /**
@@ -13,6 +22,8 @@ export class WorldChunk extends THREE.Group {
     * }[][][]}
   */
   data = [];
+  onTorchChange = null;
+  #torchKeys = new Set();
 
   constructor(size, params, dataStore) {
     super();
@@ -122,7 +133,7 @@ export class WorldChunk extends THREE.Group {
             let groundBlockType;
             if (biome === 'Desert') {
               groundBlockType = blocks.sand.id;
-            } else if (biome === 'Temperate' || biome === 'Jungle') {
+            } else if (biome === 'Temperate') {
               groundBlockType = blocks.grass.id;
             } else if (biome === 'Tundra') {
               groundBlockType = blocks.snow.id;
@@ -137,7 +148,8 @@ export class WorldChunk extends THREE.Group {
               this.generateTree(rng, biome, x, height + 1, z);
             }
           } else if (y < height && this.getBlock(x, y, z).id === blocks.empty.id) {
-            this.generateResourceIfNeeded(simplex, x, y, z);
+            const depthFromSurface = height - y;
+            this.generateResourceIfNeeded(simplex, x, y, z, depthFromSurface, biome);
           }
         }
       }
@@ -145,24 +157,50 @@ export class WorldChunk extends THREE.Group {
   }
 
   /**
-   * Determines if a resource block should be generated at (x, y, z)
-   * @param {SimplexNoise} simplex 
-   * @param {number} x 
-   * @param {number} y 
-   * @param {number} z 
+   * 按离地表的深度分层生成地下材质：
+   * - 浅表 1~3 格：泥土（沙漠或水下为沙子）
+   * - 4 格及以下：岩石层（石头为主，镶嵌煤矿脉和深层铁矿脉）
+   * @param {SimplexNoise} simplex
+   * @param {number} x
+   * @param {number} y
+   * @param {number} z
+   * @param {number} depthFromSurface
+   * @param {string} biome
    */
-  generateResourceIfNeeded(simplex, x, y, z) {
-    this.setBlockId(x, y, z, blocks.dirt.id);
-    resources.forEach(resource => {
-      const value = simplex.noise3d(
-        (this.position.x + x) / resource.scale.x,
-        (this.position.y + y) / resource.scale.y,
-        (this.position.z + z) / resource.scale.z);
+  generateResourceIfNeeded(simplex, x, y, z, depthFromSurface = 1, biome = 'Temperate') {
+    if (depthFromSurface <= 3) {
+      const soilId = (biome === 'Desert' || y <= this.params.terrain.waterOffset)
+        ? blocks.sand.id
+        : blocks.dirt.id;
+      this.setBlockId(x, y, z, soilId);
+      return;
+    }
 
-      if (value > resource.scarcity) {
-        this.setBlockId(x, y, z, resource.id);
+    // 第 4 层及更深处默认全部为坚硬石头
+    let blockId = blocks.stone.id;
+
+    const coalValue = simplex.noise3d(
+      (this.position.x + x) / blocks.coalOre.scale.x,
+      (this.position.y + y) / blocks.coalOre.scale.y,
+      (this.position.z + z) / blocks.coalOre.scale.z
+    );
+    if (coalValue > blocks.coalOre.scarcity) {
+      blockId = blocks.coalOre.id;
+    }
+
+    if (depthFromSurface >= 5) {
+      const ironValue = simplex.noise3d(
+        (this.position.x + x + 137) / blocks.ironOre.scale.x,
+        (this.position.y + y + 53) / blocks.ironOre.scale.y,
+        (this.position.z + z + 211) / blocks.ironOre.scale.z
+      );
+      const ironThreshold = y <= 5 ? blocks.ironOre.scarcity - 0.08 : blocks.ironOre.scarcity;
+      if (ironValue > ironThreshold) {
+        blockId = blocks.ironOre.id;
       }
-    });
+    }
+
+    this.setBlockId(x, y, z, blockId);
   }
 
   /**
@@ -278,51 +316,177 @@ export class WorldChunk extends THREE.Group {
     this.add(waterMesh);
   }
 
+  #hasSolidAt(x, y, z) {
+    const block = this.getBlock(x, y, z);
+    return block ? isSolidBlockId(block.id) : false;
+  }
+
+  #doorSpansX(x, y, z) {
+    if (this.#hasSolidAt(x - 1, y, z) || this.#hasSolidAt(x + 1, y, z)) return true;
+    if (this.#hasSolidAt(x, y, z - 1) || this.#hasSolidAt(x, y, z + 1)) return false;
+    const belowId = this.getBlock(x, y - 1, z)?.id;
+    if (belowId === blocks.doorClosed.id || belowId === blocks.doorOpen.id) {
+      if (this.#hasSolidAt(x - 1, y - 1, z) || this.#hasSolidAt(x + 1, y - 1, z)) return true;
+      if (this.#hasSolidAt(x, y - 1, z - 1) || this.#hasSolidAt(x, y - 1, z + 1)) return false;
+    }
+    return true;
+  }
+
+  #computeInstanceMatrix(x, y, z, blockId, targetMatrix) {
+    let px = x;
+    let py = y;
+    let pz = z;
+    let rotY = 0;
+
+    if (blockId === blocks.ladder.id) {
+      if (this.#hasSolidAt(x, y, z - 1)) {
+        pz = z - 0.42;
+        rotY = 0;
+      } else if (this.#hasSolidAt(x, y, z + 1)) {
+        pz = z + 0.42;
+        rotY = Math.PI;
+      } else if (this.#hasSolidAt(x - 1, y, z)) {
+        px = x - 0.42;
+        rotY = Math.PI / 2;
+      } else if (this.#hasSolidAt(x + 1, y, z)) {
+        px = x + 0.42;
+        rotY = -Math.PI / 2;
+      }
+    } else if (blockId === blocks.torch.id) {
+      if (this.#hasSolidAt(x, y - 1, z)) {
+        py = y - 0.16;
+      } else if (this.#hasSolidAt(x, y, z - 1)) {
+        pz = z - 0.38;
+      } else if (this.#hasSolidAt(x, y, z + 1)) {
+        pz = z + 0.38;
+      } else if (this.#hasSolidAt(x - 1, y, z)) {
+        px = x - 0.38;
+      } else if (this.#hasSolidAt(x + 1, y, z)) {
+        px = x + 0.38;
+      } else {
+        py = y - 0.16;
+      }
+    } else if (blockId === blocks.doorClosed.id) {
+      rotY = this.#doorSpansX(x, y, z) ? 0 : Math.PI / 2;
+    } else if (blockId === blocks.doorOpen.id) {
+      if (this.#doorSpansX(x, y, z)) {
+        px = x - 0.40;
+        pz = z + 0.40;
+        rotY = Math.PI / 2;
+      } else {
+        px = x + 0.40;
+        pz = z - 0.40;
+        rotY = 0;
+      }
+    }
+
+    _euler.set(0, rotY, 0);
+    _rotQuat.setFromEuler(_euler);
+    _pos.set(px, py, pz);
+    targetMatrix.compose(_pos, _rotQuat, _scale);
+    return targetMatrix;
+  }
+
   /**
     * Generates the 3D representation of the world from the world data
     */
   generateMeshes() {
     this.clear();
+    this.#torchKeys.clear();
 
     this.generateWater();
 
     const maxCount = this.size.width * this.size.width * this.size.height;
+    const exposedById = new Map();
 
-    // Creating a lookup table where the key is the block id
-    const meshes = {};
-    Object.values(blocks)
-      .filter(blockType => blockType.id !== blocks.empty.id)
-      .forEach(blockType => {
-        const mesh = new THREE.InstancedMesh(geometry, blockType.material, maxCount);
-        mesh.name = blockType.id;
-        mesh.count = 0;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        meshes[blockType.id] = mesh;
-      });
-
-    const matrix = new THREE.Matrix4();
     for (let x = 0; x < this.size.width; x++) {
       for (let y = 0; y < this.size.height; y++) {
         for (let z = 0; z < this.size.width; z++) {
           const blockId = this.getBlock(x, y, z).id;
-
           if (blockId === blocks.empty.id) continue;
 
-          const mesh = meshes[blockId];
-          const instanceId = mesh.count;
+          if (blockId === blocks.torch.id) {
+            this.#torchKeys.add(`${x},${y},${z}`);
+            this.onTorchChange?.(this.position.x + x, y, this.position.z + z, true);
+          }
 
-          if (!this.isBlockObscured(x, y, z)) {
-            matrix.setPosition(x, y, z);
-            mesh.setMatrixAt(instanceId, matrix);
-            this.setBlockInstanceId(x, y, z, instanceId);
-            mesh.count++;
+          if (!isOpaqueBlockId(blockId) || !this.isBlockObscured(x, y, z)) {
+            let list = exposedById.get(blockId);
+            if (!list) {
+              list = [];
+              exposedById.set(blockId, list);
+            }
+            list.push({ x, y, z });
           }
         }
       }
     }
 
-    this.add(...Object.values(meshes));
+    const matrix = new THREE.Matrix4();
+    for (const [blockId, list] of exposedById.entries()) {
+      const blockType = BLOCK_BY_ID.get(blockId);
+      if (!blockType) continue;
+
+      const blockGeo = blockType.geometry || geometry;
+      const capacity = Math.min(maxCount, list.length + 64);
+      const mesh = new THREE.InstancedMesh(blockGeo, blockType.material, capacity);
+      mesh.name = blockId;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+
+      for (let i = 0; i < list.length; i++) {
+        const { x, y, z } = list[i];
+        this.#computeInstanceMatrix(x, y, z, blockId, matrix);
+        mesh.setMatrixAt(i, matrix);
+        this.setBlockInstanceId(x, y, z, i);
+      }
+
+      mesh.count = list.length;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      this.add(mesh);
+    }
+  }
+
+  #ensureMeshForBlock(blockId) {
+    const existing = this.children.find((m) => m.name === blockId);
+    const blockType = BLOCK_BY_ID.get(blockId);
+    if (!blockType) return null;
+
+    const blockGeo = blockType.geometry || geometry;
+    if (!existing) {
+      const mesh = new THREE.InstancedMesh(blockGeo, blockType.material, 64);
+      mesh.name = blockId;
+      mesh.count = 0;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.add(mesh);
+      return mesh;
+    }
+
+    if (existing.count >= existing.instanceMatrix.count) {
+      const maxCount = this.size.width * this.size.width * this.size.height;
+      if (existing.instanceMatrix.count >= maxCount) return null;
+
+      const nextCap = Math.min(maxCount, existing.instanceMatrix.count * 2 + 64);
+      const grown = new THREE.InstancedMesh(blockGeo, blockType.material, nextCap);
+      grown.name = blockId;
+      grown.count = existing.count;
+      grown.castShadow = true;
+      grown.receiveShadow = true;
+      grown.instanceMatrix.array.set(
+        existing.instanceMatrix.array.subarray(0, existing.count * 16)
+      );
+      grown.instanceMatrix.needsUpdate = true;
+      grown.computeBoundingSphere();
+
+      this.remove(existing);
+      existing.dispose();
+      this.add(grown);
+      return grown;
+    }
+
+    return existing;
   }
 
   /**
@@ -341,17 +505,32 @@ export class WorldChunk extends THREE.Group {
   }
 
   /**
-   * Adds a new block at (x,y,z) of type `blockId`
+   * Adds or replaces a block at (x,y,z) with type `blockId`
    * @param {number} x 
    * @param {number} y 
    * @param {number} z 
    * @param {number} blockId 
    */
   addBlock(x, y, z, blockId) {
-    if (this.getBlock(x, y, z).id === blocks.empty.id) {
-      this.setBlockId(x, y, z, blockId);
-      this.addBlockInstance(x, y, z);
-      this.dataStore.set(this.position.x, this.position.z, x, y, z, blockId);
+    const existing = this.getBlock(x, y, z);
+    if (!existing || existing.id === blockId) return;
+
+    if (existing.id === blocks.torch.id) {
+      this.#torchKeys.delete(`${x},${y},${z}`);
+      this.onTorchChange?.(this.position.x + x, y, this.position.z + z, false);
+    }
+
+    if (existing.id !== blocks.empty.id) {
+      this.deleteBlockInstance(x, y, z);
+    }
+
+    this.setBlockId(x, y, z, blockId);
+    this.addBlockInstance(x, y, z);
+    this.dataStore.set(this.position.x, this.position.z, x, y, z, blockId);
+
+    if (blockId === blocks.torch.id) {
+      this.#torchKeys.add(`${x},${y},${z}`);
+      this.onTorchChange?.(this.position.x + x, y, this.position.z + z, true);
     }
   }
 
@@ -364,6 +543,10 @@ export class WorldChunk extends THREE.Group {
   removeBlock(x, y, z) {
     const block = this.getBlock(x, y, z);
     if (block && block.id !== blocks.empty.id) {
+      if (block.id === blocks.torch.id) {
+        this.#torchKeys.delete(`${x},${y},${z}`);
+        this.onTorchChange?.(this.position.x + x, y, this.position.z + z, false);
+      }
       this.deleteBlockInstance(x, y, z);
       this.setBlockId(x, y, z, blocks.empty.id);
       this.dataStore.set(this.position.x, this.position.z, x, y, z, blocks.empty.id);
@@ -380,10 +563,11 @@ export class WorldChunk extends THREE.Group {
   deleteBlockInstance(x, y, z) {
     const block = this.getBlock(x, y, z);
 
-    if (block.id === blocks.empty.id || block.instanceId === null) return;
+    if (!block || block.id === blocks.empty.id || block.instanceId === null) return;
 
     // Get the mesh and instance id of the block
     const mesh = this.children.find((instanceMesh) => instanceMesh.name === block.id);
+    if (!mesh || mesh.count <= 0) return;
     const instanceId = block.instanceId;
 
     // Swapping the transformation matrix of the block in the last position
@@ -392,9 +576,8 @@ export class WorldChunk extends THREE.Group {
     mesh.getMatrixAt(mesh.count - 1, lastMatrix);
 
     // Updating the instance id of the block in the last position to its new instance id
-    const v = new THREE.Vector3();
-    v.applyMatrix4(lastMatrix);
-    this.setBlockInstanceId(v.x, v.y, v.z, instanceId);
+    const v = new THREE.Vector3().setFromMatrixPosition(lastMatrix);
+    this.setBlockInstanceId(Math.round(v.x), Math.round(v.y), Math.round(v.z), instanceId);
 
     // Swapping the transformation matrices
     mesh.setMatrixAt(instanceId, lastMatrix);
@@ -422,14 +605,15 @@ export class WorldChunk extends THREE.Group {
 
     // Verify the block exists, it isn't an empty block type, and it doesn't already have an instance
     if (block && block.id !== blocks.empty.id && block.instanceId === null) {
-      // Get the mesh and instance id of the block
-      const mesh = this.children.find((instanceMesh) => instanceMesh.name === block.id);
+      // Get or lazily allocate/grow the mesh for this block id
+      const mesh = this.#ensureMeshForBlock(block.id);
+      if (!mesh || mesh.count >= mesh.instanceMatrix.count) return;
       const instanceId = mesh.count++;
       this.setBlockInstanceId(x, y, z, instanceId);
 
       // Compute the transformation matrix for the new instance and update the instanced
       const matrix = new THREE.Matrix4();
-      matrix.setPosition(x, y, z);
+      this.#computeInstanceMatrix(x, y, z, block.id, matrix);
       mesh.setMatrixAt(instanceId, matrix);
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
@@ -488,6 +672,9 @@ export class WorldChunk extends THREE.Group {
     * @returns {boolean}
     */
   isBlockObscured(x, y, z) {
+    const selfId = this.getBlock(x, y, z)?.id ?? blocks.empty.id;
+    if (!isOpaqueBlockId(selfId)) return false;
+
     const up = this.getBlock(x, y + 1, z)?.id ?? blocks.empty.id;
     const down = this.getBlock(x, y - 1, z)?.id ?? blocks.empty.id;
     const left = this.getBlock(x + 1, y, z)?.id ?? blocks.empty.id;
@@ -495,20 +682,24 @@ export class WorldChunk extends THREE.Group {
     const forward = this.getBlock(x, y, z + 1)?.id ?? blocks.empty.id;
     const back = this.getBlock(x, y, z - 1)?.id ?? blocks.empty.id;
 
-    // If any of the block's sides is exposed, it is not obscured
-    if (up === blocks.empty.id ||
-      down === blocks.empty.id ||
-      left === blocks.empty.id ||
-      right === blocks.empty.id ||
-      forward === blocks.empty.id ||
-      back === blocks.empty.id) {
-      return false;
-    } else {
-      return true;
-    }
+    return (
+      isOpaqueBlockId(up) &&
+      isOpaqueBlockId(down) &&
+      isOpaqueBlockId(left) &&
+      isOpaqueBlockId(right) &&
+      isOpaqueBlockId(forward) &&
+      isOpaqueBlockId(back)
+    );
   }
 
   disposeInstances() {
+    if (this.loaded && this.onTorchChange) {
+      for (const key of this.#torchKeys) {
+        const [x, y, z] = key.split(',').map(Number);
+        this.onTorchChange(this.position.x + x, y, this.position.z + z, false);
+      }
+    }
+    this.#torchKeys.clear();
     this.traverse((obj) => {
       if (obj.dispose) obj.dispose();
     });

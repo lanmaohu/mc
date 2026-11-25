@@ -1,0 +1,621 @@
+import * as THREE from 'three';
+import { blocks, isSolidBlockId } from '../blocks';
+import { MOB_TYPES } from './mobRegistry';
+import { VoxelMob, isSolidBlockAt } from './voxelMob';
+
+const CENTER_SCREEN = new THREE.Vector2(0, 0);
+const PARTICLE_GEO = new THREE.BoxGeometry(0.16, 0.16, 0.16);
+const ARROW_GEO = new THREE.BoxGeometry(0.1, 0.1, 0.7);
+const ARROW_MAT = new THREE.MeshLambertMaterial({ color: 0xe2d5b5 });
+
+/**
+ * 怪物管理器：负责刷怪、攻击射线命中判定、弓箭投射物、粒子特效与联机房主同步
+ */
+export class MobManager {
+  mobs = [];
+  projectiles = [];
+  particles = [];
+
+  kills = 0;
+  score = 0;
+  spawnTimer = 1.5;
+
+  // 联机状态：房主负责刷怪与 AI 计算；非房主接收同步状态
+  isHost = true;
+  remotePlayers = [];
+
+  onMobKilled = null;
+  onClientHitMob = null;
+  onHostMobKilled = null;
+  onHostSpawnProjectile = null;
+  onHostHitRemotePlayer = null;
+  onClientRequestSpawnMob = null;
+
+  #nextMobId = 1;
+  #raycaster = new THREE.Raycaster();
+
+  /**
+   * @param {THREE.Scene} scene
+   * @param {import('../world').World} world
+   * @param {import('../sound').SoundFX} sound
+   */
+  constructor(scene, world, sound) {
+    this.scene = scene;
+    this.world = world;
+    this.sound = sound;
+
+    // 重要：怪物组直接放在 scene 下，绝对不能放进 world，防止干扰地形 InstancedMesh 射线检测
+    this.mobGroup = new THREE.Group();
+    this.projectileGroup = new THREE.Group();
+    this.particleGroup = new THREE.Group();
+
+    this.scene.add(this.mobGroup);
+    this.scene.add(this.projectileGroup);
+    this.scene.add(this.particleGroup);
+  }
+
+  /**
+   * 在给定水平坐标 (x, z) 扫描安全的实心地表高度（避开云朵、树叶与水面）
+   * @param {number} x
+   * @param {number} z
+   * @returns {number | null}
+   */
+  findSafeGroundY(x, z) {
+    const bx = Math.floor(x + 0.5);
+    const bz = Math.floor(z + 0.5);
+    if (this.world.getBlock(bx, 0, bz) === null) return null;
+
+    const minSurfaceY = this.world.params.terrain.waterOffset + 1;
+    for (let y = 28; y >= minSurfaceY; y--) {
+      const block = this.world.getBlock(bx, y, bz);
+      if (!block) continue;
+      const id = block.id;
+      const isGround =
+        isSolidBlockId(id) &&
+        id !== blocks.leaves.id &&
+        id !== blocks.jungleLeaves.id &&
+        id !== blocks.tnt.id;
+
+      if (isGround) {
+        const above1 = this.world.getBlock(bx, y + 1, bz);
+        const above2 = this.world.getBlock(bx, y + 2, bz);
+        if (above1 && !isSolidBlockId(above1.id) && above2 && !isSolidBlockId(above2.id)) {
+          return y + 0.5;
+        }
+      }
+    }
+    return null;
+  }
+
+  #pickWeightedMobConfig(dayCount) {
+    const eligible = Object.values(MOB_TYPES).filter((cfg) => dayCount >= (cfg.minNight ?? 1));
+    if (eligible.length === 0) return MOB_TYPES.patrolZombie;
+
+    const totalWeight = eligible.reduce((sum, cfg) => sum + (cfg.spawnWeight ?? 1), 0);
+    let r = Math.random() * totalWeight;
+    for (const cfg of eligible) {
+      r -= cfg.spawnWeight ?? 1;
+      if (r <= 0) return cfg;
+    }
+    return eligible[0];
+  }
+
+  #getActiveTargets(localPlayer) {
+    const targets = [];
+    if (localPlayer && !localPlayer.isDead) {
+      targets.push({
+        id: 'local',
+        isRemote: false,
+        isDead: false,
+        position: localPlayer.position,
+        height: localPlayer.height,
+        radius: localPlayer.radius
+      });
+    }
+    for (const rp of this.remotePlayers) {
+      if (rp && !rp.isDead) {
+        targets.push({
+          id: rp.playerId,
+          isRemote: true,
+          isDead: false,
+          position: rp.targetPosition,
+          height: rp.height,
+          radius: rp.radius
+        });
+      }
+    }
+    return targets;
+  }
+
+  /**
+   * 在目标坐标附近指定环带范围内随机刷出 1 只怪物
+   */
+  spawnRandomMobNearPosition(centerPos, dayCount = 1, minDist = 14, maxDist = 25) {
+    const cfg = this.#pickWeightedMobConfig(dayCount);
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = minDist + Math.random() * (maxDist - minDist);
+      const tx = centerPos.x + Math.cos(angle) * dist;
+      const tz = centerPos.z + Math.sin(angle) * dist;
+      const groundY = this.findSafeGroundY(tx, tz);
+      if (groundY !== null) {
+        return this.#createMob(cfg, new THREE.Vector3(tx, groundY, tz));
+      }
+    }
+    return null;
+  }
+
+  spawnRandomMobNearPlayer(player, dayCount = 1, minDist = 14, maxDist = 25) {
+    return this.spawnRandomMobNearPosition(player.position, dayCount, minDist, maxDist);
+  }
+
+  spawnMobAtCoords(typeKey, x, z, fallbackPos) {
+    const cfg = MOB_TYPES[typeKey] ?? MOB_TYPES.patrolZombie;
+    const groundY = this.findSafeGroundY(x, z);
+    if (groundY !== null) {
+      return this.#createMob(cfg, new THREE.Vector3(x, groundY, z));
+    }
+    if (fallbackPos) {
+      return this.spawnRandomMobNearPosition(fallbackPos, 1, 5, 9);
+    }
+    return null;
+  }
+
+  /**
+   * 在玩家面朝前方刷出指定类型怪物（用于按 B 快捷试玩和调试面板测试）
+   * @param {string} typeKey
+   * @param {import('../player').Player} player
+   * @param {number} distance
+   */
+  spawnSpecificMob(typeKey, player, distance = 7) {
+    const cfg = MOB_TYPES[typeKey] ?? MOB_TYPES.patrolZombie;
+    const forward = new THREE.Vector3();
+    player.camera.getWorldDirection(forward);
+    forward.y = 0;
+    if (forward.lengthSq() < 0.001) forward.set(0, 0, -1);
+    forward.normalize();
+
+    const targetX = player.position.x + forward.x * distance;
+    const targetZ = player.position.z + forward.z * distance;
+
+    if (!this.isHost && this.onClientRequestSpawnMob) {
+      this.onClientRequestSpawnMob(cfg.id, targetX, targetZ);
+      return { config: cfg };
+    }
+
+    let groundY = this.findSafeGroundY(targetX, targetZ);
+    if (groundY !== null) {
+      return this.#createMob(cfg, new THREE.Vector3(targetX, groundY, targetZ));
+    }
+
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const angle = Math.random() * Math.PI * 2;
+      const rx = player.position.x + Math.cos(angle) * 6;
+      const rz = player.position.z + Math.sin(angle) * 6;
+      groundY = this.findSafeGroundY(rx, rz);
+      if (groundY !== null) {
+        return this.#createMob(cfg, new THREE.Vector3(rx, groundY, rz));
+      }
+    }
+    return null;
+  }
+
+  #createMob(config, spawnPos, forcedId = null) {
+    const mobId = forcedId || `mob_${this.#nextMobId++}`;
+    const mob = new VoxelMob(config, spawnPos, mobId);
+    this.mobs.push(mob);
+    this.mobGroup.add(mob);
+    this.spawnParticles(
+      new THREE.Vector3(spawnPos.x, spawnPos.y + 1, spawnPos.z),
+      config.visual.eyeColor ?? 0xa855f7,
+      8
+    );
+    return mob;
+  }
+
+  #handleMobKilled(mob, player, attackerName) {
+    this.kills += 1;
+    this.score += mob.config.scoreValue ?? 25;
+    if (mob.config.healOnKill) {
+      player.heal(mob.config.healOnKill);
+    }
+    this.sound?.playMobDeath();
+    this.spawnParticles(
+      new THREE.Vector3(mob.position.x, mob.position.y + 1, mob.position.z),
+      mob.config.visual.eyeColor ?? 0xffffff,
+      14
+    );
+    this.onMobKilled?.(mob, attackerName);
+    this.onHostMobKilled?.(mob, attackerName);
+  }
+
+  /**
+   * 玩家挥动武器/工具时检测准星方向是否命中怪物（纯合作模式：不会误伤队友）
+   * @param {import('../player').Player} player
+   * @param {{ damage: number, reach: number, knockback: number }} weaponStats
+   * @returns {{ hit: boolean, killed: boolean, mob: VoxelMob | null }}
+   */
+  tryPlayerAttack(player, weaponStats) {
+    this.#raycaster.setFromCamera(CENTER_SCREEN, player.camera);
+    this.#raycaster.near = 0;
+    this.#raycaster.far = weaponStats.reach;
+    this.#raycaster.layers.set(0);
+
+    const hits = this.#raycaster.intersectObjects(this.mobGroup.children, true);
+    const validHit = hits.find(
+      (h) => !h.object.userData?.ignoreRaycast && h.object.userData?.mob && h.object.userData.mob.state !== 'dead'
+    );
+
+    if (!validHit) {
+      return { hit: false, killed: false, mob: null };
+    }
+
+    // 检查怪物与玩家之间是否隔着实心方块墙
+    const worldHits = this.#raycaster.intersectObject(this.world, true);
+    if (worldHits.length > 0 && worldHits[0].distance < validHit.distance) {
+      return { hit: false, killed: false, mob: null };
+    }
+
+    const mob = validHit.object.userData.mob;
+    const knockDir = new THREE.Vector3(
+      mob.position.x - player.position.x,
+      0,
+      mob.position.z - player.position.z
+    );
+    if (knockDir.lengthSq() < 0.0001) {
+      player.camera.getWorldDirection(knockDir);
+      knockDir.y = 0;
+    }
+    knockDir.normalize();
+
+    if (weaponStats.awakened) {
+      this.sound?.playCritHit?.();
+      this.spawnParticles(validHit.point, 0xffd700, 16);
+      this.spawnParticles(validHit.point, 0xffffff, 8);
+    } else {
+      this.sound?.playHit();
+      this.spawnParticles(validHit.point, 0xff4d4d, 7);
+    }
+
+    // 非房主客户端命中怪物时发送攻击请求给房主裁决
+    if (!this.isHost) {
+      mob.hitFlashTimer = 0.16;
+      this.onClientHitMob?.({
+        mobId: mob.mobId,
+        damage: weaponStats.damage,
+        knockX: knockDir.x,
+        knockZ: knockDir.z,
+        knockback: weaponStats.knockback
+      });
+      return { hit: true, killed: false, mob };
+    }
+
+    const killed = mob.takeDamage(weaponStats.damage, knockDir, weaponStats.knockback);
+    if (killed) {
+      this.#handleMobKilled(mob, player, player.playerName);
+    }
+
+    return { hit: true, killed, mob };
+  }
+
+  /**
+   * 房主收到队友客户端发来的打怪请求后应用伤害
+   */
+  applyClientMobDamage({ mobId, damage, knockX, knockZ, knockback, attackerName }, hostPlayer) {
+    if (!this.isHost) return;
+    const mob = this.mobs.find((m) => m.mobId === mobId && m.state !== 'dead');
+    if (!mob) return;
+
+    const dir = new THREE.Vector3(knockX || 0, 0, knockZ || 0);
+    if (dir.lengthSq() > 0.0001) dir.normalize();
+
+    this.spawnParticles(
+      new THREE.Vector3(mob.position.x, mob.position.y + 1, mob.position.z),
+      0xff4d4d,
+      6
+    );
+    const killed = mob.takeDamage(damage, dir, knockback ?? 6);
+    if (killed) {
+      this.#handleMobKilled(mob, hostPlayer, attackerName || '队友');
+    }
+  }
+
+  /**
+   * 处理 TNT 爆炸对周边怪物的范围伤害与击退
+   * @param {THREE.Vector3} center
+   * @param {number} radius
+   * @param {number} maxDamage
+   * @param {import('../player').Player} player
+   */
+  applyExplosionDamage(center, radius, maxDamage, player) {
+    for (let i = this.mobs.length - 1; i >= 0; i--) {
+      const mob = this.mobs[i];
+      if (mob.state === 'dead') continue;
+      const dx = mob.position.x - center.x;
+      const dy = (mob.position.y + mob.height * 0.5) - center.y;
+      const dz = mob.position.z - center.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist > radius) continue;
+
+      const damage = Math.max(15, Math.round(maxDamage * (1 - dist / (radius + 0.8))));
+      const knockDir = new THREE.Vector3(dx, 0, dz);
+      if (knockDir.lengthSq() < 0.001) knockDir.set(1, 0, 0);
+      knockDir.normalize();
+
+      this.spawnParticles(
+        new THREE.Vector3(mob.position.x, mob.position.y + 1, mob.position.z),
+        0xff6b35,
+        10
+      );
+
+      if (!this.isHost) {
+        mob.hitFlashTimer = 0.2;
+        this.onClientHitMob?.({
+          mobId: mob.mobId,
+          damage,
+          knockX: knockDir.x,
+          knockZ: knockDir.z,
+          knockback: 12
+        });
+      } else {
+        const killed = mob.takeDamage(damage, knockDir, 12);
+        if (killed) {
+          this.#handleMobKilled(mob, player, player?.playerName);
+        }
+      }
+    }
+  }
+
+  serializeMobs() {
+    return this.mobs.map((m) => ({
+      id: m.mobId,
+      typeKey: m.config.id,
+      x: Number(m.position.x.toFixed(2)),
+      y: Number(m.position.y.toFixed(2)),
+      z: Number(m.position.z.toFixed(2)),
+      yaw: Number(m.rotation.y.toFixed(2)),
+      hp: Math.ceil(m.hp),
+      state: m.state,
+      swinging: m.swingTimer > 0
+    }));
+  }
+
+  applyMobsSync(mobList) {
+    if (this.isHost || !Array.isArray(mobList)) return;
+
+    const seenIds = new Set();
+    for (const data of mobList) {
+      if (!data?.id) continue;
+      seenIds.add(data.id);
+      let mob = this.mobs.find((m) => m.mobId === data.id);
+      if (!mob && data.state !== 'dead') {
+        const cfg = MOB_TYPES[data.typeKey] ?? MOB_TYPES.patrolZombie;
+        mob = this.#createMob(cfg, new THREE.Vector3(data.x, data.y, data.z), data.id);
+      }
+      if (mob) {
+        mob.applyRemoteSync(data);
+      }
+    }
+
+    for (let i = this.mobs.length - 1; i >= 0; i--) {
+      const mob = this.mobs[i];
+      if (!seenIds.has(mob.mobId) && mob.state !== 'dead') {
+        this.mobGroup.remove(mob);
+        mob.dispose();
+        this.mobs.splice(i, 1);
+      }
+    }
+  }
+
+  spawnProjectile = ({ origin, direction, speed, damage, knockbackForce, ownerName, fromNetwork = false }) => {
+    const originVec = origin instanceof THREE.Vector3 ? origin : new THREE.Vector3(origin.x, origin.y, origin.z);
+    const dirVec = direction instanceof THREE.Vector3
+      ? direction
+      : new THREE.Vector3(direction.x, direction.y, direction.z);
+
+    const mesh = new THREE.Mesh(ARROW_GEO, ARROW_MAT);
+    mesh.position.copy(originVec);
+    const velocity = dirVec.clone().multiplyScalar(speed);
+    mesh.lookAt(originVec.clone().add(velocity));
+    this.projectileGroup.add(mesh);
+
+    this.projectiles.push({
+      mesh,
+      velocity,
+      damage,
+      knockbackForce,
+      ownerName,
+      life: 3.5
+    });
+    this.sound?.playBowShoot();
+
+    if (this.isHost && !fromNetwork) {
+      this.onHostSpawnProjectile?.({
+        origin: { x: originVec.x, y: originVec.y, z: originVec.z },
+        direction: { x: dirVec.x, y: dirVec.y, z: dirVec.z },
+        speed,
+        damage,
+        knockbackForce,
+        ownerName
+      });
+    }
+  };
+
+  spawnParticles = (origin, colorHex = 0xffffff, count = 6) => {
+    for (let i = 0; i < count; i++) {
+      if (this.particles.length >= 120) {
+        const oldest = this.particles.shift();
+        this.particleGroup.remove(oldest.mesh);
+        oldest.mesh.material.dispose();
+      }
+      const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+      const mesh = new THREE.Mesh(PARTICLE_GEO, mat);
+      mesh.position.copy(origin);
+      this.particleGroup.add(mesh);
+
+      this.particles.push({
+        mesh,
+        velocity: new THREE.Vector3(
+          (Math.random() - 0.5) * 5,
+          2 + Math.random() * 4,
+          (Math.random() - 0.5) * 5
+        ),
+        life: 0.45 + Math.random() * 0.25
+      });
+    }
+  };
+
+  /**
+   * 每帧更新刷怪计时、怪物 AI、弓箭投射物与粒子效果
+   */
+  update(dt, player, dayNight) {
+    if (this.isHost) {
+      const targets = this.#getActiveTargets(player);
+      // 夜晚自动按波次上限在任意存活玩家周围刷怪
+      if (dayNight.isNight && targets.length > 0) {
+        const cap = Math.min(18, 5 + dayNight.dayCount * 2 + this.remotePlayers.length * 2);
+        const interval = Math.max(2.0, 4.5 - dayNight.dayCount * 0.3);
+        this.spawnTimer -= dt;
+        if (this.spawnTimer <= 0 && this.mobs.length < cap) {
+          const pickedTarget = targets[Math.floor(Math.random() * targets.length)];
+          this.spawnRandomMobNearPosition(pickedTarget.position, dayNight.dayCount);
+          this.spawnTimer = interval;
+        }
+      }
+
+      const callbacks = {
+        spawnProjectile: this.spawnProjectile,
+        spawnParticles: this.spawnParticles,
+        getTargets: () => this.#getActiveTargets(player),
+        onHitRemotePlayer: (targetId, damage, knockDir, knockbackForce, sourceName) => {
+          this.onHostHitRemotePlayer?.(targetId, damage, knockDir, knockbackForce, sourceName);
+        }
+      };
+
+      for (let i = this.mobs.length - 1; i >= 0; i--) {
+        const mob = this.mobs[i];
+        mob.update(dt, player, this.world, dayNight, callbacks);
+
+        const nearAnyPlayer = [player.position, ...this.remotePlayers.map((rp) => rp.position)].some((pos) => {
+          const dSq = (mob.position.x - pos.x) ** 2 + (mob.position.z - pos.z) ** 2;
+          return dSq <= 65 * 65;
+        });
+
+        if (mob.readyToRemove || !nearAnyPlayer) {
+          this.mobGroup.remove(mob);
+          mob.dispose();
+          this.mobs.splice(i, 1);
+        }
+      }
+    } else {
+      for (let i = this.mobs.length - 1; i >= 0; i--) {
+        const mob = this.mobs[i];
+        mob.updateRemote(dt);
+        if (mob.readyToRemove) {
+          this.mobGroup.remove(mob);
+          mob.dispose();
+          this.mobs.splice(i, 1);
+        }
+      }
+    }
+
+    this.#updateProjectiles(dt, player);
+    this.#updateParticles(dt);
+  }
+
+  #updateProjectiles(dt, player) {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.life -= dt;
+      p.velocity.y -= 6 * dt;
+      p.mesh.position.addScaledVector(p.velocity, dt);
+      p.mesh.lookAt(p.mesh.position.clone().add(p.velocity));
+
+      const bx = Math.floor(p.mesh.position.x + 0.5);
+      const by = Math.floor(p.mesh.position.y + 0.5);
+      const bz = Math.floor(p.mesh.position.z + 0.5);
+
+      let remove = p.life <= 0 || isSolidBlockAt(this.world, bx, by, bz);
+
+      // 命中本地玩家判定
+      if (!remove && !player.isDead) {
+        const dx = p.mesh.position.x - player.position.x;
+        const dz = p.mesh.position.z - player.position.z;
+        const hitRadius = player.radius + 0.18;
+        const inVertical =
+          p.mesh.position.y >= player.position.y - player.height &&
+          p.mesh.position.y <= player.position.y + 0.1;
+
+        if (dx * dx + dz * dz <= hitRadius * hitRadius && inVertical) {
+          const knockDir = new THREE.Vector3(p.velocity.x, 0, p.velocity.z).normalize();
+          player.takeDamage(p.damage, knockDir, p.knockbackForce, p.ownerName);
+          this.spawnParticles(p.mesh.position, 0xff4444, 5);
+          remove = true;
+        }
+      }
+
+      // 命中远程队友时仅消去箭矢粒子（由队友本地判定扣血）
+      if (!remove) {
+        for (const rp of this.remotePlayers) {
+          if (rp.isDead) continue;
+          const dx = p.mesh.position.x - rp.position.x;
+          const dz = p.mesh.position.z - rp.position.z;
+          const hitRadius = rp.radius + 0.18;
+          const inVertical =
+            p.mesh.position.y >= rp.position.y &&
+            p.mesh.position.y <= rp.position.y + rp.height + 0.1;
+          if (dx * dx + dz * dz <= hitRadius * hitRadius && inVertical) {
+            this.spawnParticles(p.mesh.position, 0xff4444, 4);
+            remove = true;
+            break;
+          }
+        }
+      }
+
+      if (remove) {
+        this.projectileGroup.remove(p.mesh);
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  #updateParticles(dt) {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i];
+      pt.life -= dt;
+      pt.velocity.y -= 14 * dt;
+      pt.mesh.position.addScaledVector(pt.velocity, dt);
+      pt.mesh.scale.setScalar(Math.max(0.1, pt.life * 1.8));
+      if (pt.life <= 0) {
+        this.particleGroup.remove(pt.mesh);
+        pt.mesh.material.dispose();
+        this.particles.splice(i, 1);
+      }
+    }
+  }
+
+  clearMobsNear(center, radius) {
+    const rSq = radius * radius;
+    for (let i = this.mobs.length - 1; i >= 0; i--) {
+      const mob = this.mobs[i];
+      const dSq = (mob.position.x - center.x) ** 2 + (mob.position.z - center.z) ** 2;
+      if (dSq <= rSq) {
+        this.mobGroup.remove(mob);
+        mob.dispose();
+        this.mobs.splice(i, 1);
+      }
+    }
+  }
+
+  clearAllMobs() {
+    for (const mob of this.mobs) {
+      this.mobGroup.remove(mob);
+      mob.dispose();
+    }
+    this.mobs = [];
+    for (const p of this.projectiles) {
+      this.projectileGroup.remove(p.mesh);
+    }
+    this.projectiles = [];
+  }
+}

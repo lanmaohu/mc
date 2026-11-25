@@ -6,32 +6,52 @@ import { Player } from './player';
 import { Physics } from './physics';
 import { setupUI } from './ui';
 import { ModelLoader } from './modelLoader';
+import { SoundFX } from './sound';
+import { createVoxelSword } from './swordModel';
+import { DayNightCycle } from './dayNightCycle';
+import { MobManager } from './mobs/mobManager';
+import { SurvivalHUD } from './hud';
+import { TouchControls, isTouchDevice } from './touchControls';
+import { MultiplayerClient } from './multiplayer/mpClient';
+import { DropManager } from './dropManager';
+import { ToolEffectsManager } from './toolEffects';
+import { ForgeUI } from './forgeUI';
 
-// UI Setup
+const isTouch = isTouchDevice();
+const isCompactMobile = isTouch && Math.min(window.innerWidth, window.innerHeight) <= 768;
+
+// FPS 性能监控面板
 const stats = new Stats();
 document.body.appendChild(stats.dom);
 
-// Renderer setup
+// 渲染器初始化（手机小屏进一步限制 DPR 至 1.5 以控制显存占用）
+const maxDpr = isCompactMobile ? 1.5 : 2;
 const renderer = new THREE.WebGLRenderer();
-renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setClearColor(0x80a0e0);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 
-// Scene setup
+// 场景与雾效（移动端配合较近视距收缩雾距）
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0x80a0e0, 50, 75);
+scene.fog = isTouch
+  ? new THREE.Fog(0x80a0e0, 36, 62)
+  : new THREE.Fog(0x80a0e0, 50, 85);
 
 const world = new World();
+if (isTouch) {
+  world.drawDistance = 2;
+  world.maxChunksPerFrame = 1;
+}
 world.generate();
 scene.add(world);
 
 const player = new Player(scene, world);
 const physics = new Physics(scene);
 
-// Camera setup
+// 调试俯瞰相机
 const orbitCamera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
 orbitCamera.position.set(24, 24, 24);
 orbitCamera.layers.enable(1);
@@ -39,18 +59,15 @@ orbitCamera.layers.enable(1);
 const controls = new OrbitControls(orbitCamera, renderer.domElement);
 controls.update();
 
-const modelLoader = new ModelLoader((models) => {
-  player.setTool(models.pickaxe);
-})
-
+// 先初始化灯光，再创建昼夜系统
 let sun;
+let ambient;
 function setupLights() {
   sun = new THREE.DirectionalLight();
   sun.intensity = 1.5;
   sun.position.set(50, 50, 50);
   sun.castShadow = true;
 
-  // Set the size of the sun's shadow box
   sun.shadow.camera.left = -40;
   sun.shadow.camera.right = 40;
   sun.shadow.camera.top = 40;
@@ -58,56 +75,263 @@ function setupLights() {
   sun.shadow.camera.near = 0.1;
   sun.shadow.camera.far = 200;
   sun.shadow.bias = -0.0001;
-  sun.shadow.mapSize = new THREE.Vector2(2048, 2048);
+  const shadowSize = isTouch ? 1024 : 2048;
+  sun.shadow.mapSize = new THREE.Vector2(shadowSize, shadowSize);
   scene.add(sun);
   scene.add(sun.target);
 
-  const ambient = new THREE.AmbientLight();
-  ambient.intensity = 0.2;
+  ambient = new THREE.AmbientLight();
+  ambient.intensity = 0.35;
   scene.add(ambient);
 }
 
-// Render loop
+setupLights();
+
+// 初始化音效、HUD、昼夜循环、怪物系统与触屏控制
+const sound = new SoundFX();
+const hud = new SurvivalHUD();
+renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  hud.showBanner('⚠️ 图形上下文中断', '正在尝试恢复画面，如未恢复请刷新页面', 'warn', 5000);
+});
+renderer.domElement.addEventListener('webglcontextrestored', () => {
+  hud.showBanner('✅ 画面已恢复', '可继续游玩', 'good', 2500);
+});
+const dayNight = new DayNightCycle(scene, renderer, sun, ambient);
+const mobManager = new MobManager(scene, world, sound);
+const dropManager = new DropManager(scene, world, sound);
+player.dropManager = dropManager;
+const toolEffects = new ToolEffectsManager(scene, world, sound, mobManager, dropManager);
+player.toolEffects = toolEffects;
+
+const touchControls = new TouchControls(player, dayNight, mobManager, hud);
+const mpClient = new MultiplayerClient(scene, world, player, dayNight, mobManager, hud);
+touchControls.onTeleportTeammate = () => mpClient.teleportToTeammate();
+const forgeUI = new ForgeUI(player, mpClient);
+
+// 挂载玩家武器模型和战斗回调
+player.setSound(sound);
+player.setHud(hud);
+player.refreshSkinAndWeapons();
+player.setCombatHandler((weaponStats) => mobManager.tryPlayerAttack(player, weaponStats));
+player.onSlotChange = (slot) => touchControls.updateActionButtonLabel(slot);
+player.addInventoryListener(() => touchControls.updateActionButtonLabel(player.activeSlot));
+touchControls.updateActionButtonLabel(player.activeSlot);
+
+world.onSave = () => {
+  try {
+    localStorage.setItem('minecraft_player_inventory', JSON.stringify(player.serializeProgress()));
+  } catch {
+    // 忽略存储配额异常
+  }
+};
+world.onLoad = () => {
+  try {
+    const raw = localStorage.getItem('minecraft_player_inventory');
+    if (raw) {
+      player.restoreProgress(JSON.parse(raw));
+    }
+  } catch {
+    // 忽略损坏存档
+  }
+};
+
+const modelLoader = new ModelLoader((models) => {
+  player.setTool(models.pickaxe);
+});
+
+// 昼夜与击杀事件通知
+dayNight.onDuskStart = (day) => {
+  hud.showBanner(
+    `第 ${day} 天黄昏降临`,
+    '快修建掩体或按 9 切换铁剑，夜晚怪物即将来袭！',
+    'warn',
+    4000
+  );
+};
+
+dayNight.onNightStart = (day) => {
+  sound.playNightFall();
+  hud.showBanner(
+    `🌙 第 ${day} 夜降临！`,
+    '亡灵巡逻兵与暗影骨弓手已出没，联手守住阵地！',
+    'danger',
+    4000
+  );
+  if (mobManager.isHost) {
+    // 房主统一刷出 3 只先头部队并同步给队友
+    for (let i = 0; i < 3; i++) {
+      mobManager.spawnRandomMobNearPlayer(player, day, 14, 22);
+    }
+    mobManager.spawnTimer = 3.5;
+  }
+};
+
+dayNight.onDawnStart = (newDay) => {
+  sound.playDawn();
+  player.heal(25);
+  hud.showBanner(
+    `☀️ 第 ${newDay} 天黎明破晓！`,
+    '成功熬过黑夜，恢复 25 点生命值，亡灵正在阳光下燃烧！',
+    'good',
+    4200
+  );
+};
+
+mobManager.onMobKilled = (mob, attackerName) => {
+  hud.showBanner(
+    `击败 ${mob.config.name}`,
+    `${attackerName ? `击杀者: ${attackerName} · ` : ''}+${mob.config.scoreValue} 积分 · 全队恢复 ${mob.config.healOnKill} 生命值`,
+    'good',
+    1800
+  );
+};
+
+player.onDeath = (killerName) => {
+  hud.showDeathScreen(
+    {
+      killerName,
+      dayCount: dayNight.dayCount,
+      kills: mobManager.kills,
+      score: mobManager.score
+    },
+    () => player.respawn(mobManager)
+  );
+};
+
+// 便捷测试与玩法快捷键（N 入夜 / G 白天 / B 刷怪 / M 静音）
+const MOB_KEYS = ['patrolZombie', 'boneArcher', 'ironWarden'];
+document.addEventListener('keydown', (event) => {
+  if (event.repeat || player.isDead) return;
+  switch (event.code) {
+    case 'KeyN':
+      dayNight.skipToNight(player.position);
+      break;
+    case 'KeyG':
+      dayNight.skipToDay(player.position);
+      hud.showBanner('☀️ 已切换至白天', '阳光会让亡灵持续着火掉血', 'info', 2200);
+      break;
+    case 'KeyB': {
+      const pick = MOB_KEYS[Math.floor(Math.random() * MOB_KEYS.length)];
+      const spawned = mobManager.spawnSpecificMob(pick, player, 7);
+      if (spawned) {
+        hud.showBanner(
+          `⚠️ 生成测试怪物：${spawned.config.name}`,
+          '按 9 切换铁剑左键挥砍迎战！',
+          'warn',
+          2400
+        );
+      }
+      break;
+    }
+    case 'KeyM': {
+      const muted = sound.toggleMute();
+      hud.showBanner(muted ? '🔇 音效已静音' : '🔊 音效已开启', '按 M 键可随时切换', 'info', 1600);
+      break;
+    }
+    case 'KeyT': {
+      mpClient.teleportToTeammate();
+      break;
+    }
+  }
+});
+
+// 暴露全局调试对象，便于浏览器控制台测试与新手观察状态
+window.__GAME__ = {
+  scene,
+  world,
+  player,
+  physics,
+  dayNight,
+  mobManager,
+  sound,
+  hud,
+  touchControls,
+  mpClient,
+  toolEffects
+};
+
+// 主循环
 let previousTime = performance.now();
+let initialGrounded = false;
 function animate() {
   requestAnimationFrame(animate);
 
   const currentTime = performance.now();
-  const dt = (currentTime - previousTime) / 1000;
+  const dt = Math.min((currentTime - previousTime) / 1000, 0.1);
 
-  // Only update physics when player controls are locked
-  if (player.controls.isLocked) {
-    physics.update(dt, player, world);
-    player.update(world);
-    world.update(player);
-
-    // Position the sun relative to the player. Need to adjust both the
-    // position and target of the sun to keep the same sun angle
-    sun.position.copy(player.camera.position);
-    sun.position.sub(new THREE.Vector3(-50, -50, -50));
-    sun.target.position.copy(player.camera.position);
-
-    // Update positon of the orbit camera to track player 
-    orbitCamera.position.copy(player.position).add(new THREE.Vector3(16, 16, 16));
-    controls.target.copy(player.position);
+  if (!player.isActive) {
+    world.processChunkQueue(player.position);
   }
 
-  renderer.render(scene, player.controls.isLocked ? player.camera : orbitCamera);
+  // 未点击遮罩开局前，一旦初始区块加载完成即自动贴合地面，避免角色悬停在 Y=32 高空
+  if (!initialGrounded && !player.isActive && player.position.y > 26) {
+    const groundY = mobManager.findSafeGroundY(player.position.x, player.position.z);
+    if (groundY !== null) {
+      player.position.y = groundY + player.height + 0.05;
+      player.velocity.y = 0;
+      initialGrounded = true;
+    }
+  } else if (player.isActive) {
+    initialGrounded = true;
+  }
+
+  controls.enabled = !player.isActive;
+
+  const hasTeammates = mpClient.remotePlayersMap.size > 0;
+
+  if (player.isActive) {
+    touchControls.update(dt);
+    physics.update(dt, player, world);
+    player.update(world, dt);
+    world.update(player);
+
+    dayNight.update(dt, player.position, true);
+    mobManager.update(dt, player, dayNight);
+    dropManager.update(dt, player.position, (type) => {
+      player.addResource(type, 1);
+    });
+    toolEffects.update(dt, player);
+
+    orbitCamera.position.copy(player.position).add(new THREE.Vector3(16, 16, 16));
+    controls.target.copy(player.position);
+  } else if (hasTeammates) {
+    dayNight.update(dt, player.position, true);
+    mobManager.update(dt, player, dayNight);
+    dropManager.update(dt, player.position, (type) => {
+      player.addResource(type, 1);
+    });
+    toolEffects.update(dt, player);
+  } else {
+    // 单人暂停或打开调试相机时保持天空位置同步，不推进游戏时间
+    dayNight.update(0, player.position, false);
+  }
+
+  mpClient.update(dt);
+  hud.update(player, dayNight, mobManager);
+
+  const activeCamera = player.isActive
+    ? (player.getActiveCamera ? player.getActiveCamera() : player.camera)
+    : orbitCamera;
+  renderer.render(scene, activeCamera);
   stats.update();
 
   previousTime = currentTime;
 }
 
 window.addEventListener('resize', () => {
-  // Resize camera aspect ratio and renderer size to the new window size
   orbitCamera.aspect = window.innerWidth / window.innerHeight;
   orbitCamera.updateProjectionMatrix();
   player.camera.aspect = window.innerWidth / window.innerHeight;
   player.camera.updateProjectionMatrix();
+  if (player.thirdPersonCamera) {
+    player.thirdPersonCamera.aspect = window.innerWidth / window.innerHeight;
+    player.thirdPersonCamera.updateProjectionMatrix();
+  }
 
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-setupUI(world, player, physics, scene);
-setupLights();
+setupUI(world, player, physics, scene, dayNight, mobManager, sound, touchControls);
+hud.update(player, dayNight, mobManager);
 animate();

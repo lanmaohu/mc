@@ -1,27 +1,55 @@
 import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
 import { resources } from './blocks';
-import { Physics } from './physics';
 
 /**
- * Sets up the UI controls
- * @param {World} world 
- * @param {Player} player
- * @param {Physics} physics
+ * 初始化右上角调试与玩法控制面板（按 U 键可显示/隐藏）
  */
-export function setupUI(world, player, physics, scene) {
-  const gui = new GUI();
+export function setupUI(world, player, physics, scene, dayNight, mobManager, sound, touchControls) {
+  const gui = new GUI({ title: '调试面板 (按 U 隐藏)' });
+  gui.close();
 
-  const playerFolder = gui.addFolder('Player');
+  const survivalFolder = gui.addFolder('生存与怪物 (Survival & Mobs)');
+  const actions = {
+    toNight: () => dayNight.skipToNight(player.position),
+    toDay: () => dayNight.skipToDay(player.position),
+    spawnZombie: () => mobManager.spawnSpecificMob('patrolZombie', player),
+    spawnArcher: () => mobManager.spawnSpecificMob('boneArcher', player),
+    spawnWarden: () => mobManager.spawnSpecificMob('ironWarden', player),
+    clearMobs: () => mobManager.clearAllMobs(),
+    fullHeal: () => player.heal(player.maxHealth)
+  };
+  survivalFolder.add(actions, 'toNight').name('🌙 立即入夜 (N)');
+  survivalFolder.add(actions, 'toDay').name('☀️ 回到白天 (G)');
+  survivalFolder.add(actions, 'spawnZombie').name('🧟 生成：亡灵巡逻兵');
+  survivalFolder.add(actions, 'spawnArcher').name('🏹 生成：暗影骨弓手');
+  survivalFolder.add(actions, 'spawnWarden').name('🛡️ 生成：铁甲重盾亡灵');
+  survivalFolder.add(actions, 'clearMobs').name('🧹 清空所有怪物');
+  survivalFolder.add(actions, 'fullHeal').name('❤️ 回满生命值');
+  survivalFolder.add(dayNight, 'paused').name('暂停昼夜时间');
+  survivalFolder.add(dayNight, 'dayDuration', 15, 300, 5).name('白天时长 (秒)');
+  survivalFolder.add(dayNight, 'nightDuration', 15, 300, 5).name('黑夜时长 (秒)');
+  if (sound) {
+    survivalFolder.add(sound, 'muted').name('静音音效 (M)');
+  }
+  if (touchControls) {
+    survivalFolder
+      .add(touchControls, 'enabled')
+      .name('📱 触屏虚拟按键 (iPad)')
+      .onChange((v) => touchControls.setEnabled(v));
+  }
+
+  const playerFolder = gui.addFolder('Player').close();
   playerFolder.add(player, 'maxSpeed', 1, 20, 0.1).name('Max Speed');
   playerFolder.add(player, 'jumpSpeed', 1, 10, 0.1).name('Jump Speed');
   playerFolder.add(player.boundsHelper, 'visible').name('Show Player Bounds');
   playerFolder.add(player.cameraHelper, 'visible').name('Show Camera Helper');
 
-  const physicsFolder = gui.addFolder('Physics');
+  const physicsFolder = gui.addFolder('Physics').close();
+  physicsFolder.add(physics, 'autoStep').name('自动上 1 格台阶');
   physicsFolder.add(physics.helpers, 'visible').name('Visualize Collisions');
   physicsFolder.add(physics, 'simulationRate', 10, 1000).name('Sim Rate');
 
-  const worldFolder = gui.addFolder('World');
+  const worldFolder = gui.addFolder('World').close();
   worldFolder.add(world, 'drawDistance', 0, 5, 1).name('Draw Distance');
   worldFolder.add(world, 'asyncLoading').name('Async Loading');
   worldFolder.add(scene.fog, 'near', 1, 200, 1).name('Fog Near');
@@ -34,7 +62,7 @@ export function setupUI(world, player, physics, scene) {
   terrainFolder.add(world.params.terrain, 'offset', 0, 32, 1).name('Offset');
   terrainFolder.add(world.params.terrain, 'waterOffset', 0, 32, 1).name('Water Offset');
 
-  const biomesFolder = gui.addFolder('Biomes');
+  const biomesFolder = gui.addFolder('Biomes').close();
   biomesFolder.add(world.params.biomes, 'scale', 100, 10000).name('Biome Scale');
   biomesFolder.add(world.params.biomes.variation, 'amplitude', 0, 1).name('Variation Amplitude');
   biomesFolder.add(world.params.biomes.variation, 'scale', 10, 500).name('Variation Scale');
@@ -63,7 +91,7 @@ export function setupUI(world, player, physics, scene) {
   cloudsFolder.add(world.params.clouds, 'density', 0, 1).name('Density');
   cloudsFolder.add(world.params.clouds, 'scale', 1, 100, 1).name('Scale');
 
-  worldFolder.onFinishChange((event) => {
+  worldFolder.onFinishChange(() => {
     world.generate(true);
   });
 
@@ -75,5 +103,5 @@ export function setupUI(world, player, physics, scene) {
         gui.hide();
       }
     }
-  })
+  });
 }

@@ -1,32 +1,95 @@
-# minecraft-threejs-clone
+# 🎮 西游我的世界 (Minecraft Web 3D)
 
-A simple Minecraft clone built with Three.js.
+基于 **Three.js** 与 **原生 WebSocket** 构建的 3D 像素沙盒生存联机网页游戏。包含原汁原味的方块破坏与收集体系、西游主题神兵、怪物守夜生存、制作工作台、四大辅助工具以及移动端适配。
 
-![Screenshot 2023-09-29 at 12 14 34 AM](https://github.com/dgreenheck/minecraft-threejs-clone/assets/3814912/c39c6b2a-f6e4-4f43-824c-d0e727539170)
+🌐 **在线试玩**：[https://mc.huyufei.cn](https://mc.huyufei.cn)
 
-## Live Demo
+---
 
-https://dgreenheck.github.io/minecraft-threejs-clone/
+## ✨ 核心特色与玩法
 
-## Project Goal
+### 1. 核心生存循环 (Day/Night Survival Loop)
+- **☀️ 白天 (2 分钟)**：阳光明媚，怪物不刷新，安全采集木材、矿物与搭建据点。
+- **🌇 黄昏 (30 秒)**：天空变红，全服警报提示夜幕降临。
+- **🌙 黑夜 (30 秒)**：黑暗笼罩，大批巡逻僵尸、白骨弓箭手、重装铁卫涌出，据守安全屋！
+- **🌅 黎明破晓**：存活后全队恢复 25 点生命值。
+- **💡 死亡保护 (keepInventory)**：阵亡就地复活，背包材料、工具与觉醒神兵永不掉落。
 
-Teach developers how to build a Minecraft clone that runs in the browser without using advanced graphics techniques or writing custom shader code.
+### 2. 真实采集与掉落规则 ("挖什么攒什么")
+- 手持 **`0` 铁镐** 挖掘方块：
+  - 砍树 ➜ 获得原木
+  - 挖石 ➜ 获得圆石
+  - 挖沙 ➜ 获得沙子
+  - 挖泥土/草地/雪块 ➜ 获得泥土
+  - 挖煤矿 ➜ 获得煤炭
+  - 挖铁矿 ➜ 获得铁矿
+  - 敲树叶/仙人掌 ➜ 概率爆出 🍎 仙桃（食用立即回血 +20 HP）
+- 掉落物支持 3D 浮动与走近**磁吸自动拾取**。
 
-## How did you make this? Can I learn?
+### 3. 10 格快捷栏体系
+- `1` ~ `4`：泥土、原木、圆石、沙子（放置消耗）
+- `5` ~ `8`：🪜 梯子、🔥 火把、🚪 木门、🧨 TNT 炸药
+- `0`：⛏️ 铁镐（快速采矿、15 点基础伤害）
+- `9`：⚔️ 专属神兵（孙悟空·如意金箍棒 / 猪八戒·九齿钉耙，高伤击退）
 
-You sure can! I created a tutorial video series on my YouTube channel which you can check out [here](https://www.youtube.com/playlist?list=PLtzt35QOXmkKALLv9RzT8oGwN5qwmRjTo).
+### 4. 制作工作台与神兵觉醒 (`C` 键)
+按 `C` 键或触屏点击「⚒️ 制作」呼出工作台：
+- 🪜 **梯子 x4**：2 原木
+- 🔥 **火把 x4**：1 原木 + 1 煤炭
+- 🚪 **木门 x1**：3 原木
+- 🧨 **TNT 炸药 x2**：2 煤炭 + 2 沙子
+- ✨ **神兵终极觉醒**：6 煤炭 + 6 铁矿（伤害提升 50%，武器周身附带金色神圣流光，攻击触发暴击粒子）
 
-## Features
-- Procedural World Generation
-- Biomes
-- Resources (Coal and Iron)
-- Terrain Chunking
-- Terraforming
-- Save/Load
+### 5. 四大道具机制
+- 🪜 **梯子**：贴墙放置，靠近自动消除坠落重力，`W`/`空格` 上爬，`S` 下滑，松开按键空中悬停。
+- 🔥 **火把**：插于地面或墙面，接入动态点光源与火焰微粒，驱散黑夜。
+- 🚪 **木门**：占高 2 格，右键/`E` 键开关门。关门实体阻挡怪物，开门畅通穿行，全服状态实时同步。
+- 🧨 **TNT 炸药**：右键/`E`/砍击点燃引信，2.5 秒倒计时后剧烈爆炸，炸毁方块并完整掉落深层矿石，对怪物造成巨额范围伤害并引发连锁殉爆。
 
-## ToDo List
-- Inventory Management
-- Crafting
-- More block types
-- Item drops
-- NPCs
+### 6. 多人联机与跨端适配
+- **多人协同**：破坏与建造毫秒级全服广播，按 **`T` 键** 可一键瞬移至队友身边。
+- **全平台支持**：支持 PC 键盘鼠标控制，及手机/iPad 浏览器触屏双摇杆控制。
+- **低内存流式渲染**：采用动态按需 InstancedMesh 批处理与帧预算分块加载，彻底解决移动端 Safari OOM 闪退问题。
+
+---
+
+## 🕹️ 快捷键说明
+
+| 按键 | 功能 |
+| :--- | :--- |
+| `W / A / S / D` | 前后左右移动 |
+| `空格 (Space)` | 跳跃 / 梯子向上爬 |
+| `Shift` | 潜行慢走 |
+| `鼠标左键` | 挖掘方块 / 攻击挥刀 |
+| `鼠标右键` | 放置方块 / 点燃 TNT / 开关木门 |
+| `1` ~ `9`, `0` | 切换快捷栏物品 |
+| `C` | 打开制作与觉醒工作台 |
+| `E` | 与环境交互（开关门、点燃 TNT） |
+| `T` | 传送至联机队友身旁 |
+| `R` | 快速重置视角 / 复活后重定位 |
+
+---
+
+## 🚀 本地开发与运行
+
+### 环境准备
+- Node.js >= 18
+
+### 安装与启动
+```bash
+# 1. 克隆代码
+git clone git@github.com:lanmaohu/mc.git
+cd mc
+
+# 2. 安装依赖
+npm install
+
+# 3. 启动开发服务器（支持本地实时预览）
+npm run dev
+
+# 4. 生产环境构建与启动联机服务器
+npm run build
+npm start
+```
+
+本地打开 `http://localhost:5173` 即可开始冒险！

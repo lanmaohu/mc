@@ -1,11 +1,13 @@
 {
-  "name": "minecraft-test-2",
+  "name": "mc",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
+    "dev:lan": "vite --host 0.0.0.0",
     "build": "vite build",
+    "start": "node server.js",
     "preview": "vite preview --host 127.0.0.1"
   },
   "devDependencies": {

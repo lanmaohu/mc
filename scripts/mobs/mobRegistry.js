@@ -1,0 +1,148 @@
+/**
+ * 自定义怪物配置注册表
+ * ---------------------------------------------------------
+ * 新手小白想修改怪物数值或新增第 4 种怪物，只需要编辑本文件！
+ *
+ * 字段说明：
+ * - id: 唯一标识（英文）
+ * - name: 头顶血条显示的中文名称
+ * - attackType: 'melee'（近战追击）或 'ranged'（远程弓箭）
+ * - maxHealth: 最大生命值
+ * - speed: 移动速度（方块/秒）
+ * - damage: 每次攻击造成的伤害
+ * - attackRange: 攻击距离（方块）
+ * - attackCooldown: 攻击间隔（秒）
+ * - detectRange: 发现玩家的索敌距离
+ * - knockbackForce: 击退玩家的力度
+ * - knockbackResistance: 击退抗性（0 ~ 1，越大越难被击退）
+ * - scoreValue: 击杀获得的分数
+ * - healOnKill: 击杀后为玩家恢复的生命值
+ * - burnInSunlight: 白天太阳下是否着火掉血
+ * - minNight: 第几夜开始出现
+ * - spawnWeight: 刷怪权重（越大越容易刷出）
+ * - visual: 方块拼装外观（颜色用 0xRRGGBB 十六进制表示）
+ */
+export const MOB_TYPES = {
+  patrolZombie: {
+    id: 'patrolZombie',
+    name: '亡灵巡逻兵',
+    attackType: 'melee',
+    maxHealth: 60,
+    speed: 3.1,
+    damage: 12,
+    attackRange: 1.9,
+    attackCooldown: 1.1,
+    detectRange: 22,
+    knockbackForce: 7.0,
+    knockbackResistance: 0.15,
+    scoreValue: 30,
+    healOnKill: 6,
+    burnInSunlight: true,
+    minNight: 1,
+    spawnWeight: 5,
+    visual: {
+      scale: 1.0,
+      skinColor: 0x5d8c5a,
+      torsoColor: 0x2f4b66,
+      legColor: 0x2a2d3a,
+      eyeColor: 0xffe042,
+      helmetColor: 0x7b8591,
+      weaponType: 'club'
+    }
+  },
+
+  boneArcher: {
+    id: 'boneArcher',
+    name: '暗影骨弓手',
+    attackType: 'ranged',
+    maxHealth: 45,
+    speed: 2.7,
+    damage: 10,
+    attackRange: 18,
+    preferredRange: 11,
+    minRange: 5.5,
+    attackCooldown: 2.1,
+    detectRange: 26,
+    projectileSpeed: 18,
+    knockbackForce: 5.5,
+    knockbackResistance: 0.1,
+    scoreValue: 45,
+    healOnKill: 8,
+    burnInSunlight: true,
+    minNight: 1,
+    spawnWeight: 3,
+    visual: {
+      scale: 0.96,
+      skinColor: 0xdedad0,
+      torsoColor: 0x352842,
+      legColor: 0x45414d,
+      eyeColor: 0xc86bff,
+      helmetColor: 0x241930,
+      weaponType: 'bow',
+      slim: true
+    }
+  },
+
+  ironWarden: {
+    id: 'ironWarden',
+    name: '铁甲重盾亡灵',
+    attackType: 'melee',
+    maxHealth: 130,
+    speed: 2.3,
+    damage: 20,
+    attackRange: 2.3,
+    attackCooldown: 1.5,
+    detectRange: 24,
+    knockbackForce: 11.0,
+    knockbackResistance: 0.65,
+    scoreValue: 100,
+    healOnKill: 18,
+    burnInSunlight: true,
+    minNight: 1,
+    spawnWeight: 1.5,
+    visual: {
+      scale: 1.28,
+      skinColor: 0x4c545e,
+      torsoColor: 0x363d47,
+      legColor: 0x252a32,
+      eyeColor: 0xff3b3b,
+      helmetColor: 0x8e99a8,
+      weaponType: 'greatsword',
+      hasShield: true
+    }
+  }
+};
+
+/*
+ * 【新手教程模板】复制下面这段代码放到上面 MOB_TYPES 对象里（别忘了上一项末尾加逗号），
+ * 就能立刻创造你的第 4 个自定义怪物！
+ *
+ * fireKnight: {
+ *   id: 'fireKnight',
+ *   name: '烈焰骑士',
+ *   attackType: 'melee',
+ *   maxHealth: 95,
+ *   speed: 3.5,
+ *   damage: 16,
+ *   attackRange: 2.1,
+ *   attackCooldown: 1.0,
+ *   detectRange: 24,
+ *   knockbackForce: 8.5,
+ *   knockbackResistance: 0.35,
+ *   scoreValue: 75,
+ *   healOnKill: 12,
+ *   burnInSunlight: false, // false 表示白天也不会着火！
+ *   minNight: 1,
+ *   spawnWeight: 2,
+ *   visual: {
+ *     scale: 1.1,
+ *     skinColor: 0xc94a29,
+ *     torsoColor: 0x4a1912,
+ *     legColor: 0x2b1210,
+ *     eyeColor: 0xffcc33,
+ *     helmetColor: 0xf28c28,
+ *     weaponType: 'greatsword',
+ *     hasShield: false
+ *   }
+ * }
+ */

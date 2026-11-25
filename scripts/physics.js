@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { blocks } from './blocks';
+import { blocks, isSolidBlockId } from './blocks';
 import { Player } from './player';
 import { WorldChunk } from './worldChunk';
 
@@ -23,6 +23,9 @@ export class Physics {
   // Accumulator to keep track of leftover dt
   accumulator = 0;
 
+  // 自动走上 1 格台阶（2 格及以上依然需要跳跃或搭方块）
+  autoStep = true;
+
   constructor(scene) {
     this.helpers = new THREE.Group();
     this.helpers.visible = false;
@@ -38,7 +41,19 @@ export class Physics {
   update(dt, player, world) {
     this.accumulator += dt;
     while (this.accumulator >= this.stepSize) {
-      player.velocity.y -= this.gravity * this.stepSize;
+      const onLadder = this.#isPlayerOnLadder(player, world);
+      player.onLadder = onLadder;
+      if (onLadder) {
+        if (player.holdingJump || player.input.z > 0.5) {
+          player.velocity.y = 4.6;
+        } else if (player.input.z < -0.5) {
+          player.velocity.y = -3.8;
+        } else {
+          player.velocity.y = 0;
+        }
+      } else {
+        player.velocity.y -= this.gravity * this.stepSize;
+      }
       player.applyInputs(this.stepSize);
       this.detectCollisions(player, world);
       this.accumulator -= this.stepSize;
@@ -49,6 +64,7 @@ export class Physics {
    * Main function for collision detection
    */
   detectCollisions(player, world) {
+    const wasOnGround = player.onGround;
     player.onGround = false;
     this.helpers.clear();
 
@@ -56,7 +72,7 @@ export class Physics {
     const collisions = this.narrowPhase(candidates, player);
 
     if (collisions.length > 0) {
-      this.resolveCollisions(collisions, player);
+      this.resolveCollisions(collisions, player, world, wasOnGround);
     }
   }
 
@@ -82,7 +98,7 @@ export class Physics {
       for (let y = minY; y <= maxY; y++) {
         for (let z = minZ; z <= maxZ; z++) {
           const blockId = world.getBlock(x, y, z)?.id;
-          if (blockId && blockId !== blocks.empty.id) {
+          if (isSolidBlockId(blockId)) {
             const block = { x, y, z };
             candidates.push(block);
             this.addCollisionHelper(block);
@@ -131,7 +147,9 @@ export class Physics {
         if (overlapY < overlapXZ) {
           normal = new THREE.Vector3(0, -Math.sign(dy), 0);
           overlap = overlapY;
-          player.onGround = true;
+          if (normal.y > 0) {
+            player.onGround = true;
+          }
         } else {
           normal = new THREE.Vector3(-dx, 0, -dz).normalize();
           overlap = overlapXZ;
@@ -153,22 +171,106 @@ export class Physics {
     return collisions;
   }
 
+  #isSolidBlock(world, bx, by, bz) {
+    const id = world.getBlock(bx, by, bz)?.id;
+    return isSolidBlockId(id);
+  }
+
+  #isPlayerOnLadder(player, world) {
+    const minX = Math.round(player.position.x - 0.35);
+    const maxX = Math.round(player.position.x + 0.35);
+    const minY = Math.round(player.position.y - player.height + 0.2);
+    const maxY = Math.round(player.position.y - 0.2);
+    const minZ = Math.round(player.position.z - 0.35);
+    const maxZ = Math.round(player.position.z + 0.35);
+
+    for (let bx = minX; bx <= maxX; bx++) {
+      for (let by = minY; by <= maxY; by++) {
+        for (let bz = minZ; bz <= maxZ; bz++) {
+          if (world.getBlock(bx, by, bz)?.id === blocks.ladder.id) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 检测玩家圆柱包围盒移动到 (x, posY, z) 时是否能容纳（无头顶/身体穿模阻挡）
+   */
+  #canPlayerFitAt(player, world, x, posY, z) {
+    const minX = Math.floor(x - player.radius);
+    const maxX = Math.ceil(x + player.radius);
+    const minY = Math.floor(posY - player.height);
+    const maxY = Math.ceil(posY);
+    const minZ = Math.floor(z - player.radius);
+    const maxZ = Math.ceil(z + player.radius);
+    const centerY = posY - player.height / 2;
+
+    for (let bx = minX; bx <= maxX; bx++) {
+      for (let by = minY; by <= maxY; by++) {
+        for (let bz = minZ; bz <= maxZ; bz++) {
+          if (!this.#isSolidBlock(world, bx, by, bz)) continue;
+          const cx = Math.max(bx - 0.5, Math.min(x, bx + 0.5));
+          const cy = Math.max(by - 0.5, Math.min(centerY, by + 0.5));
+          const cz = Math.max(bz - 0.5, Math.min(z, bz + 0.5));
+
+          const dx = cx - x;
+          const dy = cy - centerY;
+          const dz = cz - z;
+          if (Math.abs(dy) < player.height / 2 - 0.02 && dx * dx + dz * dz < player.radius * player.radius - 0.001) {
+            return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
   /**
    * Resolves each of the collisions found in the narrow-phase
    * @param {*} collisions 
    * @param {Player} player
+   * @param {WorldChunk} world
+   * @param {boolean} wasOnGround
    */
-  resolveCollisions(collisions, player) {
+  resolveCollisions(collisions, player, world, wasOnGround = false) {
     // Resolve the collisions in order of the smallest overlap to the largest
-    collisions.sort((a, b) => {
-      return a.overlap < b.overlap;
-    });
+    collisions.sort((a, b) => a.overlap - b.overlap);
 
     for (const collision of collisions) {
       // We need to re-check if the contact point is inside the player bounding
       // cylinder for each collision since the player position is updated after
       // each collision is resolved
       if (!this.pointInPlayerBoundingCylinder(collision.contactPoint, player)) continue;
+
+      // 1 格台阶自动迈步：站在地面并主动移动时，遇到高 <= 1 格且上方 2 格无遮挡的台阶直接走上去
+      if (
+        this.autoStep &&
+        world &&
+        collision.normal.y === 0 &&
+        (wasOnGround || player.onGround) &&
+        (player.input.x !== 0 || player.input.z !== 0)
+      ) {
+        const playerFeetY = player.position.y - player.height;
+        const blockTopY = collision.block.y + 0.5;
+        const stepHeight = blockTopY - playerFeetY;
+
+        if (stepHeight > 0.05 && stepHeight <= 1.05) {
+          const above1 = this.#isSolidBlock(world, collision.block.x, collision.block.y + 1, collision.block.z);
+          const above2 = this.#isSolidBlock(world, collision.block.x, collision.block.y + 2, collision.block.z);
+          if (!above1 && !above2) {
+            const targetPosY = blockTopY + player.height + 0.001;
+            if (this.#canPlayerFitAt(player, world, player.position.x, targetPosY, player.position.z)) {
+              player.position.y = targetPosY;
+              player.velocity.y = Math.max(0, player.velocity.y);
+              player.onGround = true;
+              continue;
+            }
+          }
+        }
+      }
 
       // Adjust position of player so the block and player are no longer overlapping
       let deltaPosition = collision.normal.clone();
@@ -182,6 +284,14 @@ export class Physics {
 
       // Apply the velocity to the player
       player.applyWorldDeltaVelocity(velocityAdjustment.negate());
+
+      // 防止击退速度把玩家继续推入墙体
+      if (player.knockbackVelocity && collision.normal.y === 0) {
+        const knockDot = player.knockbackVelocity.dot(collision.normal);
+        if (knockDot < 0) {
+          player.knockbackVelocity.addScaledVector(collision.normal, -knockDot);
+        }
+      }
     }
   }
 

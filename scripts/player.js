@@ -1,64 +1,130 @@
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { World } from './world';
-import { blocks } from './blocks';
+import {
+  blocks,
+  TOOLBAR_BLOCK_SLOTS,
+  RESOURCE_NAMES,
+  CRAFTING_RECIPES,
+  getBlockDrop,
+  isSolidBlockId
+} from './blocks';
+import {
+  getSkinType,
+  buildWukongAvatar,
+  buildBajieAvatar,
+  buildSteveAvatar,
+  createExclusiveWeapon
+} from './characterModels';
+import { createVoxelSword } from './swordModel';
 
 const CENTER_SCREEN = new THREE.Vector2();
+const TOOLBAR_ORDER = [1, 2, 3, 4, 5, 6, 7, 8, 0, 9];
 
 export class Player {
   height = 1.75;
   radius = 0.5;
   maxSpeed = 5;
 
-  jumpSpeed = 10;
+  jumpSpeed = 11.5;
   sprinting = false;
+  holdingJump = false;
   onGround = false;
+
+  maxHealth = 100;
+  health = 100;
+  isDead = false;
+  hurtCooldown = 0;
+  attackCooldown = 0;
+  playerName = 'HB';
+  swingSeq = 0;
+
+  inventory = {
+    coal: 0,
+    iron: 0,
+    dirt: 0,
+    tree: 0,
+    stone: 0,
+    sand: 0,
+    ladder: 0,
+    torch: 0,
+    door: 0,
+    tnt: 0
+  };
+  isWeaponAwakened = false;
+  onLadder = false;
+  dropManager = null;
+  toolEffects = null;
+  onInventoryChange = null;
+  #inventoryListeners = [];
+  #lastEmptyHintTime = 0;
+  #interactRaycaster = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(), 0, 4.2);
+  toggleForgeModal = null;
+
+  viewMode = 'first_person'; // 'first_person' | 'third_person_back'
+  thirdPersonCamera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 160);
+  avatarGroup = null;
+  avatarJoints = null;
+  currentSkinType = null;
+  #avatarWalkPhase = 0;
 
   input = new THREE.Vector3();
   velocity = new THREE.Vector3();
+  knockbackVelocity = new THREE.Vector3();
   #worldVelocity = new THREE.Vector3();
 
-  camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 100);
+  camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 160);
   cameraHelper = new THREE.CameraHelper(this.camera);
   controls = new PointerLockControls(this.camera, document.body);
   debugCamera = false;
+  fallbackActive = false;
+  isTouchMode = false;
+  onSlotChange = null;
+  #lastTouchActionTime = 0;
+  lookKeys = { left: false, right: false, up: false, down: false };
 
   raycaster = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(), 0, 3);
   selectedCoords = null;
+  activeSlot = 0;
   activeBlockId = blocks.empty.id;
 
+  combatHandler = null;
+  onDeath = null;
+  sound = null;
+  hud = null;
+
   tool = {
-    // Group that will contain the tool mesh
     container: new THREE.Group(),
-    // Whether or not the tool is currently animating
+    pickaxe: null,
+    sword: null,
     animate: false,
-    // The time the animation was started
     animationStart: 0,
-    // The rotation speed of the tool
     animationSpeed: 0.025,
-    // Reference to the current animation
     animation: null
-  }
+  };
 
   constructor(scene, world) {
+    this.scene = scene;
     this.world = world;
     this.position.set(32, 32, 32);
     this.cameraHelper.visible = false;
     scene.add(this.camera);
     scene.add(this.cameraHelper);
+    scene.add(this.thirdPersonCamera);
 
-    // Hide/show instructions based on pointer controls locking/unlocking
     this.controls.addEventListener('lock', this.onCameraLock.bind(this));
     this.controls.addEventListener('unlock', this.onCameraUnlock.bind(this));
+    // 嵌入式 WebView 环境可能禁用指针锁定，移除原生报错日志并改用降级操控模式
+    document.removeEventListener('pointerlockerror', this.controls._onPointerlockError);
 
-    // The tool is parented to the camera
     this.camera.add(this.tool.container);
+    this.refreshSkinAndWeapons();
 
-    // Set raycaster to use layer 0 so it doesn't interact with water mesh on layer 1
+    // 仅检测第 0 层（忽略第 1 层的水面网格）
     this.raycaster.layers.set(0);
+    this.#interactRaycaster.layers.set(0);
     this.camera.layers.enable(1);
 
-    // Wireframe mesh visualizing the player's bounding cylinder
     this.boundsHelper = new THREE.Mesh(
       new THREE.CylinderGeometry(this.radius, this.radius, this.height, 16),
       new THREE.MeshBasicMaterial({ wireframe: true })
@@ -66,7 +132,6 @@ export class Player {
     this.boundsHelper.visible = false;
     scene.add(this.boundsHelper);
 
-    // Helper used to highlight the currently active block
     const selectionMaterial = new THREE.MeshBasicMaterial({
       transparent: true,
       opacity: 0.3,
@@ -76,67 +141,253 @@ export class Player {
     this.selectionHelper = new THREE.Mesh(selectionGeometry, selectionMaterial);
     scene.add(this.selectionHelper);
 
-    // Add event listeners for keyboard/mouse events
     document.addEventListener('keyup', this.onKeyUp.bind(this));
     document.addEventListener('keydown', this.onKeyDown.bind(this));
     document.addEventListener('mousedown', this.onMouseDown.bind(this));
+    document.addEventListener('mousemove', (e) => {
+      if (
+        this.fallbackActive &&
+        !this.controls.isLocked &&
+        !this.isDead &&
+        (e.buttons & 1 || e.buttons & 2) &&
+        !e.target?.closest?.('.lil-gui, #overlay, #death-overlay, #toolbar, #touch-controls')
+      ) {
+        this.rotateCamera(-e.movementX * 0.003, -e.movementY * 0.003);
+      }
+    });
+    document.addEventListener('wheel', this.onWheel.bind(this), { passive: true });
+    document.addEventListener('contextmenu', (e) => {
+      if (this.isActive) e.preventDefault();
+    });
+
+    // 支持直接点击或触摸底部工具栏切换道具/方块（iPad 触屏和桌面端均可用）
+    for (const slot of TOOLBAR_ORDER) {
+      const el = document.getElementById(`toolbar-${slot}`);
+      if (!el) continue;
+      el.addEventListener(
+        'touchstart',
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.markTouchInteraction();
+          this.selectSlot(slot);
+        },
+        { passive: false }
+      );
+      el.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        if (performance.now() - this.#lastTouchActionTime < 450) return;
+        this.selectSlot(slot);
+      });
+    }
+
+    const overlay = document.getElementById('overlay');
+    if (overlay) {
+      overlay.addEventListener(
+        'touchend',
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.markTouchInteraction();
+          this.isTouchMode = true;
+          this.startPlaying(false);
+        },
+        { passive: false }
+      );
+      overlay.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (performance.now() - this.#lastTouchActionTime < 450) return;
+        this.startPlaying(!this.isTouchMode);
+      });
+    }
+
+    this.updateToolbarCounts();
+  }
+
+  get isActive() {
+    return (this.controls.isLocked || this.fallbackActive) && !this.isDead;
+  }
+
+  markTouchInteraction() {
+    this.#lastTouchActionTime = performance.now();
+  }
+
+  rotateCamera(deltaYaw, deltaPitch) {
+    const euler = new THREE.Euler(0, 0, 0, 'YXZ').setFromQuaternion(this.camera.quaternion);
+    euler.y += deltaYaw;
+    euler.x = Math.max(
+      -Math.PI / 2 + 0.05,
+      Math.min(Math.PI / 2 - 0.05, euler.x + deltaPitch)
+    );
+    this.camera.quaternion.setFromEuler(euler);
+  }
+
+  lookAtPosition(targetX, targetY, targetZ) {
+    const dx = targetX - this.position.x;
+    const dy = targetY - this.position.y;
+    const dz = targetZ - this.position.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist < 0.001) return;
+
+    const dirX = dx / dist;
+    const dirY = dy / dist;
+    const dirZ = dz / dist;
+
+    const yaw = Math.atan2(-dirX, -dirZ);
+    const pitch = Math.max(
+      -Math.PI / 2 + 0.05,
+      Math.min(Math.PI / 2 - 0.05, Math.asin(Math.max(-1, Math.min(1, dirY))))
+    );
+    const euler = new THREE.Euler(pitch, yaw, 0, 'YXZ');
+    this.camera.quaternion.setFromEuler(euler);
+  }
+
+  jump() {
+    if (this.isActive && this.onGround) {
+      this.velocity.y = this.jumpSpeed;
+      this.onGround = false;
+    }
+  }
+
+  pauseGame() {
+    this.fallbackActive = false;
+    this.input.set(0, 0, 0);
+    this.sprinting = false;
+    this.holdingJump = false;
+    if (this.controls.isLocked) {
+      this.controls.unlock();
+    }
+    if (!this.isDead) {
+      const overlay = document.getElementById('overlay');
+      if (overlay) overlay.style.visibility = 'visible';
+    }
+  }
+
+  #requestPointerLockSafe() {
+    if (!this.controls.isLocked && typeof document.body.requestPointerLock === 'function') {
+      try {
+        const res = document.body.requestPointerLock();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {});
+        }
+      } catch {
+        // 浏览器禁用指针锁定时自动使用备用操控模式
+      }
+    }
+  }
+
+  startPlaying(tryPointerLock = true) {
+    if (this.isDead) return;
+    this.debugCamera = false;
+    this.fallbackActive = true;
+    const overlay = document.getElementById('overlay');
+    if (overlay) overlay.style.visibility = 'hidden';
+
+    if (tryPointerLock && !this.isTouchMode) {
+      this.#requestPointerLockSafe();
+    }
+  }
+
+  setCombatHandler(fn) {
+    this.combatHandler = fn;
+  }
+
+  setSound(sound) {
+    this.sound = sound;
+  }
+
+  setHud(hud) {
+    this.hud = hud;
   }
 
   onCameraLock() {
-    document.getElementById('overlay').style.visibility = 'hidden';
+    this.fallbackActive = false;
+    const overlay = document.getElementById('overlay');
+    if (overlay) overlay.style.visibility = 'hidden';
   }
 
   onCameraUnlock() {
-    if (!this.debugCamera) {
-      document.getElementById('overlay').style.visibility = 'visible';
+    this.fallbackActive = false;
+    if (!this.debugCamera && !this.isDead) {
+      const overlay = document.getElementById('overlay');
+      if (overlay) overlay.style.visibility = 'visible';
     }
   }
 
   /**
-   * Updates the state of the player
-   * @param {World} world 
+   * 每帧更新玩家状态、冷却时间、准星检测与工具动画
+   * @param {World} world
+   * @param {number} dt
    */
-  update(world) {
+  update(world, dt = 0) {
+    if (this.hurtCooldown > 0) {
+      this.hurtCooldown = Math.max(0, this.hurtCooldown - dt);
+    }
+    if (this.attackCooldown > 0) {
+      this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+    }
+
+    if (this.fallbackActive && !this.controls.isLocked) {
+      const yawInput = (this.lookKeys.left ? 1 : 0) - (this.lookKeys.right ? 1 : 0);
+      const pitchInput = (this.lookKeys.up ? 1 : 0) - (this.lookKeys.down ? 1 : 0);
+      if (yawInput !== 0 || pitchInput !== 0) {
+        this.rotateCamera(yawInput * 1.8 * dt, pitchInput * 1.5 * dt);
+      }
+    }
+
+    if (this.holdingJump && this.onGround) {
+      this.jump();
+    }
+
     this.updateBoundsHelper();
     this.updateRaycaster(world);
 
     if (this.tool.animate) {
       this.updateToolAnimation();
     }
+
+    this.#updateThirdPersonView(dt);
   }
 
   /**
    * Updates the raycaster used for block selection
-   * @param {World} world 
+   * @param {World} world
    */
   updateRaycaster(world) {
+    if (this.activeSlot === 9) {
+      this.selectedCoords = null;
+      this.selectionHelper.visible = false;
+      return;
+    }
+
     this.raycaster.setFromCamera(CENTER_SCREEN, this.camera);
     const intersections = this.raycaster.intersectObject(world, true);
 
     if (intersections.length > 0) {
       const intersection = intersections[0];
-
-      // Get the chunk associated with the selected block
       const chunk = intersection.object.parent;
-
-      // Get the transformation matrix for the selected block
       const blockMatrix = new THREE.Matrix4();
       intersection.object.getMatrixAt(intersection.instanceId, blockMatrix);
 
-      // Set the selected coordinates to the origin of the chunk,
-      // then apply the transformation matrix of the block to get
-      // the block coordinates
-      this.selectedCoords = chunk.position.clone();
-      this.selectedCoords.applyMatrix4(blockMatrix);
+      const localPos = new THREE.Vector3().setFromMatrixPosition(blockMatrix);
+      this.selectedCoords = new THREE.Vector3(
+        Math.round(chunk.position.x + localPos.x),
+        Math.round(chunk.position.y + localPos.y),
+        Math.round(chunk.position.z + localPos.z)
+      );
 
       if (this.activeBlockId !== blocks.empty.id) {
-        // If we are adding a block, move it 1 block over in the direction
-        // of where the ray intersected the cube
         this.selectedCoords.add(intersection.normal);
+        this.selectedCoords.set(
+          Math.round(this.selectedCoords.x),
+          Math.round(this.selectedCoords.y),
+          Math.round(this.selectedCoords.z)
+        );
       }
 
+      const slotDef = TOOLBAR_BLOCK_SLOTS[this.activeSlot];
       this.selectionHelper.position.copy(this.selectedCoords);
-      this.selectionHelper.visible = true;
+      this.selectionHelper.visible = slotDef ? (this.inventory[slotDef.key] ?? 0) > 0 : true;
     } else {
       this.selectedCoords = null;
       this.selectionHelper.visible = false;
@@ -145,14 +396,21 @@ export class Player {
 
   /**
    * Updates the state of the player based on the current user inputs
-   * @param {Number} dt 
+   * @param {Number} dt
    */
   applyInputs(dt) {
-    if (this.controls.isLocked === true) {
+    if (this.isActive) {
       this.velocity.x = this.input.x * (this.sprinting ? 1.5 : 1);
       this.velocity.z = this.input.z * (this.sprinting ? 1.5 : 1);
       this.controls.moveRight(this.velocity.x * dt);
       this.controls.moveForward(this.velocity.z * dt);
+
+      if (this.knockbackVelocity.lengthSq() > 0.0001) {
+        this.position.x += this.knockbackVelocity.x * dt;
+        this.position.z += this.knockbackVelocity.z * dt;
+        this.knockbackVelocity.multiplyScalar(Math.exp(-8 * dt));
+      }
+
       this.position.y += this.velocity.y * dt;
 
       if (this.position.y < 0) {
@@ -164,78 +422,469 @@ export class Player {
     document.getElementById('info-player-position').innerHTML = this.toString();
   }
 
-  /**
-   * Updates the position of the player's bounding cylinder helper
-   */
   updateBoundsHelper() {
     this.boundsHelper.position.copy(this.camera.position);
     this.boundsHelper.position.y -= this.height / 2;
   }
 
-  /**
-   * Set the tool object the player is holding
-   * @param {THREE.Mesh} tool 
-   */
   setTool(tool) {
-    this.tool.container.clear();
-    this.tool.container.add(tool);
-    this.tool.container.receiveShadow = true;
-    this.tool.container.castShadow = true;
-
-    this.tool.container.position.set(0.6, -0.3, -0.5);
-    this.tool.container.scale.set(0.5, 0.5, 0.5);
-    this.tool.container.rotation.z = Math.PI / 2;
-    this.tool.container.rotation.y = Math.PI + 0.2;
+    this.tool.pickaxe = tool;
+    this.#refreshEquippedTool();
   }
 
-  /**
-   * Animates the tool rotation
-   */
-  updateToolAnimation() {
-    if (this.tool.container.children.length > 0) {
-      const t = this.tool.animationSpeed * (performance.now() - this.tool.animationStart);
-      this.tool.container.children[0].rotation.y = 0.5 * Math.sin(t);
+  setSword(sword) {
+    this.tool.sword = sword;
+    this.#refreshEquippedTool();
+  }
+
+  #refreshEquippedTool() {
+    this.tool.container.clear();
+    if (this.activeSlot === 9 && this.tool.sword) {
+      this.tool.sword.rotation.set(0, 0, 0);
+      this.tool.container.add(this.tool.sword);
+      this.tool.container.position.set(0.45, -0.32, -0.55);
+      this.tool.container.scale.set(0.45, 0.45, 0.45);
+      this.tool.container.rotation.set(0, 0, 0);
+      this.tool.container.visible = true;
+    } else if (this.activeSlot === 0 && this.tool.pickaxe) {
+      this.tool.pickaxe.rotation.set(0, 0, 0);
+      this.tool.container.add(this.tool.pickaxe);
+      this.tool.container.position.set(0.6, -0.3, -0.5);
+      this.tool.container.scale.set(0.5, 0.5, 0.5);
+      this.tool.container.rotation.set(0, Math.PI + 0.2, Math.PI / 2);
+      this.tool.container.visible = true;
+    } else {
+      this.tool.container.visible = false;
     }
   }
 
+  refreshSkinAndWeapons() {
+    const skin = getSkinType(this.playerName);
+    this.currentSkinType = skin;
+
+    // 1. 刷新第一人称手持武器
+    const weapon = createExclusiveWeapon(skin, this.isWeaponAwakened) || createVoxelSword();
+    this.setSword(weapon);
+
+    // 2. 刷新第三人称模型与手持
+    this.buildLocalAvatar();
+  }
+
+  addInventoryListener(fn) {
+    if (typeof fn === 'function') {
+      this.#inventoryListeners.push(fn);
+    }
+  }
+
+  #notifyInventoryChange() {
+    this.updateToolbarCounts();
+    this.onInventoryChange?.(this.inventory);
+    for (const listener of this.#inventoryListeners) {
+      listener(this.inventory);
+    }
+  }
+
+  updateToolbarCounts() {
+    for (const slotDef of Object.values(TOOLBAR_BLOCK_SLOTS)) {
+      const count = this.inventory[slotDef.key] ?? 0;
+      const countEl = document.getElementById(`toolbar-count-${slotDef.slot}`);
+      if (countEl) {
+        countEl.textContent = String(count);
+      }
+      const slotEl = document.getElementById(`toolbar-${slotDef.slot}`);
+      if (slotEl) {
+        slotEl.classList.toggle('slot-empty', count <= 0);
+      }
+    }
+  }
+
+  addResource(type, amount = 1) {
+    if (type === 'apple') {
+      const before = this.health;
+      this.heal(20);
+      const gained = Math.round(this.health - before);
+      this.hud?.showToast?.(
+        gained > 0 ? `🍎 拾取仙桃！恢复 +${gained} 生命值` : '🍎 拾取仙桃（生命值已满）',
+        2000
+      );
+      return;
+    }
+
+    if (!(type in this.inventory)) return;
+    const wasZero = this.inventory[type] === 0;
+    this.inventory[type] += amount;
+
+    if (wasZero && TOOLBAR_BLOCK_SLOTS[this.activeSlot]?.key === type) {
+      this.#updateAvatarHeldItem(this.activeSlot);
+    }
+
+    this.#notifyInventoryChange();
+    const name = RESOURCE_NAMES[type] || type;
+    this.hud?.showToast?.(`+${amount} ${name} (当前: ${this.inventory[type]})`, 1600);
+  }
+
+  awakenWeapon() {
+    if (this.isWeaponAwakened) return false;
+    if (this.inventory.coal < 6 || this.inventory.iron < 6) return false;
+
+    this.inventory.coal -= 6;
+    this.inventory.iron -= 6;
+    this.isWeaponAwakened = true;
+    this.refreshSkinAndWeapons();
+    this.#notifyInventoryChange();
+    this.sound?.playUpgrade?.();
+
+    const weaponName =
+      this.currentSkinType === 'wukong'
+        ? '如意金箍棒'
+        : this.currentSkinType === 'bajie'
+        ? '九齿钉耙'
+        : '铁剑';
+
+    this.hud?.showBanner?.(
+      `✨ 觉醒·${weaponName}！`,
+      '攻击力提升 50% 达到 52 点！附带金色神光与暴击星芒！',
+      'info',
+      4500
+    );
+
+    return true;
+  }
+
   /**
-   * Returns the current world position of the player
-   * @returns {THREE.Vector3}
+   * 使用工作台配方合成生存工具（梯子/火把/木门/TNT）
+   * @param {string} recipeKey
+   * @returns {boolean}
    */
+  craftTool(recipeKey) {
+    const recipe = CRAFTING_RECIPES.find((r) => r.key === recipeKey);
+    if (!recipe) return false;
+
+    for (const [resKey, amount] of Object.entries(recipe.cost)) {
+      if ((this.inventory[resKey] ?? 0) < amount) {
+        return false;
+      }
+    }
+
+    for (const [resKey, amount] of Object.entries(recipe.cost)) {
+      this.inventory[resKey] -= amount;
+    }
+
+    const wasZero = (this.inventory[recipe.key] ?? 0) === 0;
+    this.inventory[recipe.key] = (this.inventory[recipe.key] ?? 0) + recipe.outputCount;
+
+    if (wasZero && TOOLBAR_BLOCK_SLOTS[this.activeSlot]?.key === recipe.key) {
+      this.#updateAvatarHeldItem(this.activeSlot);
+    }
+
+    this.#notifyInventoryChange();
+    this.sound?.playCraft?.();
+    this.hud?.showToast?.(
+      `🛠️ 制作成功：${recipe.icon} ${recipe.name} ×${recipe.outputCount}`,
+      2000
+    );
+    return true;
+  }
+
+  buildLocalAvatar() {
+    if (!this.scene) return;
+    if (!this.avatarGroup) {
+      this.avatarGroup = new THREE.Group();
+      this.scene.add(this.avatarGroup);
+    } else {
+      this.avatarGroup.clear();
+    }
+
+    const skin = getSkinType(this.playerName);
+    let joints;
+    if (skin === 'wukong') {
+      joints = buildWukongAvatar(this.avatarGroup);
+    } else if (skin === 'bajie') {
+      joints = buildBajieAvatar(this.avatarGroup);
+    } else {
+      joints = buildSteveAvatar(this.avatarGroup, 0x2563eb);
+    }
+
+    this.avatarJoints = joints;
+    this.avatarGroup.traverse((child) => {
+      child.frustumCulled = false;
+    });
+
+    this.#updateAvatarHeldItem(this.activeSlot);
+    this.avatarGroup.visible = this.viewMode === 'third_person_back';
+  }
+
+  #updateAvatarHeldItem(slot) {
+    if (!this.avatarJoints?.handMount) return;
+    this.avatarJoints.handMount.clear();
+
+    if (slot === 9) {
+      const weapon = createExclusiveWeapon(this.currentSkinType, this.isWeaponAwakened) || createVoxelSword();
+      const s = this.currentSkinType === 'wukong' || this.currentSkinType === 'bajie' ? 0.78 : 0.45;
+      weapon.scale.setScalar(s);
+      weapon.rotation.set(Math.PI / 3.2, 0, 0);
+      weapon.traverse((c) => {
+        c.frustumCulled = false;
+      });
+      this.avatarJoints.handMount.add(weapon);
+    } else if (slot === 0) {
+      const pick = new THREE.Group();
+      const handleMat = new THREE.MeshLambertMaterial({ color: 0x6b4423 });
+      const headMat = new THREE.MeshLambertMaterial({ color: 0xb0c4de });
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), handleMat);
+      handle.scale.set(0.08, 0.55, 0.08);
+      handle.position.set(0, 0.2, 0);
+      handle.frustumCulled = false;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), headMat);
+      head.scale.set(0.08, 0.1, 0.42);
+      head.position.set(0, 0.45, 0.05);
+      head.frustumCulled = false;
+      pick.add(handle, head);
+      pick.rotation.set(Math.PI / 2.8, 0, 0);
+      this.avatarJoints.handMount.add(pick);
+    } else if (TOOLBAR_BLOCK_SLOTS[slot]) {
+      const slotDef = TOOLBAR_BLOCK_SLOTS[slot];
+      if ((this.inventory[slotDef.key] ?? 0) > 0) {
+        const blockDef = slotDef.key === 'door' ? blocks.doorClosed : blocks[slotDef.key];
+        const mat = blockDef?.material ?? blocks.stone.material;
+        const cube = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+        cube.scale.setScalar(0.32);
+        cube.position.set(0, 0, 0.08);
+        cube.frustumCulled = false;
+        this.avatarJoints.handMount.add(cube);
+      }
+    }
+  }
+
+  toggleViewMode() {
+    this.viewMode = this.viewMode === 'first_person' ? 'third_person_back' : 'first_person';
+    const isThird = this.viewMode === 'third_person_back';
+    if (this.avatarGroup) {
+      this.avatarGroup.visible = isThird;
+    }
+    this.tool.container.visible = !isThird && (this.activeSlot === 0 || this.activeSlot === 9);
+
+    const modeName = isThird ? '第三人称视角 📷（按 F5 切换）' : '第一人称视角 👁️（按 F5 切换）';
+    this.hud?.showToast?.(modeName, 2200);
+  }
+
+  getActiveCamera() {
+    return this.viewMode === 'third_person_back' ? this.thirdPersonCamera : this.camera;
+  }
+
+  #updateThirdPersonView(dt) {
+    if (!this.avatarGroup) return;
+
+    if (this.viewMode !== 'third_person_back') {
+      this.avatarGroup.visible = false;
+      return;
+    }
+
+    this.avatarGroup.visible = true;
+
+    // 1. 头身位置与水平朝向
+    const euler = new THREE.Euler(0, 0, 0, 'YXZ').setFromQuaternion(this.camera.quaternion);
+    this.avatarGroup.position.set(this.position.x, this.position.y - this.height, this.position.z);
+    this.avatarGroup.rotation.y = euler.y;
+
+    if (this.avatarJoints?.headGroup) {
+      this.avatarJoints.headGroup.rotation.x = -euler.x;
+    }
+
+    // 2. 肢体摆动动画
+    const moved = Math.hypot(this.velocity.x, this.velocity.z);
+    if (moved > 0.2) {
+      this.#avatarWalkPhase += dt * Math.min(12, moved * 2.3);
+      const swing = Math.sin(this.#avatarWalkPhase) * 0.65;
+      if (this.avatarJoints.leftLegPivot) this.avatarJoints.leftLegPivot.rotation.x = swing;
+      if (this.avatarJoints.rightLegPivot) this.avatarJoints.rightLegPivot.rotation.x = -swing;
+      if (this.avatarJoints.leftArmPivot) this.avatarJoints.leftArmPivot.rotation.x = -swing * 0.6;
+    } else {
+      if (this.avatarJoints.leftLegPivot) this.avatarJoints.leftLegPivot.rotation.x *= 0.85;
+      if (this.avatarJoints.rightLegPivot) this.avatarJoints.rightLegPivot.rotation.x *= 0.85;
+      if (this.avatarJoints.leftArmPivot) this.avatarJoints.leftArmPivot.rotation.x *= 0.85;
+    }
+
+    if (this.tool.animate) {
+      const t = this.tool.animationSpeed * (performance.now() - this.tool.animationStart);
+      if (this.avatarJoints.rightArmPivot) {
+        this.avatarJoints.rightArmPivot.rotation.x = -0.35 - 1.25 * Math.abs(Math.sin(t));
+      }
+    } else if (this.avatarJoints.rightArmPivot) {
+      this.avatarJoints.rightArmPivot.rotation.x = -0.25 + Math.sin(this.#avatarWalkPhase) * 0.15;
+    }
+
+    // 3. 第三人称摄像机追随与障碍物防穿模检测
+    const headPos = new THREE.Vector3(this.position.x, this.position.y - 0.2, this.position.z);
+    const backDir = new THREE.Vector3(0, 0, 1).applyEuler(euler);
+    let targetDist = 3.2;
+
+    for (let d = 0.6; d <= 3.2; d += 0.3) {
+      const checkPos = headPos.clone().addScaledVector(backDir, d);
+      const bx = Math.floor(checkPos.x);
+      const by = Math.floor(checkPos.y);
+      const bz = Math.floor(checkPos.z);
+      const block = this.world?.getBlock(bx, by, bz);
+      if (block && isSolidBlockId(block.id)) {
+        targetDist = Math.max(0.6, d - 0.3);
+        break;
+      }
+    }
+
+    this.thirdPersonCamera.position.copy(headPos).addScaledVector(backDir, targetDist);
+    this.thirdPersonCamera.position.y += 0.35;
+    this.thirdPersonCamera.lookAt(headPos.x, headPos.y + 0.1, headPos.z);
+  }
+
+  selectSlot(slot) {
+    if (!TOOLBAR_ORDER.includes(slot)) return;
+    document.getElementById(`toolbar-${this.activeSlot}`)?.classList.remove('selected');
+    this.activeSlot = slot;
+    document.getElementById(`toolbar-${slot}`)?.classList.add('selected');
+
+    const slotDef = TOOLBAR_BLOCK_SLOTS[slot];
+    this.activeBlockId = slotDef ? slotDef.blockId : blocks.empty.id;
+    this.#refreshEquippedTool();
+    this.#updateAvatarHeldItem(slot);
+    this.onSlotChange?.(slot);
+  }
+
+  updateToolAnimation() {
+    if (this.tool.container.children.length > 0) {
+      const t = this.tool.animationSpeed * (performance.now() - this.tool.animationStart);
+      const child = this.tool.container.children[0];
+      if (this.activeSlot === 9) {
+        child.rotation.x = -0.85 * Math.abs(Math.sin(t));
+        child.rotation.y = 0.2 * Math.sin(t);
+      } else {
+        child.rotation.x = 0;
+        child.rotation.y = 0.5 * Math.sin(t);
+      }
+    }
+  }
+
+  #triggerToolSwing() {
+    this.swingSeq += 1;
+    if (!this.tool.animate) {
+      this.tool.animate = true;
+      this.tool.animationStart = performance.now();
+    } else {
+      this.tool.animationStart = performance.now();
+    }
+    clearTimeout(this.tool.animation);
+    this.tool.animation = setTimeout(() => {
+      this.tool.animate = false;
+      if (this.tool.container.children.length > 0) {
+        this.tool.container.children[0].rotation.set(0, 0, 0);
+      }
+    }, (3 * Math.PI) / this.tool.animationSpeed);
+  }
+
+  #wouldBlockOverlapPlayer(coords) {
+    const closestX = Math.max(coords.x - 0.5, Math.min(this.position.x, coords.x + 0.5));
+    const closestY = Math.max(coords.y - 0.5, Math.min(this.position.y - this.height / 2, coords.y + 0.5));
+    const closestZ = Math.max(coords.z - 0.5, Math.min(this.position.z, coords.z + 0.5));
+
+    const dx = closestX - this.position.x;
+    const dy = closestY - (this.position.y - this.height / 2);
+    const dz = closestZ - this.position.z;
+    return Math.abs(dy) < this.height / 2 && dx * dx + dz * dz < this.radius * this.radius;
+  }
+
+  /**
+   * 玩家受到伤害与击退
+   */
+  takeDamage(amount, knockbackDir, knockbackPower = 6, sourceName = '怪物') {
+    if (this.isDead || this.hurtCooldown > 0) return;
+
+    this.health = Math.max(0, this.health - amount);
+    this.hurtCooldown = 0.45;
+    this.sound?.playPlayerHurt();
+    this.hud?.flashDamage();
+
+    if (knockbackDir && knockbackPower > 0) {
+      this.knockbackVelocity.x += knockbackDir.x * knockbackPower;
+      this.knockbackVelocity.z += knockbackDir.z * knockbackPower;
+      this.velocity.y = Math.max(this.velocity.y, 4.5);
+      this.onGround = false;
+    }
+
+    if (this.health <= 0) {
+      this.isDead = true;
+      this.fallbackActive = false;
+      this.input.set(0, 0, 0);
+      this.sprinting = false;
+      this.holdingJump = false;
+      if (this.controls.isLocked) this.controls.unlock();
+      this.onDeath?.(sourceName);
+    }
+  }
+
+  heal(amount) {
+    if (this.isDead) return;
+    this.health = Math.min(this.maxHealth, this.health + amount);
+  }
+
+  respawn(mobManager) {
+    this.isDead = false;
+    this.health = this.maxHealth;
+    this.hurtCooldown = 1.0;
+    this.velocity.set(0, 0, 0);
+    this.knockbackVelocity.set(0, 0, 0);
+
+    const groundY = mobManager?.findSafeGroundY(32, 32);
+    const spawnY = groundY !== null && groundY !== undefined ? groundY + this.height + 0.25 : 24;
+    this.position.set(32, spawnY, 32);
+
+    mobManager?.clearMobsNear(this.position, 14);
+    this.hud?.hideDeathScreen();
+    this.startPlaying(true);
+  }
+
   get position() {
     return this.camera.position;
   }
 
-  /**
-   * Returns the velocity of the player in world coordinates
-   * @returns {THREE.Vector3}
-   */
   get worldVelocity() {
     this.#worldVelocity.copy(this.velocity);
     this.#worldVelocity.applyEuler(new THREE.Euler(0, this.camera.rotation.y, 0));
     return this.#worldVelocity;
   }
 
-  /**
-   * Applies a change in velocity 'dv' that is specified in the world frame
-   * @param {THREE.Vector3} dv 
-   */
   applyWorldDeltaVelocity(dv) {
     dv.applyEuler(new THREE.Euler(0, -this.camera.rotation.y, 0));
     this.velocity.add(dv);
   }
 
-  /**
-   * Event handler for 'keyup' event
-   * @param {KeyboardEvent} event 
-   */
+  onWheel(event) {
+    if (!this.isActive) return;
+    const idx = TOOLBAR_ORDER.indexOf(this.activeSlot);
+    const dir = event.deltaY > 0 ? 1 : -1;
+    const nextIdx = (idx + dir + TOOLBAR_ORDER.length) % TOOLBAR_ORDER.length;
+    this.selectSlot(TOOLBAR_ORDER[nextIdx]);
+  }
+
   onKeyDown(event) {
-    if (!this.controls.isLocked) {
-      this.debugCamera = false;
-      this.controls.lock();
+    const nonLockKeys = ['KeyU', 'KeyC', 'F10', 'F1', 'F2', 'F5', 'KeyN', 'KeyG', 'KeyB', 'KeyM', 'Escape'];
+    if (!this.isActive && !this.isDead && !nonLockKeys.includes(event.code)) {
+      this.startPlaying(true);
     }
 
+    if (this.isDead) return;
+
     switch (event.code) {
+      case 'KeyC':
+        event.preventDefault();
+        this.toggleForgeModal?.();
+        break;
+      case 'KeyE':
+        event.preventDefault();
+        this.interactTargetBlock();
+        break;
+      case 'F5':
+        event.preventDefault();
+        this.toggleViewMode();
+        break;
       case 'Digit0':
       case 'Digit1':
       case 'Digit2':
@@ -245,15 +894,8 @@ export class Player {
       case 'Digit6':
       case 'Digit7':
       case 'Digit8':
-        // Update the selected toolbar icon
-        document.getElementById(`toolbar-${this.activeBlockId}`)?.classList.remove('selected');
-        document.getElementById(`toolbar-${event.key}`)?.classList.add('selected');
-
-        this.activeBlockId = Number(event.key);
-
-        // Update the pickaxe visibility
-        this.tool.container.visible = (this.activeBlockId === 0);
-
+      case 'Digit9':
+        this.selectSlot(Number(event.key));
         break;
       case 'KeyW':
         this.input.z = this.maxSpeed;
@@ -267,31 +909,45 @@ export class Player {
       case 'KeyD':
         this.input.x = this.maxSpeed;
         break;
+      case 'ArrowLeft':
+        this.lookKeys.left = true;
+        break;
+      case 'ArrowRight':
+        this.lookKeys.right = true;
+        break;
+      case 'ArrowUp':
+        this.lookKeys.up = true;
+        break;
+      case 'ArrowDown':
+        this.lookKeys.down = true;
+        break;
       case 'KeyR':
-        if (this.repeat) break;
+        if (event.repeat) break;
         this.position.y = 32;
         this.velocity.set(0, 0, 0);
+        this.knockbackVelocity.set(0, 0, 0);
         break;
       case 'ShiftLeft':
       case 'ShiftRight':
         this.sprinting = true;
         break;
       case 'Space':
-        if (this.onGround) {
-          this.velocity.y += this.jumpSpeed;
+        this.holdingJump = true;
+        this.jump();
+        break;
+      case 'Escape':
+        if (this.fallbackActive && !this.controls.isLocked) {
+          this.pauseGame();
         }
         break;
       case 'F10':
         this.debugCamera = true;
-        this.controls.unlock();
+        this.fallbackActive = false;
+        if (this.controls.isLocked) this.controls.unlock();
         break;
     }
   }
 
-  /**
-   * Event handler for 'keyup' event
-   * @param {KeyboardEvent} event 
-   */
   onKeyUp(event) {
     switch (event.code) {
       case 'KeyW':
@@ -306,63 +962,278 @@ export class Player {
       case 'KeyD':
         this.input.x = 0;
         break;
+      case 'ArrowLeft':
+        this.lookKeys.left = false;
+        break;
+      case 'ArrowRight':
+        this.lookKeys.right = false;
+        break;
+      case 'ArrowUp':
+        this.lookKeys.up = false;
+        break;
+      case 'ArrowDown':
+        this.lookKeys.down = false;
+        break;
       case 'ShiftLeft':
       case 'ShiftRight':
         this.sprinting = false;
+        break;
+      case 'Space':
+        this.holdingJump = false;
         break;
     }
   }
 
   /**
-   * Event handler for 'mousedown'' event
-   * @param {MouseEvent} event 
+   * 尝试与准星正对的功能方块交互（开关木门 / 点燃 TNT）
    */
-  onMouseDown(event) {
-    if (this.controls.isLocked) {
-      // Is a block selected?
+  interactTargetBlock({ doors = true, tnt = true } = {}) {
+    if (!this.isActive) return false;
+    this.#interactRaycaster.setFromCamera(CENTER_SCREEN, this.camera);
+    const intersections = this.#interactRaycaster.intersectObject(this.world, true);
+    if (intersections.length === 0) return false;
+
+    const hit = intersections[0];
+    const chunk = hit.object.parent;
+    const blockMatrix = new THREE.Matrix4();
+    hit.object.getMatrixAt(hit.instanceId, blockMatrix);
+    const localPos = new THREE.Vector3().setFromMatrixPosition(blockMatrix);
+
+    const hx = Math.round(chunk.position.x + localPos.x);
+    const hy = Math.round(chunk.position.y + localPos.y);
+    const hz = Math.round(chunk.position.z + localPos.z);
+
+    const block = this.world.getBlock(hx, hy, hz);
+    if (!block) return false;
+
+    if (doors && (block.id === blocks.doorClosed.id || block.id === blocks.doorOpen.id)) {
+      const prevId = block.id;
+      const nextId = prevId === blocks.doorClosed.id ? blocks.doorOpen.id : blocks.doorClosed.id;
+      this.world.addBlock(hx, hy, hz, nextId);
+
+      const above = this.world.getBlock(hx, hy + 1, hz);
+      if (above && above.id === prevId) {
+        this.world.addBlock(hx, hy + 1, hz, nextId);
+      }
+      const below = this.world.getBlock(hx, hy - 1, hz);
+      if (below && below.id === prevId) {
+        this.world.addBlock(hx, hy - 1, hz, nextId);
+      }
+
+      this.sound?.playDoorToggle?.();
+      this.hud?.showToast?.(
+        nextId === blocks.doorOpen.id ? '🚪 已打开木门' : '🚪 已关闭木门（怪物无法进入）',
+        1500
+      );
+      return true;
+    }
+
+    if (tnt && block.id === blocks.tnt.id) {
+      const ignited = this.toolEffects?.igniteTNT(hx, hy, hz, 2.5, this);
+      if (ignited) {
+        this.hud?.showToast?.('🧨 TNT 已点燃！2.5 秒后爆炸，快退后！', 2200);
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /**
+   * 主动作（左键 / 触屏主按钮）：挥剑砍怪、铁镐挖矿或放方块
+   */
+  primaryAction() {
+    if (!this.isActive) return;
+
+    // 9 号栏位：铁剑/专属神兵挥砍攻击（未打到怪时可直接挥剑引爆准星瞄准的 TNT）
+    if (this.activeSlot === 9) {
+      this.#triggerToolSwing();
+      if (this.attackCooldown <= 0) {
+        this.attackCooldown = 0.32;
+        this.sound?.playSwing();
+        const damage = this.isWeaponAwakened ? 52 : 30;
+        const reach = this.isWeaponAwakened ? 4.8 : 4.5;
+        const knockback = this.isWeaponAwakened ? 13.5 : 9.5;
+        const result = this.combatHandler?.({
+          damage,
+          reach,
+          knockback,
+          awakened: this.isWeaponAwakened
+        });
+        if (result?.hit) {
+          this.hud?.flashHitMarker();
+          if (this.isWeaponAwakened) {
+            this.sound?.playCritHit?.();
+          }
+        } else {
+          this.interactTargetBlock({ doors: false, tnt: true });
+        }
+      }
+      return;
+    }
+
+    // 0 号栏位：镐子优先打怪，未命中怪物则破坏方块
+    if (this.activeSlot === 0) {
+      if (this.attackCooldown <= 0) {
+        const result = this.combatHandler?.({ damage: 15, reach: 3.6, knockback: 6.0 });
+        if (result?.hit) {
+          this.attackCooldown = 0.38;
+          this.hud?.flashHitMarker();
+          this.#triggerToolSwing();
+          return;
+        }
+      }
+
       if (this.selectedCoords) {
-        // If active block is an empty block, then we are in delete mode
-        if (this.activeBlockId === blocks.empty.id) {
+        if (this.selectedCoords.y <= 0) return;
+
+        const targetBlock = this.world.getBlock(
+          this.selectedCoords.x,
+          this.selectedCoords.y,
+          this.selectedCoords.z
+        );
+        if (targetBlock && targetBlock.id !== blocks.empty.id) {
+          const dropType = getBlockDrop(targetBlock.id);
+          if (dropType) {
+            this.dropManager?.spawnDrop(this.selectedCoords, dropType);
+          }
+
+          const removedId = targetBlock.id;
           this.world.removeBlock(
             this.selectedCoords.x,
             this.selectedCoords.y,
             this.selectedCoords.z
           );
-        } else {
-          this.world.addBlock(
-            this.selectedCoords.x,
-            this.selectedCoords.y,
-            this.selectedCoords.z,
-            this.activeBlockId
-          );
-        }
 
-        // If the tool isn't currently animating, trigger the animation
-        if (!this.tool.animate) {
-          this.tool.animate = true;
-          this.tool.animationStart = performance.now();
+          // 敲碎两格高木门的一半时，同步移除另一半并只掉落 1 扇门
+          if (removedId === blocks.doorClosed.id || removedId === blocks.doorOpen.id) {
+            const { x, y, z } = this.selectedCoords;
+            for (const dy of [1, -1]) {
+              const pair = this.world.getBlock(x, y + dy, z);
+              if (pair && (pair.id === blocks.doorClosed.id || pair.id === blocks.doorOpen.id)) {
+                this.world.removeBlock(x, y + dy, z);
+              }
+            }
+          }
 
-          // Clear the existing timeout so it doesn't cancel our new animation
-          clearTimeout(this.tool.animation);
-
-          // Stop the animation after 1.5 cycles
-          this.tool.animation = setTimeout(() => {
-            this.tool.animate = false;
-          }, 3 * Math.PI / this.tool.animationSpeed);
+          this.sound?.playBlockBreak();
+          this.#triggerToolSwing();
         }
       }
+      return;
     }
+
+    // 1-8 号栏位：如果近距离直接瞄准了怪物可空手推击，否则交互或放置方块
+    if (this.attackCooldown <= 0) {
+      const result = this.combatHandler?.({ damage: 8, reach: 3.0, knockback: 5.0 });
+      if (result?.hit) {
+        this.attackCooldown = 0.35;
+        this.hud?.flashHitMarker();
+        return;
+      }
+    }
+
+    this.secondaryAction();
   }
 
   /**
-   * Returns player position in a readable string form
-   * @returns {string}
+   * 副动作（右键 / 触屏放置按钮）：优先交互（开门/点 TNT），否则消耗库存放置 1-8 号方块或工具
    */
+  secondaryAction() {
+    if (!this.isActive) return;
+    if (this.interactTargetBlock()) return;
+
+    const slotDef = TOOLBAR_BLOCK_SLOTS[this.activeSlot];
+    if (!slotDef) return;
+
+    const count = this.inventory[slotDef.key] ?? 0;
+    if (count <= 0) {
+      const now = performance.now();
+      if (now - this.#lastEmptyHintTime > 900) {
+        this.#lastEmptyHintTime = now;
+        const isCraftedTool = this.activeSlot >= 5 && this.activeSlot <= 8;
+        const msg = isCraftedTool
+          ? `🛠️ ${slotDef.name}不足，按 C 打开制作工作台合成！`
+          : `🧱 ${slotDef.name}不足，按 0 用铁镐挖掘收集！`;
+        this.hud?.showToast?.(msg, 1800);
+      }
+      return;
+    }
+
+    if (!this.selectedCoords) return;
+    const { x, y, z } = this.selectedCoords;
+    const existing = this.world.getBlock(x, y, z);
+    if (!existing || existing.id !== blocks.empty.id) return;
+    if (isSolidBlockId(slotDef.blockId) && this.#wouldBlockOverlapPlayer(this.selectedCoords)) return;
+
+    this.world.addBlock(x, y, z, slotDef.blockId);
+
+    // 木门自动在上方加盖第二格，形成完整两格高门
+    if (slotDef.key === 'door') {
+      const above = this.world.getBlock(x, y + 1, z);
+      const aboveCoords = { x, y: y + 1, z };
+      if (above && above.id === blocks.empty.id && !this.#wouldBlockOverlapPlayer(aboveCoords)) {
+        this.world.addBlock(x, y + 1, z, blocks.doorClosed.id);
+      }
+    }
+
+    this.inventory[slotDef.key] -= 1;
+    if (this.inventory[slotDef.key] === 0) {
+      this.#updateAvatarHeldItem(this.activeSlot);
+      this.selectionHelper.visible = false;
+    }
+    this.#notifyInventoryChange();
+    this.sound?.playBlockPlace();
+  }
+
+  serializeProgress() {
+    return {
+      inventory: { ...this.inventory },
+      isWeaponAwakened: this.isWeaponAwakened
+    };
+  }
+
+  restoreProgress(data) {
+    if (!data || typeof data !== 'object') return;
+    if (data.inventory && typeof data.inventory === 'object') {
+      for (const key of Object.keys(this.inventory)) {
+        const val = Number(data.inventory[key]);
+        if (Number.isFinite(val) && val >= 0) {
+          this.inventory[key] = Math.floor(val);
+        }
+      }
+    }
+    if (typeof data.isWeaponAwakened === 'boolean') {
+      this.isWeaponAwakened = data.isWeaponAwakened;
+    }
+    this.refreshSkinAndWeapons();
+    this.#notifyInventoryChange();
+  }
+
+  onMouseDown(event) {
+    if (!this.isActive) return;
+    if (performance.now() - this.#lastTouchActionTime < 450) return;
+    if (event.target?.closest?.('.lil-gui, #overlay, #death-overlay, #toolbar, #touch-controls')) return;
+
+    // 若通过按键进入降级模式，点击画面时自动重新尝试进入标准 FPS 指针锁定
+    if (this.fallbackActive && !this.controls.isLocked && !this.isTouchMode) {
+      this.#requestPointerLockSafe();
+    }
+
+    if (event.button === 2) {
+      this.secondaryAction();
+      return;
+    }
+
+    if (event.button !== 0) return;
+    this.primaryAction();
+  }
+
   toString() {
     let str = '';
-    str += `X: ${this.position.x.toFixed(3)} `;
-    str += `Y: ${this.position.y.toFixed(3)} `;
-    str += `Z: ${this.position.z.toFixed(3)}`;
+    str += `X: ${this.position.x.toFixed(1)} `;
+    str += `Y: ${this.position.y.toFixed(1)} `;
+    str += `Z: ${this.position.z.toFixed(1)}`;
     return str;
   }
 }

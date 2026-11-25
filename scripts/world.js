@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { WorldChunk } from './worldChunk';
 import { DataStore } from './dataStore';
+import { blocks } from './blocks';
 
 export class World extends THREE.Group {
 
@@ -28,7 +29,7 @@ export class World extends THREE.Group {
     terrain: {
       scale: 100,
       magnitude: 8,
-      offset: 6,
+      offset: 10,
       waterOffset: 4
     },
     biomes: {
@@ -60,6 +61,12 @@ export class World extends THREE.Group {
   };
 
   dataStore = new DataStore();
+  maxChunksPerFrame = 2;
+  #chunkBuildQueue = [];
+  onBlockChanged = null;
+  onTorchChange = null;
+  onSave = null;
+  onLoad = null;
 
   constructor(seed = 0) {
     super();
@@ -83,6 +90,7 @@ export class World extends THREE.Group {
   save() {
     localStorage.setItem('minecraft_params', JSON.stringify(this.params));
     localStorage.setItem('minecraft_data', JSON.stringify(this.dataStore.data));
+    this.onSave?.();
     document.getElementById('status').innerHTML = 'GAME SAVED';
     setTimeout(() => document.getElementById('status').innerHTML = '', 3000);
   }
@@ -91,8 +99,13 @@ export class World extends THREE.Group {
    * Loads the game from disk
    */
   load() {
-    this.params = JSON.parse(localStorage.getItem('minecraft_params'));
-    this.dataStore.data = JSON.parse(localStorage.getItem('minecraft_data'));
+    const savedParams = localStorage.getItem('minecraft_params');
+    const savedData = localStorage.getItem('minecraft_data');
+    if (!savedParams || !savedData) return;
+
+    this.params = JSON.parse(savedParams);
+    this.dataStore.data = JSON.parse(savedData);
+    this.onLoad?.();
     document.getElementById('status').innerHTML = 'GAME LOADED';
     setTimeout(() => document.getElementById('status').innerHTML = '', 3000);
     this.generate();
@@ -106,12 +119,57 @@ export class World extends THREE.Group {
       this.dataStore.clear();
     }
 
+    this.#chunkBuildQueue = [];
     this.disposeChunks();
 
+    const coords = [];
     for (let x = -this.drawDistance; x <= this.drawDistance; x++) {
       for (let z = -this.drawDistance; z <= this.drawDistance; z++) {
-        this.generateChunk(x, z);
+        coords.push({ x, z });
       }
+    }
+    coords.sort((a, b) => {
+      const da = (a.x - 1) ** 2 + (a.z - 1) ** 2;
+      const db = (b.x - 1) ** 2 + (b.z - 1) ** 2;
+      return da - db;
+    });
+
+    for (const c of coords) {
+      this.generateChunk(c.x, c.z);
+    }
+  }
+
+  /**
+   * 按每帧预算分批构建队列中距离玩家最近的区块，防止移动端同时构建大量区块造成卡顿或闪退
+   * @param {THREE.Vector3 | null} playerPos
+   * @param {number} budget
+   */
+  processChunkQueue(playerPos, budget = this.maxChunksPerFrame) {
+    if (this.#chunkBuildQueue.length === 0) return;
+
+    this.#chunkBuildQueue = this.#chunkBuildQueue.filter(
+      (chunk) => chunk.parent === this && !chunk.loaded
+    );
+    if (this.#chunkBuildQueue.length === 0) return;
+
+    if (playerPos) {
+      const half = this.chunkSize.width * 0.5;
+      this.#chunkBuildQueue.sort((a, b) => {
+        const dxa = a.position.x + half - playerPos.x;
+        const dza = a.position.z + half - playerPos.z;
+        const dxb = b.position.x + half - playerPos.x;
+        const dzb = b.position.z + half - playerPos.z;
+        return dxa * dxa + dza * dza - (dxb * dxb + dzb * dzb);
+      });
+    }
+
+    const startTime = performance.now();
+    let built = 0;
+    while (built < budget && this.#chunkBuildQueue.length > 0) {
+      const chunk = this.#chunkBuildQueue.shift();
+      chunk.generate();
+      built++;
+      if (performance.now() - startTime > 12) break;
     }
   }
 
@@ -128,6 +186,8 @@ export class World extends THREE.Group {
     for (const chunk of chunksToAdd) {
       this.generateChunk(chunk.x, chunk.z);
     }
+
+    this.processChunkQueue(player?.position);
   }
 
   /**
@@ -211,15 +271,17 @@ export class World extends THREE.Group {
       0,
       z * this.chunkSize.width);
     chunk.userData = { x, z };
+    chunk.onTorchChange = (wx, wy, wz, active) => {
+      this.onTorchChange?.(wx, wy, wz, active);
+    };
 
     if (this.asyncLoading) {
-      requestIdleCallback(chunk.generate.bind(chunk), { timeout: 1000 });
+      this.#chunkBuildQueue.push(chunk);
     } else {
       chunk.generate();
     }
 
     this.add(chunk);
-    console.log(`Adding chunk at X: ${x} Z: ${z}`);
   }
 
   /**
@@ -302,12 +364,16 @@ export class World extends THREE.Group {
    * @param {number} y 
    * @param {number} z 
    * @param {number} blockId 
+   * @param {boolean} notify
    */
-  addBlock(x, y, z, blockId) {
+  addBlock(x, y, z, blockId, notify = true) {
     const coords = this.worldToChunkCoords(x, y, z);
-    const chunk = this.getChunk(coords.chunk.x, coords.chunk.z);
+    const chunkWorldX = coords.chunk.x * this.chunkSize.width;
+    const chunkWorldZ = coords.chunk.z * this.chunkSize.width;
+    this.dataStore.set(chunkWorldX, chunkWorldZ, coords.block.x, coords.block.y, coords.block.z, blockId);
 
-    if (chunk) {
+    const chunk = this.getChunk(coords.chunk.x, coords.chunk.z);
+    if (chunk && chunk.loaded) {
       chunk.addBlock(
         coords.block.x,
         coords.block.y,
@@ -323,6 +389,10 @@ export class World extends THREE.Group {
       this.hideBlock(x, y, z - 1);
       this.hideBlock(x, y, z + 1);
     }
+
+    if (notify) {
+      this.onBlockChanged?.(x, y, z, blockId);
+    }
   }
 
   /**
@@ -330,15 +400,20 @@ export class World extends THREE.Group {
    * @param {number} x 
    * @param {number} y 
    * @param {number} z 
+   * @param {boolean} notify
    */
-  removeBlock(x, y, z) {
+  removeBlock(x, y, z, notify = true) {
     const coords = this.worldToChunkCoords(x, y, z);
-    const chunk = this.getChunk(coords.chunk.x, coords.chunk.z);
 
     // Don't allow removing the first layer of blocks
     if (coords.block.y === 0) return;
 
-    if (chunk) {
+    const chunkWorldX = coords.chunk.x * this.chunkSize.width;
+    const chunkWorldZ = coords.chunk.z * this.chunkSize.width;
+    this.dataStore.set(chunkWorldX, chunkWorldZ, coords.block.x, coords.block.y, coords.block.z, blocks.empty.id);
+
+    const chunk = this.getChunk(coords.chunk.x, coords.chunk.z);
+    if (chunk && chunk.loaded) {
       chunk.removeBlock(
         coords.block.x,
         coords.block.y,
@@ -353,6 +428,10 @@ export class World extends THREE.Group {
       this.revealBlock(x, y, z - 1);
       this.revealBlock(x, y, z + 1);
     }
+
+    if (notify) {
+      this.onBlockChanged?.(x, y, z, blocks.empty.id);
+    }
   }
 
   /**
@@ -365,7 +444,7 @@ export class World extends THREE.Group {
     const coords = this.worldToChunkCoords(x, y, z);
     const chunk = this.getChunk(coords.chunk.x, coords.chunk.z);
 
-    if (chunk) {
+    if (chunk && chunk.loaded) {
       chunk.addBlockInstance(
         coords.block.x,
         coords.block.y,
@@ -384,7 +463,7 @@ export class World extends THREE.Group {
     const coords = this.worldToChunkCoords(x, y, z);
     const chunk = this.getChunk(coords.chunk.x, coords.chunk.z);
 
-    if (chunk && chunk.isBlockObscured(coords.block.x, coords.block.y, coords.block.z)) {
+    if (chunk && chunk.loaded && chunk.isBlockObscured(coords.block.x, coords.block.y, coords.block.z)) {
       chunk.deleteBlockInstance(
         coords.block.x,
         coords.block.y,

@@ -1,0 +1,804 @@
+import * as THREE from 'three';
+import { blocks } from '../blocks';
+import { isTouchDevice } from '../touchControls';
+import { RemotePlayer } from './remotePlayer';
+
+/**
+ * 联机协作客户端：
+ * - 连接 Vite 内置的 WebSocket /mp-ws 房间
+ * - 自动为 Mac 端默认昵称 "HB"，为 iPad 触屏端默认昵称 "HYF"（支持自由修改）
+ * - 同步队友 3D 模型、建造/挖矿方块、昼夜时间与合作打怪状态
+ */
+export class MultiplayerClient {
+  socket = null;
+  connected = false;
+  selfId = null;
+  hostId = null;
+  isHost = true;
+
+  remotePlayersMap = new Map();
+
+  #playerSyncTimer = 0;
+  #mobSyncTimer = 0;
+  #timeSyncTimer = 0;
+  #lastSentMobCount = 0;
+  #reconnectTimer = null;
+  #forwardVec = new THREE.Vector3();
+  #projVec = new THREE.Vector3();
+  #viewVec = new THREE.Vector3();
+  #markersContainer = null;
+  #markerElements = new Map();
+  #lastBadgeText = '';
+
+  constructor(scene, world, player, dayNight, mobManager, hud) {
+    this.scene = scene;
+    this.world = world;
+    this.player = player;
+    this.dayNight = dayNight;
+    this.mobManager = mobManager;
+    this.hud = hud;
+
+    this.#markersContainer = document.getElementById('teammate-markers');
+    this.#initPlayerNameUI();
+    this.#initTeleportButton();
+    this.#bindGameHooks();
+    this.#connect();
+  }
+
+  #initPlayerNameUI() {
+    const saved = localStorage.getItem('mc_player_name');
+    const defaultName = saved && saved.trim() ? saved.trim() : isTouchDevice() ? 'HYF' : 'HB';
+    this.#applyPlayerName(defaultName, false);
+
+    const input = document.getElementById('player-name-input');
+    const btnHB = document.getElementById('btn-name-hb');
+    const btnHYF = document.getElementById('btn-name-hyf');
+
+    const stopBubble = (el) => {
+      if (!el) return;
+      for (const evt of ['mousedown', 'touchstart', 'touchend', 'click']) {
+        el.addEventListener(evt, (e) => e.stopPropagation());
+      }
+    };
+
+    stopBubble(input);
+    stopBubble(btnHB);
+    stopBubble(btnHYF);
+
+    if (input) {
+      input.value = this.player.playerName;
+      input.addEventListener('keydown', (e) => e.stopPropagation());
+      input.addEventListener('keyup', (e) => e.stopPropagation());
+      input.addEventListener('input', () => {
+        const val = input.value.trim().slice(0, 16);
+        if (val) {
+          this.#applyPlayerName(val, true);
+        }
+      });
+    }
+
+    const bindPreset = (btn, presetName) => {
+      if (!btn) return;
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (input) input.value = presetName;
+        this.#applyPlayerName(presetName, true);
+      });
+    };
+
+    bindPreset(btnHB, 'HB');
+    bindPreset(btnHYF, 'HYF');
+    this.#refreshNameButtons();
+  }
+
+  #bindTeleportTrigger(el, targetId = null) {
+    if (!el) return;
+    let lastTouchTime = 0;
+    el.addEventListener('mousedown', (e) => e.stopPropagation());
+    el.addEventListener(
+      'touchstart',
+      (e) => {
+        e.stopPropagation();
+      },
+      { passive: true }
+    );
+    el.addEventListener(
+      'touchend',
+      (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        lastTouchTime = performance.now();
+        this.player.markTouchInteraction();
+        this.teleportToTeammate(targetId);
+      },
+      { passive: false }
+    );
+    el.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (performance.now() - lastTouchTime < 450) return;
+      this.teleportToTeammate(targetId);
+    });
+  }
+
+  #initTeleportButton() {
+    const btn = document.getElementById('btn-tp-teammate');
+    this.#bindTeleportTrigger(btn, null);
+  }
+
+  #getCameraLookAngles() {
+    this.player.camera.getWorldDirection(this.#forwardVec);
+    const yaw = Math.atan2(this.#forwardVec.x, this.#forwardVec.z);
+    const pitch = Math.asin(Math.max(-1, Math.min(1, this.#forwardVec.y)));
+    return { yaw, pitch };
+  }
+
+  #sendPlayerUpdate() {
+    if (!this.connected) return;
+    const { yaw, pitch } = this.#getCameraLookAngles();
+    this.#send({
+      type: 'player_update',
+      name: this.player.playerName,
+      x: Number(this.player.position.x.toFixed(3)),
+      y: Number(this.player.position.y.toFixed(3)),
+      z: Number(this.player.position.z.toFixed(3)),
+      yaw: Number(yaw.toFixed(3)),
+      pitch: Number(pitch.toFixed(3)),
+      slot: this.player.activeSlot,
+      hp: Math.ceil(this.player.health),
+      maxHp: this.player.maxHealth,
+      isDead: this.player.isDead,
+      swingSeq: this.player.swingSeq,
+      weaponAwakened: this.player.isWeaponAwakened
+    });
+  }
+
+  sendWeaponAwakened() {
+    this.#send({
+      type: 'weapon_awakened',
+      name: this.player.playerName
+    });
+    this.#sendPlayerUpdate();
+  }
+
+  /**
+   * 一键传送到指定（或首个）在线队友身旁，并让镜头正对队友
+   * @param {string | null} targetId
+   * @returns {boolean}
+   */
+  teleportToTeammate(targetId = null) {
+    if (this.player.isDead) return false;
+    if (this.remotePlayersMap.size === 0) {
+      this.hud.showBanner(
+        '暂无在线队友可汇合',
+        '请先让另一台设备打开同一地址加入游戏',
+        'warn',
+        2200
+      );
+      return false;
+    }
+
+    const selfUpper = String(this.player.playerName || '').trim().toUpperCase();
+    const rp =
+      (targetId && this.remotePlayersMap.get(targetId)) ||
+      Array.from(this.remotePlayersMap.values()).find(
+        (r) => String(r.name || '').trim().toUpperCase() !== selfUpper
+      ) ||
+      this.remotePlayersMap.values().next().value;
+    if (!rp) return false;
+
+    const baseAngle = Number.isFinite(rp.targetYaw) ? Math.atan2(Math.cos(rp.targetYaw), Math.sin(rp.targetYaw)) : 0;
+    const angles = [baseAngle, baseAngle + Math.PI / 2, baseAngle - Math.PI / 2, baseAngle + Math.PI, 0, Math.PI / 4];
+
+    let destX = rp.position.x + Math.sin(rp.targetYaw || 0) * 2.2;
+    let destZ = rp.position.z + Math.cos(rp.targetYaw || 0) * 2.2;
+    let destY = rp.position.y + this.player.height + 0.1;
+
+    for (const a of angles) {
+      const tx = rp.position.x + Math.cos(a) * 2.2;
+      const tz = rp.position.z + Math.sin(a) * 2.2;
+      const gy = this.mobManager.findSafeGroundY(tx, tz);
+      if (gy !== null) {
+        destX = tx;
+        destZ = tz;
+        destY = gy + this.player.height + 0.1;
+        break;
+      }
+    }
+
+    this.player.position.set(destX, destY, destZ);
+    this.player.velocity.set(0, 0, 0);
+    this.player.knockbackVelocity.set(0, 0, 0);
+    this.player.lookAtPosition(rp.position.x, rp.position.y + 1.35, rp.position.z);
+    this.world.update(this.player);
+    this.#sendPlayerUpdate();
+    this.#updateStatusBadge();
+
+    this.hud.showBanner(
+      `📍 已传送到队友 ${rp.name} 身边`,
+      '你们现在就在彼此视野内！',
+      'good',
+      2200
+    );
+    return true;
+  }
+
+  #applyPlayerName(name, sendUpdate) {
+    this.player.playerName = name;
+    localStorage.setItem('mc_player_name', name);
+    this.player.refreshSkinAndWeapons?.();
+    this.#refreshNameButtons();
+    this.#updateStatusBadge();
+
+    if (sendUpdate && this.connected) {
+      this.#send({ type: 'player_update', name: this.player.playerName });
+    }
+  }
+
+  #refreshNameButtons() {
+    const upper = this.player.playerName.toUpperCase();
+    document.getElementById('btn-name-hb')?.classList.toggle('active', upper === 'HB');
+    document.getElementById('btn-name-hyf')?.classList.toggle('active', upper === 'HYF');
+  }
+
+  #bindGameHooks() {
+    // 1. 方块挖/放同步
+    this.world.onBlockChanged = (x, y, z, blockId) => {
+      this.#send({ type: 'block_change', x, y, z, blockId });
+    };
+
+    // 2. 昼夜切换包装，使键盘 N/G、iPad 按钮、调试面板都自动同步给队友
+    const origSkipNight = this.dayNight.skipToNight.bind(this.dayNight);
+    this.dayNight.skipToNight = (pos) => {
+      origSkipNight(pos);
+      this.sendTimeSync('skip_night');
+    };
+
+    const origSkipDay = this.dayNight.skipToDay.bind(this.dayNight);
+    this.dayNight.skipToDay = (pos) => {
+      origSkipDay(pos);
+      this.sendTimeSync('skip_day');
+    };
+
+    // 3. 怪物管理器联机回调
+    this.mobManager.onClientHitMob = (hitInfo) => {
+      this.#send({ type: 'mob_damage', ...hitInfo });
+    };
+
+    this.mobManager.onHostMobKilled = (mob, attackerName) => {
+      this.#send({
+        type: 'mob_killed',
+        mobName: mob.config.name,
+        scoreValue: mob.config.scoreValue ?? 25,
+        healOnKill: mob.config.healOnKill ?? 0,
+        kills: this.mobManager.kills,
+        score: this.mobManager.score,
+        attackerName: attackerName || this.player.playerName
+      });
+    };
+
+    this.mobManager.onHostSpawnProjectile = (projData) => {
+      this.#send({ type: 'projectile_spawn', ...projData });
+    };
+
+    this.mobManager.onHostHitRemotePlayer = (targetId, damage, knockDir, knockbackForce, sourceName) => {
+      this.#send({
+        type: 'player_damaged_by_mob',
+        targetId,
+        damage,
+        knockX: knockDir.x,
+        knockZ: knockDir.z,
+        knockbackForce,
+        sourceName
+      });
+    };
+
+    this.mobManager.onClientRequestSpawnMob = (typeKey, x, z) => {
+      this.#send({ type: 'request_spawn_mob', typeKey, x, z });
+    };
+  }
+
+  sendTimeSync(action = 'sync') {
+    this.#send({
+      type: 'time_sync',
+      timeOfDay: this.dayNight.timeOfDay,
+      dayCount: this.dayNight.dayCount,
+      action
+    });
+  }
+
+  #connect() {
+    clearTimeout(this.#reconnectTimer);
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = `${proto}//${window.location.host}/mp-ws`;
+
+    try {
+      this.socket = new WebSocket(url);
+    } catch {
+      this.#scheduleReconnect();
+      return;
+    }
+
+    this.socket.addEventListener('open', () => {
+      this.connected = true;
+      const { yaw, pitch } = this.#getCameraLookAngles();
+      this.#send({
+        type: 'join',
+        name: this.player.playerName,
+        x: Number(this.player.position.x.toFixed(3)),
+        y: Number(this.player.position.y.toFixed(3)),
+        z: Number(this.player.position.z.toFixed(3)),
+        yaw: Number(yaw.toFixed(3)),
+        pitch: Number(pitch.toFixed(3))
+      });
+      this.#updateStatusBadge();
+    });
+
+    this.socket.addEventListener('message', (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      try {
+        this.#handleMessage(msg);
+      } catch (err) {
+        console.error('[MPClient]', err);
+      }
+    });
+
+    const onDisconnect = () => {
+      this.connected = false;
+      this.#updateStatusBadge();
+      this.#scheduleReconnect();
+    };
+    this.socket.addEventListener('close', onDisconnect);
+    this.socket.addEventListener('error', onDisconnect);
+  }
+
+  #scheduleReconnect() {
+    clearTimeout(this.#reconnectTimer);
+    this.#reconnectTimer = setTimeout(() => {
+      this.#connect();
+    }, 2000);
+  }
+
+  #send(payload) {
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify(payload));
+    }
+  }
+
+  #syncRemoteArray() {
+    this.mobManager.remotePlayers = Array.from(this.remotePlayersMap.values());
+    this.#updateStatusBadge();
+  }
+
+  #upsertRemotePlayer(state) {
+    if (!state?.id || state.id === this.selfId) return;
+    let rp = this.remotePlayersMap.get(state.id);
+    if (!rp) {
+      rp = new RemotePlayer(state);
+      this.remotePlayersMap.set(state.id, rp);
+      this.scene.add(rp);
+      this.#syncRemoteArray();
+      return { rp, isNew: true };
+    }
+    rp.applyNetworkState(state, false);
+    this.#updateStatusBadge();
+    return { rp, isNew: false };
+  }
+
+  #clearRemotePlayers() {
+    for (const rp of this.remotePlayersMap.values()) {
+      this.scene.remove(rp);
+      rp.dispose();
+    }
+    this.remotePlayersMap.clear();
+    for (const el of this.#markerElements.values()) {
+      el.remove();
+    }
+    this.#markerElements.clear();
+    this.#syncRemoteArray();
+  }
+
+  #removeMarker(id) {
+    const el = this.#markerElements.get(id);
+    if (el) {
+      el.remove();
+      this.#markerElements.delete(id);
+    }
+  }
+
+  #spawnNearTeammate(rp) {
+    const yaw = Number.isFinite(rp.targetYaw) ? rp.targetYaw : 0;
+    const baseAngle = Math.atan2(Math.cos(yaw), Math.sin(yaw));
+    const angles = [baseAngle, baseAngle + Math.PI / 2, baseAngle - Math.PI / 2, baseAngle + Math.PI];
+
+    let tx = rp.position.x + Math.sin(yaw) * 2.5;
+    let tz = rp.position.z + Math.cos(yaw) * 2.5;
+    let ty = rp.position.y + this.player.height + 0.08;
+
+    for (const a of angles) {
+      const cx = rp.position.x + Math.cos(a) * 2.5;
+      const cz = rp.position.z + Math.sin(a) * 2.5;
+      const gy = this.mobManager.findSafeGroundY(cx, cz);
+      if (gy !== null) {
+        tx = cx;
+        tz = cz;
+        ty = gy + this.player.height + 0.08;
+        break;
+      }
+    }
+
+    this.player.position.set(tx, ty, tz);
+    this.player.velocity.set(0, 0, 0);
+    this.player.lookAtPosition(rp.position.x, rp.position.y + 1.35, rp.position.z);
+  }
+
+  #handleMessage(msg) {
+    switch (msg.type) {
+      case 'init': {
+        this.selfId = msg.selfId;
+        this.hostId = msg.hostId;
+        this.isHost = this.selfId === this.hostId;
+        this.mobManager.isHost = this.isHost;
+
+        if (msg.sharedScore) {
+          this.mobManager.kills = msg.sharedScore.kills ?? 0;
+          this.mobManager.score = msg.sharedScore.score ?? 0;
+        }
+
+        if (msg.dayNight) {
+          this.dayNight.timeOfDay = msg.dayNight.timeOfDay ?? 0;
+          this.dayNight.update(0, this.player.position, false);
+          this.dayNight.dayCount = msg.dayNight.dayCount ?? 1;
+        }
+
+        for (const b of msg.blocks || []) {
+          if (b.blockId === blocks.empty.id) {
+            this.world.removeBlock(b.x, b.y, b.z, false);
+          } else {
+            this.world.addBlock(b.x, b.y, b.z, b.blockId, false);
+          }
+        }
+
+        this.#clearRemotePlayers();
+        for (const p of msg.players || []) {
+          this.#upsertRemotePlayer(p);
+        }
+
+        // 后连入的玩家在初始出生点附近时，自动站到队友正前方 2.5 格并面朝队友，一进来就能看见彼此
+        if (
+          this.remotePlayersMap.size > 0 &&
+          Math.hypot(this.player.position.x - 32, this.player.position.z - 32) < 4
+        ) {
+          const firstTeammate = this.remotePlayersMap.values().next().value;
+          if (firstTeammate) {
+            this.#spawnNearTeammate(firstTeammate);
+            this.#sendPlayerUpdate();
+          }
+        }
+
+        this.#updateStatusBadge();
+        break;
+      }
+
+      case 'player_join': {
+        const res = this.#upsertRemotePlayer(msg.player);
+        if (res?.isNew) {
+          if (
+            Math.hypot(this.player.position.x - 32, this.player.position.z - 32) < 12 &&
+            Math.hypot(
+              res.rp.position.x - this.player.position.x,
+              res.rp.position.z - this.player.position.z
+            ) < 12
+          ) {
+            this.player.lookAtPosition(
+              res.rp.position.x,
+              res.rp.position.y + 1.35,
+              res.rp.position.z
+            );
+            this.#sendPlayerUpdate();
+          }
+          this.hud.showBanner(
+            `🤝 队友 ${msg.player.name} 加入了世界！`,
+            '你们处于同一个世界，按 T 或点“📍 找队友”可随时汇合',
+            'good',
+            3600
+          );
+        }
+        break;
+      }
+
+      case 'player_state': {
+        this.#upsertRemotePlayer(msg.player);
+        break;
+      }
+
+      case 'player_leave': {
+        const rp = this.remotePlayersMap.get(msg.id);
+        if (rp) {
+          this.scene.remove(rp);
+          rp.dispose();
+          this.remotePlayersMap.delete(msg.id);
+          this.#removeMarker(msg.id);
+          this.#syncRemoteArray();
+          this.hud.showBanner(`👋 ${msg.name} 离开了房间`, '', 'info', 2200);
+        }
+        break;
+      }
+
+      case 'host_change': {
+        this.hostId = msg.hostId;
+        this.isHost = this.selfId === this.hostId;
+        this.mobManager.isHost = this.isHost;
+        if (this.isHost) {
+          this.hud.showBanner('👑 你已成为当前世界房主', '继续同步昼夜与怪物刷怪', 'info', 2500);
+        }
+        break;
+      }
+
+      case 'block_change': {
+        if (msg.blockId === blocks.empty.id) {
+          this.world.removeBlock(msg.x, msg.y, msg.z, false);
+        } else {
+          this.world.addBlock(msg.x, msg.y, msg.z, msg.blockId, false);
+        }
+        break;
+      }
+
+      case 'time_sync': {
+        this.dayNight.timeOfDay = msg.timeOfDay;
+        this.dayNight.update(0, this.player.position, false);
+        this.dayNight.dayCount = msg.dayCount;
+        if (msg.action === 'skip_night') {
+          this.hud.showBanner(`🌙 ${msg.fromName} 切换到了黑夜！`, '快拿铁剑迎战！', 'danger', 3000);
+        } else if (msg.action === 'skip_day') {
+          this.hud.showBanner(`☀️ ${msg.fromName} 切换到了白天`, '阳光正在灼烧亡灵', 'info', 2400);
+        }
+        break;
+      }
+
+      case 'weapon_awakened': {
+        this.hud?.showBanner(
+          '🎉 队友神兵觉醒！',
+          `${msg.name || '队友'} 成功觉醒了本命神兵，威震三界！`,
+          'good',
+          4500
+        );
+        break;
+      }
+
+      case 'mobs_sync': {
+        this.mobManager.applyMobsSync(msg.mobs);
+        break;
+      }
+
+      case 'mob_damage': {
+        this.mobManager.applyClientMobDamage(msg, this.player);
+        break;
+      }
+
+      case 'mob_killed': {
+        if (!this.isHost) {
+          this.mobManager.kills = msg.kills ?? this.mobManager.kills + 1;
+          this.mobManager.score = msg.score ?? this.mobManager.score;
+          if (msg.healOnKill) {
+            this.player.heal(msg.healOnKill);
+          }
+          this.mobManager.sound?.playMobDeath();
+          this.hud.showBanner(
+            `击败 ${msg.mobName}`,
+            `击杀者: ${msg.attackerName || '队友'} · +${msg.scoreValue ?? 0} 积分`,
+            'good',
+            1800
+          );
+        }
+        break;
+      }
+
+      case 'request_spawn_mob': {
+        if (this.isHost) {
+          const spawned = this.mobManager.spawnMobAtCoords(
+            msg.typeKey,
+            msg.x,
+            msg.z,
+            this.player.position
+          );
+          if (spawned) {
+            this.hud.showBanner(
+              `⚠️ 队友 ${msg.fromName} 召唤了 ${spawned.config.name}`,
+              '大家一起准备迎战！',
+              'warn',
+              2400
+            );
+          }
+        }
+        break;
+      }
+
+      case 'projectile_spawn': {
+        if (!this.isHost) {
+          this.mobManager.spawnProjectile({ ...msg, fromNetwork: true });
+        }
+        break;
+      }
+
+      case 'player_damaged_by_mob': {
+        const dir = new THREE.Vector3(msg.knockX || 0, 0, msg.knockZ || 0);
+        this.player.takeDamage(
+          msg.damage ?? 10,
+          dir,
+          msg.knockbackForce ?? 6,
+          msg.sourceName || '怪物'
+        );
+        break;
+      }
+    }
+  }
+
+  #updateStatusBadge() {
+    const el = document.getElementById('mp-status');
+    const tpBtn = document.getElementById('btn-tp-teammate');
+    if (tpBtn) {
+      tpBtn.classList.toggle('solo', !this.connected || this.remotePlayersMap.size === 0);
+    }
+    if (!el) return;
+
+    let nextText = '🟡 离线/重连中';
+    if (this.connected) {
+      const parts = [this.player.playerName];
+      for (const rp of this.remotePlayersMap.values()) {
+        const dist = Math.round(this.player.position.distanceTo(rp.targetPosition));
+        parts.push(`${rp.name} (距你 ${dist}m)`);
+      }
+      nextText = `🟢 联机 (${parts.length}人): ${parts.join(' + ')}`;
+    }
+
+    if (nextText !== this.#lastBadgeText) {
+      this.#lastBadgeText = nextText;
+      el.textContent = nextText;
+    }
+  }
+
+  #getOrCreateMarker(id) {
+    let el = this.#markerElements.get(id);
+    if (el) return el;
+
+    el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'teammate-waypointer';
+    this.#bindTeleportTrigger(el, id);
+    this.#markersContainer.appendChild(el);
+    this.#markerElements.set(id, el);
+    return el;
+  }
+
+  #updateTeammateMarkers() {
+    if (!this.#markersContainer) return;
+
+    if (this.remotePlayersMap.size === 0 || !this.player.isActive) {
+      for (const el of this.#markerElements.values()) {
+        if (el.style.display !== 'none') {
+          el.style.display = 'none';
+        }
+      }
+      return;
+    }
+
+    this.player.camera.updateMatrixWorld();
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const padX = Math.min(120, w * 0.22);
+    const padTop = 64;
+    const padBottom = 108;
+
+    for (const [id, rp] of this.remotePlayersMap.entries()) {
+      const el = this.#getOrCreateMarker(id);
+      const distMeters = Math.round(this.player.position.distanceTo(rp.targetPosition));
+
+      this.#projVec.set(rp.position.x, rp.position.y + 2.25, rp.position.z);
+      this.#viewVec.copy(this.#projVec).applyMatrix4(this.player.camera.matrixWorldInverse);
+      this.#projVec.project(this.player.camera);
+
+      const screenX = (this.#projVec.x * 0.5 + 0.5) * w;
+      const screenY = (-this.#projVec.y * 0.5 + 0.5) * h;
+      const isBehind = this.#viewVec.z >= -0.05;
+      const inBounds =
+        !isBehind &&
+        screenX >= 56 &&
+        screenX <= w - 56 &&
+        screenY >= padTop &&
+        screenY <= h - padBottom;
+
+      let label;
+      if (inBounds) {
+        el.classList.remove('edge');
+        el.style.borderColor = `#${(rp.armorColor ?? 0x38bdf8).toString(16).padStart(6, '0')}`;
+        el.style.left = `${screenX.toFixed(1)}px`;
+        el.style.top = `${screenY.toFixed(1)}px`;
+        label = rp.isDead
+          ? `★ ${rp.name} · 复活中 (${distMeters}m)`
+          : `★ ${rp.name} · ${distMeters}m · ❤️${Math.ceil(rp.hp)}`;
+      } else {
+        el.classList.add('edge');
+        el.style.borderColor = '';
+
+        let dx = isBehind ? this.#viewVec.x : screenX - cx;
+        let dy = isBehind ? -this.#viewVec.y : screenY - cy;
+        if (Math.hypot(dx, dy) < 0.001) {
+          dx = 0;
+          dy = 1;
+        }
+
+        const maxRight = Math.max(20, w - padX - cx);
+        const maxLeft = Math.max(20, cx - padX);
+        const maxDown = Math.max(20, h - padBottom - cy);
+        const maxUp = Math.max(20, cy - padTop);
+
+        const tx = dx > 0 ? maxRight / dx : dx < 0 ? maxLeft / -dx : Infinity;
+        const ty = dy > 0 ? maxDown / dy : dy < 0 ? maxUp / -dy : Infinity;
+        const t = Math.min(tx, ty);
+
+        const ex = cx + dx * t;
+        const ey = cy + dy * t;
+        const arrow = tx <= ty ? (dx > 0 ? '➡️' : '⬅️') : dy > 0 ? '⬇️' : '⬆️';
+        const prefix = isBehind ? '身后 ' : '';
+
+        el.style.left = `${ex.toFixed(1)}px`;
+        el.style.top = `${ey.toFixed(1)}px`;
+        label = `${arrow} ★ ${rp.name} (${prefix}${distMeters}m · 点此或按T汇合)`;
+      }
+
+      if (el.dataset.lastText !== label) {
+        el.dataset.lastText = label;
+        el.textContent = label;
+      }
+      if (el.style.display !== 'block') {
+        el.style.display = 'block';
+      }
+    }
+  }
+
+  update(dt) {
+    for (const rp of this.remotePlayersMap.values()) {
+      rp.update(dt);
+    }
+
+    this.#updateTeammateMarkers();
+    this.#updateStatusBadge();
+
+    if (!this.connected) return;
+
+    // 15 Hz 同步自己的坐标、朝向、手持槽位、血量与挥剑动作
+    this.#playerSyncTimer += dt;
+    if (this.#playerSyncTimer >= 1 / 15) {
+      this.#playerSyncTimer = 0;
+      this.#sendPlayerUpdate();
+    }
+
+    // 房主以 12 Hz 同步全房间怪物，每 2 秒校正一次昼夜时钟
+    if (this.isHost) {
+      this.#mobSyncTimer += dt;
+      if (this.#mobSyncTimer >= 1 / 12) {
+        this.#mobSyncTimer = 0;
+        const count = this.mobManager.mobs.length;
+        if (count > 0 || this.#lastSentMobCount > 0) {
+          this.#lastSentMobCount = count;
+          this.#send({ type: 'mobs_sync', mobs: this.mobManager.serializeMobs() });
+        }
+      }
+
+      this.#timeSyncTimer += dt;
+      if (this.#timeSyncTimer >= 2.0) {
+        this.#timeSyncTimer = 0;
+        this.sendTimeSync('heartbeat');
+      }
+    }
+  }
+}

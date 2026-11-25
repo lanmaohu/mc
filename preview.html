@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>西游角色 3D 形象展示 · 孙悟空 & 猪八戒</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+      overflow: hidden;
+      width: 100vw;
+      height: 100vh;
+    }
+    #canvas-container {
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      top: 0;
+      left: 0;
+    }
+    .header-panel {
+      position: absolute;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      padding: 14px 28px;
+      border-radius: 16px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      z-index: 10;
+      pointer-events: none;
+    }
+    .header-panel h1 {
+      font-size: 22px;
+      font-weight: 700;
+      background: linear-gradient(135deg, #facc15 0%, #fb923c 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 6px;
+    }
+    .header-panel p {
+      font-size: 13px;
+      color: #94a3b8;
+    }
+    .labels-container {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 32px;
+      z-index: 10;
+      pointer-events: none;
+    }
+    .char-card {
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 12px;
+      padding: 12px 20px;
+      text-align: center;
+      backdrop-filter: blur(10px);
+      min-width: 220px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    }
+    .char-card.wukong {
+      border-top: 3px solid #eab308;
+    }
+    .char-card.bajie {
+      border-top: 3px solid #f472b6;
+    }
+    .char-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .char-title.wukong { color: #fde047; }
+    .char-title.bajie { color: #f472b6; }
+    .char-desc {
+      font-size: 12px;
+      color: #cbd5e1;
+      line-height: 1.4;
+    }
+    .tip-bar {
+      position: absolute;
+      top: 24px;
+      right: 24px;
+      background: rgba(0,0,0,0.6);
+      border-radius: 20px;
+      padding: 8px 16px;
+      font-size: 12px;
+      color: #cbd5e1;
+      z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div class="header-panel">
+    <h1>⚔️ 西游师兄弟 3D 方块皮肤预览</h1>
+    <p>拖动鼠标可 360° 旋转查看细节 · 滚轮缩放镜头</p>
+  </div>
+
+  <div class="tip-bar">🖱️ 按住左键拖动旋转视角</div>
+
+  <div class="labels-container">
+    <div class="char-card wukong">
+      <div class="char-title wukong">🐒 HYF · 齐天大圣</div>
+      <div class="char-desc">凤翅紫金冠 (翎毛) · 金箍圈<br>火眼金睛 · 锁子黄金甲 · 虎皮短裙<br>红色披风 · 武器：如意金箍棒</div>
+    </div>
+    <div class="char-card bajie">
+      <div class="char-title bajie">🐷 HB · 天蓬元帅</div>
+      <div class="char-desc">黑僧帽 · 煽风大耳 · 拱嘴圆鼻<br>圆滚滚肉肉大肚腩 · 敞怀黑僧袍<br>粗布腰带 · 武器：九齿钉耙</div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import {
+      buildWukongAvatar,
+      buildBajieAvatar,
+      createRuyiJinguBang,
+      createNineTeethRake
+    } from './scripts/characterModels.js';
+
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x0f172a, 0.025);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 2.2, 5.2);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.target.set(0, 1.1, 0);
+    controls.minDistance = 2.0;
+    controls.maxDistance = 10.0;
+    controls.maxPolarAngle = Math.PI / 2 - 0.02;
+
+    // 灯光
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
+    scene.add(ambientLight);
+
+    const mainLight = new THREE.DirectionalLight(0xffedd5, 1.4);
+    mainLight.position.set(4, 8, 6);
+    mainLight.castShadow = true;
+    mainLight.shadow.mapSize.width = 2048;
+    mainLight.shadow.mapSize.height = 2048;
+    scene.add(mainLight);
+
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.7);
+    rimLight.position.set(-5, 4, -4);
+    scene.add(rimLight);
+
+    // 地面方块展示台
+    const platform = new THREE.Group();
+    const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+    const topMat = new THREE.MeshLambertMaterial({ color: 0x4d7c0f }); // 草地顶
+    const stoneMat = new THREE.MeshLambertMaterial({ color: 0x334155 }); // 石台基座
+
+    for (let x = -2; x <= 2; x++) {
+      for (let z = -1; z <= 1; z++) {
+        const block = new THREE.Mesh(boxGeo, topMat);
+        block.position.set(x * 1.01, -0.5, z * 1.01);
+        block.receiveShadow = true;
+        platform.add(block);
+      }
+    }
+    scene.add(platform);
+
+    // 1. 拼装齐天大圣·孙悟空 (站在左边 X = -1.1)
+    const wukongRoot = new THREE.Group();
+    wukongRoot.position.set(-1.15, 0, 0);
+    const wukongJoints = buildWukongAvatar(wukongRoot);
+    const jinguBang = createRuyiJinguBang();
+    jinguBang.scale.setScalar(0.82);
+    jinguBang.rotation.set(Math.PI / 3.4, 0, 0.1);
+    wukongJoints.handMount.add(jinguBang);
+    scene.add(wukongRoot);
+
+    // 2. 拼装天蓬元帅·猪八戒 (站在右边 X = 1.1)
+    const bajieRoot = new THREE.Group();
+    bajieRoot.position.set(1.15, 0, 0);
+    const bajieJoints = buildBajieAvatar(bajieRoot);
+    const rake = createNineTeethRake();
+    rake.scale.setScalar(0.82);
+    rake.rotation.set(Math.PI / 3.2, 0, -0.1);
+    bajieJoints.handMount.add(rake);
+    scene.add(bajieRoot);
+
+    // 缓慢自动微动摆臂与转动
+    let time = 0;
+    function animate() {
+      requestAnimationFrame(animate);
+      time += 0.02;
+
+      // 悠闲待机呼吸晃动
+      wukongJoints.leftArmPivot.rotation.x = Math.sin(time) * 0.12;
+      wukongJoints.rightArmPivot.rotation.x = -0.25 + Math.cos(time) * 0.08;
+      wukongJoints.headGroup.rotation.y = Math.sin(time * 0.7) * 0.1;
+
+      bajieJoints.leftArmPivot.rotation.x = Math.sin(time + 1) * 0.1;
+      bajieJoints.rightArmPivot.rotation.x = -0.22 + Math.cos(time + 1) * 0.07;
+      bajieJoints.headGroup.rotation.y = Math.cos(time * 0.6) * 0.12;
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>

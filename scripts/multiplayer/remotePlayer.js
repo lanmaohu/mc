@@ -1,0 +1,336 @@
+import * as THREE from 'three';
+import { blocks, TOOLBAR_BLOCK_SLOTS } from '../blocks';
+import { createVoxelSword } from '../swordModel';
+import {
+  getSkinType,
+  buildWukongAvatar,
+  buildBajieAvatar,
+  buildSteveAvatar,
+  createExclusiveWeapon
+} from '../characterModels';
+
+const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+
+function findBlockMaterial(slotId) {
+  const def = TOOLBAR_BLOCK_SLOTS[slotId];
+  if (!def) return blocks.stone.material;
+  const blockDef = def.key === 'door' ? blocks.doorClosed : blocks[def.key];
+  return blockDef?.material ?? blocks.stone.material;
+}
+
+/**
+ * 联机队友 3D 方块角色模型（支持平滑插值移动、手持道具同步、挥砍动画、头顶队友铭牌与血条）
+ */
+export class RemotePlayer extends THREE.Group {
+  height = 1.75;
+  radius = 0.5;
+  isRemote = true;
+
+  hp = 100;
+  maxHp = 100;
+  isDead = false;
+  slot = 0;
+  isWeaponAwakened = false;
+
+  targetPos = new THREE.Vector3(32, 16, 32);
+  targetYaw = 0;
+  targetPitch = 0;
+
+  #lastSwingSeq = 0;
+  #swingTimer = 0;
+  #walkPhase = 0;
+  #beaconPhase = 0;
+  #materials = [];
+  #heldMesh = null;
+  #beaconMesh = null;
+  #beaconMat = null;
+  #nameCanvas = null;
+  #nameCtx = null;
+  #nameTexture = null;
+  #nameSprite = null;
+  #lastPlateKey = '';
+
+  constructor(initialState) {
+    super();
+    this.frustumCulled = false;
+    this.playerId = initialState.id;
+    this.name = initialState.name || '队友';
+    this.armorColor = initialState.color ?? 0xe11d48;
+
+    this.#buildModel();
+    this.#buildBeacon();
+    this.#buildNameplate();
+    this.applyNetworkState(initialState, true);
+  }
+
+  #makePart(w, h, d, material) {
+    const mesh = new THREE.Mesh(UNIT_BOX, material);
+    mesh.scale.set(w, h, d);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    if (!this.#materials.includes(material)) {
+      this.#materials.push(material);
+    }
+    return mesh;
+  }
+
+  #buildModel() {
+    if (!this.bodyGroup) {
+      this.bodyGroup = new THREE.Group();
+      this.add(this.bodyGroup);
+    } else {
+      this.bodyGroup.clear();
+    }
+
+    this.skinType = getSkinType(this.name);
+    let joints;
+    if (this.skinType === 'wukong') {
+      joints = buildWukongAvatar(this.bodyGroup);
+    } else if (this.skinType === 'bajie') {
+      joints = buildBajieAvatar(this.bodyGroup);
+    } else {
+      joints = buildSteveAvatar(this.bodyGroup, this.armorColor);
+    }
+
+    this.leftLegPivot = joints.leftLegPivot;
+    this.rightLegPivot = joints.rightLegPivot;
+    this.leftArmPivot = joints.leftArmPivot;
+    this.rightArmPivot = joints.rightArmPivot;
+    this.headGroup = joints.headGroup;
+    this.handMount = joints.handMount;
+
+    this.bodyGroup.traverse((child) => {
+      child.frustumCulled = false;
+    });
+
+    this.#updateHeldItem(this.slot);
+  }
+
+  #updateHeldItem(slot) {
+    this.slot = slot;
+    if (!this.handMount) return;
+    this.handMount.clear();
+    this.#heldMesh = null;
+
+    if (slot === 9) {
+      const weapon = createExclusiveWeapon(this.skinType, this.isWeaponAwakened) || createVoxelSword();
+      const s = this.skinType === 'wukong' || this.skinType === 'bajie' ? 0.78 : 0.45;
+      weapon.scale.setScalar(s);
+      weapon.rotation.set(Math.PI / 3.2, 0, 0);
+      weapon.traverse((child) => {
+        child.frustumCulled = false;
+      });
+      this.#heldMesh = weapon;
+      this.handMount.add(weapon);
+    } else if (slot === 0) {
+      const pick = new THREE.Group();
+      const handleMat = new THREE.MeshLambertMaterial({ color: 0x6b4423 });
+      const headMat = new THREE.MeshLambertMaterial({ color: 0xb0c4de });
+      const handle = new THREE.Mesh(UNIT_BOX, handleMat);
+      handle.scale.set(0.08, 0.55, 0.08);
+      handle.position.set(0, 0.2, 0);
+      handle.frustumCulled = false;
+      const head = new THREE.Mesh(UNIT_BOX, headMat);
+      head.scale.set(0.08, 0.1, 0.42);
+      head.position.set(0, 0.45, 0.05);
+      head.frustumCulled = false;
+      pick.add(handle, head);
+      pick.rotation.set(Math.PI / 2.8, 0, 0);
+      this.#heldMesh = pick;
+      this.handMount.add(pick);
+    } else if (TOOLBAR_BLOCK_SLOTS[slot]) {
+      const cube = new THREE.Mesh(UNIT_BOX, findBlockMaterial(slot));
+      cube.scale.setScalar(0.32);
+      cube.position.set(0, 0, 0.08);
+      cube.frustumCulled = false;
+      this.#heldMesh = cube;
+      this.handMount.add(cube);
+    }
+  }
+
+  #buildBeacon() {
+    this.#beaconMat = new THREE.MeshBasicMaterial({
+      color: this.armorColor,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      fog: false
+    });
+    this.#beaconMesh = new THREE.Mesh(UNIT_BOX, this.#beaconMat);
+    this.#beaconMesh.scale.set(0.22, 12, 0.22);
+    this.#beaconMesh.position.set(0, this.height + 7.0, 0);
+    this.#beaconMesh.frustumCulled = false;
+    this.#beaconMesh.renderOrder = 5;
+    this.add(this.#beaconMesh);
+  }
+
+  #buildNameplate() {
+    this.#nameCanvas = document.createElement('canvas');
+    this.#nameCanvas.width = 256;
+    this.#nameCanvas.height = 72;
+    this.#nameCtx = this.#nameCanvas.getContext('2d');
+
+    this.#nameTexture = new THREE.CanvasTexture(this.#nameCanvas);
+    this.#nameTexture.minFilter = THREE.LinearFilter;
+
+    const spriteMat = new THREE.SpriteMaterial({
+      map: this.#nameTexture,
+      transparent: true,
+      depthTest: false,
+      fog: false
+    });
+    this.#nameSprite = new THREE.Sprite(spriteMat);
+    this.#nameSprite.position.set(0, this.height + 0.62, 0);
+    this.#nameSprite.scale.set(2.1, 0.58, 1);
+    this.#nameSprite.renderOrder = 10;
+    this.#nameSprite.frustumCulled = false;
+    this.add(this.#nameSprite);
+  }
+
+  #redrawNameplate() {
+    const key = `${this.name}|${Math.ceil(this.hp)}|${this.isDead}|${this.armorColor}`;
+    if (key === this.#lastPlateKey) return;
+    this.#lastPlateKey = key;
+
+    const ctx = this.#nameCtx;
+    const w = this.#nameCanvas.width;
+    const h = this.#nameCanvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+    ctx.fillRect(6, 4, w - 12, h - 8);
+    ctx.strokeStyle = `#${this.armorColor.toString(16).padStart(6, '0')}`;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(6, 4, w - 12, h - 8);
+
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`★ ${this.name} [队友]`, w / 2, 31);
+
+    if (this.isDead) {
+      ctx.fillStyle = '#fca5a5';
+      ctx.font = 'bold 16px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText('阵亡 · 正在复活...', w / 2, 55);
+    } else {
+      const barX = 22;
+      const barY = 42;
+      const barW = w - 44;
+      const barH = 14;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.75)';
+      ctx.fillRect(barX, barY, barW, barH);
+      const ratio = Math.max(0, Math.min(1, this.hp / Math.max(1, this.maxHp)));
+      ctx.fillStyle = ratio > 0.5 ? '#38bdf8' : ratio > 0.25 ? '#facc15' : '#ef4444';
+      ctx.fillRect(barX + 2, barY + 2, (barW - 4) * ratio, barH - 4);
+    }
+
+    this.#nameTexture.needsUpdate = true;
+  }
+
+  get targetPosition() {
+    return new THREE.Vector3(this.position.x, this.position.y + this.height, this.position.z);
+  }
+
+  applyNetworkState(state, snap = false) {
+    if (typeof state.name === 'string' && state.name) {
+      const oldSkin = this.skinType;
+      this.name = state.name;
+      const newSkin = getSkinType(this.name);
+      if (oldSkin !== newSkin) {
+        this.#buildModel();
+      }
+    }
+    if (Number.isFinite(state.color) && state.color !== this.armorColor) {
+      this.armorColor = state.color;
+      if (this.torsoMat) {
+        this.torsoMat.color.setHex(this.armorColor);
+      }
+      if (this.#beaconMat) {
+        this.#beaconMat.color.setHex(this.armorColor);
+      }
+    }
+    if (Number.isFinite(state.hp)) this.hp = state.hp;
+    if (Number.isFinite(state.maxHp)) this.maxHp = state.maxHp;
+    if (typeof state.isDead === 'boolean') this.isDead = state.isDead;
+
+    if (Number.isFinite(state.x) && Number.isFinite(state.y) && Number.isFinite(state.z)) {
+      this.targetPos.set(state.x, state.y - this.height, state.z);
+      if (snap) {
+        this.position.copy(this.targetPos);
+      }
+    }
+
+    if (Number.isFinite(state.yaw)) {
+      this.targetYaw = state.yaw;
+      if (snap) this.rotation.y = state.yaw;
+    }
+    if (Number.isFinite(state.pitch)) {
+      this.targetPitch = state.pitch;
+    }
+    if (Number.isFinite(state.slot) && state.slot !== this.slot) {
+      this.#updateHeldItem(state.slot);
+    }
+    if (typeof state.weaponAwakened === 'boolean' && state.weaponAwakened !== this.isWeaponAwakened) {
+      this.isWeaponAwakened = state.weaponAwakened;
+      if (this.slot === 9) {
+        this.#updateHeldItem(9);
+      }
+    }
+    if (Number.isFinite(state.swingSeq) && state.swingSeq !== this.#lastSwingSeq) {
+      this.#lastSwingSeq = state.swingSeq;
+      this.#swingTimer = 0.28;
+    }
+
+    this.bodyGroup.visible = !this.isDead;
+    this.#redrawNameplate();
+  }
+
+  update(dt) {
+    const prevX = this.position.x;
+    const prevZ = this.position.z;
+
+    const lerpAlpha = 1 - Math.exp(-14 * dt);
+    this.position.lerp(this.targetPos, lerpAlpha);
+
+    // 最短角度差平滑转向
+    let diff = ((this.targetYaw - this.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
+    if (diff < -Math.PI) diff += Math.PI * 2;
+    this.rotation.y += diff * lerpAlpha;
+    this.headGroup.rotation.x += (-this.targetPitch - this.headGroup.rotation.x) * lerpAlpha;
+
+    const moved = Math.hypot(this.position.x - prevX, this.position.z - prevZ) / Math.max(0.001, dt);
+    if (moved > 0.2) {
+      this.#walkPhase += dt * Math.min(12, moved * 2.3);
+      const swing = Math.sin(this.#walkPhase) * 0.65;
+      this.leftLegPivot.rotation.x = swing;
+      this.rightLegPivot.rotation.x = -swing;
+      this.leftArmPivot.rotation.x = -swing * 0.6;
+    } else {
+      this.leftLegPivot.rotation.x *= 0.85;
+      this.rightLegPivot.rotation.x *= 0.85;
+      this.leftArmPivot.rotation.x *= 0.85;
+    }
+
+    if (this.#swingTimer > 0) {
+      this.#swingTimer = Math.max(0, this.#swingTimer - dt);
+      this.rightArmPivot.rotation.x = -0.35 - 1.25 * Math.sin((this.#swingTimer / 0.28) * Math.PI);
+    } else {
+      this.rightArmPivot.rotation.x = -0.25 + Math.sin(this.#walkPhase) * 0.15;
+    }
+
+    if (this.#beaconMat) {
+      this.#beaconPhase += dt * 3.0;
+      this.#beaconMat.opacity = 0.22 + 0.1 * Math.sin(this.#beaconPhase);
+    }
+  }
+
+  dispose() {
+    for (const mat of this.#materials) {
+      mat.dispose();
+    }
+    if (this.#beaconMat) this.#beaconMat.dispose();
+    if (this.#nameTexture) this.#nameTexture.dispose();
+    if (this.#nameSprite?.material) this.#nameSprite.material.dispose();
+  }
+}

@@ -1,48 +1,293 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 
 <head>
   <meta charset="UTF-8" />
-  <link rel="icon" type="image/svg+xml" href="/vite.svg" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Minecraft.js</title>
+  <link rel="icon" type="image/svg+xml" href="./vite.svg" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Minecraft.js · 昼夜守夜生存版</title>
   <link rel="stylesheet" href="./style.css">
 </head>
 
 <body>
   <div id="app"></div>
+
+  <!-- 屏幕中心准星与受伤红闪遮罩 -->
+  <div id="crosshair">+</div>
+  <div id="damage-flash"></div>
+
+  <!-- 顶部昼夜阶段、倒计时、怪物计数与联机状态 -->
+  <div id="survival-top">
+    <span id="phase-badge">☀️ 第 1 天 · 白天 · 挖矿建掩体</span>
+    <span class="divider">|</span>
+    <span id="phase-timer">2:00</span>
+    <span class="divider">|</span>
+    <span id="mob-counter">怪物: 0</span>
+    <span class="divider">|</span>
+    <span id="mp-status">🟡 连接中...</span>
+    <button type="button" id="btn-tp-teammate" title="按 T 键或点击立即传送到队友身边">📍 找队友(T)</button>
+  </div>
+
+  <!-- 2D 屏幕空间队友方位追踪浮标 -->
+  <div id="teammate-markers"></div>
+
+  <!-- 昼夜/击杀事件提示横幅 -->
+  <div id="event-banner">
+    <div id="event-banner-title"></div>
+    <div id="event-banner-sub"></div>
+  </div>
+  <div id="hud-toast"></div>
+
+  <!-- 右下角坐标 -->
   <div id="info">
     <div id="info-player-position"></div>
   </div>
+
+  <!-- 底部血条与战绩 -->
+  <div id="survival-bottom">
+    <div id="hp-wrap">
+      <span class="hp-heart">❤️</span>
+      <div id="hp-bar-bg">
+        <div id="hp-bar-fill"></div>
+        <span id="hp-text">100 / 100</span>
+      </div>
+    </div>
+    <div id="score-wrap">
+      <span id="score-kills">击杀: 0</span>
+      <span id="score-points">积分: 0</span>
+    </div>
+    <div id="resource-wrap">
+      <div class="res-item" title="煤炭（挖煤矿掉落）">
+        <span class="res-icon">⬛</span>
+        <span class="res-label">煤炭:</span>
+        <strong id="res-coal">0</strong>
+      </div>
+      <div class="res-item" title="铁矿（挖铁矿掉落）">
+        <span class="res-icon">⚪</span>
+        <span class="res-label">铁矿:</span>
+        <strong id="res-iron">0</strong>
+      </div>
+      <button type="button" id="btn-forge-open" class="btn-forge-quick" title="制作工作台 / 神兵强化 (快捷键 C)">
+        🔨 制作/强化
+      </button>
+    </div>
+  </div>
+
+  <!-- 底部快捷栏：1-4 建筑材料，5-8 实用工具，0 铁镐，9 铁剑 -->
   <div id="toolbar-container">
     <div id="toolbar">
-      <img class="toolbar-icon" id="toolbar-1" src="textures/grass.png"></img>
-      <img class="toolbar-icon" id="toolbar-2" src="textures/dirt.png"></img>
-      <img class="toolbar-icon" id="toolbar-3" src="textures/stone.png"></img>
-      <img class="toolbar-icon" id="toolbar-4" src="textures/coal_ore.png"></img>
-      <img class="toolbar-icon" id="toolbar-5" src="textures/iron_ore.png"></img>
-      <img class="toolbar-icon" id="toolbar-6" src="textures/tree_top.png"></img>
-      <img class="toolbar-icon" id="toolbar-7" src="textures/leaves.png"></img>
-      <img class="toolbar-icon" id="toolbar-8" src="textures/sand.png"></img>
-      <img class="toolbar-icon selected" id="toolbar-0" src="textures/pickaxe.png"></img>
+      <div class="toolbar-slot slot-empty" id="toolbar-1" title="泥土（挖土/草/雪获取）">
+        <img class="toolbar-icon" src="textures/dirt.png" alt="泥土">
+        <span class="slot-key">1</span>
+        <span class="slot-count" id="toolbar-count-1">0</span>
+      </div>
+      <div class="toolbar-slot slot-empty" id="toolbar-2" title="原木（砍树获取）">
+        <img class="toolbar-icon" src="textures/tree_side.png" alt="原木">
+        <span class="slot-key">2</span>
+        <span class="slot-count" id="toolbar-count-2">0</span>
+      </div>
+      <div class="toolbar-slot slot-empty" id="toolbar-3" title="石头（挖石获取）">
+        <img class="toolbar-icon" src="textures/stone.png" alt="石头">
+        <span class="slot-key">3</span>
+        <span class="slot-count" id="toolbar-count-3">0</span>
+      </div>
+      <div class="toolbar-slot slot-empty" id="toolbar-4" title="沙子（挖沙获取）">
+        <img class="toolbar-icon" src="textures/sand.png" alt="沙子">
+        <span class="slot-key">4</span>
+        <span class="slot-count" id="toolbar-count-4">0</span>
+      </div>
+      <div class="toolbar-slot slot-empty" id="toolbar-5" title="梯子（贴墙攀爬，工作台合成）">
+        <svg class="toolbar-icon tool-svg" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-label="梯子">
+          <rect x="2" y="1" width="2" height="14" fill="#8b5a2b" />
+          <rect x="12" y="1" width="2" height="14" fill="#8b5a2b" />
+          <rect x="2" y="3" width="12" height="2" fill="#b47d4c" />
+          <rect x="2" y="7" width="12" height="2" fill="#b47d4c" />
+          <rect x="2" y="11" width="12" height="2" fill="#b47d4c" />
+        </svg>
+        <span class="slot-key">5</span>
+        <span class="slot-count" id="toolbar-count-5">0</span>
+      </div>
+      <div class="toolbar-slot slot-empty" id="toolbar-6" title="火把（夜间与地下照明，工作台合成）">
+        <svg class="toolbar-icon tool-svg" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-label="火把">
+          <rect x="7" y="6" width="2" height="9" fill="#7c4d2b" />
+          <rect x="6" y="3" width="4" height="4" fill="#ea580c" />
+          <rect x="6" y="2" width="4" height="3" fill="#facc15" />
+          <rect x="7" y="1" width="2" height="2" fill="#fef9c3" />
+        </svg>
+        <span class="slot-key">6</span>
+        <span class="slot-count" id="toolbar-count-6">0</span>
+      </div>
+      <div class="toolbar-slot slot-empty" id="toolbar-7" title="木门（两格高，右键或按 E 开关挡怪）">
+        <svg class="toolbar-icon tool-svg" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-label="木门">
+          <rect x="3" y="1" width="10" height="14" fill="#7c4d2b" />
+          <rect x="4" y="2" width="8" height="12" fill="#9c6a3b" />
+          <rect x="5" y="3" width="2" height="3" fill="#1e293b" />
+          <rect x="9" y="3" width="2" height="3" fill="#1e293b" />
+          <rect x="3" y="4" width="1" height="2" fill="#334155" />
+          <rect x="3" y="11" width="1" height="2" fill="#334155" />
+          <rect x="10" y="9" width="2" height="2" fill="#facc15" />
+        </svg>
+        <span class="slot-key">7</span>
+        <span class="slot-count" id="toolbar-count-7">0</span>
+      </div>
+      <div class="toolbar-slot slot-empty" id="toolbar-8" title="TNT 炸药（右键或按 E 点燃爆破）">
+        <svg class="toolbar-icon tool-svg" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-label="TNT">
+          <rect x="2" y="2" width="12" height="12" fill="#dc2626" />
+          <rect x="2" y="5" width="12" height="6" fill="#f8fafc" />
+          <rect x="3" y="6" width="3" height="1" fill="#0f172a" />
+          <rect x="4" y="7" width="1" height="3" fill="#0f172a" />
+          <rect x="6" y="6" width="1" height="4" fill="#0f172a" />
+          <rect x="7" y="7" width="1" height="1" fill="#0f172a" />
+          <rect x="8" y="8" width="1" height="1" fill="#0f172a" />
+          <rect x="9" y="6" width="1" height="4" fill="#0f172a" />
+          <rect x="11" y="6" width="3" height="1" fill="#0f172a" />
+          <rect x="12" y="7" width="1" height="3" fill="#0f172a" />
+        </svg>
+        <span class="slot-key">8</span>
+        <span class="slot-count" id="toolbar-count-8">0</span>
+      </div>
+      <div class="toolbar-slot selected" id="toolbar-0" title="铁镐（挖方块/近战）">
+        <img class="toolbar-icon" src="textures/pickaxe.png" alt="铁镐">
+        <span class="slot-key">0</span>
+      </div>
+      <div class="toolbar-slot" id="toolbar-9" title="铁剑（高伤害挥砍）">
+        <svg class="toolbar-icon sword-svg" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-label="铁剑">
+          <rect x="12" y="1" width="3" height="3" fill="#e6f2ff" />
+          <rect x="11" y="2" width="3" height="3" fill="#cbe2f7" />
+          <rect x="10" y="3" width="3" height="3" fill="#e6f2ff" />
+          <rect x="9" y="4" width="3" height="3" fill="#b4d2ee" />
+          <rect x="8" y="5" width="3" height="3" fill="#e6f2ff" />
+          <rect x="7" y="6" width="3" height="3" fill="#b4d2ee" />
+          <rect x="6" y="7" width="3" height="3" fill="#cbe2f7" />
+          <rect x="4" y="7" width="2" height="2" fill="#5c6670" />
+          <rect x="7" y="10" width="2" height="2" fill="#5c6670" />
+          <rect x="5" y="9" width="2" height="2" fill="#46505a" />
+          <rect x="3" y="11" width="2" height="2" fill="#7c4d2b" />
+          <rect x="2" y="12" width="2" height="2" fill="#633c20" />
+          <rect x="1" y="13" width="2" height="2" fill="#3a4148" />
+        </svg>
+        <span class="slot-key">9</span>
+      </div>
     </div>
   </div>
+
+  <!-- iPad / 平板触屏控制层（仅触屏设备或 ?touch=1 时显示） -->
+  <div id="touch-controls">
+    <div id="touch-quick-bar">
+      <button type="button" class="touch-pill" id="btn-touch-forge">🔨 制作</button>
+      <button type="button" class="touch-pill" id="btn-touch-cam">📷 视角</button>
+      <button type="button" class="touch-pill" id="btn-touch-night">🌙 入夜</button>
+      <button type="button" class="touch-pill" id="btn-touch-day">☀️ 白天</button>
+      <button type="button" class="touch-pill" id="btn-touch-spawn">👾 刷怪</button>
+      <button type="button" class="touch-pill" id="btn-touch-pause">⏸️ 菜单</button>
+      <button type="button" class="touch-pill" id="btn-touch-tp">📍 找队友</button>
+    </div>
+
+    <div id="touch-joystick-zone">
+      <div id="touch-joystick-base">
+        <div id="touch-joystick-knob"></div>
+      </div>
+    </div>
+
+    <div id="touch-actions">
+      <button type="button" class="touch-action-btn" id="btn-touch-place">🧱<br>放置</button>
+      <button type="button" class="touch-action-btn" id="btn-touch-jump">⬆️<br>跳跃</button>
+      <button type="button" class="touch-action-btn mode-pickaxe" id="btn-touch-action">⛏️<br>挖矿</button>
+    </div>
+  </div>
+
+  <!-- 暂停 / 开局说明浮层 -->
   <div id="overlay">
     <div id="instructions">
-      <h1>MINECRAFTjs</h1>
-      WASD - Move<br>
-      SHIFT - Sprint<br>
-      SPACE - Jump<br>
-      R - Reset Camera<br>
-      U - Toggle UI
-      0 - Pickaxe<br>
-      1-8 - Select Block<br>
-      F1 - Save Game<br>
-      F2 - Load Game<br>
-      F10 - Debug Camera<br><br>
-      <h2>PRESS ANY KEY TO START</h2>
+      <h1>MINECRAFTjs · 昼夜守夜版</h1>
+      <p class="subtitle">纯合作联机守夜 · 砍树挖土攒材料建造，敲树叶有概率掉 🍎 仙桃回血</p>
+      <div class="mp-name-bar">
+        <span>专属角色皮肤：</span>
+        <button type="button" class="mp-preset-btn" id="btn-name-hb">🐷 HB (猪八戒·九齿钉耙)</button>
+        <button type="button" class="mp-preset-btn" id="btn-name-hyf">🐒 HYF (孙悟空·如意金箍棒)</button>
+        <input id="player-name-input" type="text" maxlength="16" placeholder="输入昵称" />
+      </div>
+      <div class="controls-grid">
+        <div><span>WASD</span> 移动 &nbsp;|&nbsp; <span>SHIFT</span> 冲刺 &nbsp;|&nbsp; <span>SPACE</span> 跳跃 / 爬梯</div>
+        <div><span>1 - 4</span> 建筑材料 &nbsp;|&nbsp; <span>5 - 8</span> 梯子/火把/木门/TNT &nbsp;|&nbsp; <span>0</span> 铁镐 &nbsp;|&nbsp; <span>9</span> 神兵</div>
+        <div><span>C</span> 制作工作台 &nbsp;|&nbsp; <span>E / 右键</span> 开关木门 · 点燃TNT &nbsp;|&nbsp; <span>F5</span> 切换视角</div>
+        <div><span>T</span> 传送队友 &nbsp;|&nbsp; <span>N / G</span> 入夜/白天 &nbsp;|&nbsp; <span>F1 / F2</span> 存档/读档</div>
+        <div><span>iPad / 平板</span> 自动启用左下摇杆、右上 📷视角 / 📍找队友 与动作按键</div>
+      </div>
+      <h2>点击屏幕开始游戏（鼠标移动/拖动或方向键转视角）</h2>
     </div>
   </div>
+
+  <!-- 死亡结算与复活浮层 -->
+  <div id="death-overlay">
+    <div id="death-card">
+      <h1>你阵亡了！</h1>
+      <p id="death-summary"></p>
+      <button id="respawn-btn" type="button">重新复活（保留建筑与材料）</button>
+    </div>
+  </div>
+
+  <!-- 制作工作台 & 神兵强化弹窗 -->
+  <div id="forge-modal" class="forge-modal-hidden">
+    <div class="forge-modal-content">
+      <div class="forge-header">
+        <h2>🔨 制作工作台 &amp; 西游神兵炉</h2>
+        <button type="button" class="forge-close-btn" id="btn-forge-close">✕</button>
+      </div>
+      <div class="forge-body">
+        <div class="forge-res-bar">
+          <span>🪵 原木: <strong id="forge-res-tree">0</strong></span>
+          <span>🏜️ 沙子: <strong id="forge-res-sand">0</strong></span>
+          <span>⬛ 煤炭: <strong id="forge-res-coal">0</strong></span>
+          <span>⚪ 铁矿: <strong id="forge-res-iron">0</strong></span>
+        </div>
+
+        <div class="forge-section-title">🛠️ 实用生存工具制作（快捷键 5 - 8 使用）</div>
+        <div id="craft-grid" class="craft-grid"></div>
+
+        <div class="forge-section-title">🔥 西游神兵觉醒强化</div>
+        <div class="forge-weapon-preview">
+          <div class="forge-weapon-icon" id="forge-weapon-icon">🐒</div>
+          <div class="forge-weapon-info">
+            <h3 id="forge-weapon-name">如意金箍棒</h3>
+            <div class="forge-stat-line">
+              <span>攻击力:</span>
+              <strong id="forge-stat-damage">30</strong>
+              <span id="forge-stat-arrow"> ➡️ </span>
+              <strong class="forge-stat-upgraded" id="forge-stat-next-damage">52 (+50% 觉醒)</strong>
+            </div>
+            <div class="forge-stat-desc" id="forge-stat-desc">
+              觉醒后棍身附带金色神光光环，击中怪物爆裂金色暴击星芒！
+            </div>
+          </div>
+        </div>
+
+        <div class="forge-cost-box">
+          <div class="forge-cost-title">强化所需材料：</div>
+          <div class="forge-cost-items">
+            <div class="cost-item" id="cost-coal-item">
+              <span class="cost-icon">⬛</span>
+              <span>煤炭:</span>
+              <strong id="cost-coal-text">0 / 6</strong>
+            </div>
+            <div class="cost-item" id="cost-iron-item">
+              <span class="cost-icon">⚪</span>
+              <span>铁矿:</span>
+              <strong id="cost-iron-text">0 / 6</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="forge-actions">
+          <button type="button" class="forge-btn-awaken" id="btn-forge-awaken">
+            ✨ 立即觉醒神兵 (消耗 6煤 + 6铁)
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="status"></div>
   <script type="module" src="./scripts/main.js"></script>
 </body>

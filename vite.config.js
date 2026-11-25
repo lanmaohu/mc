@@ -1,8 +1,11 @@
+import { createMultiplayerPlugin } from './scripts/server/mpServerPlugin.js';
+
 /**
 * @type {import('vite').UserConfig}
 */
 export default {
-  base: '/minecraft-threejs-clone/',
+  base: './',
+  plugins: [createMultiplayerPlugin()],
   build: {
     sourcemap: true
   }

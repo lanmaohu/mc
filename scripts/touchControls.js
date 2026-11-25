@@ -1,0 +1,375 @@
+import { TOOLBAR_BLOCK_SLOTS } from './blocks';
+
+const MOB_KEYS = ['patrolZombie', 'boneArcher', 'ironWarden'];
+
+/**
+ * 检测当前设备是否需要启用触屏控制（包含 iPadOS Safari 伪装成 Mac UA 的情况）
+ * 桌面端可通过 URL 参数 ?touch=1 预览触屏界面
+ * @returns {boolean}
+ */
+export function isTouchDevice() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('touch') === '1') return true;
+  } catch {
+    // 忽略异常
+  }
+  return (
+    (navigator.maxTouchPoints ?? 0) > 0 ||
+    'ontouchstart' in window ||
+    Boolean(window.matchMedia?.('(pointer: coarse)').matches)
+  );
+}
+
+/**
+ * 平板 / iPad 多点触控控制器
+ * - 左下角虚拟摇杆控制前后左右移动与自动冲刺
+ * - 右半屏单指滑动转动第一人称视角
+ * - 右下角大按钮控制跳跃、挥剑/挖矿、放方块
+ * - 顶部快捷胶囊按钮替代键盘 N / G / B / Esc 功能
+ */
+export class TouchControls {
+  enabled = false;
+  onTeleportTeammate = null;
+
+  #joystickTouchId = null;
+  #lookTouchId = null;
+  #lastLookX = 0;
+  #lastLookY = 0;
+
+  #holdingJump = false;
+  #holdingAction = false;
+  #actionRepeatTimer = 0;
+  #lastButtonTouchTime = 0;
+
+  #maxRadius = 46;
+
+  /**
+   * @param {import('./player').Player} player
+   * @param {import('./dayNightCycle').DayNightCycle} dayNight
+   * @param {import('./mobs/mobManager').MobManager} mobManager
+   * @param {import('./hud').SurvivalHUD} hud
+   */
+  constructor(player, dayNight, mobManager, hud) {
+    this.player = player;
+    this.dayNight = dayNight;
+    this.mobManager = mobManager;
+    this.hud = hud;
+
+    this.joystickZone = document.getElementById('touch-joystick-zone');
+    this.joystickBase = document.getElementById('touch-joystick-base');
+    this.joystickKnob = document.getElementById('touch-joystick-knob');
+
+    this.btnJump = document.getElementById('btn-touch-jump');
+    this.btnAction = document.getElementById('btn-touch-action');
+    this.btnPlace = document.getElementById('btn-touch-place');
+
+    this.btnNight = document.getElementById('btn-touch-night');
+    this.btnDay = document.getElementById('btn-touch-day');
+    this.btnSpawn = document.getElementById('btn-touch-spawn');
+    this.btnPause = document.getElementById('btn-touch-pause');
+    this.btnTeleport = document.getElementById('btn-touch-tp');
+    this.btnCam = document.getElementById('btn-touch-cam');
+
+    this.setEnabled(isTouchDevice());
+    this.#bindEvents();
+  }
+
+  setEnabled(enabled) {
+    this.enabled = Boolean(enabled);
+    document.body.classList.toggle('touch-mode', this.enabled);
+    this.player.isTouchMode = this.enabled;
+    if (!this.enabled) {
+      this.#resetJoystick();
+      this.#holdingJump = false;
+      this.#holdingAction = false;
+      this.#lookTouchId = null;
+    }
+  }
+
+  #recordTouch() {
+    this.#lastButtonTouchTime = performance.now();
+    this.player.markTouchInteraction();
+  }
+
+  #bindHoldButton(el, onDown, onUp) {
+    if (!el) return;
+
+    el.addEventListener(
+      'touchstart',
+      (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.#recordTouch();
+        onDown();
+      },
+      { passive: false }
+    );
+    const endTouch = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onUp();
+    };
+    el.addEventListener('touchend', endTouch, { passive: false });
+    el.addEventListener('touchcancel', endTouch, { passive: false });
+
+    el.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      if (performance.now() - this.#lastButtonTouchTime < 450) return;
+      onDown();
+    });
+    el.addEventListener('mouseup', () => onUp());
+    el.addEventListener('mouseleave', () => onUp());
+  }
+
+  #bindTapButton(el, onTap) {
+    if (!el) return;
+
+    el.addEventListener(
+      'touchstart',
+      (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.#recordTouch();
+        onTap();
+      },
+      { passive: false }
+    );
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (performance.now() - this.#lastButtonTouchTime < 450) return;
+      onTap();
+    });
+  }
+
+  #bindEvents() {
+    // 兼容外接键盘的 iPad：第一次触摸屏幕时自动切换为触屏模式
+    const onFirstTouch = () => {
+      if (!this.enabled) {
+        this.setEnabled(true);
+      }
+      window.removeEventListener('touchstart', onFirstTouch);
+    };
+    window.addEventListener('touchstart', onFirstTouch, { passive: true });
+
+    // 左下角虚拟摇杆
+    if (this.joystickZone) {
+      this.joystickZone.addEventListener(
+        'touchstart',
+        (e) => {
+          if (!this.enabled || !this.player.isActive || this.#joystickTouchId !== null) return;
+          e.preventDefault();
+          e.stopPropagation();
+          this.#recordTouch();
+          const touch = e.changedTouches[0];
+          this.#joystickTouchId = touch.identifier;
+          this.#updateJoystick(touch.clientX, touch.clientY);
+        },
+        { passive: false }
+      );
+    }
+
+    window.addEventListener(
+      'touchmove',
+      (e) => {
+        if (!this.enabled) return;
+        for (const touch of e.changedTouches) {
+          if (touch.identifier === this.#joystickTouchId) {
+            e.preventDefault();
+            this.#updateJoystick(touch.clientX, touch.clientY);
+          } else if (touch.identifier === this.#lookTouchId && this.player.isActive) {
+            e.preventDefault();
+            const dx = touch.clientX - this.#lastLookX;
+            const dy = touch.clientY - this.#lastLookY;
+            this.#lastLookX = touch.clientX;
+            this.#lastLookY = touch.clientY;
+            this.player.rotateCamera(-dx * 0.0048, -dy * 0.0048);
+          }
+        }
+      },
+      { passive: false }
+    );
+
+    const handleTouchEnd = (e) => {
+      for (const touch of e.changedTouches) {
+        if (touch.identifier === this.#joystickTouchId) {
+          this.#resetJoystick();
+        }
+        if (touch.identifier === this.#lookTouchId) {
+          this.#lookTouchId = null;
+        }
+      }
+    };
+    window.addEventListener('touchend', handleTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+
+    // 空白区域单指滑动转动第一人称视角（non-passive 防止 iOS Safari 触发边缘侧滑返回或下拉刷新）
+    document.addEventListener(
+      'touchstart',
+      (e) => {
+        if (!this.enabled || !this.player.isActive || this.#lookTouchId !== null) return;
+        for (const touch of e.changedTouches) {
+          if (touch.target?.closest?.('#touch-controls, #toolbar, #overlay, #death-overlay, #forge-modal, .lil-gui, #btn-tp-teammate, .teammate-waypointer')) {
+            continue;
+          }
+          e.preventDefault();
+          this.#lookTouchId = touch.identifier;
+          this.#lastLookX = touch.clientX;
+          this.#lastLookY = touch.clientY;
+          break;
+        }
+      },
+      { passive: false }
+    );
+
+    // 跳跃 / 主动作 / 放方块按钮
+    this.#bindHoldButton(
+      this.btnJump,
+      () => {
+        this.#holdingJump = true;
+        this.player.jump();
+      },
+      () => {
+        this.#holdingJump = false;
+      }
+    );
+
+    this.#bindHoldButton(
+      this.btnAction,
+      () => {
+        this.#holdingAction = true;
+        this.#actionRepeatTimer = 0.36;
+        this.player.primaryAction();
+      },
+      () => {
+        this.#holdingAction = false;
+      }
+    );
+
+    this.#bindTapButton(this.btnPlace, () => {
+      this.player.secondaryAction();
+    });
+
+    // 顶部便捷按钮：入夜 / 白天 / 刷怪 / 菜单
+    this.#bindTapButton(this.btnNight, () => {
+      this.dayNight.skipToNight(this.player.position);
+    });
+
+    this.#bindTapButton(this.btnDay, () => {
+      this.dayNight.skipToDay(this.player.position);
+      this.hud.showBanner('☀️ 已切换至白天', '阳光会让亡灵持续着火掉血', 'info', 2200);
+    });
+
+    this.#bindTapButton(this.btnSpawn, () => {
+      const pick = MOB_KEYS[Math.floor(Math.random() * MOB_KEYS.length)];
+      const spawned = this.mobManager.spawnSpecificMob(pick, this.player, 7);
+      if (spawned) {
+        this.hud.showBanner(
+          `⚠️ 生成测试怪物：${spawned.config.name}`,
+          '点底部 9 切铁剑并点击“挥砍”迎战！',
+          'warn',
+          2400
+        );
+      }
+    });
+
+    this.#bindTapButton(this.btnPause, () => {
+      this.player.pauseGame();
+    });
+
+    this.#bindTapButton(this.btnTeleport, () => {
+      this.onTeleportTeammate?.();
+    });
+
+    this.#bindTapButton(this.btnCam, () => {
+      this.player.toggleViewMode();
+    });
+  }
+
+  #updateJoystick(clientX, clientY) {
+    if (!this.joystickBase || !this.joystickKnob) return;
+    const rect = this.joystickBase.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+
+    let dx = clientX - centerX;
+    let dy = clientY - centerY;
+    const dist = Math.hypot(dx, dy);
+    if (dist > this.#maxRadius) {
+      dx = (dx / dist) * this.#maxRadius;
+      dy = (dy / dist) * this.#maxRadius;
+    }
+
+    this.joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+    this.player.input.x = (dx / this.#maxRadius) * this.player.maxSpeed;
+    this.player.input.z = (-dy / this.#maxRadius) * this.player.maxSpeed;
+    this.player.sprinting = dist > this.#maxRadius * 0.82;
+  }
+
+  #resetJoystick() {
+    this.#joystickTouchId = null;
+    if (this.joystickKnob) {
+      this.joystickKnob.style.transform = 'translate(0px, 0px)';
+    }
+    this.player.input.set(0, 0, 0);
+    this.player.sprinting = false;
+  }
+
+  /**
+   * 根据当前选中的工具栏槽位动态更新右下角主动作按钮文案与样式
+   * @param {number} slot
+   */
+  updateActionButtonLabel(slot) {
+    if (!this.btnAction) return;
+    this.btnAction.classList.remove('mode-sword', 'mode-pickaxe', 'mode-block');
+
+    if (slot === 9) {
+      const skin = this.player.currentSkinType || 'steve';
+      if (skin === 'wukong') {
+        this.btnAction.innerHTML = '🐒<br>金箍棒';
+      } else if (skin === 'bajie') {
+        this.btnAction.innerHTML = '🐷<br>九齿钉耙';
+      } else {
+        this.btnAction.innerHTML = '⚔️<br>挥砍';
+      }
+      this.btnAction.classList.add('mode-sword');
+    } else if (slot === 0) {
+      this.btnAction.innerHTML = '⛏️<br>挖矿';
+      this.btnAction.classList.add('mode-pickaxe');
+    } else {
+      this.btnAction.innerHTML = '🧱<br>放置';
+      this.btnAction.classList.add('mode-block');
+    }
+
+    if (this.btnPlace) {
+      const slotDef = TOOLBAR_BLOCK_SLOTS[slot];
+      const count = slotDef ? (this.player.inventory[slotDef.key] ?? 0) : 0;
+      this.btnPlace.classList.toggle('dimmed', !slotDef || count <= 0);
+    }
+  }
+
+  /**
+   * 每帧处理长按连续跳跃 / 连续挖矿与挥砍
+   * @param {number} dt
+   */
+  update(dt) {
+    if (!this.enabled || !this.player.isActive) {
+      this.#holdingJump = false;
+      this.#holdingAction = false;
+      return;
+    }
+
+    if (this.#holdingJump) {
+      this.player.jump();
+    }
+
+    if (this.#holdingAction) {
+      this.#actionRepeatTimer -= dt;
+      if (this.#actionRepeatTimer <= 0) {
+        this.player.primaryAction();
+        this.#actionRepeatTimer = 0.36;
+      }
+    }
+  }
+}

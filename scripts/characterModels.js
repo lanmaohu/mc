@@ -1,0 +1,473 @@
+import * as THREE from 'three';
+
+const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+
+function makeBox(w, h, d, material, x = 0, y = 0, z = 0) {
+  const mesh = new THREE.Mesh(UNIT_BOX, material);
+  mesh.scale.set(w, h, d);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+/**
+ * 创建威武版·如意金箍棒（加粗加长、两头厚重金箍镶嵌、高耸过肩、气势磅礴）
+ * @param {boolean} awakened 是否已觉醒强化
+ * @returns {THREE.Group}
+ */
+export function createRuyiJinguBang(awakened = false) {
+  const root = new THREE.Group();
+  const staff = new THREE.Group();
+
+  const goldMat = new THREE.MeshLambertMaterial({
+    color: awakened ? 0xffea00 : 0xffd700,
+    emissive: awakened ? 0x854d0e : 0x000000,
+    emissiveIntensity: awakened ? 0.45 : 0
+  });
+  const redMat = new THREE.MeshLambertMaterial({
+    color: awakened ? 0xdc2626 : 0x991b1b,
+    emissive: awakened ? 0x7f1d1d : 0x000000,
+    emissiveIntensity: awakened ? 0.35 : 0
+  });
+  const brightGoldMat = new THREE.MeshLambertMaterial({ color: 0xffea00 });
+  const runeMat = new THREE.MeshLambertMaterial({ color: 0xfef08a });
+
+  // 主杆长 1.55，粗度 0.125
+  const midStaff = makeBox(0.125, 1.55, 0.125, redMat, 0, 0.65, 0);
+
+  // 顶端巨型金箍 (高 0.38, 粗 0.155)
+  const topGold = makeBox(0.155, 0.38, 0.155, goldMat, 0, 1.55, 0);
+  const topRing1 = makeBox(0.175, 0.07, 0.175, brightGoldMat, 0, 1.68, 0);
+  const topRing2 = makeBox(0.175, 0.07, 0.175, runeMat, 0, 1.42, 0);
+
+  // 底端金箍 (高 0.38, 粗 0.155)
+  const btmGold = makeBox(0.155, 0.38, 0.155, goldMat, 0, -0.22, 0);
+  const btmRing1 = makeBox(0.175, 0.07, 0.175, brightGoldMat, 0, -0.34, 0);
+  const btmRing2 = makeBox(0.175, 0.07, 0.175, runeMat, 0, -0.09, 0);
+
+  staff.add(midStaff, topGold, topRing1, topRing2, btmGold, btmRing1, btmRing2);
+
+  // 觉醒特效：环绕棍身的金色神光流光粒子
+  if (awakened) {
+    const auraMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.85 });
+    const gemGeo = new THREE.BoxGeometry(0.065, 0.065, 0.065);
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      const r = 0.18;
+      const y = -0.1 + (i / 9) * 1.8;
+      const gem = makeBox(0.065, 0.065, 0.065, auraMat, Math.cos(a) * r, y, Math.sin(a) * r);
+      gem.rotation.set(0.78, 0.78, 0.78);
+      staff.add(gem);
+    }
+  }
+
+  // 调整倾斜与重心，手握在中下段，上端高过头顶
+  staff.rotation.set(0.24, 0.08, -0.2);
+  staff.position.set(0, 0.12, 0);
+  root.add(staff);
+
+  return root;
+}
+
+/**
+ * 创建霸气版·九齿钉耙（巨型排耙、长柄玄铁、九枚硕大冷钢利齿）
+ * @param {boolean} awakened 是否已觉醒强化
+ * @returns {THREE.Group}
+ */
+export function createNineTeethRake(awakened = false) {
+  const root = new THREE.Group();
+  const rake = new THREE.Group();
+
+  const handleMat = new THREE.MeshLambertMaterial({ color: 0x3f3830 });
+  const ironMat = new THREE.MeshLambertMaterial({ color: 0x222226 });
+  const steelMat = new THREE.MeshLambertMaterial({
+    color: awakened ? 0xffffff : 0xf8fafc,
+    emissive: awakened ? 0x0284c7 : 0x000000,
+    emissiveIntensity: awakened ? 0.35 : 0
+  });
+  const goldHeadMat = new THREE.MeshLambertMaterial({
+    color: awakened ? 0xffea00 : 0xf59e0b,
+    emissive: awakened ? 0x854d0e : 0x000000,
+    emissiveIntensity: awakened ? 0.45 : 0
+  });
+  const decoMat = new THREE.MeshLambertMaterial({ color: 0xfde047 });
+
+  // 粗壮玄铁长柄 (长 1.85，粗 0.11)
+  const handle = makeBox(0.11, 1.85, 0.11, handleMat, 0, 0.65, 0);
+
+  // 耙头加固巨座 (T型粗重连接法兰)
+  const socket = makeBox(0.19, 0.22, 0.19, ironMat, 0, 1.48, 0);
+  const socketGold = makeBox(0.21, 0.08, 0.21, goldHeadMat, 0, 1.54, 0);
+
+  // 巨型耙头横梁 (宽 1.08，厚重金钢铁座)
+  const crossbeam = makeBox(1.08, 0.14, 0.18, goldHeadMat, 0, 1.62, 0);
+  const crossbeamEdgeL = makeBox(0.08, 0.18, 0.2, decoMat, -0.52, 1.62, 0);
+  const crossbeamEdgeR = makeBox(0.08, 0.18, 0.2, decoMat, 0.52, 1.62, 0);
+
+  rake.add(handle, socket, socketGold, crossbeam, crossbeamEdgeL, crossbeamEdgeR);
+
+  // 9 枚巨大而锋利的银刃长齿 (横向跨越 0.96m，直刺前伸)
+  const prongCount = 9;
+  const startX = -0.46;
+  const stepX = 0.92 / (prongCount - 1);
+
+  for (let i = 0; i < prongCount; i++) {
+    const px = startX + i * stepX;
+    // 主齿根部直刃 (长 0.44，粗 0.055)
+    const prong = makeBox(0.055, 0.44, 0.065, steelMat, px, 1.82, 0.04);
+    // 锋利前勾尖刃 (向前探出 0.14)
+    const prongTip = makeBox(0.05, 0.07, 0.14, steelMat, px, 2.01, 0.1);
+    rake.add(prong, prongTip);
+  }
+
+  // 觉醒特效：排耙齿锋散发刺目金光与冰蓝罡气
+  if (awakened) {
+    const auraMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 });
+    for (let i = 0; i < 9; i++) {
+      const px = startX + i * stepX;
+      const spark = makeBox(0.06, 0.06, 0.06, auraMat, px, 2.04, 0.13);
+      spark.rotation.set(0.78, 0.78, 0.78);
+      rake.add(spark);
+    }
+  }
+
+  // 调整整体倾角与握持位置
+  rake.rotation.set(0.22, 0.1, -0.24);
+  rake.position.set(0, 0.1, 0);
+  root.add(rake);
+
+  return root;
+}
+
+/**
+ * 拼装齐天大圣·孙悟空 3D 方块身体（凤翅紫金冠翎毛、黄金甲、虎皮裙、大红披风）
+ * @param {THREE.Group} modelGroup 待装配的容器
+ * @returns {Object} 包含动画关节引用的对象
+ */
+export function buildWukongAvatar(modelGroup) {
+  // 材质
+  const furMat = new THREE.MeshLambertMaterial({ color: 0x92400e }); // 金猴毛色
+  const faceMat = new THREE.MeshLambertMaterial({ color: 0xfbbf24 }); // 猴面肉色
+  const goldArmorMat = new THREE.MeshLambertMaterial({ color: 0xf59e0b }); // 锁子黄金甲
+  const goldDecoMat = new THREE.MeshLambertMaterial({ color: 0xffd700 }); // 金箍与肩吞
+  const tigerMat = new THREE.MeshLambertMaterial({ color: 0xd97706 }); // 虎皮底
+  const tigerStripeMat = new THREE.MeshLambertMaterial({ color: 0x1c1917 }); // 虎皮黑纹
+  const capeMat = new THREE.MeshLambertMaterial({ color: 0xd90429 }); // 大红披风
+  const pantMat = new THREE.MeshLambertMaterial({ color: 0xb45309 }); // 战裤
+  const bootMat = new THREE.MeshLambertMaterial({ color: 0x1e293b }); // 步云履
+  const eyeRimMat = new THREE.MeshBasicMaterial({ color: 0xef4444 }); // 火眼金睛火红圈
+  const eyeGoldMat = new THREE.MeshBasicMaterial({ color: 0xfef08a }); // 火眼金睛金瞳
+  const featherRedMat = new THREE.MeshLambertMaterial({ color: 0xd90429 });
+  const featherYellowMat = new THREE.MeshLambertMaterial({ color: 0xfde047 });
+
+  const joints = {};
+
+  // 1. 双腿
+  const leftLegPivot = new THREE.Group();
+  leftLegPivot.position.set(-0.14, 0.68, 0);
+  const leftLeg = makeBox(0.24, 0.68, 0.24, pantMat, 0, -0.34, 0);
+  const leftBoot = makeBox(0.26, 0.26, 0.26, bootMat, 0, -0.55, 0.01);
+  leftLegPivot.add(leftLeg, leftBoot);
+  modelGroup.add(leftLegPivot);
+  joints.leftLegPivot = leftLegPivot;
+
+  const rightLegPivot = new THREE.Group();
+  rightLegPivot.position.set(0.14, 0.68, 0);
+  const rightLeg = makeBox(0.24, 0.68, 0.24, pantMat, 0, -0.34, 0);
+  const rightBoot = makeBox(0.26, 0.26, 0.26, bootMat, 0, -0.55, 0.01);
+  rightLegPivot.add(rightLeg, rightBoot);
+  modelGroup.add(rightLegPivot);
+  joints.rightLegPivot = rightLegPivot;
+
+  // 2. 躯干（黄金甲 + 虎皮裙腰围 + 飘逸大红披风）
+  const torso = makeBox(0.54, 0.68, 0.28, goldArmorMat, 0, 1.02, 0);
+  // 胸前护心镜
+  const mirror = makeBox(0.26, 0.26, 0.03, goldDecoMat, 0, 1.12, 0.15);
+  // 虎皮围裙
+  const tigerSkirt = makeBox(0.56, 0.22, 0.3, tigerMat, 0, 0.78, 0);
+  const stripe1 = makeBox(0.08, 0.18, 0.31, tigerStripeMat, -0.14, 0.78, 0);
+  const stripe2 = makeBox(0.08, 0.18, 0.31, tigerStripeMat, 0.14, 0.78, 0);
+  // 背后大红披风 (向后微扬)
+  const cape = makeBox(0.5, 0.92, 0.04, capeMat, 0, 0.88, -0.17);
+  cape.rotation.x = -0.15;
+  modelGroup.add(torso, mirror, tigerSkirt, stripe1, stripe2, cape);
+
+  // 3. 头部（猴脸、金箍环、两根长翎毛）
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 1.58, 0);
+  const head = makeBox(0.46, 0.46, 0.46, furMat, 0, 0, 0);
+  // 猴面桃心脸
+  const face = makeBox(0.38, 0.34, 0.06, faceMat, 0, -0.04, 0.22);
+  // 金箍环 (额头一周)
+  const bandFront = makeBox(0.48, 0.07, 0.03, goldDecoMat, 0, 0.12, 0.23);
+  const bandBack = makeBox(0.48, 0.07, 0.03, goldDecoMat, 0, 0.12, -0.23);
+  const bandLeft = makeBox(0.03, 0.07, 0.48, goldDecoMat, -0.23, 0.12, 0);
+  const bandRight = makeBox(0.03, 0.07, 0.48, goldDecoMat, 0.23, 0.12, 0);
+
+  // 火眼金睛
+  const lEyeRim = makeBox(0.12, 0.08, 0.04, eyeRimMat, -0.11, -0.02, 0.245);
+  const rEyeRim = makeBox(0.12, 0.08, 0.04, eyeRimMat, 0.11, -0.02, 0.245);
+  const lPupil = makeBox(0.06, 0.06, 0.05, eyeGoldMat, -0.11, -0.02, 0.248);
+  const rPupil = makeBox(0.06, 0.06, 0.05, eyeGoldMat, 0.11, -0.02, 0.248);
+
+  headGroup.add(head, face, bandFront, bandBack, bandLeft, bandRight, lEyeRim, rEyeRim, lPupil, rPupil);
+
+  // 两根帅气的凤翅紫金冠翎毛（从头顶斜向后扬）
+  const buildFeather = (dirX) => {
+    const feather = new THREE.Group();
+    feather.position.set(dirX * 0.12, 0.24, 0);
+    // 第一段向外上方
+    const seg1 = makeBox(0.04, 0.24, 0.04, featherYellowMat, 0, 0.12, -0.05);
+    seg1.rotation.set(-0.35, 0, -dirX * 0.25);
+    // 第二段向后弧弯
+    const seg2 = makeBox(0.035, 0.34, 0.035, featherRedMat, dirX * 0.05, 0.32, -0.22);
+    seg2.rotation.set(-0.7, 0, -dirX * 0.15);
+    // 第三段尾尖
+    const seg3 = makeBox(0.04, 0.2, 0.03, featherYellowMat, dirX * 0.08, 0.48, -0.42);
+    seg3.rotation.set(-0.95, 0, -dirX * 0.05);
+    feather.add(seg1, seg2, seg3);
+    return feather;
+  };
+
+  headGroup.add(buildFeather(1), buildFeather(-1));
+  modelGroup.add(headGroup);
+  joints.headGroup = headGroup;
+
+  // 4. 双臂
+  const leftArmPivot = new THREE.Group();
+  leftArmPivot.position.set(-0.4, 1.32, 0);
+  const leftArm = makeBox(0.22, 0.64, 0.22, goldArmorMat, 0, -0.26, 0);
+  const leftHand = makeBox(0.2, 0.18, 0.2, furMat, 0, -0.54, 0);
+  const leftBracer = makeBox(0.24, 0.18, 0.24, goldDecoMat, 0, -0.42, 0);
+  leftArmPivot.add(leftArm, leftHand, leftBracer);
+  modelGroup.add(leftArmPivot);
+  joints.leftArmPivot = leftArmPivot;
+
+  const rightArmPivot = new THREE.Group();
+  rightArmPivot.position.set(0.4, 1.32, 0);
+  const rightArm = makeBox(0.22, 0.64, 0.22, goldArmorMat, 0, -0.26, 0);
+  const rightHand = makeBox(0.2, 0.18, 0.2, furMat, 0, -0.54, 0);
+  const rightBracer = makeBox(0.24, 0.18, 0.24, goldDecoMat, 0, -0.42, 0);
+  rightArmPivot.add(rightArm, rightHand, rightBracer);
+
+  const handMount = new THREE.Group();
+  handMount.position.set(0, -0.52, 0.16);
+  rightArmPivot.add(handMount);
+  modelGroup.add(rightArmPivot);
+  joints.rightArmPivot = rightArmPivot;
+  joints.handMount = handMount;
+
+  return joints;
+}
+
+/**
+ * 拼装天蓬元帅·猪八戒 3D 方块身体（黑僧帽、扇风大耳、拱嘴圆鼻、圆滚滚大肚腩、敞怀黑袍）
+ * @param {THREE.Group} modelGroup 待装配的容器
+ * @returns {Object} 包含动画关节引用的对象
+ */
+export function buildBajieAvatar(modelGroup) {
+  // 材质
+  const skinMat = new THREE.MeshLambertMaterial({ color: 0xfbcfe8 }); // 肉粉色
+  const snoutMat = new THREE.MeshLambertMaterial({ color: 0xf472b6 }); // 猪鼻子粉色
+  const nostrilMat = new THREE.MeshLambertMaterial({ color: 0x831843 }); // 鼻孔深色
+  const robeMat = new THREE.MeshLambertMaterial({ color: 0x18181b }); // 黑色敞怀僧袍
+  const sashMat = new THREE.MeshLambertMaterial({ color: 0xa16207 }); // 棕黄色粗布腰带
+  const shoeMat = new THREE.MeshLambertMaterial({ color: 0x27272a }); // 僧履
+  const capMat = new THREE.MeshLambertMaterial({ color: 0x18181b }); // 黑色僧帽
+  const eyePupilMat = new THREE.MeshBasicMaterial({ color: 0x09090b });
+  const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+  const joints = {};
+
+  // 1. 粗壮双腿
+  const leftLegPivot = new THREE.Group();
+  leftLegPivot.position.set(-0.16, 0.68, 0);
+  const leftLeg = makeBox(0.28, 0.68, 0.28, robeMat, 0, -0.34, 0);
+  const leftShoe = makeBox(0.3, 0.24, 0.32, shoeMat, 0, -0.56, 0.02);
+  leftLegPivot.add(leftLeg, leftShoe);
+  modelGroup.add(leftLegPivot);
+  joints.leftLegPivot = leftLegPivot;
+
+  const rightLegPivot = new THREE.Group();
+  rightLegPivot.position.set(0.16, 0.68, 0);
+  const rightLeg = makeBox(0.28, 0.68, 0.28, robeMat, 0, -0.34, 0);
+  const rightShoe = makeBox(0.3, 0.24, 0.32, shoeMat, 0, -0.56, 0.02);
+  rightLegPivot.add(rightLeg, rightShoe);
+  modelGroup.add(rightLegPivot);
+  joints.rightLegPivot = rightLegPivot;
+
+  // 2. 宽厚躯干 + 标志性圆滚滚大肚腩
+  // 基础躯干（比普通人更宽厚：宽 0.64，深 0.36）
+  const torso = makeBox(0.64, 0.68, 0.36, robeMat, 0, 1.02, 0);
+  // 前凸圆滚滚大肚子（肉粉色，肚腩突出 0.12）
+  const fatBelly = makeBox(0.48, 0.38, 0.18, skinMat, 0, 0.95, 0.18);
+  // 敞怀黑袍两侧衣襟
+  const leftFlap = makeBox(0.12, 0.44, 0.19, robeMat, -0.26, 0.98, 0.15);
+  const rightFlap = makeBox(0.12, 0.44, 0.19, robeMat, 0.26, 0.98, 0.15);
+  // 腰间粗布带
+  const sash = makeBox(0.66, 0.12, 0.42, sashMat, 0, 0.74, 0.04);
+
+  modelGroup.add(torso, fatBelly, leftFlap, rightFlap, sash);
+
+  // 3. 头部（大招风耳、凸出猪猪大鼻子、黑色僧帽）
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 1.58, 0);
+  const head = makeBox(0.48, 0.46, 0.46, skinMat, 0, 0, 0);
+
+  // 黑色小僧帽
+  const cap = makeBox(0.44, 0.14, 0.44, capMat, 0, 0.24, 0);
+  const capTop = makeBox(0.28, 0.08, 0.28, capMat, 0, 0.33, 0);
+
+  // 标志性两只大圆招风耳 (往外展开并微翘)
+  const leftEar = makeBox(0.16, 0.26, 0.06, snoutMat, -0.31, 0.04, 0.04);
+  leftEar.rotation.set(0, 0.35, -0.25);
+  const rightEar = makeBox(0.16, 0.26, 0.06, snoutMat, 0.31, 0.04, 0.04);
+  rightEar.rotation.set(0, -0.35, 0.25);
+
+  // 标志性猪猪大拱嘴鼻子 (向前突出 0.12)
+  const snout = makeBox(0.24, 0.16, 0.16, snoutMat, 0, -0.06, 0.28);
+  // 两个黑孔
+  const lNostril = makeBox(0.045, 0.06, 0.02, nostrilMat, -0.055, -0.06, 0.365);
+  const rNostril = makeBox(0.045, 0.06, 0.02, nostrilMat, 0.055, -0.06, 0.365);
+
+  // 眼睛
+  const lWhite = makeBox(0.09, 0.07, 0.03, eyeWhiteMat, -0.11, 0.08, 0.235);
+  const rWhite = makeBox(0.09, 0.07, 0.03, eyeWhiteMat, 0.11, 0.08, 0.235);
+  const lPupil = makeBox(0.05, 0.05, 0.035, eyePupilMat, -0.11, 0.08, 0.24);
+  const rPupil = makeBox(0.05, 0.05, 0.035, eyePupilMat, 0.11, 0.08, 0.24);
+
+  headGroup.add(head, cap, capTop, leftEar, rightEar, snout, lNostril, rNostril, lWhite, rWhite, lPupil, rPupil);
+  modelGroup.add(headGroup);
+  joints.headGroup = headGroup;
+
+  // 4. 双臂（黑色宽袍袖 + 粗实肉手）
+  const leftArmPivot = new THREE.Group();
+  leftArmPivot.position.set(-0.46, 1.32, 0);
+  const leftSleeve = makeBox(0.26, 0.54, 0.26, robeMat, 0, -0.22, 0);
+  const leftHand = makeBox(0.24, 0.2, 0.24, skinMat, 0, -0.55, 0);
+  leftArmPivot.add(leftSleeve, leftHand);
+  modelGroup.add(leftArmPivot);
+  joints.leftArmPivot = leftArmPivot;
+
+  const rightArmPivot = new THREE.Group();
+  rightArmPivot.position.set(0.46, 1.32, 0);
+  const rightSleeve = makeBox(0.26, 0.54, 0.26, robeMat, 0, -0.22, 0);
+  const rightHand = makeBox(0.24, 0.2, 0.24, skinMat, 0, -0.55, 0);
+  rightArmPivot.add(rightSleeve, rightHand);
+
+  const handMount = new THREE.Group();
+  handMount.position.set(0, -0.52, 0.16);
+  rightArmPivot.add(handMount);
+  modelGroup.add(rightArmPivot);
+  joints.rightArmPivot = rightArmPivot;
+  joints.handMount = handMount;
+
+  return joints;
+}
+
+/**
+ * 拼装经典默认史蒂夫方块人
+ * @param {THREE.Group} modelGroup 待装配的容器
+ * @param {number} armorColor 护甲颜色
+ * @returns {Object} 包含动画关节引用的对象
+ */
+export function buildSteveAvatar(modelGroup, armorColor = 0xe11d48) {
+  const skinMat = new THREE.MeshLambertMaterial({ color: 0xf1c29b });
+  const hairMat = new THREE.MeshLambertMaterial({ color: 0x2d241e });
+  const torsoMat = new THREE.MeshLambertMaterial({ color: armorColor });
+  const legMat = new THREE.MeshLambertMaterial({ color: 0x263248 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+  const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+  const joints = {};
+
+  // 双腿
+  const leftLegPivot = new THREE.Group();
+  leftLegPivot.position.set(-0.14, 0.68, 0);
+  const leftLeg = makeBox(0.24, 0.68, 0.24, legMat, 0, -0.34, 0);
+  leftLegPivot.add(leftLeg);
+  modelGroup.add(leftLegPivot);
+  joints.leftLegPivot = leftLegPivot;
+
+  const rightLegPivot = new THREE.Group();
+  rightLegPivot.position.set(0.14, 0.68, 0);
+  const rightLeg = makeBox(0.24, 0.68, 0.24, legMat, 0, -0.34, 0);
+  rightLegPivot.add(rightLeg);
+  modelGroup.add(rightLegPivot);
+  joints.rightLegPivot = rightLegPivot;
+
+  // 躯干
+  const torso = makeBox(0.54, 0.68, 0.28, torsoMat, 0, 1.02, 0);
+  modelGroup.add(torso);
+
+  // 头部
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 1.58, 0);
+  const head = makeBox(0.46, 0.46, 0.46, skinMat, 0, 0, 0);
+  const hairTop = makeBox(0.48, 0.14, 0.48, hairMat, 0, 0.18, 0);
+  const hairBack = makeBox(0.48, 0.34, 0.12, hairMat, 0, 0.04, -0.19);
+  const lWhite = makeBox(0.1, 0.06, 0.03, eyeWhiteMat, -0.11, 0.02, 0.225);
+  const rWhite = makeBox(0.1, 0.06, 0.03, eyeWhiteMat, 0.11, 0.02, 0.225);
+  const lPupil = makeBox(0.05, 0.05, 0.035, eyeMat, -0.1, 0.02, 0.228);
+  const rPupil = makeBox(0.05, 0.05, 0.035, eyeMat, 0.1, 0.02, 0.228);
+  headGroup.add(head, hairTop, hairBack, lWhite, rWhite, lPupil, rPupil);
+  modelGroup.add(headGroup);
+  joints.headGroup = headGroup;
+
+  // 双臂
+  const leftArmPivot = new THREE.Group();
+  leftArmPivot.position.set(-0.4, 1.32, 0);
+  const leftArm = makeBox(0.22, 0.64, 0.22, skinMat, 0, -0.26, 0);
+  leftArmPivot.add(leftArm);
+  modelGroup.add(leftArmPivot);
+  joints.leftArmPivot = leftArmPivot;
+
+  const rightArmPivot = new THREE.Group();
+  rightArmPivot.position.set(0.4, 1.32, 0);
+  const rightArm = makeBox(0.22, 0.64, 0.22, skinMat, 0, -0.26, 0);
+  rightArmPivot.add(rightArm);
+
+  const handMount = new THREE.Group();
+  handMount.position.set(0, -0.52, 0.16);
+  rightArmPivot.add(handMount);
+  modelGroup.add(rightArmPivot);
+  joints.rightArmPivot = rightArmPivot;
+  joints.handMount = handMount;
+
+  return joints;
+}
+
+/**
+ * 判断玩家名对应的皮肤类型
+ * @param {string} name
+ * @returns {'wukong' | 'bajie' | 'steve'}
+ */
+export function getSkinType(name) {
+  if (!name) return 'steve';
+  const clean = name.trim().toUpperCase();
+  if (clean === 'HYF' || clean.includes('悟空') || clean.includes('WUKONG')) {
+    return 'wukong';
+  }
+  if (clean === 'HB' || clean.includes('八戒') || clean.includes('BAJIE')) {
+    return 'bajie';
+  }
+  return 'steve';
+}
+
+/**
+ * 根据角色获取专属武器模型
+ * @param {'wukong' | 'bajie' | 'steve'} skinType
+ * @param {boolean} awakened 是否已觉醒强化
+ * @returns {THREE.Group}
+ */
+export function createExclusiveWeapon(skinType, awakened = false) {
+  if (skinType === 'wukong') {
+    return createRuyiJinguBang(awakened);
+  }
+  if (skinType === 'bajie') {
+    return createNineTeethRake(awakened);
+  }
+  return null;
+}
