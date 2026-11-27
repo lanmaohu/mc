@@ -208,14 +208,22 @@
         <button type="button" class="mp-preset-btn" id="btn-name-hyf">🐒 HYF (孙悟空·如意金箍棒)</button>
         <input id="player-name-input" type="text" maxlength="16" placeholder="输入昵称" />
       </div>
+      <div class="save-panel">
+        <div class="save-status-line" id="save-status-text">📱 自动存档准备中...</div>
+        <div class="save-btn-row">
+          <button type="button" class="save-btn save-btn-primary" id="btn-save-now">💾 立即存档</button>
+          <button type="button" class="save-btn" id="btn-load-now">📂 读取存档</button>
+          <button type="button" class="save-btn save-btn-danger" id="btn-reset-save">🔄 重置角色</button>
+        </div>
+      </div>
       <div class="controls-grid">
         <div><span>WASD</span> 移动 &nbsp;|&nbsp; <span>SHIFT</span> 冲刺 &nbsp;|&nbsp; <span>SPACE</span> 跳跃 / 爬梯</div>
         <div><span>1 - 4</span> 建筑材料 &nbsp;|&nbsp; <span>5 - 8</span> 梯子/火把/木门/TNT &nbsp;|&nbsp; <span>0</span> 铁镐 &nbsp;|&nbsp; <span>9</span> 神兵</div>
         <div><span>C</span> 制作工作台 &nbsp;|&nbsp; <span>E / 右键</span> 开关木门 · 点燃TNT &nbsp;|&nbsp; <span>F5</span> 切换视角</div>
-        <div><span>T</span> 传送队友 &nbsp;|&nbsp; <span>N / G</span> 入夜/白天 &nbsp;|&nbsp; <span>F1 / F2</span> 存档/读档</div>
-        <div><span>iPad / 平板</span> 自动启用左下摇杆、右上 📷视角 / 📍找队友 与动作按键</div>
+        <div><span>T</span> 传送队友 &nbsp;|&nbsp; <span>N / G</span> 入夜/白天 &nbsp;|&nbsp; <span>自动存档</span> 切后台或点菜单存/读档</div>
+        <div><span>iPad / 手机</span> 支持左下摇杆、右上 📷视角 / ⏸️菜单 与跨设备云端同步</div>
       </div>
-      <h2>点击屏幕开始游戏（鼠标移动/拖动或方向键转视角）</h2>
+      <button type="button" id="btn-start-game">▶️ 点击开始 / 继续游戏</button>
     </div>
   </div>
 

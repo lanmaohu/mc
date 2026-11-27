@@ -63,10 +63,13 @@ export class World extends THREE.Group {
   dataStore = new DataStore();
   maxChunksPerFrame = 2;
   #chunkBuildQueue = [];
+  #blockChangeListeners = [];
   onBlockChanged = null;
   onTorchChange = null;
   onSave = null;
   onLoad = null;
+  customSaveHandler = null;
+  customLoadHandler = null;
 
   constructor(seed = 0) {
     super();
@@ -84,10 +87,20 @@ export class World extends THREE.Group {
     });
   }
 
+  addBlockChangeListener(fn) {
+    if (typeof fn === 'function') {
+      this.#blockChangeListeners.push(fn);
+    }
+  }
+
   /**
    * Saves the world data to local storage
    */
   save() {
+    if (this.customSaveHandler) {
+      this.customSaveHandler();
+      return;
+    }
     localStorage.setItem('minecraft_params', JSON.stringify(this.params));
     localStorage.setItem('minecraft_data', JSON.stringify(this.dataStore.data));
     this.onSave?.();
@@ -99,6 +112,10 @@ export class World extends THREE.Group {
    * Loads the game from disk
    */
   load() {
+    if (this.customLoadHandler) {
+      this.customLoadHandler();
+      return;
+    }
     const savedParams = localStorage.getItem('minecraft_params');
     const savedData = localStorage.getItem('minecraft_data');
     if (!savedParams || !savedData) return;
@@ -393,6 +410,9 @@ export class World extends THREE.Group {
     if (notify) {
       this.onBlockChanged?.(x, y, z, blockId);
     }
+    for (const fn of this.#blockChangeListeners) {
+      fn(x, y, z, blockId, notify);
+    }
   }
 
   /**
@@ -431,6 +451,9 @@ export class World extends THREE.Group {
 
     if (notify) {
       this.onBlockChanged?.(x, y, z, blocks.empty.id);
+    }
+    for (const fn of this.#blockChangeListeners) {
+      fn(x, y, z, blocks.empty.id, notify);
     }
   }
 

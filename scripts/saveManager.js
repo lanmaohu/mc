@@ -1,0 +1,603 @@
+import { blocks, isSolidBlockId } from './blocks';
+
+function normalizeProfileKey(name) {
+  return String(name ?? '').trim().toUpperCase().slice(0, 16) || 'PLAYER';
+}
+
+function getProfileStorageKey(name) {
+  return `mc_save_profile_${normalizeProfileKey(name)}`;
+}
+
+function getWorldStorageKey() {
+  const host = window.location.host || 'local';
+  return `mc_world_data_${host}`;
+}
+
+function formatTimeLabel(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
+/**
+ * 统一存档管理器：
+ * - 自动保存角色背包、神兵觉醒与坐标至 localStorage 与云服务器
+ * - 跨设备按角色名云端同步（Mac <-> iPad <-> 手机无缝衔接）
+ * - 暂停/开始菜单可视化按钮支持触屏与桌面端一键存/读/重置
+ */
+export class SaveManager {
+  hasRestoredPosition = false;
+
+  #profileHydrated = false;
+  #lastSavedAt = null;
+  #lastCloudSavedAt = null;
+  #invSaveTimer = null;
+  #worldSaveTimer = null;
+  #offlineFallbackTimer = null;
+  #resetConfirmTimer = null;
+  #resetConfirming = false;
+  #lastButtonTouchTime = 0;
+
+  constructor({ world, player, mpClient, dayNight, mobManager, hud }) {
+    this.world = world;
+    this.player = player;
+    this.mpClient = mpClient;
+    this.dayNight = dayNight;
+    this.mobManager = mobManager;
+    this.hud = hud;
+
+    this.statusEl = document.getElementById('save-status-text');
+    this.btnSaveNow = document.getElementById('btn-save-now');
+    this.btnLoadNow = document.getElementById('btn-load-now');
+    this.btnResetSave = document.getElementById('btn-reset-save');
+    this.btnStartGame = document.getElementById('btn-start-game');
+
+    this.#prefillLocalProfile();
+    this.#bindWorldProxy();
+    this.#bindMultiplayerHooks();
+    this.#bindAutoSaveTriggers();
+    this.#bindMenuButtons();
+    this.#startOfflineFallbackTimer();
+    this.#updateStatusText();
+  }
+
+  #hasMeaningfulProfile(data) {
+    if (!data || typeof data !== 'object') return false;
+    if (data.isWeaponAwakened) return true;
+    if (data.inventory && typeof data.inventory === 'object') {
+      for (const v of Object.values(data.inventory)) {
+        if (Number(v) > 0) return true;
+      }
+    }
+    if (data.position && Number.isFinite(Number(data.position.x)) && Number.isFinite(Number(data.position.z))) {
+      if (Math.hypot(Number(data.position.x) - 32, Number(data.position.z) - 32) > 4) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  #readLocalProfile(name) {
+    try {
+      const key = getProfileStorageKey(name);
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+      // 兼容旧版单一存档 key（仅在初次无新 key 时回退读取）
+      const legacy = localStorage.getItem('minecraft_player_inventory');
+      if (legacy) {
+        const parsedLegacy = JSON.parse(legacy);
+        if (parsedLegacy && typeof parsedLegacy === 'object') return parsedLegacy;
+      }
+    } catch {
+      // 忽略损坏的本地存档
+    }
+    return null;
+  }
+
+  #writeLocalProfile(name, payload) {
+    try {
+      const json = JSON.stringify(payload);
+      localStorage.setItem(getProfileStorageKey(name), json);
+      localStorage.setItem('minecraft_player_inventory', json);
+      this.#lastSavedAt = payload.updatedAt || Date.now();
+    } catch {
+      // 忽略存储配额异常
+    }
+  }
+
+  #writeLocalWorld() {
+    try {
+      localStorage.setItem('minecraft_params', JSON.stringify(this.world.params));
+      const worldJson = JSON.stringify(this.world.dataStore.data);
+      localStorage.setItem(getWorldStorageKey(), worldJson);
+      localStorage.setItem('minecraft_data', worldJson);
+    } catch {
+      // 忽略存储配额异常
+    }
+  }
+
+  #restoreLocalWorld() {
+    try {
+      const savedParams = localStorage.getItem('minecraft_params');
+      const savedData =
+        localStorage.getItem(getWorldStorageKey()) || localStorage.getItem('minecraft_data');
+      if (!savedData) return false;
+      if (savedParams) {
+        this.world.params = JSON.parse(savedParams);
+      }
+      this.world.dataStore.data = JSON.parse(savedData);
+      this.world.generate(false);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  #prefillLocalProfile() {
+    const localProfile = this.#readLocalProfile(this.player.playerName);
+    if (localProfile) {
+      this.hasRestoredPosition = this.player.restoreProgress(localProfile, {
+        restorePosition: true
+      });
+      if (Number.isFinite(Number(localProfile.updatedAt))) {
+        this.#lastSavedAt = Number(localProfile.updatedAt);
+      }
+    }
+  }
+
+  #startOfflineFallbackTimer() {
+    clearTimeout(this.#offlineFallbackTimer);
+    this.#offlineFallbackTimer = setTimeout(() => {
+      if (this.#profileHydrated) return;
+      if (!this.mpClient.connected) {
+        const restoredWorld = this.#restoreLocalWorld();
+        this.#profileHydrated = true;
+        this.ensureSafePosition();
+        this.#updateStatusText();
+        if (restoredWorld) {
+          this.hud?.showToast?.('📱 离线模式：已恢复本设备存档', 2000);
+        }
+      }
+    }, 1800);
+  }
+
+  #bindWorldProxy() {
+    this.world.customSaveHandler = () => this.saveNow(true);
+    this.world.customLoadHandler = () => this.loadNow();
+  }
+
+  #bindMultiplayerHooks() {
+    this.mpClient.onInitReceived = (msg) => {
+      clearTimeout(this.#offlineFallbackTimer);
+      const localProfile = this.#readLocalProfile(this.player.playerName);
+      const cloudProfile = msg.savedProfile || null;
+      const cloudTs = Number(cloudProfile?.updatedAt) || 0;
+      const localTs = Number(localProfile?.updatedAt) || 0;
+
+      let restoredPos = false;
+      if (cloudProfile && (cloudTs >= localTs || !this.#hasMeaningfulProfile(localProfile))) {
+        restoredPos = this.player.restoreProgress(cloudProfile, { restorePosition: true });
+        const savedPayload = {
+          ...this.player.serializeProgress(),
+          name: this.player.playerName,
+          updatedAt: cloudTs || Date.now()
+        };
+        this.#writeLocalProfile(this.player.playerName, savedPayload);
+        this.#lastCloudSavedAt = cloudTs || msg.worldSavedAt || Date.now();
+      } else if (this.#hasMeaningfulProfile(localProfile)) {
+        restoredPos = this.player.restoreProgress(localProfile, { restorePosition: true });
+        const syncPayload = {
+          ...this.player.serializeProgress(),
+          name: this.player.playerName,
+          updatedAt: localTs || Date.now()
+        };
+        this.mpClient.sendSaveProgress({ ...syncPayload, manual: false });
+        if (msg.worldSavedAt) {
+          this.#lastCloudSavedAt = msg.worldSavedAt;
+        }
+      } else if (msg.worldSavedAt) {
+        this.#lastCloudSavedAt = msg.worldSavedAt;
+      }
+
+      this.hasRestoredPosition = restoredPos;
+      this.#profileHydrated = true;
+      this.ensureSafePosition();
+      this.#updateStatusText();
+
+      if (cloudProfile || this.#hasMeaningfulProfile(localProfile)) {
+        this.hud?.showToast?.(`☁️ 已同步 ${this.player.playerName} 的存档`, 2000);
+      }
+
+      return { restoredPosition: restoredPos };
+    };
+
+    this.mpClient.onPlayerNameWillChange = (oldName) => {
+      if (this.#profileHydrated) {
+        this.#saveProfileForName(oldName, false);
+      }
+      clearTimeout(this.#invSaveTimer);
+      this.#profileHydrated = false;
+      this.#updateStatusText();
+    };
+
+    this.mpClient.onPlayerNameChanged = (newName) => {
+      if (this.mpClient.connected) {
+        this.mpClient.requestProfile(newName);
+      } else {
+        const local = this.#readLocalProfile(newName);
+        if (local) {
+          this.player.restoreProgress(local, { restorePosition: true });
+          this.#lastSavedAt = local.updatedAt || null;
+        } else {
+          this.player.resetProgress();
+          this.#lastSavedAt = null;
+        }
+        this.#profileHydrated = true;
+        this.ensureSafePosition();
+        this.#updateStatusText();
+      }
+    };
+
+    this.mpClient.onProfileData = (msg) => {
+      if (normalizeProfileKey(msg.name) !== normalizeProfileKey(this.player.playerName)) {
+        return;
+      }
+      const localProfile = this.#readLocalProfile(msg.name);
+      const cloudProfile = msg.profile || null;
+      const cloudTs = Number(cloudProfile?.updatedAt) || 0;
+      const localTs = Number(localProfile?.updatedAt) || 0;
+
+      if (cloudProfile && (cloudTs >= localTs || !this.#hasMeaningfulProfile(localProfile))) {
+        this.player.restoreProgress(cloudProfile, { restorePosition: true });
+        this.#writeLocalProfile(msg.name, {
+          ...this.player.serializeProgress(),
+          name: msg.name,
+          updatedAt: cloudTs || Date.now()
+        });
+        this.#lastCloudSavedAt = cloudTs || Date.now();
+        this.hud?.showToast?.(`☁️ 已加载 ${msg.name} 云端存档`, 2000);
+      } else if (this.#hasMeaningfulProfile(localProfile)) {
+        this.player.restoreProgress(localProfile, { restorePosition: true });
+        this.mpClient.sendSaveProgress({
+          ...this.player.serializeProgress(),
+          name: msg.name,
+          updatedAt: localTs || Date.now(),
+          manual: false
+        });
+        this.hud?.showToast?.(`💾 已加载 ${msg.name} 本地存档`, 2000);
+      } else {
+        this.player.resetProgress();
+        this.hud?.showToast?.(`🆕 ${msg.name} 暂无存档，已开启新背包`, 2000);
+      }
+
+      this.#profileHydrated = true;
+      this.ensureSafePosition();
+      this.#updateStatusText();
+    };
+
+    this.mpClient.onSaveAck = (msg) => {
+      this.#lastCloudSavedAt = msg.savedAt || Date.now();
+      this.#updateStatusText();
+      if (msg.manual) {
+        this.hud?.showToast?.('✅ 已保存到本地与云服务器', 2200);
+      }
+    };
+
+    this.mpClient.onSyncSnapshot = (msg) => {
+      this.world.dataStore.clear();
+      const chunkW = this.world.chunkSize.width;
+      for (const b of msg.blocks || []) {
+        const coords = this.world.worldToChunkCoords(b.x, b.y, b.z);
+        this.world.dataStore.set(
+          coords.chunk.x * chunkW,
+          coords.chunk.z * chunkW,
+          coords.block.x,
+          coords.block.y,
+          coords.block.z,
+          b.blockId
+        );
+      }
+      this.world.generate(false);
+
+      if (msg.dayNight) {
+        this.dayNight.timeOfDay = msg.dayNight.timeOfDay ?? this.dayNight.timeOfDay;
+        this.dayNight.dayCount = msg.dayNight.dayCount ?? this.dayNight.dayCount;
+        this.dayNight.update(0, this.player.position, false);
+      }
+      if (msg.sharedScore) {
+        this.mobManager.kills = msg.sharedScore.kills ?? this.mobManager.kills;
+        this.mobManager.score = msg.sharedScore.score ?? this.mobManager.score;
+      }
+
+      if (msg.savedProfile) {
+        this.player.restoreProgress(msg.savedProfile, { restorePosition: true });
+        this.#writeLocalProfile(this.player.playerName, {
+          ...this.player.serializeProgress(),
+          name: this.player.playerName,
+          updatedAt: msg.savedProfile.updatedAt || Date.now()
+        });
+      }
+
+      this.#lastCloudSavedAt = msg.worldSavedAt || Date.now();
+      this.#profileHydrated = true;
+      this.ensureSafePosition();
+      this.#updateStatusText();
+      this.hud?.showToast?.('📂 已从云端读取最新世界与角色存档', 2400);
+    };
+
+    this.mpClient.onProfileResetAck = () => {
+      this.#lastSavedAt = null;
+      this.#lastCloudSavedAt = Date.now();
+      this.#updateStatusText();
+      this.hud?.showToast?.(`🔄 已重置 ${this.player.playerName} 角色存档`, 2200);
+    };
+
+    this.mpClient.onConnectionChange = () => {
+      this.#updateStatusText();
+    };
+  }
+
+  #bindAutoSaveTriggers() {
+    // 1. 背包或觉醒状态变更后防抖自动存档
+    this.player.addInventoryListener(() => {
+      if (!this.#profileHydrated) return;
+      clearTimeout(this.#invSaveTimer);
+      this.#invSaveTimer = setTimeout(() => {
+        this.saveNow(false);
+      }, 1500);
+    });
+
+    // 2. 世界方块变更后防抖备份至本地（防止离线时丢失）
+    this.world.addBlockChangeListener(() => {
+      clearTimeout(this.#worldSaveTimer);
+      this.#worldSaveTimer = setTimeout(() => {
+        this.#writeLocalWorld();
+      }, 2000);
+    });
+
+    // 3. 游玩中每 30 秒静默同步一次坐标与背包
+    setInterval(() => {
+      if (this.player.isActive && this.#profileHydrated) {
+        this.saveNow(false);
+      }
+    }, 30000);
+
+    // 4. iPad / 手机切后台、锁屏或关闭页面时强制同步落盘
+    const onLeave = () => {
+      this.#flushOnLeave();
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        onLeave();
+      }
+    });
+    window.addEventListener('pagehide', onLeave);
+    window.addEventListener('beforeunload', onLeave);
+  }
+
+  #bindTapAction(el, fn) {
+    if (!el) return;
+    for (const evt of ['mousedown', 'touchstart']) {
+      el.addEventListener(evt, (e) => e.stopPropagation());
+    }
+    el.addEventListener(
+      'touchend',
+      (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.#lastButtonTouchTime = performance.now();
+        this.player.markTouchInteraction();
+        fn();
+      },
+      { passive: false }
+    );
+    el.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (performance.now() - this.#lastButtonTouchTime < 450) return;
+      fn();
+    });
+  }
+
+  #bindMenuButtons() {
+    this.#bindTapAction(this.btnSaveNow, () => this.saveNow(true));
+    this.#bindTapAction(this.btnLoadNow, () => this.loadNow());
+    this.#bindTapAction(this.btnResetSave, () => this.#handleResetClick());
+    this.#bindTapAction(this.btnStartGame, () => {
+      const touch = performance.now() - this.#lastButtonTouchTime < 450 || this.player.isTouchMode;
+      this.player.startPlaying(!touch);
+    });
+  }
+
+  #handleResetClick() {
+    if (!this.#resetConfirming) {
+      this.#resetConfirming = true;
+      this.btnResetSave?.classList.add('confirming');
+      if (this.btnResetSave) {
+        this.btnResetSave.textContent = '⚠️ 再点一次确认重置';
+      }
+      clearTimeout(this.#resetConfirmTimer);
+      this.#resetConfirmTimer = setTimeout(() => {
+        this.#clearResetConfirm();
+      }, 4000);
+      return;
+    }
+
+    this.#clearResetConfirm();
+    this.resetCurrentProfile();
+  }
+
+  #clearResetConfirm() {
+    this.#resetConfirming = false;
+    clearTimeout(this.#resetConfirmTimer);
+    if (this.btnResetSave) {
+      this.btnResetSave.classList.remove('confirming');
+      this.btnResetSave.textContent = '🔄 重置角色';
+    }
+  }
+
+  #saveProfileForName(name, manual = false) {
+    const payload = {
+      ...this.player.serializeProgress(),
+      name,
+      updatedAt: Date.now()
+    };
+    this.#writeLocalProfile(name, payload);
+    if (this.mpClient.connected) {
+      this.mpClient.sendSaveProgress({ ...payload, manual });
+    }
+    return payload;
+  }
+
+  saveNow(manual = true) {
+    if (!this.#profileHydrated && !manual) return;
+    const payload = this.#saveProfileForName(this.player.playerName, manual);
+    this.#writeLocalWorld();
+    this.#updateStatusText();
+
+    if (manual) {
+      const statusEl = document.getElementById('status');
+      if (statusEl) {
+        statusEl.textContent = 'GAME SAVED';
+        setTimeout(() => {
+          if (statusEl.textContent === 'GAME SAVED') statusEl.textContent = '';
+        }, 3000);
+      }
+      if (!this.mpClient.connected) {
+        this.hud?.showToast?.('💾 已保存到本设备（当前离线）', 2200);
+      } else {
+        this.#lastCloudSavedAt = payload.updatedAt;
+      }
+    }
+  }
+
+  loadNow() {
+    if (this.mpClient.connected) {
+      this.mpClient.requestSync(this.player.playerName);
+      return;
+    }
+
+    const restoredWorld = this.#restoreLocalWorld();
+    const localProfile = this.#readLocalProfile(this.player.playerName);
+    if (localProfile) {
+      this.player.restoreProgress(localProfile, { restorePosition: true });
+      this.#lastSavedAt = localProfile.updatedAt || Date.now();
+    }
+    this.#profileHydrated = true;
+    this.ensureSafePosition();
+    this.#updateStatusText();
+
+    if (restoredWorld || localProfile) {
+      this.hud?.showToast?.('📂 已从本设备读取存档', 2200);
+    } else {
+      this.hud?.showToast?.('ℹ️ 暂无可用存档', 1800);
+    }
+  }
+
+  resetCurrentProfile() {
+    const name = this.player.playerName;
+    this.player.resetProgress();
+    this.hasRestoredPosition = false;
+    try {
+      localStorage.removeItem(getProfileStorageKey(name));
+      localStorage.removeItem('minecraft_player_inventory');
+      if (!this.mpClient.connected) {
+        localStorage.removeItem(getWorldStorageKey());
+        localStorage.removeItem('minecraft_data');
+        this.world.generate(true);
+      }
+    } catch {
+      // ignore
+    }
+
+    if (this.mpClient.connected) {
+      this.mpClient.sendResetProfile(name);
+    } else {
+      this.#lastSavedAt = null;
+      this.#updateStatusText();
+      this.hud?.showToast?.('🔄 已重置本地角色与新世界', 2200);
+    }
+  }
+
+  #flushOnLeave() {
+    if (!this.#profileHydrated) return;
+    const payload = {
+      ...this.player.serializeProgress(),
+      name: this.player.playerName,
+      updatedAt: Date.now()
+    };
+    this.#writeLocalProfile(this.player.playerName, payload);
+    this.#writeLocalWorld();
+
+    if (this.mpClient.connected) {
+      this.mpClient.sendSaveProgress({ ...payload, manual: false });
+    }
+
+    if (typeof navigator.sendBeacon === 'function') {
+      try {
+        const blob = new Blob([JSON.stringify({ room: 'default', ...payload })], {
+          type: 'text/plain'
+        });
+        navigator.sendBeacon('/api/save-profile', blob);
+      } catch {
+        // 忽略后台上报异常
+      }
+    }
+  }
+
+  ensureSafePosition() {
+    const x = Math.floor(this.player.position.x);
+    const z = Math.floor(this.player.position.z);
+    const feetY = Math.floor(this.player.position.y - this.player.height);
+    const headY = Math.floor(this.player.position.y - 0.1);
+
+    const feetBlock = this.world.getBlock(x, feetY, z);
+    const headBlock = this.world.getBlock(x, headY, z);
+    const stuck =
+      (feetBlock && isSolidBlockId(feetBlock.id)) ||
+      (headBlock && isSolidBlockId(headBlock.id));
+
+    if (!stuck) return;
+
+    for (let y = Math.max(1, feetY); y <= this.world.chunkSize.height - 3; y++) {
+      const b0 = this.world.getBlock(x, y, z);
+      const b1 = this.world.getBlock(x, y + 1, z);
+      const below = this.world.getBlock(x, y - 1, z);
+      if (
+        b0 &&
+        b0.id === blocks.empty.id &&
+        b1 &&
+        b1.id === blocks.empty.id &&
+        below &&
+        isSolidBlockId(below.id)
+      ) {
+        this.player.position.y = y + this.player.height + 0.05;
+        this.player.velocity.y = 0;
+        return;
+      }
+    }
+  }
+
+  #updateStatusText() {
+    if (!this.statusEl) return;
+    const name = this.player.playerName;
+    if (this.mpClient.connected) {
+      const ts = this.#lastCloudSavedAt || this.#lastSavedAt;
+      if (ts) {
+        this.statusEl.textContent = `☁️ 云端 + 本地自动存档已启用 (${name} · ${formatTimeLabel(ts)})`;
+      } else {
+        this.statusEl.textContent = `☁️ 云端同步就绪 (${name} · 自动保存中)`;
+      }
+    } else if (this.#lastSavedAt) {
+      this.statusEl.textContent = `📱 本地自动存档已启用 (${name} · ${formatTimeLabel(this.#lastSavedAt)})`;
+    } else {
+      this.statusEl.textContent = `📱 自动存档已启用 (${name} · 等待首次保存)`;
+    }
+  }
+}

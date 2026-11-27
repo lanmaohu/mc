@@ -692,10 +692,13 @@ h1 {
 }
 
 #instructions {
-  max-width: min(700px, 90vw);
+  max-width: min(700px, 92vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
-  padding: clamp(18px, 3vw, 28px);
-  background: rgba(15, 23, 42, 0.85);
+  padding: clamp(16px, 3vw, 28px);
+  background: rgba(15, 23, 42, 0.88);
   border: 3px solid rgba(255, 255, 255, 0.3);
   border-radius: 12px;
 }
@@ -832,6 +835,142 @@ h1 {
 
 #player-name-input:focus {
   border-color: #38bdf8;
+}
+
+/* 菜单存档控制面板 */
+.save-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1.5px solid rgba(56, 189, 248, 0.35);
+  border-radius: 10px;
+}
+
+.save-status-line {
+  font-size: 13px;
+  color: #bae6fd;
+  line-height: 1.4;
+}
+
+.save-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.save-btn {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  background: rgba(15, 23, 42, 0.85);
+  color: #f8fafc;
+  cursor: pointer;
+  transition: transform 0.1s ease, background-color 0.15s ease;
+}
+
+.save-btn:hover {
+  background: rgba(51, 65, 85, 0.95);
+}
+
+.save-btn:active {
+  transform: scale(0.95);
+}
+
+.save-btn-primary {
+  border-color: #38bdf8;
+  background: #0284c7;
+  color: #ffffff;
+}
+
+.save-btn-primary:hover {
+  background: #0369a1;
+}
+
+.save-btn-danger {
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+
+.save-btn-danger.confirming {
+  border-color: #ef4444;
+  background: #dc2626;
+  color: #ffffff;
+}
+
+#btn-start-game {
+  font-family: inherit;
+  font-size: clamp(16px, 2.8vw, 20px);
+  font-weight: 700;
+  padding: 11px 28px;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 2px solid #86efac;
+  background: linear-gradient(135deg, #16a34a 0%, #15803d 100%);
+  color: #ffffff;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(22, 163, 74, 0.4);
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+
+#btn-start-game:hover {
+  filter: brightness(1.08);
+}
+
+#btn-start-game:active {
+  transform: scale(0.97);
+}
+
+@media (max-width: 520px) {
+  #instructions {
+    padding: 12px 14px;
+  }
+
+  #instructions h1 {
+    font-size: 1.35em;
+    margin: 4px 0 6px 0;
+  }
+
+  #instructions .subtitle {
+    font-size: 13px;
+    margin-bottom: 10px;
+  }
+
+  .mp-name-bar {
+    gap: 6px;
+    margin-bottom: 10px;
+    font-size: 13px;
+  }
+
+  .mp-preset-btn {
+    font-size: 12px;
+    padding: 5px 8px;
+  }
+
+  .save-panel {
+    padding: 8px 10px;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .save-btn {
+    font-size: 12px;
+    padding: 6px 10px;
+  }
+
+  .controls-grid {
+    font-size: 12px;
+    gap: 4px;
+    margin-bottom: 12px;
+  }
 }
 
 #mp-status {

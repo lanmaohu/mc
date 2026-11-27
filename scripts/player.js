@@ -183,9 +183,14 @@ export class Player {
 
     const overlay = document.getElementById('overlay');
     if (overlay) {
+      const shouldIgnoreOverlayTap = (target) =>
+        !target?.closest?.('#btn-start-game') &&
+        Boolean(target?.closest?.('button, input, .mp-name-bar, .save-panel'));
+
       overlay.addEventListener(
         'touchend',
         (e) => {
+          if (shouldIgnoreOverlayTap(e.target)) return;
           e.preventDefault();
           e.stopPropagation();
           this.markTouchInteraction();
@@ -195,6 +200,7 @@ export class Player {
         { passive: false }
       );
       overlay.addEventListener('click', (e) => {
+        if (shouldIgnoreOverlayTap(e.target)) return;
         e.stopPropagation();
         if (performance.now() - this.#lastTouchActionTime < 450) return;
         this.startPlaying(!this.isTouchMode);
@@ -1189,12 +1195,22 @@ export class Player {
   serializeProgress() {
     return {
       inventory: { ...this.inventory },
-      isWeaponAwakened: this.isWeaponAwakened
+      isWeaponAwakened: Boolean(this.isWeaponAwakened),
+      health: Math.max(1, Math.min(this.maxHealth, Math.round(this.health))),
+      activeSlot: this.activeSlot,
+      position: {
+        x: Number(this.position.x.toFixed(2)),
+        y: Number(this.position.y.toFixed(2)),
+        z: Number(this.position.z.toFixed(2))
+      }
     };
   }
 
-  restoreProgress(data) {
-    if (!data || typeof data !== 'object') return;
+  restoreProgress(data, options = {}) {
+    if (!data || typeof data !== 'object') return false;
+    for (const key of Object.keys(this.inventory)) {
+      this.inventory[key] = 0;
+    }
     if (data.inventory && typeof data.inventory === 'object') {
       for (const key of Object.keys(this.inventory)) {
         const val = Number(data.inventory[key]);
@@ -1203,9 +1219,42 @@ export class Player {
         }
       }
     }
-    if (typeof data.isWeaponAwakened === 'boolean') {
-      this.isWeaponAwakened = data.isWeaponAwakened;
+    this.isWeaponAwakened = Boolean(data.isWeaponAwakened);
+    if (Number.isFinite(Number(data.health)) && Number(data.health) > 0) {
+      this.health = Math.min(this.maxHealth, Math.max(1, Number(data.health)));
+      this.isDead = false;
     }
+    let restoredPos = false;
+    if (options.restorePosition !== false && data.position && typeof data.position === 'object') {
+      const px = Number(data.position.x);
+      const py = Number(data.position.y);
+      const pz = Number(data.position.z);
+      if (Number.isFinite(px) && Number.isFinite(py) && Number.isFinite(pz) && py >= 1 && py <= 64) {
+        this.position.set(px, py, pz);
+        this.velocity.set(0, 0, 0);
+        this.knockbackVelocity.set(0, 0, 0);
+        restoredPos = true;
+      }
+    }
+    if (Number.isInteger(Number(data.activeSlot))) {
+      this.selectSlot(Number(data.activeSlot));
+    }
+    this.refreshSkinAndWeapons();
+    this.#notifyInventoryChange();
+    return restoredPos;
+  }
+
+  resetProgress() {
+    for (const key of Object.keys(this.inventory)) {
+      this.inventory[key] = 0;
+    }
+    this.isWeaponAwakened = false;
+    this.health = this.maxHealth;
+    this.isDead = false;
+    this.velocity.set(0, 0, 0);
+    this.knockbackVelocity.set(0, 0, 0);
+    this.position.set(32, 32, 32);
+    this.selectSlot(0);
     this.refreshSkinAndWeapons();
     this.#notifyInventoryChange();
   }

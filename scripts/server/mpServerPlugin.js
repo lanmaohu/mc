@@ -1,13 +1,188 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const FALLBACK_COLORS = [0x10b981, 0xf59e0b, 0x8b5cf6, 0x06b6d4];
+const INVENTORY_KEYS = [
+  'coal',
+  'iron',
+  'dirt',
+  'tree',
+  'stone',
+  'sand',
+  'ladder',
+  'torch',
+  'door',
+  'tnt'
+];
 
 function pickColorForName(name, fallbackIndex = 0) {
   const upper = String(name ?? '').trim().toUpperCase();
   if (upper === 'HB') return 0x2563eb;
   if (upper === 'HYF') return 0xe11d48;
   return FALLBACK_COLORS[fallbackIndex % FALLBACK_COLORS.length];
+}
+
+function normalizeProfileKey(name) {
+  return String(name ?? '').trim().toUpperCase().slice(0, 16) || 'PLAYER';
+}
+
+function sanitizeRoomKey(roomKey) {
+  return String(roomKey || 'default').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'default';
+}
+
+function sanitizeProfileData(raw, fallbackName = '') {
+  const cleanName =
+    String(raw?.name || fallbackName || '').trim().slice(0, 16) || '玩家';
+  const inventory = {};
+  const rawInv = raw?.inventory && typeof raw.inventory === 'object' ? raw.inventory : {};
+  for (const key of INVENTORY_KEYS) {
+    const val = Number(rawInv[key]);
+    inventory[key] = Number.isFinite(val) && val >= 0 ? Math.floor(val) : 0;
+  }
+
+  const rawHp = Number(raw?.health);
+  const health = Number.isFinite(rawHp) && rawHp > 0 ? Math.min(100, Math.round(rawHp)) : 100;
+  const rawSlot = Number(raw?.activeSlot);
+  const activeSlot = Number.isInteger(rawSlot) && rawSlot >= 0 && rawSlot <= 9 ? rawSlot : 0;
+
+  let position = null;
+  if (raw?.position && typeof raw.position === 'object') {
+    const px = Number(raw.position.x);
+    const py = Number(raw.position.y);
+    const pz = Number(raw.position.z);
+    if (
+      Number.isFinite(px) &&
+      Number.isFinite(py) &&
+      Number.isFinite(pz) &&
+      py >= 0 &&
+      py <= 128
+    ) {
+      position = {
+        x: Number(px.toFixed(2)),
+        y: Number(py.toFixed(2)),
+        z: Number(pz.toFixed(2))
+      };
+    }
+  }
+
+  const rawUpdated = Number(raw?.updatedAt);
+  const updatedAt = Number.isFinite(rawUpdated) && rawUpdated > 0 ? rawUpdated : Date.now();
+
+  return {
+    name: cleanName,
+    inventory,
+    isWeaponAwakened: Boolean(raw?.isWeaponAwakened),
+    health,
+    activeSlot,
+    position,
+    updatedAt
+  };
+}
+
+function loadRoomFromDisk(saveDir, roomKey) {
+  const filePath = path.join(saveDir, `room_${sanitizeRoomKey(roomKey)}.json`);
+  const blockChanges = new Map();
+  const profiles = new Map();
+  let dayNight = { timeOfDay: 0.0, dayCount: 1 };
+  let sharedScore = { kills: 0, score: 0 };
+  let savedAt = null;
+
+  try {
+    if (!fs.existsSync(filePath)) {
+      return { blockChanges, profiles, dayNight, sharedScore, savedAt };
+    }
+    const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (Array.isArray(raw?.blocks)) {
+      for (const item of raw.blocks) {
+        let bx, by, bz, blockId;
+        if (Array.isArray(item) && item.length >= 4) {
+          [bx, by, bz, blockId] = item;
+        } else if (item && typeof item === 'object') {
+          bx = item.x;
+          by = item.y;
+          bz = item.z;
+          blockId = item.blockId;
+        }
+        bx = Math.round(Number(bx));
+        by = Math.round(Number(by));
+        bz = Math.round(Number(bz));
+        blockId = Number(blockId);
+        if (
+          Number.isFinite(bx) &&
+          Number.isFinite(by) &&
+          Number.isFinite(bz) &&
+          Number.isFinite(blockId)
+        ) {
+          blockChanges.set(`${bx},${by},${bz}`, { x: bx, y: by, z: bz, blockId });
+        }
+      }
+    }
+
+    if (raw?.profiles && typeof raw.profiles === 'object') {
+      for (const [k, v] of Object.entries(raw.profiles)) {
+        const key = normalizeProfileKey(k);
+        profiles.set(key, sanitizeProfileData(v, k));
+      }
+    }
+
+    if (raw?.dayNight && typeof raw.dayNight === 'object') {
+      const tod = Number(raw.dayNight.timeOfDay);
+      const dc = Number(raw.dayNight.dayCount);
+      if (Number.isFinite(tod) && Number.isFinite(dc)) {
+        dayNight = { timeOfDay: tod, dayCount: Math.max(1, Math.floor(dc)) };
+      }
+    }
+
+    if (raw?.sharedScore && typeof raw.sharedScore === 'object') {
+      const kills = Number(raw.sharedScore.kills);
+      const score = Number(raw.sharedScore.score);
+      sharedScore = {
+        kills: Number.isFinite(kills) && kills >= 0 ? Math.floor(kills) : 0,
+        score: Number.isFinite(score) && score >= 0 ? Math.floor(score) : 0
+      };
+    }
+
+    if (Number.isFinite(Number(raw?.savedAt))) {
+      savedAt = Number(raw.savedAt);
+    }
+  } catch (err) {
+    console.warn(`[MP-SAVE] 读取房间存档失败 (${filePath}):`, err.message);
+  }
+
+  return { blockChanges, profiles, dayNight, sharedScore, savedAt };
+}
+
+function persistRoomNow(saveDir, room) {
+  if (!room) return null;
+  if (room.saveTimer) {
+    clearTimeout(room.saveTimer);
+    room.saveTimer = null;
+  }
+
+  try {
+    fs.mkdirSync(saveDir, { recursive: true });
+    const filePath = path.join(saveDir, `room_${sanitizeRoomKey(room.key)}.json`);
+    const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+    const savedAt = Date.now();
+    const payload = {
+      version: 1,
+      savedAt,
+      dayNight: room.dayNight,
+      sharedScore: room.sharedScore,
+      blocks: Array.from(room.blockChanges.values()).map((b) => [b.x, b.y, b.z, b.blockId]),
+      profiles: Object.fromEntries(room.profiles.entries())
+    };
+    fs.writeFileSync(tmpPath, JSON.stringify(payload), 'utf8');
+    fs.renameSync(tmpPath, filePath);
+    room.savedAt = savedAt;
+    room.dirty = false;
+    return savedAt;
+  } catch (err) {
+    console.error(`[MP-SAVE] 写入房间存档失败 (${room.key}):`, err.message);
+    return null;
+  }
 }
 
 function encodeWsFrame(opcode, payloadBuffer) {
@@ -42,441 +217,671 @@ function sendJson(socket, payload) {
 }
 
 /**
- * Vite 内置的零依赖 WebSocket 多人联机插件（挂载于 /mp-ws）
- * 用于 HB（Mac）与 HYF（iPad）在同一 Wi-Fi 下实时同步玩家、方块、昼夜与怪物。
- */
-/**
- * 挂载零依赖 WebSocket 多人联机服务于给定的 HTTP Server（挂载于 /mp-ws）
+ * 挂载零依赖 WebSocket 多人联机与云端持久化存档服务于给定的 HTTP Server
  * @param {import('node:http').Server} httpServer
+ * @param {{ saveDir?: string }} [options]
  */
-export function attachMultiplayerWebSocket(httpServer) {
-  if (!httpServer) return;
+export function attachMultiplayerWebSocket(httpServer, options = {}) {
+  if (!httpServer) return null;
 
+  const saveDir =
+    options.saveDir || process.env.MC_SAVE_DIR || path.resolve(process.cwd(), 'saves');
   const rooms = new Map();
   let nextPlayerSeq = 1;
 
-      const formatRoomSummary = (room) => {
-        const list = Array.from(room.players.values()).map(
-          (p) =>
-            `${p.name || p.id}(${p.ip || '?'})@${p.x.toFixed(1)},${p.y.toFixed(1)},${p.z.toFixed(1)}`
-        );
-        return `[MP-ROOM:${room.key}] host=${room.hostId || '-'} count=${room.players.size} players=[${list.join(' | ')}]`;
-      };
+  const scheduleRoomSave = (room, delayMs = 2500) => {
+    if (!room) return;
+    room.dirty = true;
+    if (room.saveTimer) {
+      clearTimeout(room.saveTimer);
+    }
+    room.saveTimer = setTimeout(() => {
+      persistRoomNow(saveDir, room);
+    }, delayMs);
+    if (typeof room.saveTimer.unref === 'function') {
+      room.saveTimer.unref();
+    }
+  };
 
-      const logInterval = setInterval(() => {
-        for (const room of rooms.values()) {
-          if (room.players.size > 0) {
-            console.log(formatRoomSummary(room));
-          }
-        }
-      }, 3000);
-      if (typeof logInterval.unref === 'function') {
-        logInterval.unref();
+  const flushAll = () => {
+    for (const room of rooms.values()) {
+      if (room.dirty || room.saveTimer) {
+        persistRoomNow(saveDir, room);
       }
-      httpServer.once('close', () => clearInterval(logInterval));
+    }
+  };
 
-      const getRoom = (roomKey) => {
-        let room = rooms.get(roomKey);
-        if (!room) {
-          room = {
-            key: roomKey,
-            players: new Map(),
-            blockChanges: new Map(),
-            dayNight: { timeOfDay: 0.0, dayCount: 1 },
-            sharedScore: { kills: 0, score: 0 },
-            hostId: null
-          };
-          rooms.set(roomKey, room);
+  const formatRoomSummary = (room) => {
+    const list = Array.from(room.players.values()).map(
+      (p) =>
+        `${p.name || p.id}(${p.ip || '?'})@${p.x.toFixed(1)},${p.y.toFixed(1)},${p.z.toFixed(1)}`
+    );
+    return `[MP-ROOM:${room.key}] host=${room.hostId || '-'} count=${room.players.size} players=[${list.join(' | ')}]`;
+  };
+
+  const logInterval = setInterval(() => {
+    for (const room of rooms.values()) {
+      if (room.players.size > 0) {
+        console.log(formatRoomSummary(room));
+      }
+    }
+  }, 3000);
+  if (typeof logInterval.unref === 'function') {
+    logInterval.unref();
+  }
+
+  const onSigTerm = () => flushAll();
+  const onSigInt = () => flushAll();
+  process.once('SIGTERM', onSigTerm);
+  process.once('SIGINT', onSigInt);
+
+  httpServer.once('close', () => {
+    clearInterval(logInterval);
+    process.removeListener('SIGTERM', onSigTerm);
+    process.removeListener('SIGINT', onSigInt);
+    flushAll();
+  });
+
+  const getRoom = (roomKey) => {
+    const cleanKey = sanitizeRoomKey(roomKey);
+    let room = rooms.get(cleanKey);
+    if (!room) {
+      const loaded = loadRoomFromDisk(saveDir, cleanKey);
+      room = {
+        key: cleanKey,
+        players: new Map(),
+        blockChanges: loaded.blockChanges,
+        profiles: loaded.profiles,
+        dayNight: loaded.dayNight,
+        sharedScore: loaded.sharedScore,
+        savedAt: loaded.savedAt,
+        dirty: false,
+        saveTimer: null,
+        hostId: null
+      };
+      rooms.set(cleanKey, room);
+    }
+    return room;
+  };
+
+  const serializePlayer = (p) => ({
+    id: p.id,
+    name: p.name,
+    color: p.color,
+    x: p.x,
+    y: p.y,
+    z: p.z,
+    yaw: p.yaw,
+    pitch: p.pitch,
+    slot: p.slot,
+    hp: p.hp,
+    maxHp: p.maxHp,
+    isDead: p.isDead,
+    swingSeq: p.swingSeq,
+    weaponAwakened: Boolean(p.weaponAwakened)
+  });
+
+  const createRoomHandlers = (room) => {
+    const broadcast = (payload, excludeId = null) => {
+      for (const [pid, client] of room.players.entries()) {
+        if (pid !== excludeId) {
+          sendJson(client.socket, payload);
         }
-        return room;
-      };
+      }
+    };
 
-      const serializePlayer = (p) => ({
-        id: p.id,
-        name: p.name,
-        color: p.color,
-        x: p.x,
-        y: p.y,
-        z: p.z,
-        yaw: p.yaw,
-        pitch: p.pitch,
-        slot: p.slot,
-        hp: p.hp,
-        maxHp: p.maxHp,
-        isDead: p.isDead,
-        swingSeq: p.swingSeq,
-        weaponAwakened: Boolean(p.weaponAwakened)
-      });
+    const removePlayer = (id) => {
+      const player = room.players.get(id);
+      if (!player) return;
+      room.players.delete(id);
+      broadcast({ type: 'player_leave', id, name: player.name });
 
-      const createRoomHandlers = (room) => {
-        const broadcast = (payload, excludeId = null) => {
-          for (const [pid, client] of room.players.entries()) {
-            if (pid !== excludeId) {
-              sendJson(client.socket, payload);
-            }
+      if (room.hostId === id) {
+        const next = room.players.keys().next();
+        room.hostId = next.done ? null : next.value;
+        if (room.hostId) {
+          broadcast({ type: 'host_change', hostId: room.hostId });
+        }
+      }
+
+      console.log(`[MP-LEAVE] ${player.name}(${player.ip || '?'}) -> ${formatRoomSummary(room)}`);
+
+      if (room.players.size === 0) {
+        if (room.dirty || room.saveTimer) {
+          persistRoomNow(saveDir, room);
+        }
+        if (room.key !== 'default') {
+          rooms.delete(room.key);
+        }
+      }
+    };
+
+    const dedupeSameName = (currentPlayer, forceReplace) => {
+      const upper = String(currentPlayer.name || '').trim().toUpperCase();
+      if (!upper) return;
+      const now = Date.now();
+      for (const [otherId, other] of Array.from(room.players.entries())) {
+        if (otherId === currentPlayer.id || !other.joined) continue;
+        const otherUpper = String(other.name || '').trim().toUpperCase();
+        if (otherUpper === upper && (forceReplace || now - (other.lastSeen || 0) > 2500)) {
+          const oldSocket = other.socket;
+          removePlayer(otherId);
+          try {
+            oldSocket?.destroy();
+          } catch {
+            // ignore
           }
-        };
+        }
+      }
+    };
 
-        const removePlayer = (id) => {
-          const player = room.players.get(id);
-          if (!player) return;
-          room.players.delete(id);
-          broadcast({ type: 'player_leave', id, name: player.name });
+    const handleMessage = (player, msg) => {
+      if (!msg || typeof msg.type !== 'string') return;
+      player.lastSeen = Date.now();
 
-          if (room.hostId === id) {
-            const next = room.players.keys().next();
-            room.hostId = next.done ? null : next.value;
-            if (room.hostId) {
-              broadcast({ type: 'host_change', hostId: room.hostId });
-            }
+      switch (msg.type) {
+        case 'join': {
+          const cleanName =
+            String(msg.name || `玩家${player.seq}`).trim().slice(0, 16) || `玩家${player.seq}`;
+          player.name = cleanName;
+          player.color = pickColorForName(cleanName, player.seq);
+          if (Number.isFinite(msg.x)) player.x = msg.x;
+          if (Number.isFinite(msg.y)) player.y = msg.y;
+          if (Number.isFinite(msg.z)) player.z = msg.z;
+          if (Number.isFinite(msg.yaw)) player.yaw = msg.yaw;
+          if (Number.isFinite(msg.pitch)) player.pitch = msg.pitch;
+          player.joined = true;
+          dedupeSameName(player, true);
+
+          const profileKey = normalizeProfileKey(cleanName);
+          const savedProfile = room.profiles.get(profileKey) || null;
+          if (savedProfile?.isWeaponAwakened) {
+            player.weaponAwakened = true;
           }
 
-          console.log(`[MP-LEAVE] ${player.name}(${player.ip || '?'}) -> ${formatRoomSummary(room)}`);
+          sendJson(player.socket, {
+            type: 'init',
+            selfId: player.id,
+            hostId: room.hostId,
+            players: Array.from(room.players.values())
+              .filter((p) => p.id !== player.id && p.joined)
+              .map(serializePlayer),
+            blocks: Array.from(room.blockChanges.values()),
+            dayNight: room.dayNight,
+            sharedScore: room.sharedScore,
+            worldPersisted: true,
+            worldSavedAt: room.savedAt || null,
+            savedProfile
+          });
 
-          if (room.players.size === 0 && room.key !== 'default') {
-            rooms.delete(room.key);
-          }
-        };
-
-        const dedupeSameName = (currentPlayer, forceReplace) => {
-          const upper = String(currentPlayer.name || '').trim().toUpperCase();
-          if (!upper) return;
-          const now = Date.now();
-          for (const [otherId, other] of Array.from(room.players.entries())) {
-            if (otherId === currentPlayer.id || !other.joined) continue;
-            const otherUpper = String(other.name || '').trim().toUpperCase();
-            if (otherUpper === upper && (forceReplace || now - (other.lastSeen || 0) > 2500)) {
-              const oldSocket = other.socket;
-              removePlayer(otherId);
-              try {
-                oldSocket?.destroy();
-              } catch {
-                // ignore
-              }
-            }
-          }
-        };
-
-        const handleMessage = (player, msg) => {
-          if (!msg || typeof msg.type !== 'string') return;
-          player.lastSeen = Date.now();
-
-          switch (msg.type) {
-            case 'join': {
-              const cleanName =
-                String(msg.name || `玩家${player.seq}`).trim().slice(0, 16) || `玩家${player.seq}`;
-              player.name = cleanName;
-              player.color = pickColorForName(cleanName, player.seq);
-              if (Number.isFinite(msg.x)) player.x = msg.x;
-              if (Number.isFinite(msg.y)) player.y = msg.y;
-              if (Number.isFinite(msg.z)) player.z = msg.z;
-              if (Number.isFinite(msg.yaw)) player.yaw = msg.yaw;
-              if (Number.isFinite(msg.pitch)) player.pitch = msg.pitch;
-              player.joined = true;
-              dedupeSameName(player, true);
-
-              sendJson(player.socket, {
-                type: 'init',
-                selfId: player.id,
-                hostId: room.hostId,
-                players: Array.from(room.players.values())
-                  .filter((p) => p.id !== player.id && p.joined)
-                  .map(serializePlayer),
-                blocks: Array.from(room.blockChanges.values()),
-                dayNight: room.dayNight,
-                sharedScore: room.sharedScore
-              });
-
-              broadcast({ type: 'player_join', player: serializePlayer(player) }, player.id);
-              console.log(`[MP-JOIN] ${player.name}(${player.ip || '?'}) -> ${formatRoomSummary(room)}`);
-              break;
-            }
-
-            case 'player_update': {
-              if (typeof msg.name === 'string' && msg.name.trim()) {
-                player.name = msg.name.trim().slice(0, 16);
-                player.color = pickColorForName(player.name, player.seq);
-              }
-              dedupeSameName(player, false);
-              if (Number.isFinite(msg.x)) player.x = msg.x;
-              if (Number.isFinite(msg.y)) player.y = msg.y;
-              if (Number.isFinite(msg.z)) player.z = msg.z;
-              if (Number.isFinite(msg.yaw)) player.yaw = msg.yaw;
-              if (Number.isFinite(msg.pitch)) player.pitch = msg.pitch;
-              if (Number.isFinite(msg.slot)) player.slot = msg.slot;
-              if (Number.isFinite(msg.hp)) player.hp = msg.hp;
-              if (Number.isFinite(msg.maxHp)) player.maxHp = msg.maxHp;
-              if (typeof msg.isDead === 'boolean') player.isDead = msg.isDead;
-              if (Number.isFinite(msg.swingSeq)) player.swingSeq = msg.swingSeq;
-              if (typeof msg.weaponAwakened === 'boolean') player.weaponAwakened = msg.weaponAwakened;
-
-              broadcast({ type: 'player_state', player: serializePlayer(player) }, player.id);
-              break;
-            }
-
-            case 'weapon_awakened': {
-              player.weaponAwakened = true;
-              broadcast({ type: 'weapon_awakened', name: msg.name || player.name }, player.id);
-              break;
-            }
-
-            case 'block_change': {
-              const bx = Math.round(msg.x);
-              const by = Math.round(msg.y);
-              const bz = Math.round(msg.z);
-              const blockId = Number(msg.blockId);
-              if (!Number.isFinite(bx) || !Number.isFinite(by) || !Number.isFinite(bz) || !Number.isFinite(blockId)) {
-                return;
-              }
-              const entry = { x: bx, y: by, z: bz, blockId };
-              room.blockChanges.set(`${bx},${by},${bz}`, entry);
-              broadcast({ type: 'block_change', ...entry, fromId: player.id }, player.id);
-              break;
-            }
-
-            case 'time_sync': {
-              if (Number.isFinite(msg.timeOfDay)) room.dayNight.timeOfDay = msg.timeOfDay;
-              if (Number.isFinite(msg.dayCount)) room.dayNight.dayCount = msg.dayCount;
-              broadcast(
-                {
-                  type: 'time_sync',
-                  timeOfDay: room.dayNight.timeOfDay,
-                  dayCount: room.dayNight.dayCount,
-                  action: msg.action || 'sync',
-                  fromName: player.name
-                },
-                player.id
-              );
-              break;
-            }
-
-            case 'mobs_sync': {
-              if (player.id === room.hostId && Array.isArray(msg.mobs)) {
-                broadcast({ type: 'mobs_sync', mobs: msg.mobs }, player.id);
-              }
-              break;
-            }
-
-            case 'mob_damage': {
-              if (room.hostId && room.players.has(room.hostId)) {
-                sendJson(room.players.get(room.hostId).socket, {
-                  type: 'mob_damage',
-                  ...msg,
-                  attackerId: player.id,
-                  attackerName: player.name
-                });
-              }
-              break;
-            }
-
-            case 'mob_killed': {
-              if (player.id === room.hostId) {
-                if (Number.isFinite(msg.kills)) room.sharedScore.kills = msg.kills;
-                if (Number.isFinite(msg.score)) room.sharedScore.score = msg.score;
-                broadcast({
-                  type: 'mob_killed',
-                  mobName: msg.mobName,
-                  scoreValue: msg.scoreValue,
-                  healOnKill: msg.healOnKill,
-                  kills: room.sharedScore.kills,
-                  score: room.sharedScore.score,
-                  attackerName: msg.attackerName
-                });
-              }
-              break;
-            }
-
-            case 'request_spawn_mob': {
-              if (room.hostId && room.players.has(room.hostId)) {
-                sendJson(room.players.get(room.hostId).socket, {
-                  type: 'request_spawn_mob',
-                  typeKey: msg.typeKey,
-                  x: msg.x,
-                  z: msg.z,
-                  fromName: player.name
-                });
-              }
-              break;
-            }
-
-            case 'projectile_spawn': {
-              if (player.id === room.hostId) {
-                broadcast({ type: 'projectile_spawn', ...msg }, player.id);
-              }
-              break;
-            }
-
-            case 'player_damaged_by_mob': {
-              if (player.id === room.hostId && msg.targetId && room.players.has(msg.targetId)) {
-                sendJson(room.players.get(msg.targetId).socket, {
-                  type: 'player_damaged_by_mob',
-                  damage: msg.damage,
-                  knockX: msg.knockX,
-                  knockZ: msg.knockZ,
-                  knockbackForce: msg.knockbackForce,
-                  sourceName: msg.sourceName
-                });
-              }
-              break;
-            }
-          }
-        };
-
-        return { removePlayer, handleMessage };
-      };
-
-      httpServer.on('upgrade', (req, socket, head) => {
-        if (!req.url || !req.url.startsWith('/mp-ws')) return;
-
-        let roomKey = 'default';
-        try {
-          roomKey = new URL(req.url, 'http://localhost').searchParams.get('room') || 'default';
-        } catch {
-          roomKey = 'default';
+          broadcast({ type: 'player_join', player: serializePlayer(player) }, player.id);
+          console.log(`[MP-JOIN] ${player.name}(${player.ip || '?'}) -> ${formatRoomSummary(room)}`);
+          break;
         }
 
-        const key = req.headers['sec-websocket-key'];
-        if (!key) {
-          socket.destroy();
+        case 'player_update': {
+          if (typeof msg.name === 'string' && msg.name.trim()) {
+            player.name = msg.name.trim().slice(0, 16);
+            player.color = pickColorForName(player.name, player.seq);
+          }
+          dedupeSameName(player, false);
+          if (Number.isFinite(msg.x)) player.x = msg.x;
+          if (Number.isFinite(msg.y)) player.y = msg.y;
+          if (Number.isFinite(msg.z)) player.z = msg.z;
+          if (Number.isFinite(msg.yaw)) player.yaw = msg.yaw;
+          if (Number.isFinite(msg.pitch)) player.pitch = msg.pitch;
+          if (Number.isFinite(msg.slot)) player.slot = msg.slot;
+          if (Number.isFinite(msg.hp)) player.hp = msg.hp;
+          if (Number.isFinite(msg.maxHp)) player.maxHp = msg.maxHp;
+          if (typeof msg.isDead === 'boolean') player.isDead = msg.isDead;
+          if (Number.isFinite(msg.swingSeq)) player.swingSeq = msg.swingSeq;
+          if (typeof msg.weaponAwakened === 'boolean') player.weaponAwakened = msg.weaponAwakened;
+
+          broadcast({ type: 'player_state', player: serializePlayer(player) }, player.id);
+          break;
+        }
+
+        case 'weapon_awakened': {
+          player.weaponAwakened = true;
+          const profileKey = normalizeProfileKey(msg.name || player.name);
+          const prev = room.profiles.get(profileKey);
+          const next = sanitizeProfileData(
+            {
+              ...(prev || {}),
+              name: msg.name || player.name,
+              isWeaponAwakened: true,
+              updatedAt: Date.now()
+            },
+            msg.name || player.name
+          );
+          room.profiles.set(profileKey, next);
+          scheduleRoomSave(room, 600);
+          broadcast({ type: 'weapon_awakened', name: msg.name || player.name }, player.id);
+          break;
+        }
+
+        case 'save_progress': {
+          const targetName = String(msg.name || player.name || '').trim().slice(0, 16) || player.name;
+          const profileKey = normalizeProfileKey(targetName);
+          const sanitized = sanitizeProfileData(
+            {
+              name: targetName,
+              inventory: msg.inventory,
+              isWeaponAwakened: msg.isWeaponAwakened,
+              health: msg.health,
+              activeSlot: msg.activeSlot,
+              position: msg.position,
+              updatedAt: msg.updatedAt || Date.now()
+            },
+            targetName
+          );
+          room.profiles.set(profileKey, sanitized);
+          if (sanitized.isWeaponAwakened) {
+            player.weaponAwakened = true;
+          }
+          if (msg.manual) {
+            const savedAt = persistRoomNow(saveDir, room);
+            sendJson(player.socket, {
+              type: 'save_ack',
+              manual: true,
+              savedAt: savedAt || Date.now(),
+              profileName: targetName,
+              blockCount: room.blockChanges.size
+            });
+          } else {
+            scheduleRoomSave(room, 2500);
+          }
+          break;
+        }
+
+        case 'request_profile': {
+          const cleanName = String(msg.name || player.name || '').trim().slice(0, 16) || player.name;
+          const profileKey = normalizeProfileKey(cleanName);
+          const profile = room.profiles.get(profileKey) || null;
+          sendJson(player.socket, {
+            type: 'profile_data',
+            name: cleanName,
+            profile,
+            worldSavedAt: room.savedAt || null
+          });
+          break;
+        }
+
+        case 'request_sync': {
+          const cleanName = String(msg.name || player.name || '').trim().slice(0, 16) || player.name;
+          const profileKey = normalizeProfileKey(cleanName);
+          const savedProfile = room.profiles.get(profileKey) || null;
+          sendJson(player.socket, {
+            type: 'sync_snapshot',
+            blocks: Array.from(room.blockChanges.values()),
+            savedProfile,
+            dayNight: room.dayNight,
+            sharedScore: room.sharedScore,
+            worldSavedAt: room.savedAt || null
+          });
+          break;
+        }
+
+        case 'reset_profile': {
+          const cleanName = String(msg.name || player.name || '').trim().slice(0, 16) || player.name;
+          const profileKey = normalizeProfileKey(cleanName);
+          room.profiles.delete(profileKey);
+          player.weaponAwakened = false;
+          const savedAt = persistRoomNow(saveDir, room);
+          sendJson(player.socket, {
+            type: 'profile_reset_ack',
+            name: cleanName,
+            savedAt: savedAt || Date.now()
+          });
+          break;
+        }
+
+        case 'block_change': {
+          const bx = Math.round(msg.x);
+          const by = Math.round(msg.y);
+          const bz = Math.round(msg.z);
+          const blockId = Number(msg.blockId);
+          if (!Number.isFinite(bx) || !Number.isFinite(by) || !Number.isFinite(bz) || !Number.isFinite(blockId)) {
+            return;
+          }
+          const entry = { x: bx, y: by, z: bz, blockId };
+          room.blockChanges.set(`${bx},${by},${bz}`, entry);
+          scheduleRoomSave(room, 2500);
+          broadcast({ type: 'block_change', ...entry, fromId: player.id }, player.id);
+          break;
+        }
+
+        case 'time_sync': {
+          const prevDay = room.dayNight.dayCount;
+          if (Number.isFinite(msg.timeOfDay)) room.dayNight.timeOfDay = msg.timeOfDay;
+          if (Number.isFinite(msg.dayCount)) room.dayNight.dayCount = msg.dayCount;
+          if (room.dayNight.dayCount !== prevDay || msg.action === 'skip_night' || msg.action === 'skip_day') {
+            scheduleRoomSave(room, 4000);
+          }
+          broadcast(
+            {
+              type: 'time_sync',
+              timeOfDay: room.dayNight.timeOfDay,
+              dayCount: room.dayNight.dayCount,
+              action: msg.action || 'sync',
+              fromName: player.name
+            },
+            player.id
+          );
+          break;
+        }
+
+        case 'mobs_sync': {
+          if (player.id === room.hostId && Array.isArray(msg.mobs)) {
+            broadcast({ type: 'mobs_sync', mobs: msg.mobs }, player.id);
+          }
+          break;
+        }
+
+        case 'mob_damage': {
+          if (room.hostId && room.players.has(room.hostId)) {
+            sendJson(room.players.get(room.hostId).socket, {
+              type: 'mob_damage',
+              ...msg,
+              attackerId: player.id,
+              attackerName: player.name
+            });
+          }
+          break;
+        }
+
+        case 'mob_killed': {
+          if (player.id === room.hostId) {
+            if (Number.isFinite(msg.kills)) room.sharedScore.kills = msg.kills;
+            if (Number.isFinite(msg.score)) room.sharedScore.score = msg.score;
+            scheduleRoomSave(room, 3000);
+            broadcast({
+              type: 'mob_killed',
+              mobName: msg.mobName,
+              scoreValue: msg.scoreValue,
+              healOnKill: msg.healOnKill,
+              kills: room.sharedScore.kills,
+              score: room.sharedScore.score,
+              attackerName: msg.attackerName
+            });
+          }
+          break;
+        }
+
+        case 'request_spawn_mob': {
+          if (room.hostId && room.players.has(room.hostId)) {
+            sendJson(room.players.get(room.hostId).socket, {
+              type: 'request_spawn_mob',
+              typeKey: msg.typeKey,
+              x: msg.x,
+              z: msg.z,
+              fromName: player.name
+            });
+          }
+          break;
+        }
+
+        case 'projectile_spawn': {
+          if (player.id === room.hostId) {
+            broadcast({ type: 'projectile_spawn', ...msg }, player.id);
+          }
+          break;
+        }
+
+        case 'player_damaged_by_mob': {
+          if (player.id === room.hostId && msg.targetId && room.players.has(msg.targetId)) {
+            sendJson(room.players.get(msg.targetId).socket, {
+              type: 'player_damaged_by_mob',
+              damage: msg.damage,
+              knockX: msg.knockX,
+              knockZ: msg.knockZ,
+              knockbackForce: msg.knockbackForce,
+              sourceName: msg.sourceName
+            });
+          }
+          break;
+        }
+      }
+    };
+
+    return { removePlayer, handleMessage };
+  };
+
+  httpServer.on('upgrade', (req, socket, head) => {
+    if (!req.url || !req.url.startsWith('/mp-ws')) return;
+
+    let roomKey = 'default';
+    try {
+      roomKey = new URL(req.url, 'http://localhost').searchParams.get('room') || 'default';
+    } catch {
+      roomKey = 'default';
+    }
+
+    const key = req.headers['sec-websocket-key'];
+    if (!key) {
+      socket.destroy();
+      return;
+    }
+
+    const accept = crypto.createHash('sha1').update(key + WS_GUID).digest('base64');
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\n' +
+        'Upgrade: websocket\r\n' +
+        'Connection: Upgrade\r\n' +
+        `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+    );
+    socket.setNoDelay(true);
+
+    const room = getRoom(roomKey);
+    const { removePlayer, handleMessage } = createRoomHandlers(room);
+
+    const seq = nextPlayerSeq++;
+    const id = `p_${seq}_${Math.random().toString(36).slice(2, 6)}`;
+    const rawIp = req.socket?.remoteAddress || socket?.remoteAddress || 'unknown';
+    const ip = rawIp.replace(/^::ffff:/, '');
+    const player = {
+      id,
+      seq,
+      ip,
+      socket,
+      joined: false,
+      lastSeen: Date.now(),
+      name: `玩家${seq}`,
+      color: pickColorForName('', seq),
+      x: 32,
+      y: 22,
+      z: 32,
+      yaw: 0,
+      pitch: 0,
+      slot: 0,
+      hp: 100,
+      maxHp: 100,
+      isDead: false,
+      swingSeq: 0
+    };
+    room.players.set(id, player);
+    if (!room.hostId) room.hostId = id;
+
+    let rxBuffer = head && head.length > 0 ? Buffer.from(head) : Buffer.alloc(0);
+    let fragmentChunks = [];
+
+    const processBuffer = () => {
+      while (rxBuffer.length >= 2) {
+        const b0 = rxBuffer[0];
+        const b1 = rxBuffer[1];
+        const fin = (b0 & 0x80) !== 0;
+        const opcode = b0 & 0x0f;
+        const masked = (b1 & 0x80) !== 0;
+        let len = b1 & 0x7f;
+        let offset = 2;
+
+        if (len === 126) {
+          if (rxBuffer.length < offset + 2) break;
+          len = rxBuffer.readUInt16BE(offset);
+          offset += 2;
+        } else if (len === 127) {
+          if (rxBuffer.length < offset + 8) break;
+          len = Number(rxBuffer.readBigUInt64BE(offset));
+          offset += 8;
+        }
+
+        let maskKey = null;
+        if (masked) {
+          if (rxBuffer.length < offset + 4) break;
+          maskKey = rxBuffer.subarray(offset, offset + 4);
+          offset += 4;
+        }
+
+        if (rxBuffer.length < offset + len) break;
+
+        const payload = Buffer.from(rxBuffer.subarray(offset, offset + len));
+        if (masked && maskKey) {
+          for (let i = 0; i < payload.length; i++) {
+            payload[i] ^= maskKey[i & 3];
+          }
+        }
+        rxBuffer = rxBuffer.subarray(offset + len);
+
+        if (opcode === 0x8) {
+          try {
+            socket.write(Buffer.from([0x88, 0x00]));
+          } catch {
+            // ignore
+          }
+          socket.end();
           return;
         }
 
-        const accept = crypto.createHash('sha1').update(key + WS_GUID).digest('base64');
-        socket.write(
-          'HTTP/1.1 101 Switching Protocols\r\n' +
-            'Upgrade: websocket\r\n' +
-            'Connection: Upgrade\r\n' +
-            `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
-        );
-        socket.setNoDelay(true);
+        if (opcode === 0x9) {
+          try {
+            socket.write(encodeWsFrame(0xa, payload));
+          } catch {
+            // ignore
+          }
+          continue;
+        }
 
-        const room = getRoom(roomKey);
-        const { removePlayer, handleMessage } = createRoomHandlers(room);
-
-        const seq = nextPlayerSeq++;
-        const id = `p_${seq}_${Math.random().toString(36).slice(2, 6)}`;
-        const rawIp = req.socket?.remoteAddress || socket?.remoteAddress || 'unknown';
-        const ip = rawIp.replace(/^::ffff:/, '');
-        const player = {
-          id,
-          seq,
-          ip,
-          socket,
-          joined: false,
-          lastSeen: Date.now(),
-          name: `玩家${seq}`,
-          color: pickColorForName('', seq),
-          x: 32,
-          y: 22,
-          z: 32,
-          yaw: 0,
-          pitch: 0,
-          slot: 0,
-          hp: 100,
-          maxHp: 100,
-          isDead: false,
-          swingSeq: 0
-        };
-        room.players.set(id, player);
-        if (!room.hostId) room.hostId = id;
-
-        let rxBuffer = head && head.length > 0 ? Buffer.from(head) : Buffer.alloc(0);
-        let fragmentChunks = [];
-
-        const processBuffer = () => {
-          while (rxBuffer.length >= 2) {
-            const b0 = rxBuffer[0];
-            const b1 = rxBuffer[1];
-            const fin = (b0 & 0x80) !== 0;
-            const opcode = b0 & 0x0f;
-            const masked = (b1 & 0x80) !== 0;
-            let len = b1 & 0x7f;
-            let offset = 2;
-
-            if (len === 126) {
-              if (rxBuffer.length < offset + 2) break;
-              len = rxBuffer.readUInt16BE(offset);
-              offset += 2;
-            } else if (len === 127) {
-              if (rxBuffer.length < offset + 8) break;
-              len = Number(rxBuffer.readBigUInt64BE(offset));
-              offset += 8;
-            }
-
-            let maskKey = null;
-            if (masked) {
-              if (rxBuffer.length < offset + 4) break;
-              maskKey = rxBuffer.subarray(offset, offset + 4);
-              offset += 4;
-            }
-
-            if (rxBuffer.length < offset + len) break;
-
-            const payload = Buffer.from(rxBuffer.subarray(offset, offset + len));
-            if (masked && maskKey) {
-              for (let i = 0; i < payload.length; i++) {
-                payload[i] ^= maskKey[i & 3];
-              }
-            }
-            rxBuffer = rxBuffer.subarray(offset + len);
-
-            if (opcode === 0x8) {
-              try {
-                socket.write(Buffer.from([0x88, 0x00]));
-              } catch {
-                // ignore
-              }
-              socket.end();
-              return;
-            }
-
-            if (opcode === 0x9) {
-              try {
-                socket.write(encodeWsFrame(0xa, payload));
-              } catch {
-                // ignore
-              }
-              continue;
-            }
-
-            if (opcode === 0x1 || opcode === 0x0) {
-              fragmentChunks.push(payload);
-              if (fin) {
-                const full = Buffer.concat(fragmentChunks);
-                fragmentChunks = [];
-                try {
-                  const parsed = JSON.parse(full.toString('utf8'));
-                  handleMessage(player, parsed);
-                } catch {
-                  // 忽略非法 JSON 帧
-                }
-              }
+        if (opcode === 0x1 || opcode === 0x0) {
+          fragmentChunks.push(payload);
+          if (fin) {
+            const full = Buffer.concat(fragmentChunks);
+            fragmentChunks = [];
+            try {
+              const parsed = JSON.parse(full.toString('utf8'));
+              handleMessage(player, parsed);
+            } catch {
+              // 忽略非法 JSON 帧
             }
           }
-        };
-
-        socket.on('data', (chunk) => {
-          rxBuffer = Buffer.concat([rxBuffer, chunk]);
-          processBuffer();
-        });
-
-        socket.on('close', () => removePlayer(id));
-        socket.on('error', () => removePlayer(id));
-
-        if (rxBuffer.length > 0) {
-          processBuffer();
         }
+      }
+    };
+
+    socket.on('data', (chunk) => {
+      rxBuffer = Buffer.concat([rxBuffer, chunk]);
+      processBuffer();
+    });
+
+    socket.on('close', () => removePlayer(id));
+    socket.on('error', () => removePlayer(id));
+
+    if (rxBuffer.length > 0) {
+      processBuffer();
+    }
+  });
+
+  const handleHttpRequest = (req, res) => {
+    let pathname = '/';
+    try {
+      pathname = new URL(req.url || '/', 'http://localhost').pathname;
+    } catch {
+      return false;
+    }
+    if (pathname !== '/api/save-profile') return false;
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type'
       });
+      res.end();
+      return true;
+    }
+
+    if (req.method !== 'POST') {
+      res.writeHead(405, { 'Content-Type': 'text/plain' });
+      res.end('Method Not Allowed');
+      return true;
+    }
+
+    const MAX_BODY = 64 * 1024;
+    let totalBytes = 0;
+    const chunks = [];
+    let aborted = false;
+
+    req.on('data', (chunk) => {
+      if (aborted) return;
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_BODY) {
+        aborted = true;
+        res.writeHead(413, { 'Content-Type': 'text/plain' });
+        res.end('Payload Too Large');
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on('end', () => {
+      if (aborted) return;
+      try {
+        const bodyStr = Buffer.concat(chunks).toString('utf8');
+        const parsed = JSON.parse(bodyStr);
+        if (!parsed || typeof parsed !== 'object' || !parsed.name) {
+          res.writeHead(400, { 'Content-Type': 'text/plain' });
+          res.end('Invalid payload');
+          return;
+        }
+        const room = getRoom(parsed.room || 'default');
+        const profileKey = normalizeProfileKey(parsed.name);
+        const sanitized = sanitizeProfileData(parsed, parsed.name);
+        const existing = room.profiles.get(profileKey);
+        if (!existing || sanitized.updatedAt >= existing.updatedAt) {
+          room.profiles.set(profileKey, sanitized);
+          scheduleRoomSave(room, 500);
+        }
+        res.writeHead(204, { 'Access-Control-Allow-Origin': '*' });
+        res.end();
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'text/plain' });
+        res.end('Invalid JSON');
+      }
+    });
+
+    return true;
+  };
+
+  return { handleHttpRequest, flushAll };
 }
 
 export function createMultiplayerPlugin() {
+  let mpService = null;
+  const attachTo = (server) => {
+    mpService = attachMultiplayerWebSocket(server.httpServer);
+    server.middlewares.use((req, res, next) => {
+      if (!mpService?.handleHttpRequest(req, res)) {
+        next();
+      }
+    });
+  };
   return {
     name: 'minecraft-coop-multiplayer',
     configureServer(server) {
-      attachMultiplayerWebSocket(server.httpServer);
+      attachTo(server);
     },
     configurePreviewServer(server) {
-      attachMultiplayerWebSocket(server.httpServer);
+      attachTo(server);
     }
   };
 }

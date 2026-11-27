@@ -54,10 +54,16 @@ function safeResolve(reqUrl) {
   return null;
 }
 
+let mpService = null;
+
 const server = http.createServer((req, res) => {
   // CORS 和基本头
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Access-Control-Allow-Origin', '*');
+
+  if (mpService?.handleHttpRequest(req, res)) {
+    return;
+  }
 
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { 'Content-Type': 'text/plain' });
@@ -96,8 +102,8 @@ const server = http.createServer((req, res) => {
   stream.pipe(res);
 });
 
-// 挂载 WebSocket 多人联机服务
-attachMultiplayerWebSocket(server);
+// 挂载 WebSocket 多人联机与云端存档服务
+mpService = attachMultiplayerWebSocket(server);
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`=======================================================`);

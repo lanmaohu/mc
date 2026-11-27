@@ -30,6 +30,15 @@ export class MultiplayerClient {
   #markerElements = new Map();
   #lastBadgeText = '';
 
+  onInitReceived = null;
+  onProfileData = null;
+  onSaveAck = null;
+  onSyncSnapshot = null;
+  onProfileResetAck = null;
+  onPlayerNameWillChange = null;
+  onPlayerNameChanged = null;
+  onConnectionChange = null;
+
   constructor(scene, world, player, dayNight, mobManager, hud) {
     this.scene = scene;
     this.world = world;
@@ -225,11 +234,21 @@ export class MultiplayerClient {
   }
 
   #applyPlayerName(name, sendUpdate) {
+    const prevName = this.player.playerName;
+    const changed = prevName !== name;
+    if (sendUpdate && changed) {
+      this.onPlayerNameWillChange?.(prevName, name);
+    }
+
     this.player.playerName = name;
     localStorage.setItem('mc_player_name', name);
     this.player.refreshSkinAndWeapons?.();
     this.#refreshNameButtons();
     this.#updateStatusBadge();
+
+    if (sendUpdate && changed) {
+      this.onPlayerNameChanged?.(name);
+    }
 
     if (sendUpdate && this.connected) {
       this.#send({ type: 'player_update', name: this.player.playerName });
@@ -244,9 +263,11 @@ export class MultiplayerClient {
 
   #bindGameHooks() {
     // 1. 方块挖/放同步
-    this.world.onBlockChanged = (x, y, z, blockId) => {
-      this.#send({ type: 'block_change', x, y, z, blockId });
-    };
+    this.world.addBlockChangeListener((x, y, z, blockId, notify) => {
+      if (notify) {
+        this.#send({ type: 'block_change', x, y, z, blockId });
+      }
+    });
 
     // 2. 昼夜切换包装，使键盘 N/G、iPad 按钮、调试面板都自动同步给队友
     const origSkipNight = this.dayNight.skipToNight.bind(this.dayNight);
@@ -308,6 +329,34 @@ export class MultiplayerClient {
     });
   }
 
+  sendSaveProgress(payload) {
+    this.#send({
+      type: 'save_progress',
+      ...payload
+    });
+  }
+
+  requestProfile(name) {
+    this.#send({
+      type: 'request_profile',
+      name
+    });
+  }
+
+  requestSync(name) {
+    this.#send({
+      type: 'request_sync',
+      name
+    });
+  }
+
+  sendResetProfile(name) {
+    this.#send({
+      type: 'reset_profile',
+      name
+    });
+  }
+
   #connect() {
     clearTimeout(this.#reconnectTimer);
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -322,6 +371,7 @@ export class MultiplayerClient {
 
     this.socket.addEventListener('open', () => {
       this.connected = true;
+      this.onConnectionChange?.(true);
       const { yaw, pitch } = this.#getCameraLookAngles();
       this.#send({
         type: 'join',
@@ -351,6 +401,7 @@ export class MultiplayerClient {
 
     const onDisconnect = () => {
       this.connected = false;
+      this.onConnectionChange?.(false);
       this.#updateStatusBadge();
       this.#scheduleReconnect();
     };
@@ -465,13 +516,16 @@ export class MultiplayerClient {
           }
         }
 
+        const initRes = this.onInitReceived?.(msg);
+
         this.#clearRemotePlayers();
         for (const p of msg.players || []) {
           this.#upsertRemotePlayer(p);
         }
 
-        // 后连入的玩家在初始出生点附近时，自动站到队友正前方 2.5 格并面朝队友，一进来就能看见彼此
+        // 后连入的玩家在初始出生点附近且未恢复个人存档坐标时，自动站到队友正前方 2.5 格并面朝队友
         if (
+          !initRes?.restoredPosition &&
           this.remotePlayersMap.size > 0 &&
           Math.hypot(this.player.position.x - 32, this.player.position.z - 32) < 4
         ) {
@@ -483,6 +537,26 @@ export class MultiplayerClient {
         }
 
         this.#updateStatusBadge();
+        break;
+      }
+
+      case 'save_ack': {
+        this.onSaveAck?.(msg);
+        break;
+      }
+
+      case 'profile_data': {
+        this.onProfileData?.(msg);
+        break;
+      }
+
+      case 'sync_snapshot': {
+        this.onSyncSnapshot?.(msg);
+        break;
+      }
+
+      case 'profile_reset_ack': {
+        this.onProfileResetAck?.(msg);
         break;
       }
 

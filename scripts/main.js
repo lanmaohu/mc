@@ -16,6 +16,7 @@ import { MultiplayerClient } from './multiplayer/mpClient';
 import { DropManager } from './dropManager';
 import { ToolEffectsManager } from './toolEffects';
 import { ForgeUI } from './forgeUI';
+import { SaveManager } from './saveManager';
 
 const isTouch = isTouchDevice();
 const isCompactMobile = isTouch && Math.min(window.innerWidth, window.innerHeight) <= 768;
@@ -108,6 +109,7 @@ const touchControls = new TouchControls(player, dayNight, mobManager, hud);
 const mpClient = new MultiplayerClient(scene, world, player, dayNight, mobManager, hud);
 touchControls.onTeleportTeammate = () => mpClient.teleportToTeammate();
 const forgeUI = new ForgeUI(player, mpClient);
+const saveManager = new SaveManager({ world, player, mpClient, dayNight, mobManager, hud });
 
 // 挂载玩家武器模型和战斗回调
 player.setSound(sound);
@@ -248,7 +250,8 @@ window.__GAME__ = {
   hud,
   touchControls,
   mpClient,
-  toolEffects
+  toolEffects,
+  saveManager
 };
 
 // 主循环
@@ -265,13 +268,16 @@ function animate() {
   }
 
   // 未点击遮罩开局前，一旦初始区块加载完成即自动贴合地面，避免角色悬停在 Y=32 高空
-  if (!initialGrounded && !player.isActive && player.position.y > 26) {
+  if (!initialGrounded && !player.isActive && !saveManager.hasRestoredPosition && player.position.y > 26) {
     const groundY = mobManager.findSafeGroundY(player.position.x, player.position.z);
     if (groundY !== null) {
       player.position.y = groundY + player.height + 0.05;
       player.velocity.y = 0;
       initialGrounded = true;
     }
+  } else if (!initialGrounded && saveManager.hasRestoredPosition) {
+    saveManager.ensureSafePosition();
+    initialGrounded = true;
   } else if (player.isActive) {
     initialGrounded = true;
   }
