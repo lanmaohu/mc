@@ -366,10 +366,26 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         if (otherUpper === upper && (forceReplace || now - (other.lastSeen || 0) > 2500)) {
           const oldSocket = other.socket;
           removePlayer(otherId);
+          sendJson(oldSocket, {
+            type: 'kicked_duplicate',
+            name: other.name
+          });
           try {
-            oldSocket?.destroy();
+            oldSocket?.end?.();
           } catch {
             // ignore
+          }
+          const killTimer = setTimeout(() => {
+            try {
+              if (oldSocket && !oldSocket.destroyed) {
+                oldSocket.destroy();
+              }
+            } catch {
+              // ignore
+            }
+          }, 300);
+          if (typeof killTimer.unref === 'function') {
+            killTimer.unref();
           }
         }
       }
@@ -677,8 +693,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
     const seq = nextPlayerSeq++;
     const id = `p_${seq}_${Math.random().toString(36).slice(2, 6)}`;
-    const rawIp = req.socket?.remoteAddress || socket?.remoteAddress || 'unknown';
-    const ip = rawIp.replace(/^::ffff:/, '');
+    const forwardedFor = req.headers['x-forwarded-for'];
+    const headerIp =
+      req.headers['x-real-ip'] ||
+      (typeof forwardedFor === 'string' ? forwardedFor.split(',')[0]?.trim() : '');
+    const rawIp = headerIp || req.socket?.remoteAddress || socket?.remoteAddress || 'unknown';
+    const ip = String(rawIp).replace(/^::ffff:/, '');
     const player = {
       id,
       seq,

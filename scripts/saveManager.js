@@ -32,6 +32,7 @@ export class SaveManager {
   hasRestoredPosition = false;
 
   #profileHydrated = false;
+  #hasCompletedInitialSync = false;
   #lastSavedAt = null;
   #lastCloudSavedAt = null;
   #invSaveTimer = null;
@@ -173,16 +174,29 @@ export class SaveManager {
   }
 
   #bindMultiplayerHooks() {
-    this.mpClient.onInitReceived = (msg) => {
+    this.mpClient.onInitReceived = (msg, { isReconnect = false } = {}) => {
       clearTimeout(this.#offlineFallbackTimer);
+
+      // 若是断线重连（或已完成过初始同步），绝不能用旧存档坐标覆盖玩家当前正在移动的位置
+      if (isReconnect || this.#hasCompletedInitialSync) {
+        this.#profileHydrated = true;
+        if (msg.worldSavedAt) {
+          this.#lastCloudSavedAt = msg.worldSavedAt;
+        }
+        this.#saveProfileForName(this.player.playerName, false);
+        this.#updateStatusText();
+        return { restoredPosition: true };
+      }
+
       const localProfile = this.#readLocalProfile(this.player.playerName);
       const cloudProfile = msg.savedProfile || null;
       const cloudTs = Number(cloudProfile?.updatedAt) || 0;
       const localTs = Number(localProfile?.updatedAt) || 0;
+      const canRestorePosition = !this.player.isActive;
 
       let restoredPos = false;
       if (cloudProfile && (cloudTs >= localTs || !this.#hasMeaningfulProfile(localProfile))) {
-        restoredPos = this.player.restoreProgress(cloudProfile, { restorePosition: true });
+        restoredPos = this.player.restoreProgress(cloudProfile, { restorePosition: canRestorePosition });
         const savedPayload = {
           ...this.player.serializeProgress(),
           name: this.player.playerName,
@@ -191,7 +205,7 @@ export class SaveManager {
         this.#writeLocalProfile(this.player.playerName, savedPayload);
         this.#lastCloudSavedAt = cloudTs || msg.worldSavedAt || Date.now();
       } else if (this.#hasMeaningfulProfile(localProfile)) {
-        restoredPos = this.player.restoreProgress(localProfile, { restorePosition: true });
+        restoredPos = this.player.restoreProgress(localProfile, { restorePosition: canRestorePosition });
         const syncPayload = {
           ...this.player.serializeProgress(),
           name: this.player.playerName,
@@ -207,6 +221,7 @@ export class SaveManager {
 
       this.hasRestoredPosition = restoredPos;
       this.#profileHydrated = true;
+      this.#hasCompletedInitialSync = true;
       this.ensureSafePosition();
       this.#updateStatusText();
 
@@ -223,6 +238,9 @@ export class SaveManager {
       }
       clearTimeout(this.#invSaveTimer);
       this.#profileHydrated = false;
+      if (!this.mpClient.connected) {
+        this.#hasCompletedInitialSync = false;
+      }
       this.#updateStatusText();
     };
 
@@ -411,6 +429,7 @@ export class SaveManager {
     this.#bindTapAction(this.btnResetSave, () => this.#handleResetClick());
     this.#bindTapAction(this.btnStartGame, () => {
       const touch = performance.now() - this.#lastButtonTouchTime < 450 || this.player.isTouchMode;
+      this.mpClient.reconnectIfNeeded?.();
       this.player.startPlaying(!touch);
     });
   }

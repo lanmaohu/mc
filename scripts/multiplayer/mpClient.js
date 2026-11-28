@@ -29,6 +29,9 @@ export class MultiplayerClient {
   #markersContainer = null;
   #markerElements = new Map();
   #lastBadgeText = '';
+  #hasInitializedOnce = false;
+  #kickedDuplicate = false;
+  #waitingVisibilityReconnect = false;
 
   onInitReceived = null;
   onProfileData = null;
@@ -252,6 +255,11 @@ export class MultiplayerClient {
 
     if (sendUpdate && this.connected) {
       this.#send({ type: 'player_update', name: this.player.playerName });
+    } else if (sendUpdate && changed && !this.connected) {
+      this.#hasInitializedOnce = false;
+      if (this.#kickedDuplicate) {
+        this.reconnectIfNeeded();
+      }
     }
   }
 
@@ -357,20 +365,35 @@ export class MultiplayerClient {
     });
   }
 
+  reconnectIfNeeded() {
+    if (this.connected) return;
+    if (this.socket && this.socket.readyState === WebSocket.CONNECTING) return;
+    this.#kickedDuplicate = false;
+    this.#waitingVisibilityReconnect = false;
+    this.#connect();
+  }
+
   #connect() {
     clearTimeout(this.#reconnectTimer);
+    if (this.#kickedDuplicate) return;
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) return;
+
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const url = `${proto}//${window.location.host}/mp-ws`;
 
+    let sock;
     try {
-      this.socket = new WebSocket(url);
+      sock = new WebSocket(url);
+      this.socket = sock;
     } catch {
       this.#scheduleReconnect();
       return;
     }
 
-    this.socket.addEventListener('open', () => {
+    sock.addEventListener('open', () => {
+      if (sock !== this.socket) return;
       this.connected = true;
+      this.#kickedDuplicate = false;
       this.onConnectionChange?.(true);
       const { yaw, pitch } = this.#getCameraLookAngles();
       this.#send({
@@ -385,7 +408,8 @@ export class MultiplayerClient {
       this.#updateStatusBadge();
     });
 
-    this.socket.addEventListener('message', (event) => {
+    sock.addEventListener('message', (event) => {
+      if (sock !== this.socket) return;
       let msg;
       try {
         msg = JSON.parse(event.data);
@@ -400,17 +424,39 @@ export class MultiplayerClient {
     });
 
     const onDisconnect = () => {
+      if (sock !== this.socket) return;
       this.connected = false;
       this.onConnectionChange?.(false);
       this.#updateStatusBadge();
-      this.#scheduleReconnect();
+      if (!this.#kickedDuplicate) {
+        this.#scheduleReconnect();
+      }
     };
-    this.socket.addEventListener('close', onDisconnect);
-    this.socket.addEventListener('error', onDisconnect);
+    sock.addEventListener('close', onDisconnect);
+    sock.addEventListener('error', onDisconnect);
   }
 
   #scheduleReconnect() {
     clearTimeout(this.#reconnectTimer);
+    if (this.#kickedDuplicate) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      if (!this.#waitingVisibilityReconnect) {
+        this.#waitingVisibilityReconnect = true;
+        document.addEventListener(
+          'visibilitychange',
+          () => {
+            if (document.visibilityState === 'visible') {
+              this.#waitingVisibilityReconnect = false;
+              if (!this.connected && !this.#kickedDuplicate) {
+                this.#connect();
+              }
+            }
+          },
+          { once: true }
+        );
+      }
+      return;
+    }
     this.#reconnectTimer = setTimeout(() => {
       this.#connect();
     }, 2000);
@@ -516,16 +562,21 @@ export class MultiplayerClient {
           }
         }
 
-        const initRes = this.onInitReceived?.(msg);
+        const isReconnect = this.#hasInitializedOnce;
+        this.#hasInitializedOnce = true;
+
+        const initRes = this.onInitReceived?.(msg, { isReconnect });
 
         this.#clearRemotePlayers();
         for (const p of msg.players || []) {
           this.#upsertRemotePlayer(p);
         }
 
-        // 后连入的玩家在初始出生点附近且未恢复个人存档坐标时，自动站到队友正前方 2.5 格并面朝队友
+        // 仅在首次进入、玩家尚未开始操作且未恢复个人存档坐标时，才自动站到队友正前方 2.5 格
         if (
+          !isReconnect &&
           !initRes?.restoredPosition &&
+          !this.player.isActive &&
           this.remotePlayersMap.size > 0 &&
           Math.hypot(this.player.position.x - 32, this.player.position.z - 32) < 4
         ) {
@@ -537,6 +588,21 @@ export class MultiplayerClient {
         }
 
         this.#updateStatusBadge();
+        break;
+      }
+
+      case 'kicked_duplicate': {
+        this.#kickedDuplicate = true;
+        this.connected = false;
+        clearTimeout(this.#reconnectTimer);
+        this.onConnectionChange?.(false);
+        this.#updateStatusBadge();
+        this.hud?.showBanner(
+          `⚠️ 角色 ${msg.name || this.player.playerName} 已在另一处登录`,
+          '为避免反复互踢已暂停重连，请关闭多余网页或点菜单改名/重连',
+          'warn',
+          8000
+        );
         break;
       }
 
@@ -722,7 +788,7 @@ export class MultiplayerClient {
     }
     if (!el) return;
 
-    let nextText = '🟡 离线/重连中';
+    let nextText = this.#kickedDuplicate ? '🟠 同名别处登录（点菜单重连或改名）' : '🟡 离线/重连中';
     if (this.connected) {
       const parts = [this.player.playerName];
       for (const rp of this.remotePlayersMap.values()) {
