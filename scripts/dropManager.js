@@ -1,16 +1,28 @@
 import * as THREE from 'three';
-import { blocks } from './blocks';
+import { blocks, isSolidBlockId } from './blocks';
+import {
+  ANIMAL_RULES,
+  WILDLIFE_PICKUP_RADIUS,
+  WILDLIFE_PLAYER_PICKUP_Y_OFFSET
+} from './animalDefinitions.js';
 
 const DROP_BOX = new THREE.BoxGeometry(0.28, 0.28, 0.28);
 const GLOW_BOX = new THREE.BoxGeometry(0.34, 0.34, 0.34);
 const APPLE_STEM_BOX = new THREE.BoxGeometry(0.05, 0.09, 0.05);
 const APPLE_LEAF_BOX = new THREE.BoxGeometry(0.11, 0.04, 0.07);
+const FOOD_COLORS = { pig: 0xe78d86, cow: 0x9d4035, chicken: 0xe0a95b, sheep: 0xa44e64 };
+const FOOD_MAGNET_RADIUS = 3.2;
+const FOOD_PICKUP_RETRY_SECONDS = 0.3;
 
 /**
  * 掉落物管理器：管理方块与矿石被挖碎后的浮空掉落物、自转悬浮动画、磁吸与玩家拾取
  */
 export class DropManager {
   drops = [];
+  #wildlifeDrops = new Map();
+  #wildlifePickupCooldown = 0;
+  #foodMaterials;
+  #foodTrimMaterial;
 
   constructor(scene, world, sound) {
     this.scene = scene;
@@ -28,6 +40,10 @@ export class DropManager {
     this.appleStemMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
     this.appleLeafMat = new THREE.MeshLambertMaterial({ color: 0x22c55e });
     this.appleGlowMat = new THREE.MeshBasicMaterial({ color: 0xfca5a5, transparent: true, opacity: 0.35 });
+    this.#foodMaterials = Object.fromEntries(
+      Object.entries(FOOD_COLORS).map(([typeKey, color]) => [typeKey, new THREE.MeshLambertMaterial({ color })])
+    );
+    this.#foodTrimMaterial = new THREE.MeshLambertMaterial({ color: 0xffe3be });
   }
 
   /**
@@ -174,6 +190,91 @@ export class DropManager {
     }
   }
 
+  applyWildlifeDrops(drops) {
+    const currentIds = new Set();
+    for (const { id, typeKey, x, y, z } of drops) {
+      if (!Object.hasOwn(ANIMAL_RULES, typeKey)) continue;
+      currentIds.add(id);
+      if (this.#wildlifeDrops.has(id)) continue;
+
+      const group = new THREE.Group();
+      const meat = new THREE.Mesh(DROP_BOX, this.#foodMaterials[typeKey]);
+      const trim = new THREE.Mesh(DROP_BOX, this.#foodTrimMaterial);
+      meat.castShadow = true;
+      if (typeKey === 'chicken') {
+        meat.scale.set(0.95, 0.75, 0.8);
+        trim.scale.set(0.55, 0.3, 0.35);
+        trim.position.x = 0.17;
+      } else {
+        meat.scale.set(1.2, 0.44, 0.83);
+        trim.scale.set(0.18, 0.46, 0.83);
+        trim.position.x = 0.15;
+      }
+      group.add(meat, trim);
+      group.position.set(x, y, z);
+      this.group.add(group);
+      this.#wildlifeDrops.set(id, { group, x, y, z, bobPhase: Math.random() * Math.PI * 2 });
+    }
+
+    for (const [id, drop] of this.#wildlifeDrops) {
+      if (!currentIds.has(id)) {
+        this.group.remove(drop.group);
+        this.#wildlifeDrops.delete(id);
+      }
+    }
+  }
+
+  updateWildlife(dt, player, onPickupRequest) {
+    this.#wildlifePickupCooldown = Math.max(0, this.#wildlifePickupCooldown - dt);
+    const pickupPosition = player?.isActive && !player.isDead && player.health < player.maxHealth
+      ? player.position
+      : null;
+    let closestId = null;
+    let closestDistance = WILDLIFE_PICKUP_RADIUS;
+
+    for (const [id, drop] of this.#wildlifeDrops) {
+      drop.bobPhase += dt * 3.5;
+      drop.group.rotation.y += 2.2 * dt;
+      drop.group.position.set(drop.x, drop.y + Math.sin(drop.bobPhase) * 0.06, drop.z);
+      if (!pickupPosition) continue;
+
+      const dx = pickupPosition.x - drop.x;
+      const dy = pickupPosition.y - WILDLIFE_PLAYER_PICKUP_Y_OFFSET - drop.y;
+      const dz = pickupPosition.z - drop.z;
+      const distance = Math.hypot(dx, dy, dz);
+      if (distance >= FOOD_MAGNET_RADIUS || !this.#hasClearWildlifePath(drop, dx, dy, dz, distance)) continue;
+
+      // The visible pull leaves the room's drop position unchanged for pickup checks.
+      const pull = (1 - distance / FOOD_MAGNET_RADIUS) * 0.65;
+      drop.group.position.x += dx * pull;
+      drop.group.position.y += dy * pull;
+      drop.group.position.z += dz * pull;
+      if (distance <= closestDistance) {
+        closestId = id;
+        closestDistance = distance;
+      }
+    }
+
+    if (closestId !== null && this.#wildlifePickupCooldown === 0 && onPickupRequest) {
+      this.#wildlifePickupCooldown = FOOD_PICKUP_RETRY_SECONDS;
+      onPickupRequest(closestId);
+    }
+  }
+
+  #hasClearWildlifePath(drop, dx, dy, dz, distance) {
+    const steps = Math.max(1, Math.ceil(distance * 5));
+    for (let step = 0; step <= steps; step += 1) {
+      const fraction = step / steps;
+      const block = this.world.getBlock(
+        Math.round(drop.x + dx * fraction),
+        Math.round(drop.y + dy * fraction),
+        Math.round(drop.z + dz * fraction)
+      );
+      if (!block || isSolidBlockId(block.id)) return false;
+    }
+    return true;
+  }
+
   dispose() {
     for (const d of this.drops) {
       this.group.remove(d.group);
@@ -186,5 +287,8 @@ export class DropManager {
     this.appleStemMat.dispose();
     this.appleLeafMat.dispose();
     this.appleGlowMat.dispose();
+    this.applyWildlifeDrops([]);
+    for (const material of Object.values(this.#foodMaterials)) material.dispose();
+    this.#foodTrimMaterial.dispose();
   }
 }

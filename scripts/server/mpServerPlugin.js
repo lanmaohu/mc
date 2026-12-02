@@ -1,6 +1,15 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { ANIMAL_RULES } from '../animalDefinitions.js';
+import {
+  claimWildlifeDrop,
+  createWildlifeState,
+  killWildlifeAnimal,
+  moveWildlife,
+  pruneWildlifeDrops,
+  refillWildlife
+} from '../wildlifeState.js';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const FALLBACK_COLORS = [0x10b981, 0xf59e0b, 0x8b5cf6, 0x06b6d4];
@@ -87,13 +96,15 @@ function loadRoomFromDisk(saveDir, roomKey) {
   const profiles = new Map();
   let dayNight = { timeOfDay: 0.0, dayCount: 1 };
   let sharedScore = { kills: 0, score: 0 };
+  let wildlife = createWildlifeState();
   let savedAt = null;
 
   try {
     if (!fs.existsSync(filePath)) {
-      return { blockChanges, profiles, dayNight, sharedScore, savedAt };
+      return { blockChanges, profiles, dayNight, sharedScore, wildlife, savedAt };
     }
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    wildlife = createWildlifeState(raw?.wildlife);
     if (Array.isArray(raw?.blocks)) {
       for (const item of raw.blocks) {
         let bx, by, bz, blockId;
@@ -151,7 +162,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
     console.warn(`[MP-SAVE] 读取房间存档失败 (${filePath}):`, err.message);
   }
 
-  return { blockChanges, profiles, dayNight, sharedScore, savedAt };
+  return { blockChanges, profiles, dayNight, sharedScore, wildlife, savedAt };
 }
 
 function persistRoomNow(saveDir, room) {
@@ -171,6 +182,7 @@ function persistRoomNow(saveDir, room) {
       savedAt,
       dayNight: room.dayNight,
       sharedScore: room.sharedScore,
+      wildlife: room.wildlife,
       blocks: Array.from(room.blockChanges.values()).map((b) => [b.x, b.y, b.z, b.blockId]),
       profiles: Object.fromEntries(room.profiles.entries())
     };
@@ -294,6 +306,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         profiles: loaded.profiles,
         dayNight: loaded.dayNight,
         sharedScore: loaded.sharedScore,
+        wildlife: loaded.wildlife,
         savedAt: loaded.savedAt,
         dirty: false,
         saveTimer: null,
@@ -330,6 +343,11 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
     };
 
+    const publishWildlife = () => {
+      broadcast({ type: 'wildlife_state', wildlife: room.wildlife });
+      scheduleRoomSave(room);
+    };
+
     const removePlayer = (id) => {
       const player = room.players.get(id);
       if (!player) return;
@@ -340,7 +358,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         const next = room.players.keys().next();
         room.hostId = next.done ? null : next.value;
         if (room.hostId) {
-          broadcast({ type: 'host_change', hostId: room.hostId });
+          broadcast({ type: 'host_change', hostId: room.hostId, wildlife: room.wildlife });
         }
       }
 
@@ -415,6 +433,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             player.weaponAwakened = true;
           }
 
+          if (pruneWildlifeDrops(room.wildlife)) publishWildlife();
+
           sendJson(player.socket, {
             type: 'init',
             selfId: player.id,
@@ -425,6 +445,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             blocks: Array.from(room.blockChanges.values()),
             dayNight: room.dayNight,
             sharedScore: room.sharedScore,
+            wildlife: room.wildlife,
             worldPersisted: true,
             worldSavedAt: room.savedAt || null,
             savedProfile
@@ -450,6 +471,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (Number.isFinite(msg.hp)) player.hp = msg.hp;
           if (Number.isFinite(msg.maxHp)) player.maxHp = msg.maxHp;
           if (typeof msg.isDead === 'boolean') player.isDead = msg.isDead;
+          if (typeof msg.isActive === 'boolean') player.isActive = msg.isActive;
           if (Number.isFinite(msg.swingSeq)) player.swingSeq = msg.swingSeq;
           if (typeof msg.weaponAwakened === 'boolean') player.weaponAwakened = msg.weaponAwakened;
 
@@ -533,6 +555,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             savedProfile,
             dayNight: room.dayNight,
             sharedScore: room.sharedScore,
+            wildlife: room.wildlife,
             worldSavedAt: room.savedAt || null
           });
           break;
@@ -574,6 +597,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (room.dayNight.dayCount !== prevDay || msg.action === 'skip_night' || msg.action === 'skip_day') {
             scheduleRoomSave(room, 4000);
           }
+          if (pruneWildlifeDrops(room.wildlife)) publishWildlife();
           broadcast(
             {
               type: 'time_sync',
@@ -584,6 +608,42 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             },
             player.id
           );
+          break;
+        }
+
+        case 'wildlife_refill': {
+          if (!player.joined || player.id !== room.hostId || msg.dayCount !== room.dayNight.dayCount) break;
+          if (refillWildlife(room.wildlife, msg.dayCount, msg.animals)) publishWildlife();
+          break;
+        }
+
+        case 'wildlife_motion': {
+          if (!player.joined || player.id !== room.hostId) break;
+          const animals = moveWildlife(room.wildlife, msg.animals);
+          if (animals.length > 0) {
+            room.dirty = true;
+            broadcast({ type: 'wildlife_motion', animals }, player.id);
+          }
+          break;
+        }
+
+        case 'wildlife_death': {
+          if (!player.joined || player.id !== room.hostId) break;
+          if (killWildlifeAnimal(room.wildlife, msg.id, msg)) publishWildlife();
+          break;
+        }
+
+        case 'wildlife_pickup': {
+          if (!player.joined || room.players.get(player.id) !== player || typeof msg.id !== 'string') break;
+          const drop = player.isActive && claimWildlifeDrop(room.wildlife, msg.id, player);
+          if (!drop) {
+            sendJson(player.socket, { type: 'wildlife_pickup_rejected', id: msg.id });
+            break;
+          }
+
+          player.hp = Math.min(player.maxHp, player.hp + ANIMAL_RULES[drop.typeKey].heal);
+          publishWildlife();
+          sendJson(player.socket, { type: 'wildlife_heal', id: drop.id, typeKey: drop.typeKey });
           break;
         }
 
@@ -717,6 +777,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       hp: 100,
       maxHp: 100,
       isDead: false,
+      isActive: false,
       swingSeq: 0
     };
     room.players.set(id, player);

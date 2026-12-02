@@ -1,7 +1,18 @@
 import * as THREE from 'three';
 import { blocks } from '../blocks';
 import { isTouchDevice } from '../touchControls';
+import {
+  claimWildlifeDrop,
+  createWildlifeState,
+  killWildlifeAnimal,
+  moveWildlife,
+  pruneWildlifeDrops,
+  refillWildlife,
+  wildlifeRefillBudget
+} from '../wildlifeState.js';
 import { RemotePlayer } from './remotePlayer';
+
+const OFFLINE_WILDLIFE_KEY = 'minecraft_offline_wildlife';
 
 /**
  * 联机协作客户端：
@@ -32,6 +43,12 @@ export class MultiplayerClient {
   #hasInitializedOnce = false;
   #kickedDuplicate = false;
   #waitingVisibilityReconnect = false;
+  #wildlife = createWildlifeState();
+  #wildlifeJoined = false;
+  #hasSharedWildlife = false;
+  #offlineWildlife = false;
+  #wildlifeRefillTimer = 0;
+  #wildlifePickupPending = null;
 
   onInitReceived = null;
   onProfileData = null;
@@ -41,6 +58,7 @@ export class MultiplayerClient {
   onPlayerNameWillChange = null;
   onPlayerNameChanged = null;
   onConnectionChange = null;
+  onWildlifeHeal = null;
 
   constructor(scene, world, player, dayNight, mobManager, hud) {
     this.scene = scene;
@@ -48,6 +66,7 @@ export class MultiplayerClient {
     this.player = player;
     this.dayNight = dayNight;
     this.mobManager = mobManager;
+    this.mobManager.animalsAuthoritative = false;
     this.hud = hud;
 
     this.#markersContainer = document.getElementById('teammate-markers');
@@ -158,9 +177,10 @@ export class MultiplayerClient {
       yaw: Number(yaw.toFixed(3)),
       pitch: Number(pitch.toFixed(3)),
       slot: this.player.activeSlot,
-      hp: Math.ceil(this.player.health),
+      hp: this.player.health,
       maxHp: this.player.maxHealth,
       isDead: this.player.isDead,
+      isActive: this.player.isActive,
       swingSeq: this.player.swingSeq,
       weaponAwakened: this.player.isWeaponAwakened
     });
@@ -307,6 +327,16 @@ export class MultiplayerClient {
       });
     };
 
+    this.mobManager.onAnimalKilled = (animal) => {
+      const { x, y, z } = animal.position;
+      if (this.#wildlifeJoined && this.isHost) {
+        this.#send({ type: 'wildlife_death', id: animal.mobId, x, y, z });
+      } else if (this.#offlineWildlife && !this.connected) {
+        const drop = killWildlifeAnimal(this.#wildlife, animal.mobId, { x, y, z });
+        if (drop) this.#saveOfflineWildlife();
+      }
+    };
+
     this.mobManager.onHostSpawnProjectile = (projData) => {
       this.#send({ type: 'projectile_spawn', ...projData });
     };
@@ -335,6 +365,95 @@ export class MultiplayerClient {
       dayCount: this.dayNight.dayCount,
       action
     });
+  }
+
+  #applyWildlife(wildlife, replace = false) {
+    if (!wildlife) return;
+    this.#wildlife = wildlife;
+    this.mobManager.applyAnimalSnapshot(wildlife.animals, { replace });
+    this.player.dropManager?.applyWildlifeDrops(wildlife.drops);
+  }
+
+  #beginOfflineWildlife() {
+    this.#offlineWildlife = true;
+    let saved;
+    try {
+      saved = JSON.parse(localStorage.getItem(OFFLINE_WILDLIFE_KEY));
+    } catch {
+      // A missing or unreadable local save starts with an empty population.
+    }
+    const wildlife = createWildlifeState(saved);
+    this.dayNight.dayCount = Math.max(this.dayNight.dayCount, wildlife.refillDay);
+    this.#applyWildlife(wildlife, true);
+  }
+
+  #saveOfflineWildlife() {
+    moveWildlife(this.#wildlife, this.mobManager.serializeAnimals());
+    this.#applyWildlife(this.#wildlife);
+    try {
+      localStorage.setItem(OFFLINE_WILDLIFE_KEY, JSON.stringify(this.#wildlife));
+    } catch {
+      // Keep the current session playable when local storage is unavailable.
+    }
+  }
+
+  #collectWildlifeFood(typeKey) {
+    if (this.player.collectAnimalFood(typeKey) > 0) this.onWildlifeHeal?.();
+  }
+
+  #requestWildlifePickup(id) {
+    if (this.#wildlifeJoined) {
+      if (this.#wildlifePickupPending !== null) return;
+      this.#wildlifePickupPending = id;
+      this.#sendPlayerUpdate();
+      this.#send({ type: 'wildlife_pickup', id });
+    } else if (this.#offlineWildlife && !this.connected) {
+      const { position, health, maxHealth, isDead, isActive } = this.player;
+      const drop = claimWildlifeDrop(this.#wildlife, id, {
+        x: position.x, y: position.y, z: position.z,
+        hp: health, maxHp: maxHealth, isDead, isActive
+      });
+      if (drop) {
+        this.#collectWildlifeFood(drop.typeKey);
+        this.#saveOfflineWildlife();
+      }
+    }
+  }
+
+  #updateWildlife(dt) {
+    const canStartOffline = !this.connected && !this.#hasSharedWildlife &&
+      this.socket?.readyState !== WebSocket.CONNECTING;
+    if (canStartOffline && !this.#offlineWildlife && this.player.isActive) {
+      this.#beginOfflineWildlife();
+    }
+    const offline = this.#offlineWildlife && !this.connected;
+    const authority = offline || (this.#wildlifeJoined && this.isHost);
+    this.mobManager.animalsAuthoritative = authority;
+
+    if (this.#wildlifeJoined || offline) {
+      this.player.dropManager?.updateWildlife(dt, this.player, (id) => this.#requestWildlifePickup(id));
+    }
+    if (!authority || (!this.player.isActive && !this.remotePlayersMap.size)) return;
+
+    this.#wildlifeRefillTimer -= dt;
+    if (this.#wildlifeRefillTimer > 0) return;
+    this.#wildlifeRefillTimer = 0.4;
+    if (offline && pruneWildlifeDrops(this.#wildlife)) this.#saveOfflineWildlife();
+    if (this.dayNight.isNight) return;
+
+    const dayCount = this.dayNight.dayCount;
+    const remaining = wildlifeRefillBudget(this.#wildlife, dayCount);
+    const newDay = dayCount > this.#wildlife.refillDay;
+    if (!newDay && !Object.values(remaining).some((count) => count > 0)) return;
+
+    const animals = this.mobManager.findAnimalSpawnCandidates(remaining, this.player);
+    if (!newDay && animals.length === 0) return;
+    if (offline) {
+      if (refillWildlife(this.#wildlife, dayCount, animals)) this.#saveOfflineWildlife();
+    } else {
+      if (newDay) this.sendTimeSync('heartbeat');
+      this.#send({ type: 'wildlife_refill', dayCount, animals });
+    }
   }
 
   sendSaveProgress(payload) {
@@ -426,6 +545,9 @@ export class MultiplayerClient {
     const onDisconnect = () => {
       if (sock !== this.socket) return;
       this.connected = false;
+      this.#wildlifeJoined = false;
+      this.#wildlifePickupPending = null;
+      this.mobManager.animalsAuthoritative = false;
       this.onConnectionChange?.(false);
       this.#updateStatusBadge();
       if (!this.#kickedDuplicate) {
@@ -542,6 +664,12 @@ export class MultiplayerClient {
         this.hostId = msg.hostId;
         this.isHost = this.selfId === this.hostId;
         this.mobManager.isHost = this.isHost;
+        this.#wildlifeJoined = Boolean(msg.wildlife);
+        if (this.#wildlifeJoined) {
+          this.#hasSharedWildlife = true;
+          this.#offlineWildlife = false;
+          this.mobManager.animalsAuthoritative = this.isHost;
+        }
 
         if (msg.sharedScore) {
           this.mobManager.kills = msg.sharedScore.kills ?? 0;
@@ -566,6 +694,7 @@ export class MultiplayerClient {
         this.#hasInitializedOnce = true;
 
         const initRes = this.onInitReceived?.(msg, { isReconnect });
+        this.#applyWildlife(msg.wildlife, true);
 
         this.#clearRemotePlayers();
         for (const p of msg.players || []) {
@@ -594,6 +723,10 @@ export class MultiplayerClient {
       case 'kicked_duplicate': {
         this.#kickedDuplicate = true;
         this.connected = false;
+        this.#hasSharedWildlife = true;
+        this.#wildlifeJoined = false;
+        this.#wildlifePickupPending = null;
+        this.mobManager.animalsAuthoritative = false;
         clearTimeout(this.#reconnectTimer);
         this.onConnectionChange?.(false);
         this.#updateStatusBadge();
@@ -618,6 +751,7 @@ export class MultiplayerClient {
 
       case 'sync_snapshot': {
         this.onSyncSnapshot?.(msg);
+        this.#applyWildlife(msg.wildlife, true);
         break;
       }
 
@@ -672,9 +806,11 @@ export class MultiplayerClient {
       }
 
       case 'host_change': {
+        this.#applyWildlife(msg.wildlife, true);
         this.hostId = msg.hostId;
         this.isHost = this.selfId === this.hostId;
         this.mobManager.isHost = this.isHost;
+        this.mobManager.animalsAuthoritative = this.#wildlifeJoined && this.isHost;
         if (this.isHost) {
           this.hud.showBanner('👑 你已成为当前世界房主', '继续同步昼夜与怪物刷怪', 'info', 2500);
         }
@@ -714,6 +850,33 @@ export class MultiplayerClient {
 
       case 'mobs_sync': {
         this.mobManager.applyMobsSync(msg.mobs);
+        break;
+      }
+
+      case 'wildlife_state': {
+        if (this.#wildlifeJoined) this.#applyWildlife(msg.wildlife);
+        break;
+      }
+
+      case 'wildlife_motion': {
+        if (this.#wildlifeJoined && !this.isHost && Array.isArray(msg.animals)) {
+          const moved = new Map(msg.animals.map((animal) => [animal.id, animal]));
+          this.#wildlife.animals = this.#wildlife.animals.map((animal) => moved.get(animal.id) ?? animal);
+          this.mobManager.applyAnimalSnapshot(this.#wildlife.animals);
+        }
+        break;
+      }
+
+      case 'wildlife_heal': {
+        if (this.#wildlifeJoined && this.#wildlifePickupPending === msg.id) {
+          this.#wildlifePickupPending = null;
+          this.#collectWildlifeFood(msg.typeKey);
+        }
+        break;
+      }
+
+      case 'wildlife_pickup_rejected': {
+        if (this.#wildlifePickupPending === msg.id) this.#wildlifePickupPending = null;
         break;
       }
 
@@ -912,6 +1075,7 @@ export class MultiplayerClient {
 
     this.#updateTeammateMarkers();
     this.#updateStatusBadge();
+    this.#updateWildlife(dt);
 
     if (!this.connected) return;
 
@@ -931,6 +1095,9 @@ export class MultiplayerClient {
         if (count > 0 || this.#lastSentMobCount > 0) {
           this.#lastSentMobCount = count;
           this.#send({ type: 'mobs_sync', mobs: this.mobManager.serializeMobs() });
+        }
+        if (this.#wildlifeJoined && this.#wildlife.animals.length > 0) {
+          this.#send({ type: 'wildlife_motion', animals: this.mobManager.serializeAnimals() });
         }
       }
 

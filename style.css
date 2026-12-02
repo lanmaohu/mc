@@ -692,6 +692,8 @@ h1 {
 }
 
 #instructions {
+  display: flex;
+  flex-direction: column;
   max-width: min(700px, 92vw);
   max-height: 90vh;
   overflow-y: auto;
@@ -907,6 +909,7 @@ h1 {
 }
 
 #btn-start-game {
+  align-self: center;
   font-family: inherit;
   font-size: clamp(16px, 2.8vw, 20px);
   font-weight: 700;
@@ -929,7 +932,71 @@ h1 {
   transform: scale(0.97);
 }
 
+/* 方案 A：无侵入暗色适配个人空间导航并排到开始按钮下方 */
+#overlay #instructions > .yfh-space-nav {
+  order: 99;
+  justify-content: center;
+  margin-block-start: 14px;
+  margin-block-end: 0;
+  padding-block-start: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  color: #cbd5e1;
+  font-family: inherit;
+}
+
+#overlay #instructions .yfh-space-nav a,
+#overlay #instructions .yfh-space-nav summary {
+  min-block-size: 36px;
+  padding: 0 12px;
+  background: rgba(30, 41, 59, 0.85);
+  color: #cbd5e1;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+#overlay #instructions .yfh-space-nav a:hover,
+#overlay #instructions .yfh-space-nav summary:hover,
+#overlay #instructions .yfh-space-nav details[open] > summary {
+  background: rgba(51, 65, 85, 0.95);
+  color: #ffffff;
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+#overlay #instructions .yfh-space-nav ul {
+  inset-block-start: auto;
+  inset-block-end: calc(100% + 6px);
+  inset-inline-end: 0;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+#overlay #instructions .yfh-space-nav li a {
+  min-block-size: 34px;
+  background: transparent;
+  border: 0;
+  color: #e2e8f0;
+}
+
+#overlay #instructions .yfh-space-nav li a:hover {
+  background: rgba(56, 189, 248, 0.18);
+  color: #ffffff;
+}
+
 @media (max-width: 520px) {
+  #overlay #instructions > .yfh-space-nav {
+    margin-block-start: 10px;
+    padding-block-start: 8px;
+  }
+
+  #overlay #instructions .yfh-space-nav a,
+  #overlay #instructions .yfh-space-nav summary {
+    min-block-size: 34px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
   #instructions {
     padding: 12px 14px;
   }

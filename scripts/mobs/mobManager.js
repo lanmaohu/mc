@@ -1,18 +1,25 @@
 import * as THREE from 'three';
+import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { blocks, isSolidBlockId } from '../blocks';
 import { MOB_TYPES } from './mobRegistry';
+import { VoxelAnimal } from './voxelAnimal';
 import { VoxelMob, isSolidBlockAt } from './voxelMob';
 
 const CENTER_SCREEN = new THREE.Vector2(0, 0);
 const PARTICLE_GEO = new THREE.BoxGeometry(0.16, 0.16, 0.16);
 const ARROW_GEO = new THREE.BoxGeometry(0.1, 0.1, 0.7);
 const ARROW_MAT = new THREE.MeshLambertMaterial({ color: 0xe2d5b5 });
+const ANIMAL_GROUND_IDS = new Set([blocks.grass.id, blocks.jungleGrass.id, blocks.sand.id, blocks.snow.id]);
+const GROUND_NEIGHBORS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const WORLD_SPAWN_X = 32;
+const WORLD_SPAWN_Z = 32;
 
 /**
  * 怪物管理器：负责刷怪、攻击射线命中判定、弓箭投射物、粒子特效与联机房主同步
  */
 export class MobManager {
   mobs = [];
+  animals = new Map();
   projectiles = [];
   particles = [];
 
@@ -22,9 +29,11 @@ export class MobManager {
 
   // 联机状态：房主负责刷怪与 AI 计算；非房主接收同步状态
   isHost = true;
+  animalsAuthoritative = true;
   remotePlayers = [];
 
   onMobKilled = null;
+  onAnimalKilled = null;
   onClientHitMob = null;
   onHostMobKilled = null;
   onHostSpawnProjectile = null;
@@ -33,6 +42,7 @@ export class MobManager {
 
   #nextMobId = 1;
   #raycaster = new THREE.Raycaster();
+  #pendingAnimalDeaths = new Set();
 
   /**
    * @param {THREE.Scene} scene
@@ -85,6 +95,113 @@ export class MobManager {
       }
     }
     return null;
+  }
+
+  #findAnimalGroundY(x, z) {
+    if (!this.world.getBlock(x, 0, z)) return null;
+    const minY = Math.floor(this.world.params.terrain.waterOffset) + 1;
+    for (let y = this.world.chunkSize.height - 1; y >= minY; y--) {
+      const block = this.world.getBlock(x, y, z);
+      if (!block) return null;
+      if (block.id === blocks.empty.id || block.id === blocks.cloud.id) continue;
+      if (!ANIMAL_GROUND_IDS.has(block.id) || y >= this.world.chunkSize.height - 2) return null;
+
+      const { chunk, block: local } = this.world.worldToChunkCoords(x, y, z);
+      const width = this.world.chunkSize.width;
+      if (this.world.dataStore.contains(chunk.x * width, chunk.z * width, local.x, local.y, local.z)) return null;
+      return y + 0.5;
+    }
+    return null;
+  }
+
+  findAnimalSpawnCandidates(remaining, player) {
+    const players = this.#getActiveTargets(player).map((target) => target.position);
+    const occupied = Array.from(this.animals.values())
+      .filter((animal) => animal.state !== 'dead')
+      .map((animal) => animal.position);
+    const positions = [];
+
+    for (const [typeKey, rule] of Object.entries(ANIMAL_RULES)) {
+      const count = Math.min(rule.count, Math.max(0, Math.floor(remaining?.[typeKey] ?? 0)));
+      let herd = null;
+      for (let attempt = 0, found = 0; found < count && attempt < 48; attempt++) {
+        const nearHerd = herd && attempt % 4 !== 0;
+        const angle = Math.random() * Math.PI * 2;
+        const distance = nearHerd ? 2 + Math.random() * 4 : 12 + Math.random() * 24;
+        const x = Math.round((nearHerd ? herd.x : WORLD_SPAWN_X) + Math.cos(angle) * distance);
+        const z = Math.round((nearHerd ? herd.z : WORLD_SPAWN_Z) + Math.sin(angle) * distance);
+        if (players.some((pos) => Math.hypot(pos.x - x, pos.z - z) < 5)) continue;
+        if (occupied.some((pos) => Math.hypot(pos.x - x, pos.z - z) < 1.6)) continue;
+
+        const y = this.#findAnimalGroundY(x, z);
+        if (y === null) continue;
+        const walkable = GROUND_NEIGHBORS.filter(([dx, dz]) => {
+          const neighborY = this.#findAnimalGroundY(x + dx, z + dz);
+          return neighborY !== null && Math.abs(neighborY - y) <= 1;
+        });
+        if (walkable.length < 2) continue;
+
+        const position = { typeKey, x, y, z };
+        herd = position;
+        occupied.push(position);
+        positions.push(position);
+        found += 1;
+      }
+    }
+    return positions;
+  }
+
+  serializeAnimals() {
+    return Array.from(this.animals.values())
+      .filter((animal) => animal.state !== 'dead')
+      .map((animal) => ({
+        id: animal.mobId,
+        typeKey: animal.config.id,
+        x: Number(animal.position.x.toFixed(2)),
+        y: Number(animal.position.y.toFixed(2)),
+        z: Number(animal.position.z.toFixed(2)),
+        yaw: Number(animal.rotation.y.toFixed(2)),
+        hp: animal.hp,
+        state: animal.state
+      }));
+  }
+
+  applyAnimalSnapshot(animals, { replace = false } = {}) {
+    if (!Array.isArray(animals)) return;
+    if (replace) {
+      for (const animal of this.animals.values()) this.#removeAnimal(animal);
+      this.#pendingAnimalDeaths.clear();
+    }
+
+    const simulatesAnimals = this.isHost && this.animalsAuthoritative;
+    const ids = new Set();
+    for (const data of animals) {
+      if (!data?.id || !Object.hasOwn(ANIMAL_RULES, data.typeKey) || data.hp <= 0 || data.state === 'dead') continue;
+      ids.add(data.id);
+      const existing = this.animals.get(data.id);
+      if (existing) {
+        if (!simulatesAnimals && existing.state !== 'dead') existing.setSnapshot(data);
+        continue;
+      }
+
+      const animal = new VoxelAnimal(data.id, data.typeKey);
+      animal.setSnapshot(data, true);
+      this.animals.set(animal.mobId, animal);
+      this.mobGroup.add(animal);
+    }
+
+    for (const [id, animal] of this.animals) {
+      if (!ids.has(id)) {
+        this.#pendingAnimalDeaths.delete(id);
+        animal.startDeath();
+      }
+    }
+  }
+
+  #removeAnimal(animal) {
+    this.mobGroup.remove(animal);
+    animal.dispose();
+    this.animals.delete(animal.mobId);
   }
 
   #pickWeightedMobConfig(dayCount) {
@@ -214,6 +331,12 @@ export class MobManager {
   }
 
   #handleMobKilled(mob, player, attackerName) {
+    if (mob instanceof VoxelAnimal) {
+      if (this.onAnimalKilled) this.#pendingAnimalDeaths.add(mob.mobId);
+      this.onAnimalKilled?.(mob);
+      this.spawnParticles(mob.position.clone().add(new THREE.Vector3(0, mob.height * 0.5, 0)), mob.visual.body, 10);
+      return;
+    }
     this.kills += 1;
     this.score += mob.config.scoreValue ?? 25;
     if (mob.config.healOnKill) {
@@ -227,6 +350,10 @@ export class MobManager {
     );
     this.onMobKilled?.(mob, attackerName);
     this.onHostMobKilled?.(mob, attackerName);
+  }
+
+  #canHitMob(mob) {
+    return mob && mob.state !== 'dead' && (!(mob instanceof VoxelAnimal) || !this.isHost || this.animalsAuthoritative);
   }
 
   /**
@@ -243,7 +370,7 @@ export class MobManager {
 
     const hits = this.#raycaster.intersectObjects(this.mobGroup.children, true);
     const validHit = hits.find(
-      (h) => !h.object.userData?.ignoreRaycast && h.object.userData?.mob && h.object.userData.mob.state !== 'dead'
+      (h) => !h.object.userData?.ignoreRaycast && this.#canHitMob(h.object.userData?.mob)
     );
 
     if (!validHit) {
@@ -303,8 +430,8 @@ export class MobManager {
    */
   applyClientMobDamage({ mobId, damage, knockX, knockZ, knockback, attackerName }, hostPlayer) {
     if (!this.isHost) return;
-    const mob = this.mobs.find((m) => m.mobId === mobId && m.state !== 'dead');
-    if (!mob) return;
+    const mob = this.animals.get(mobId) ?? this.mobs.find((m) => m.mobId === mobId);
+    if (!this.#canHitMob(mob)) return;
 
     const dir = new THREE.Vector3(knockX || 0, 0, knockZ || 0);
     if (dir.lengthSq() > 0.0001) dir.normalize();
@@ -328,9 +455,10 @@ export class MobManager {
    * @param {import('../player').Player} player
    */
   applyExplosionDamage(center, radius, maxDamage, player) {
-    for (let i = this.mobs.length - 1; i >= 0; i--) {
-      const mob = this.mobs[i];
-      if (mob.state === 'dead') continue;
+    const targets = [...this.mobs, ...this.animals.values()];
+    for (let i = targets.length - 1; i >= 0; i--) {
+      const mob = targets[i];
+      if (!this.#canHitMob(mob)) continue;
       const dx = mob.position.x - center.x;
       const dy = (mob.position.y + mob.height * 0.5) - center.y;
       const dz = mob.position.z - center.z;
@@ -516,6 +644,17 @@ export class MobManager {
           mob.dispose();
           this.mobs.splice(i, 1);
         }
+      }
+    }
+
+    for (const animal of this.animals.values()) {
+      if (this.isHost && this.animalsAuthoritative) {
+        animal.update(dt, this.world);
+      } else if (!this.isHost || animal.state === 'dead') {
+        animal.updateRemote(dt);
+      }
+      if (animal.readyToRemove && !this.#pendingAnimalDeaths.has(animal.mobId)) {
+        this.#removeAnimal(animal);
       }
     }
 

@@ -359,6 +359,10 @@ export class SaveManager {
     this.mpClient.onConnectionChange = () => {
       this.#updateStatusText();
     };
+
+    this.mpClient.onWildlifeHeal = () => {
+      if (this.#profileHydrated) this.#saveProfileForName(this.player.playerName);
+    };
   }
 
   #bindAutoSaveTriggers() {
@@ -432,6 +436,12 @@ export class SaveManager {
       this.mpClient.reconnectIfNeeded?.();
       this.player.startPlaying(!touch);
     });
+
+    for (const link of document.querySelectorAll('#overlay .yfh-space-nav a')) {
+      link.addEventListener('click', () => {
+        this.#flushOnLeave();
+      });
+    }
   }
 
   #handleResetClick() {

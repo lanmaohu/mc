@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { World } from './world';
+import { ANIMAL_RULES } from './animalDefinitions.js';
 import {
   blocks,
   TOOLBAR_BLOCK_SLOTS,
@@ -185,12 +186,18 @@ export class Player {
     if (overlay) {
       const shouldIgnoreOverlayTap = (target) =>
         !target?.closest?.('#btn-start-game') &&
-        Boolean(target?.closest?.('button, input, .mp-name-bar, .save-panel'));
+        Boolean(target?.closest?.('button, input, .mp-name-bar, .save-panel, .yfh-space-nav'));
 
       overlay.addEventListener(
         'touchend',
         (e) => {
           if (shouldIgnoreOverlayTap(e.target)) return;
+          if (!e.target?.closest?.('#btn-start-game') && this.#closeSpaceNavDropdown()) {
+            e.preventDefault();
+            e.stopPropagation();
+            this.markTouchInteraction();
+            return;
+          }
           e.preventDefault();
           e.stopPropagation();
           this.markTouchInteraction();
@@ -203,6 +210,9 @@ export class Player {
         if (shouldIgnoreOverlayTap(e.target)) return;
         e.stopPropagation();
         if (performance.now() - this.#lastTouchActionTime < 450) return;
+        if (!e.target?.closest?.('#btn-start-game') && this.#closeSpaceNavDropdown()) {
+          return;
+        }
         this.startPlaying(!this.isTouchMode);
       });
     }
@@ -282,8 +292,19 @@ export class Player {
     }
   }
 
+  #closeSpaceNavDropdown() {
+    const openDetails = document.querySelectorAll('#overlay .yfh-space-nav details[open]');
+    let closed = false;
+    for (const details of openDetails) {
+      details.open = false;
+      closed = true;
+    }
+    return closed;
+  }
+
   startPlaying(tryPointerLock = true) {
     if (this.isDead) return;
+    this.#closeSpaceNavDropdown();
     this.debugCamera = false;
     this.fallbackActive = true;
     const overlay = document.getElementById('overlay');
@@ -527,6 +548,19 @@ export class Player {
     this.#notifyInventoryChange();
     const name = RESOURCE_NAMES[type] || type;
     this.hud?.showToast?.(`+${amount} ${name} (当前: ${this.inventory[type]})`, 1600);
+  }
+
+  collectAnimalFood(typeKey) {
+    if (!Object.hasOwn(ANIMAL_RULES, typeKey)) return 0;
+    const { foodName, heal } = ANIMAL_RULES[typeKey];
+    const before = this.health;
+    this.heal(heal);
+    const gained = this.health - before;
+    if (gained > 0) {
+      this.sound?.playPickup?.();
+      this.hud?.showToast?.(`拾取${foodName}，恢复 +${Number(gained.toFixed(2))} 生命值`, 2000);
+    }
+    return gained;
   }
 
   awakenWeapon() {
