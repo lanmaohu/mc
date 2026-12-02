@@ -31,6 +31,7 @@ export function isTouchDevice() {
 export class TouchControls {
   enabled = false;
   onTeleportTeammate = null;
+  onSpawnAnimals = null;
 
   #joystickTouchId = null;
   #lookTouchId = null;
@@ -67,6 +68,7 @@ export class TouchControls {
     this.btnNight = document.getElementById('btn-touch-night');
     this.btnDay = document.getElementById('btn-touch-day');
     this.btnSpawn = document.getElementById('btn-touch-spawn');
+    this.btnAnimals = document.getElementById('btn-touch-animals');
     this.btnPause = document.getElementById('btn-touch-pause');
     this.btnTeleport = document.getElementById('btn-touch-tp');
     this.btnCam = document.getElementById('btn-touch-cam');
@@ -276,6 +278,10 @@ export class TouchControls {
 
     this.#bindTapButton(this.btnPause, () => {
       this.player.pauseGame();
+    });
+
+    this.#bindTapButton(this.btnAnimals, () => {
+      this.onSpawnAnimals?.();
     });
 
     this.#bindTapButton(this.btnTeleport, () => {

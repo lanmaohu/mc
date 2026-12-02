@@ -8,7 +8,8 @@ import {
   killWildlifeAnimal,
   moveWildlife,
   pruneWildlifeDrops,
-  refillWildlife
+  refillWildlife,
+  spawnWildlifeNow
 } from '../wildlifeState.js';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -614,6 +615,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         case 'wildlife_refill': {
           if (!player.joined || player.id !== room.hostId || msg.dayCount !== room.dayNight.dayCount) break;
           if (refillWildlife(room.wildlife, msg.dayCount, msg.animals)) publishWildlife();
+          break;
+        }
+
+        case 'wildlife_spawn': {
+          if (!player.joined || player.id !== room.hostId) break;
+          if (spawnWildlifeNow(room.wildlife, msg.animals) > 0) publishWildlife();
           break;
         }
 

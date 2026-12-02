@@ -149,3 +149,27 @@ export function pruneWildlifeDrops(state, now = Date.now()) {
   state.drops = livingDrops;
   return true;
 }
+
+export function spawnWildlifeNow(state, candidates) {
+  const usedIds = new Set(state.animals.map((animal) => animal.id));
+  let spawned = 0;
+
+  for (const candidate of Array.isArray(candidates) ? candidates : []) {
+    const rule = animalRule(candidate?.typeKey);
+    if (!rule || !hasPosition(candidate)) continue;
+    const living = state.animals.filter((animal) => animal.typeKey === candidate.typeKey).length;
+    if (living >= rule.count) continue;
+
+    let seq = 1;
+    let id = `animal-manual-${seq}-${candidate.typeKey}-${living + 1}`;
+    while (usedIds.has(id)) {
+      seq += 1;
+      id = `animal-manual-${seq}-${candidate.typeKey}-${living + 1}`;
+    }
+    usedIds.add(id);
+    state.animals.push({ id, typeKey: candidate.typeKey, ...readAnimalPose(candidate), hp: rule.maxHp });
+    spawned += 1;
+  }
+
+  return spawned;
+}

@@ -8,8 +8,10 @@ import {
   moveWildlife,
   pruneWildlifeDrops,
   refillWildlife,
+  spawnWildlifeNow,
   wildlifeRefillBudget
 } from '../wildlifeState.js';
+import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { RemotePlayer } from './remotePlayer';
 
 const OFFLINE_WILDLIFE_KEY = 'minecraft_offline_wildlife';
@@ -454,6 +456,37 @@ export class MultiplayerClient {
       if (newDay) this.sendTimeSync('heartbeat');
       this.#send({ type: 'wildlife_refill', dayCount, animals });
     }
+  }
+
+  /**
+   * 界面「刷动物」按钮：把猪/牛/鸡/羊按各自上限补满。
+   * 动物是服务端权威状态：房主把出生点附近的候选位置发给服务端统一入账并广播，
+   * 离线模式则直接写入本地状态；客人点击会返回 not_host。
+   */
+  spawnAnimalsNow() {
+    const offline = this.#offlineWildlife && !this.connected;
+    const authority = offline || (this.#wildlifeJoined && this.isHost);
+    if (!authority) return { ok: false, reason: 'not_host' };
+
+    const budget = Object.fromEntries(
+      Object.entries(ANIMAL_RULES).map(([typeKey, rule]) => [
+        typeKey,
+        Math.max(0, rule.count - this.#wildlife.animals.filter((animal) => animal.typeKey === typeKey).length)
+      ])
+    );
+    if (!Object.values(budget).some((count) => count > 0)) return { ok: false, reason: 'full' };
+
+    const animals = this.mobManager.findAnimalSpawnCandidates(budget, this.player);
+    if (animals.length === 0) return { ok: false, reason: 'no_space' };
+
+    if (offline) {
+      const spawned = spawnWildlifeNow(this.#wildlife, animals);
+      if (spawned > 0) this.#saveOfflineWildlife();
+      return { ok: spawned > 0, spawned };
+    }
+
+    this.#send({ type: 'wildlife_spawn', animals });
+    return { ok: true, spawned: animals.length };
   }
 
   sendSaveProgress(payload) {
