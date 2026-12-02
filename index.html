@@ -200,6 +200,128 @@
   <!-- 暂停 / 开局说明浮层 -->
   <div id="overlay">
     <div id="instructions">
+<!-- yfh-space-nav:start -->
+<style>
+.yfh-space-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-inline-size: 100%;
+  color: #344336;
+  font: 500 13px/1.3 system-ui, -apple-system, "PingFang SC", sans-serif;
+}
+
+.yfh-space-nav a,
+.yfh-space-nav summary {
+  display: flex;
+  align-items: center;
+  min-block-size: 44px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  color: #344336;
+  background: #fbf8ef;
+  border: 1px solid #cccfc0;
+  border-radius: 6px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.yfh-space-nav a:hover,
+.yfh-space-nav summary:hover,
+.yfh-space-nav details[open] > summary {
+  background: #e9ecdf;
+}
+
+.yfh-space-nav a:focus-visible,
+.yfh-space-nav summary:focus-visible {
+  outline: 2px solid #466147;
+  outline-offset: 2px;
+}
+
+.yfh-space-nav details {
+  position: relative;
+  margin: 0;
+}
+
+.yfh-space-nav summary {
+  list-style: none;
+  gap: 6px;
+}
+
+.yfh-space-nav summary::-webkit-details-marker {
+  display: none;
+}
+
+.yfh-space-nav summary::after {
+  content: "";
+  inline-size: 6px;
+  block-size: 6px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.yfh-space-nav details[open] summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.yfh-space-nav ul {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: calc(100% + 5px);
+  inset-inline-end: 0;
+  margin: 0;
+  padding: 4px;
+  inline-size: max-content;
+  min-inline-size: 9rem;
+  list-style: none;
+  background: #fbf8ef;
+  border: 1px solid #cccfc0;
+  border-radius: 8px;
+  box-shadow: 0 8px 22px #27372c26;
+}
+
+.yfh-space-nav li {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.yfh-space-nav li a {
+  border: 0;
+}
+</style>
+<nav class="yfh-space-nav" aria-label="个人空间导航" data-space="mc"><a class="yfh-space-nav-home" href="https://huyufei.cn/">← 回到主页</a><details class="yfh-space-nav-switch"><summary>其他空间</summary><ul><li><a href="https://comic.huyufei.cn">家庭漫画</a></li><li><a href="https://cat.huyufei.cn">猫咪短片</a></li><li><a href="https://owl.huyufei.cn">夜行图鉴</a></li><li><a href="https://hulianwang.huyufei.cn">深圳牛马</a></li><li><a href="https://changan.huyufei.cn/">长安游历志</a></li></ul></details></nav>
+<style>
+#instructions {
+  max-block-size: calc(100vh - 24px);
+  max-block-size: calc(100dvh - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#instructions > .yfh-space-nav {
+  justify-content: center;
+  margin-block-end: 12px;
+  cursor: default;
+}
+#instructions > .yfh-space-nav ul {
+  max-block-size: min(55dvh, 15rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  text-align: start;
+}
+</style>
+<script>
+  (() => {
+    const navigation = document.querySelector('#instructions > .yfh-space-nav');
+    for (const type of ['click', 'mousedown', 'pointerdown', 'touchstart', 'touchend', 'keydown', 'keyup', 'wheel']) {
+      navigation.addEventListener(type, event => event.stopPropagation());
+    }
+  })();
+</script>
+<!-- yfh-space-nav:end -->
       <h1>MINECRAFTjs · 昼夜守夜版</h1>
       <p class="subtitle">纯合作联机守夜 · 砍树挖土攒材料建造，敲树叶有概率掉 🍎 仙桃回血</p>
       <div class="mp-name-bar">
