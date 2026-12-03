@@ -15,6 +15,23 @@ import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { RemotePlayer } from './remotePlayer';
 
 const OFFLINE_WILDLIFE_KEY = 'minecraft_offline_wildlife';
+const WEATHER_PHASES = new Set(['clear', 'rain', 'storm']);
+
+function isLightningSpot(spot) {
+  return Boolean(spot) && Number.isSafeInteger(spot.id) && spot.id > 0 &&
+    Number.isSafeInteger(spot.x) && Number.isSafeInteger(spot.z);
+}
+
+function readWeatherSnapshot(snapshot) {
+  if (!snapshot || !WEATHER_PHASES.has(snapshot.phase) || typeof snapshot.running !== 'boolean' ||
+      !Number.isFinite(snapshot.phaseRemainingMs) || snapshot.phaseRemainingMs < 0) return null;
+
+  const { warning } = snapshot;
+  if (warning !== null && (snapshot.phase !== 'storm' || !isLightningSpot(warning) ||
+      !Number.isFinite(warning.impactInMs) || warning.impactInMs < 0)) return null;
+
+  return snapshot;
+}
 
 /**
  * 联机协作客户端：
@@ -63,7 +80,7 @@ export class MultiplayerClient {
   onConnectionChange = null;
   onWildlifeHeal = null;
 
-  constructor(scene, world, player, dayNight, mobManager, hud) {
+  constructor(scene, world, player, dayNight, mobManager, hud, weather = null) {
     this.scene = scene;
     this.world = world;
     this.player = player;
@@ -71,11 +88,13 @@ export class MultiplayerClient {
     this.mobManager = mobManager;
     this.mobManager.animalsAuthoritative = false;
     this.hud = hud;
+    this.weather = weather;
 
     this.#markersContainer = document.getElementById('teammate-markers');
     this.#initPlayerNameUI();
     this.#initTeleportButton();
     this.#bindGameHooks();
+    if (weather) document.addEventListener('visibilitychange', () => this.#sendPlayerUpdate());
     this.#connect();
   }
 
@@ -184,6 +203,7 @@ export class MultiplayerClient {
       maxHp: this.player.maxHealth,
       isDead: this.player.isDead,
       isActive: this.player.isActive,
+      weatherActive: this.player.isActive && !document.hidden,
       swingSeq: this.player.swingSeq,
       weaponAwakened: this.player.isWeaponAwakened
     });
@@ -579,6 +599,7 @@ export class MultiplayerClient {
     const onDisconnect = () => {
       if (sock !== this.socket) return;
       this.connected = false;
+      this.weather?.useOffline();
       this.#wildlifeJoined = false;
       this.#wildlifePickupPending = null;
       this.mobManager.animalsAuthoritative = false;
@@ -696,6 +717,7 @@ export class MultiplayerClient {
       case 'init': {
         this.selfId = msg.selfId;
         this.hostId = msg.hostId;
+        this.weather?.useRoom(readWeatherSnapshot(msg.weather));
         this.isHost = this.selfId === this.hostId;
         this.mobManager.isHost = this.isHost;
         this.#wildlifeJoined = Boolean(msg.wildlife);
@@ -757,6 +779,7 @@ export class MultiplayerClient {
       case 'kicked_duplicate': {
         this.#kickedDuplicate = true;
         this.connected = false;
+        this.weather?.useOffline();
         this.#hasSharedWildlife = true;
         this.#wildlifeJoined = false;
         this.#wildlifePickupPending = null;
@@ -786,6 +809,19 @@ export class MultiplayerClient {
       case 'sync_snapshot': {
         this.onSyncSnapshot?.(msg);
         this.#applyWildlife(msg.wildlife, true);
+        const weather = readWeatherSnapshot(msg.weather);
+        if (weather) this.weather?.syncRoom(weather);
+        break;
+      }
+
+      case 'weather_sync': {
+        const weather = readWeatherSnapshot(msg.weather);
+        if (weather && this.connected) this.weather?.syncRoom(weather);
+        break;
+      }
+
+      case 'weather_impact': {
+        if (this.connected && isLightningSpot(msg.impact)) this.weather?.queueRoomImpact(msg.impact);
         break;
       }
 

@@ -3,8 +3,32 @@
  * 不需要外部 MP3/WAV 文件即可实时播放挥剑、命中、受伤、方块和昼夜切换音效。
  */
 export class SoundFX {
-  muted = false;
+  #muted = false;
   #ctx = null;
+  #output = null;
+  #rainBuffer = null;
+  #rain = null;
+
+  constructor() {
+    const unlockAudio = () => {
+      if (this.#ctx?.state !== 'running') this.#getContext();
+    };
+    document.addEventListener('pointerup', unlockAudio, true);
+    document.addEventListener('keydown', unlockAudio, true);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.#stopRain();
+    });
+  }
+
+  get muted() {
+    return this.#muted;
+  }
+
+  set muted(muted) {
+    this.#muted = muted;
+    this.#output?.gain.setValueAtTime(muted ? 0 : 1, this.#ctx.currentTime);
+    if (muted) this.#stopRain();
+  }
 
   /**
    * 懒加载 AudioContext，防止浏览器在用户未交互前报错
@@ -17,6 +41,8 @@ export class SoundFX {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return null;
         this.#ctx = new AudioCtx();
+        this.#output = this.#ctx.createGain();
+        this.#output.connect(this.#ctx.destination);
       }
       if (this.#ctx.state === 'suspended') {
         this.#ctx.resume().catch(() => {});
@@ -34,6 +60,66 @@ export class SoundFX {
   toggleMute() {
     this.muted = !this.muted;
     return this.muted;
+  }
+
+  setRain(phase, sheltered, active) {
+    if (!active || document.hidden || this.muted || (phase !== 'rain' && phase !== 'storm')) {
+      this.#stopRain();
+      return;
+    }
+
+    const ctx = this.#ctx;
+    if (ctx?.state !== 'running') return;
+    if (!this.#rain) this.#startRain(ctx);
+
+    const volume = (phase === 'storm' ? 0.27 : 0.18) * (sheltered ? 0.25 : 1);
+    if (this.#rain.volume === volume) return;
+    this.#rain.volume = volume;
+    this.#rain.gain.gain.setTargetAtTime(volume, ctx.currentTime, 0.15);
+    this.#rain.filter.frequency.setTargetAtTime(sheltered ? 680 : 2300, ctx.currentTime, 0.15);
+  }
+
+  #startRain(ctx) {
+    if (!this.#rainBuffer) {
+      this.#rainBuffer = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
+      const samples = this.#rainBuffer.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    }
+
+    const source = ctx.createBufferSource();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    source.buffer = this.#rainBuffer;
+    source.loop = true;
+    filter.type = 'lowpass';
+    gain.gain.value = 0;
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.#output);
+    source.onended = () => {
+      source.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+    source.start();
+    this.#rain = { source, filter, gain, volume: 0 };
+  }
+
+  #stopRain() {
+    if (!this.#rain) return;
+    const { source, gain } = this.#rain;
+    const now = this.#ctx.currentTime;
+    gain.gain.setTargetAtTime(0, now, 0.03);
+    source.stop(now + 0.15);
+    this.#rain = null;
+  }
+
+  playThunder(sheltered = false) {
+    if (document.hidden) return;
+    const volume = sheltered ? 0.4 : 1;
+    this.#playNoise({ duration: 0.42, filterFreq: sheltered ? 390 : 950, gain: 0.16 * volume });
+    this.#playNoise({ duration: 1.2, filterFreq: 175, gain: 0.24 * volume, delay: 0.08 });
+    this.#playTone({ freqStart: 76, freqEnd: 35, duration: 0.88, gain: 0.1 * volume, delay: 0.06 });
   }
 
   #playTone({
@@ -60,7 +146,7 @@ export class SoundFX {
     gainNode.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gainNode);
-    gainNode.connect(ctx.destination);
+    gainNode.connect(this.#output);
 
     osc.start(now);
     osc.stop(now + duration + 0.02);
@@ -91,7 +177,7 @@ export class SoundFX {
 
     source.connect(filter);
     filter.connect(gainNode);
-    gainNode.connect(ctx.destination);
+    gainNode.connect(this.#output);
 
     source.start(now);
   }

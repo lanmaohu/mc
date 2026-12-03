@@ -1,3 +1,14 @@
+const WEATHER_LABELS = {
+  clear: '晴天',
+  rain: '小雨',
+  storm: '雷暴'
+};
+
+const EXPOSURE_LABELS = {
+  exposed: ' · 露天',
+  sheltered: ' · 有遮蔽'
+};
+
 /**
  * 生存与战斗 HUD 控制器
  * 负责更新屏幕顶部昼夜状态、底部血条与击杀积分、准星命中反馈、横幅提示与死亡复活面板。
@@ -16,6 +27,10 @@ export class SurvivalHUD {
     this.phaseBadge = document.getElementById('phase-badge');
     this.phaseTimer = document.getElementById('phase-timer');
     this.mobCounter = document.getElementById('mob-counter');
+    this.weatherBadge = document.getElementById('weather-badge');
+    this.lightningWarning = document.getElementById('lightning-warning');
+    this.lightningCountdown = document.getElementById('lightning-countdown');
+    this.lightningAnnouncement = document.getElementById('lightning-announcement');
 
     this.eventBanner = document.getElementById('event-banner');
     this.eventBannerTitle = document.getElementById('event-banner-title');
@@ -30,6 +45,30 @@ export class SurvivalHUD {
     this.deathOverlay = document.getElementById('death-overlay');
     this.deathSummary = document.getElementById('death-summary');
     this.respawnBtn = document.getElementById('respawn-btn');
+  }
+
+  updateWeather({ phase, exposure, warningSeconds }) {
+    if (this.weatherBadge) {
+      const weatherText = WEATHER_LABELS[phase] + (phase === 'clear' ? '' : EXPOSURE_LABELS[exposure] ?? '');
+      if (this.weatherBadge.textContent !== weatherText) this.weatherBadge.textContent = weatherText;
+      if (this.weatherBadge.dataset.phase !== phase) this.weatherBadge.dataset.phase = phase;
+    }
+
+    if (!this.lightningWarning) return;
+    const hasWarning = warningSeconds !== null;
+    if (hasWarning) {
+      const countdownText = `落雷 ${warningSeconds} 秒`;
+      if (this.lightningCountdown.textContent !== countdownText) {
+        this.lightningCountdown.textContent = countdownText;
+      }
+    }
+
+    if (this.lightningWarning.hidden === hasWarning) {
+      this.lightningWarning.hidden = !hasWarning;
+      this.lightningAnnouncement.textContent = hasWarning
+        ? `附近即将落雷，剩余 ${warningSeconds} 秒。请离开标记区或找掩体。`
+        : '';
+    }
   }
 
   /**
@@ -124,9 +163,14 @@ export class SurvivalHUD {
 
   showDeathScreen(stats, onRespawn) {
     if (!this.deathOverlay) return;
-    this.deathSummary.innerHTML =
-      `击倒你的怪物：<strong>${stats.killerName}</strong><br>` +
-      `存活天数：第 ${stats.dayCount} 天 &nbsp;|&nbsp; 击杀怪物：${stats.kills} 只 &nbsp;|&nbsp; 战斗积分：${stats.score}`;
+    const cause = document.createElement('strong');
+    cause.textContent = stats.killerName;
+    this.deathSummary.replaceChildren(
+      '阵亡原因：',
+      cause,
+      document.createElement('br'),
+      `存活天数：第 ${stats.dayCount} 天  |  击杀怪物：${stats.kills} 只  |  战斗积分：${stats.score}`
+    );
 
     this.deathOverlay.style.display = 'flex';
     if (this.respawnBtn) {

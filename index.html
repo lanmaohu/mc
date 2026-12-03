@@ -17,26 +17,60 @@
   <div id="crosshair">+</div>
   <div id="damage-flash"></div>
 
-  <!-- 顶部昼夜阶段、倒计时、怪物计数与联机状态 -->
-  <div id="survival-top">
-    <span id="phase-badge">☀️ 第 1 天 · 白天 · 挖矿建掩体</span>
-    <span class="divider">|</span>
-    <span id="phase-timer">2:00</span>
-    <span class="divider">|</span>
-    <span id="mob-counter">怪物: 0</span>
-    <span class="divider">|</span>
-    <span id="mp-status">🟡 连接中...</span>
-    <button type="button" id="btn-tp-teammate" title="按 T 键或点击立即传送到队友身边">📍 找队友(T)</button>
+  <div id="survival-header">
+    <div id="survival-top">
+      <span id="phase-badge">☀️ 第 1 天 · 白天 · 挖矿建掩体</span>
+      <span class="divider" aria-hidden="true">|</span>
+      <span id="phase-timer">2:00</span>
+      <span id="weather-badge" data-phase="clear">晴天</span>
+      <span class="divider" aria-hidden="true">|</span>
+      <span id="mob-counter">怪物: 0</span>
+      <span class="divider" aria-hidden="true">|</span>
+      <span id="mp-status">🟡 连接中...</span>
+      <button type="button" id="btn-tp-teammate" title="按 T 键或点击立即传送到队友身边">📍 找队友(T)</button>
+    </div>
+
+    <!-- iPad / 平板触屏控制层（仅触屏设备或 ?touch=1 时显示） -->
+    <div id="touch-controls">
+      <div id="touch-quick-bar">
+        <button type="button" class="touch-pill" id="btn-touch-forge">🔨 制作</button>
+        <button type="button" class="touch-pill" id="btn-touch-cam">📷 视角</button>
+        <button type="button" class="touch-pill" id="btn-touch-night">🌙 入夜</button>
+        <button type="button" class="touch-pill" id="btn-touch-day">☀️ 白天</button>
+        <button type="button" class="touch-pill" id="btn-touch-spawn">👾 刷怪</button>
+        <button type="button" class="touch-pill" id="btn-touch-animals">🐷 刷动物</button>
+        <button type="button" class="touch-pill" id="btn-touch-pause">⏸️ 菜单</button>
+        <button type="button" class="touch-pill" id="btn-touch-tp">📍 找队友</button>
+      </div>
+
+      <div id="touch-joystick-zone">
+        <div id="touch-joystick-base">
+          <div id="touch-joystick-knob"></div>
+        </div>
+      </div>
+
+      <div id="touch-actions">
+        <button type="button" class="touch-action-btn" id="btn-touch-place">🧱<br>放置</button>
+        <button type="button" class="touch-action-btn" id="btn-touch-jump">⬆️<br>跳跃</button>
+        <button type="button" class="touch-action-btn mode-pickaxe" id="btn-touch-action">⛏️<br>挖矿</button>
+      </div>
+    </div>
+
+    <div id="lightning-warning" hidden>
+      <strong id="lightning-countdown" role="timer"></strong>
+      <span>离开标记区或找掩体</span>
+    </div>
+    <div id="lightning-announcement" role="alert"></div>
+
+    <div id="event-banner">
+      <div id="event-banner-title"></div>
+      <div id="event-banner-sub"></div>
+    </div>
   </div>
 
   <!-- 2D 屏幕空间队友方位追踪浮标 -->
   <div id="teammate-markers"></div>
 
-  <!-- 昼夜/击杀事件提示横幅 -->
-  <div id="event-banner">
-    <div id="event-banner-title"></div>
-    <div id="event-banner-sub"></div>
-  </div>
   <div id="hud-toast"></div>
 
   <!-- 右下角坐标 -->
@@ -169,32 +203,6 @@
         </svg>
         <span class="slot-key">9</span>
       </div>
-    </div>
-  </div>
-
-  <!-- iPad / 平板触屏控制层（仅触屏设备或 ?touch=1 时显示） -->
-  <div id="touch-controls">
-    <div id="touch-quick-bar">
-      <button type="button" class="touch-pill" id="btn-touch-forge">🔨 制作</button>
-      <button type="button" class="touch-pill" id="btn-touch-cam">📷 视角</button>
-      <button type="button" class="touch-pill" id="btn-touch-night">🌙 入夜</button>
-      <button type="button" class="touch-pill" id="btn-touch-day">☀️ 白天</button>
-      <button type="button" class="touch-pill" id="btn-touch-spawn">👾 刷怪</button>
-      <button type="button" class="touch-pill" id="btn-touch-animals">🐷 刷动物</button>
-      <button type="button" class="touch-pill" id="btn-touch-pause">⏸️ 菜单</button>
-      <button type="button" class="touch-pill" id="btn-touch-tp">📍 找队友</button>
-    </div>
-
-    <div id="touch-joystick-zone">
-      <div id="touch-joystick-base">
-        <div id="touch-joystick-knob"></div>
-      </div>
-    </div>
-
-    <div id="touch-actions">
-      <button type="button" class="touch-action-btn" id="btn-touch-place">🧱<br>放置</button>
-      <button type="button" class="touch-action-btn" id="btn-touch-jump">⬆️<br>跳跃</button>
-      <button type="button" class="touch-action-btn mode-pickaxe" id="btn-touch-action">⛏️<br>挖矿</button>
     </div>
   </div>
 
@@ -347,6 +355,14 @@
         <div><span>iPad / 手机</span> 支持左下摇杆、右上 📷视角 / ⏸️菜单 与跨设备云端同步</div>
       </div>
       <button type="button" id="btn-start-game">▶️ 点击开始 / 继续游戏</button>
+      <fieldset id="weather-test-controls" hidden>
+        <legend>本地天气测试</legend>
+        <div class="weather-test-buttons">
+          <button type="button" class="save-btn" data-test-weather="rain" aria-pressed="false">小雨</button>
+          <button type="button" class="save-btn" data-test-weather="storm" aria-pressed="false">雷暴</button>
+          <button type="button" class="save-btn" data-test-weather="auto" aria-pressed="true">自动</button>
+        </div>
+      </fieldset>
     </div>
   </div>
 

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
+import { WeatherSchedule, pickLightningSpot } from '../weatherSchedule.js';
 import {
   claimWildlifeDrop,
   createWildlifeState,
@@ -13,6 +14,9 @@ import {
 } from '../wildlifeState.js';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+const WEATHER_TICK_MS = 100;
+const WEATHER_MAX_STEP_MS = 250;
+const WEATHER_PLAYER_TIMEOUT_MS = 2000;
 const FALLBACK_COLORS = [0x10b981, 0xf59e0b, 0x8b5cf6, 0x06b6d4];
 const INVENTORY_KEYS = [
   'coal',
@@ -238,6 +242,10 @@ function sendJson(socket, payload) {
   }
 }
 
+function weatherSnapshot(weather) {
+  return weather ? { ...weather.schedule.snapshot(), running: weather.running } : null;
+}
+
 /**
  * 挂载零依赖 WebSocket 多人联机与云端持久化存档服务于给定的 HTTP Server
  * @param {import('node:http').Server} httpServer
@@ -302,6 +310,46 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     logInterval.unref();
   }
 
+  let lastWeatherTick = performance.now();
+  const weatherInterval = setInterval(() => {
+    const now = performance.now();
+    const elapsed = now - lastWeatherTick;
+    lastWeatherTick = now;
+
+    for (const room of rooms.values()) {
+      const weather = room.weather;
+      if (!weather) continue;
+
+      const active = Array.from(room.players.values()).filter((player) =>
+        player.joined && player.weatherActive && !player.isDead &&
+        now - player.weatherUpdatedAt <= WEATHER_PLAYER_TIMEOUT_MS
+      );
+      const wasRunning = weather.running;
+      weather.running = active.length > 0;
+      let changed = wasRunning !== weather.running;
+      let impact = null;
+
+      if (wasRunning && weather.running) {
+        const result = weather.schedule.advance(Math.min(elapsed, WEATHER_MAX_STEP_MS), () => {
+          const target = active[weather.nextTarget % active.length];
+          weather.nextTarget += 1;
+          return pickLightningSpot(target);
+        });
+        changed = result.changed || elapsed > WEATHER_MAX_STEP_MS;
+        impact = result.impact;
+      }
+
+      if (!changed && !impact) continue;
+      const update = { type: 'weather_sync', weather: weatherSnapshot(weather) };
+      for (const player of room.players.values()) {
+        if (!player.joined) continue;
+        if (impact) sendJson(player.socket, { type: 'weather_impact', impact });
+        sendJson(player.socket, update);
+      }
+    }
+  }, WEATHER_TICK_MS);
+  weatherInterval.unref();
+
   const onSigTerm = () => flushAll();
   const onSigInt = () => flushAll();
   process.once('SIGTERM', onSigTerm);
@@ -309,6 +357,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
   httpServer.once('close', () => {
     clearInterval(logInterval);
+    clearInterval(weatherInterval);
     process.removeListener('SIGTERM', onSigTerm);
     process.removeListener('SIGINT', onSigInt);
     flushAll();
@@ -325,6 +374,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         blockChanges: loaded.blockChanges,
         profiles: loaded.profiles,
         dayNight: loaded.dayNight,
+        weather: null,
         sharedScore: loaded.sharedScore,
         wildlife: loaded.wildlife,
         savedAt: loaded.savedAt,
@@ -372,6 +422,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       const player = room.players.get(id);
       if (!player) return;
       room.players.delete(id);
+      if (player.joined && !Array.from(room.players.values()).some((member) => member.joined)) {
+        room.weather = null;
+      }
       broadcast({ type: 'player_leave', id, name: player.name });
 
       if (room.hostId === id) {
@@ -445,6 +498,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (Number.isFinite(msg.pitch)) player.pitch = msg.pitch;
           player.joined = true;
           dedupeSameName(player, true);
+          room.weather ??= { schedule: new WeatherSchedule(), running: false, nextTarget: 0 };
 
           const profileKey = normalizeProfileKey(cleanName);
           const savedProfile = room.profiles.get(profileKey) || null;
@@ -464,6 +518,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
               .map(serializePlayer),
             blocks: Array.from(room.blockChanges.values()),
             dayNight: room.dayNight,
+            weather: weatherSnapshot(room.weather),
             sharedScore: room.sharedScore,
             wildlife: room.wildlife,
             worldPersisted: true,
@@ -492,6 +547,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (Number.isFinite(msg.maxHp)) player.maxHp = msg.maxHp;
           if (typeof msg.isDead === 'boolean') player.isDead = msg.isDead;
           if (typeof msg.isActive === 'boolean') player.isActive = msg.isActive;
+          player.weatherActive = player.isActive && msg.weatherActive !== false &&
+            Math.abs(player.x) <= Number.MAX_SAFE_INTEGER - 3 &&
+            Math.abs(player.z) <= Number.MAX_SAFE_INTEGER - 3;
+          player.weatherUpdatedAt = performance.now();
           if (Number.isFinite(msg.swingSeq)) player.swingSeq = msg.swingSeq;
           if (typeof msg.weaponAwakened === 'boolean') player.weaponAwakened = msg.weaponAwakened;
 
@@ -576,6 +635,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             blocks: Array.from(room.blockChanges.values()),
             savedProfile,
             dayNight: room.dayNight,
+            weather: weatherSnapshot(room.weather),
             sharedScore: room.sharedScore,
             wildlife: room.wildlife,
             worldSavedAt: room.savedAt || null
@@ -807,6 +867,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       maxHp: 100,
       isDead: false,
       isActive: false,
+      weatherActive: false,
+      weatherUpdatedAt: 0,
       swingSeq: 0
     };
     room.players.set(id, player);

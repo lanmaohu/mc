@@ -26,6 +26,7 @@ export class Player {
   height = 1.75;
   radius = 0.5;
   maxSpeed = 5;
+  weatherSpeedMultiplier = 1;
 
   jumpSpeed = 11.5;
   sprinting = false;
@@ -186,7 +187,7 @@ export class Player {
     if (overlay) {
       const shouldIgnoreOverlayTap = (target) =>
         !target?.closest?.('#btn-start-game') &&
-        Boolean(target?.closest?.('button, input, .mp-name-bar, .save-panel, .yfh-space-nav'));
+        Boolean(target?.closest?.('button, input, .mp-name-bar, .save-panel, .yfh-space-nav, #weather-test-controls'));
 
       overlay.addEventListener(
         'touchend',
@@ -427,8 +428,9 @@ export class Player {
    */
   applyInputs(dt) {
     if (this.isActive) {
-      this.velocity.x = this.input.x * (this.sprinting ? 1.5 : 1);
-      this.velocity.z = this.input.z * (this.sprinting ? 1.5 : 1);
+      const speedMultiplier = (this.sprinting ? 1.5 : 1) * this.weatherSpeedMultiplier;
+      this.velocity.x = this.input.x * speedMultiplier;
+      this.velocity.z = this.input.z * speedMultiplier;
       this.controls.moveRight(this.velocity.x * dt);
       this.controls.moveForward(this.velocity.z * dt);
 
@@ -905,7 +907,7 @@ export class Player {
   }
 
   onKeyDown(event) {
-    const nonLockKeys = ['KeyU', 'KeyC', 'F10', 'F1', 'F2', 'F5', 'KeyN', 'KeyG', 'KeyB', 'KeyM', 'Escape'];
+    const nonLockKeys = ['KeyU', 'KeyC', 'F10', 'F1', 'F2', 'F5', 'KeyN', 'KeyG', 'KeyB', 'KeyM', 'Escape', 'Tab'];
     if (!this.isActive && !this.isDead && !nonLockKeys.includes(event.code)) {
       this.startPlaying(true);
     }

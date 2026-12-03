@@ -17,6 +17,8 @@ import { DropManager } from './dropManager';
 import { ToolEffectsManager } from './toolEffects';
 import { ForgeUI } from './forgeUI';
 import { SaveManager } from './saveManager';
+import { WeatherController } from './weatherController.js';
+import { WeatherVisuals } from './weatherVisuals.js';
 
 const isTouch = isTouchDevice();
 const isCompactMobile = isTouch && Math.min(window.innerWidth, window.innerHeight) <= 768;
@@ -99,6 +101,13 @@ renderer.domElement.addEventListener('webglcontextrestored', () => {
   hud.showBanner('✅ 画面已恢复', '可继续游玩', 'good', 2500);
 });
 const dayNight = new DayNightCycle(scene, renderer, sun, ambient);
+const weather = new WeatherController(world, player);
+const weatherVisuals = new WeatherVisuals(scene, world, { isTouch });
+let weatherTest = null;
+document.addEventListener('visibilitychange', () => {
+  weather.resetNotice();
+  weatherTest?.controller.resetNotice();
+});
 const mobManager = new MobManager(scene, world, sound);
 const dropManager = new DropManager(scene, world, sound);
 player.dropManager = dropManager;
@@ -106,8 +115,36 @@ const toolEffects = new ToolEffectsManager(scene, world, sound, mobManager, drop
 player.toolEffects = toolEffects;
 
 const touchControls = new TouchControls(player, dayNight, mobManager, hud);
-const mpClient = new MultiplayerClient(scene, world, player, dayNight, mobManager, hud);
+const mpClient = new MultiplayerClient(scene, world, player, dayNight, mobManager, hud, weather);
 touchControls.onTeleportTeammate = () => mpClient.teleportToTeammate();
+
+const weatherTestControls = document.getElementById('weather-test-controls');
+const weatherTestButtons = weatherTestControls?.querySelectorAll('[data-test-weather]') ?? [];
+
+function selectWeatherTest(phase) {
+  weatherTest = phase === 'auto' ? null : {
+    phase,
+    controller: new WeatherController(world, player, { initialPhase: phase })
+  };
+  for (const button of weatherTestButtons) {
+    button.setAttribute('aria-pressed', String(button.dataset.testWeather === phase));
+  }
+}
+
+if (import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) && weatherTestControls) {
+  weatherTestControls.hidden = false;
+  for (const eventName of ['keydown', 'keyup']) {
+    weatherTestControls.addEventListener(eventName, (event) => event.stopPropagation());
+  }
+  for (const button of weatherTestButtons) {
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      selectWeatherTest(button.dataset.testWeather);
+      button.blur();
+      player.startPlaying();
+    });
+  }
+}
 
 // 界面「刷动物」按钮 / P 键：按上限补满猪牛鸡羊（联机仅房主，离线直接生效）
 const handleSpawnAnimals = () => {
@@ -264,6 +301,7 @@ window.__GAME__ = {
   player,
   physics,
   dayNight,
+  weather,
   mobManager,
   sound,
   hud,
@@ -303,41 +341,48 @@ function animate() {
 
   controls.enabled = !player.isActive;
 
-  const hasTeammates = mpClient.remotePlayersMap.size > 0;
+  const playing = player.isActive;
+  const advanceSurvival = playing || mpClient.remotePlayersMap.size > 0;
 
-  if (player.isActive) {
+  if (playing) {
     touchControls.update(dt);
     physics.update(dt, player, world);
     player.update(world, dt);
     world.update(player);
 
-    dayNight.update(dt, player.position, true);
-    mobManager.update(dt, player, dayNight);
-    dropManager.update(dt, player.position, (type) => {
-      player.addResource(type, 1);
-    });
-    toolEffects.update(dt, player);
-
     orbitCamera.position.copy(player.position).add(new THREE.Vector3(16, 16, 16));
     controls.target.copy(player.position);
-  } else if (hasTeammates) {
-    dayNight.update(dt, player.position, true);
+  }
+
+  const activeCamera = playing ? player.getActiveCamera() : orbitCamera;
+  const weatherActive = playing && !document.hidden;
+  let weatherState = weather.update(dt, weatherActive && !weatherTest);
+  if (weatherTest) {
+    const testState = weatherTest.controller.update(dt, weatherActive);
+    if (testState.phase === weatherTest.phase) weatherState = testState;
+    else selectWeatherTest('auto');
+  }
+  player.weatherSpeedMultiplier = weatherState.speedMultiplier;
+  const lightningFlash = weatherVisuals.update(dt, activeCamera.position, weatherState);
+  dayNight.setWeather(weatherState.phase, lightningFlash);
+  dayNight.update(advanceSurvival ? dt : 0, player.position, advanceSurvival);
+
+  const sheltered = weatherState.exposure === 'sheltered';
+  sound.setRain(weatherState.phase, sheltered, weatherActive);
+  if (weatherState.impact) sound.playThunder(sheltered);
+
+  if (advanceSurvival) {
     mobManager.update(dt, player, dayNight);
     dropManager.update(dt, player.position, (type) => {
       player.addResource(type, 1);
     });
     toolEffects.update(dt, player);
-  } else {
-    // 单人暂停或打开调试相机时保持天空位置同步，不推进游戏时间
-    dayNight.update(0, player.position, false);
   }
 
   mpClient.update(dt);
   hud.update(player, dayNight, mobManager);
+  hud.updateWeather(weatherState);
 
-  const activeCamera = player.isActive
-    ? (player.getActiveCamera ? player.getActiveCamera() : player.camera)
-    : orbitCamera;
   renderer.render(scene, activeCamera);
   stats.update();
 

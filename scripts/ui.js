@@ -52,8 +52,8 @@ export function setupUI(world, player, physics, scene, dayNight, mobManager, sou
   const worldFolder = gui.addFolder('World').close();
   worldFolder.add(world, 'drawDistance', 0, 5, 1).name('Draw Distance');
   worldFolder.add(world, 'asyncLoading').name('Async Loading');
-  worldFolder.add(scene.fog, 'near', 1, 200, 1).name('Fog Near');
-  worldFolder.add(scene.fog, 'far', 1, 200, 1).name('Fog Far');
+  worldFolder.add(dayNight.baseFog, 'near', 1, 200, 1).name('Fog Near');
+  worldFolder.add(dayNight.baseFog, 'far', 1, 200, 1).name('Fog Far');
 
   const terrainFolder = worldFolder.addFolder('Terrain').close();
   terrainFolder.add(world.params, 'seed', 0, 10000, 1).name('Seed');

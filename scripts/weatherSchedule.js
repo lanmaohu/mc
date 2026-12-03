@@ -1,0 +1,103 @@
+export const LIGHTNING_RADIUS = 3;
+export const LIGHTNING_DAMAGE = 12;
+
+const FIRST_CLEAR_MS = 45_000;
+const RAIN_MS = 30_000;
+const STORM_MS = 30_000;
+const FIRST_WARNING_MS = 2_000;
+const WARNING_INTERVAL_MS = 10_000;
+const WARNING_MS = 3_000;
+
+export function pickLightningSpot(position, random = Math.random) {
+  const angle = random() * Math.PI * 2;
+  const distance = 2 * Math.sqrt(random());
+  return {
+    x: Math.round(position.x + Math.cos(angle) * distance),
+    z: Math.round(position.z + Math.sin(angle) * distance)
+  };
+}
+
+export class WeatherSchedule {
+  #elapsed = 0;
+  #phase = 'clear';
+  #phaseEndsAt = FIRST_CLEAR_MS;
+  #firstRain = true;
+  #nextWarningAt = Infinity;
+  #warning = null;
+  #nextStrikeId = 1;
+
+  constructor({ random = Math.random, initialPhase = 'clear' } = {}) {
+    this.random = random;
+    if (initialPhase === 'rain') {
+      this.#phase = 'rain';
+      this.#phaseEndsAt = RAIN_MS;
+    } else if (initialPhase === 'storm') {
+      this.#phase = 'storm';
+      this.#phaseEndsAt = STORM_MS;
+      this.#firstRain = false;
+      this.#nextWarningAt = 0;
+    }
+  }
+
+  advance(dtMs, pickStrike) {
+    let changed = false;
+    let impact = null;
+    if (!Number.isFinite(dtMs) || dtMs <= 0) return { changed, impact };
+
+    this.#elapsed += dtMs;
+    while (this.#elapsed >= this.#phaseEndsAt) {
+      this.#advancePhase();
+      changed = true;
+    }
+
+    if (this.#warning && this.#elapsed >= this.#warning.impactAt) {
+      const { id, x, z } = this.#warning;
+      impact = { id, x, z };
+      this.#warning = null;
+      changed = true;
+    }
+
+    if (this.#elapsed >= this.#nextWarningAt) {
+      // Give the full warning even if a clock update arrives late.
+      this.#nextWarningAt = this.#elapsed + WARNING_INTERVAL_MS;
+      const impactAt = this.#elapsed + WARNING_MS;
+      if (impactAt < this.#phaseEndsAt) {
+        const spot = pickStrike();
+        if (spot) {
+          this.#warning = { id: this.#nextStrikeId++, x: spot.x, z: spot.z, impactAt };
+          changed = true;
+        }
+      }
+    }
+
+    return { changed, impact };
+  }
+
+  snapshot() {
+    const warning = this.#warning && {
+      id: this.#warning.id,
+      x: this.#warning.x,
+      z: this.#warning.z,
+      impactInMs: this.#warning.impactAt - this.#elapsed
+    };
+    return { phase: this.#phase, phaseRemainingMs: this.#phaseEndsAt - this.#elapsed, warning };
+  }
+
+  #advancePhase() {
+    this.#warning = null;
+    this.#nextWarningAt = Infinity;
+
+    if (this.#phase === 'clear') {
+      this.#phase = 'rain';
+      this.#phaseEndsAt += RAIN_MS;
+    } else if (this.#phase === 'rain' && (this.#firstRain || this.random() < 1 / 3)) {
+      this.#firstRain = false;
+      this.#phase = 'storm';
+      this.#nextWarningAt = this.#phaseEndsAt + FIRST_WARNING_MS;
+      this.#phaseEndsAt += STORM_MS;
+    } else {
+      this.#phase = 'clear';
+      this.#phaseEndsAt += 90_000 + Math.round(this.random() * 50_000);
+    }
+  }
+}

@@ -66,25 +66,37 @@ h1 {
   opacity: 1;
 }
 
-/* 顶部昼夜状态栏 */
-#survival-top {
+#survival-header {
   position: fixed;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: max(10px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 12;
+}
+
+/* 顶部昼夜和天气状态栏 */
+#survival-top {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  box-sizing: border-box;
+  max-width: 100%;
   padding: 6px 14px;
   background: rgba(15, 23, 42, 0.72);
   border: 2px solid rgba(255, 255, 255, 0.28);
   border-radius: 999px;
   color: #f8fafc;
   font-size: clamp(12px, 1.8vw, 15px);
+  line-height: 1.2;
   letter-spacing: 0.5px;
   white-space: nowrap;
-  pointer-events: none;
-  z-index: 10;
   backdrop-filter: blur(4px);
 }
 
@@ -107,12 +119,51 @@ h1 {
   font-weight: bold;
 }
 
+#weather-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+#weather-badge[data-phase="rain"] {
+  color: #bae6fd;
+}
+
+#weather-badge[data-phase="storm"] {
+  color: #fde68a;
+}
+
+#lightning-warning {
+  padding: 5px 12px;
+  border: 2px solid #fbbf24;
+  border-radius: 8px;
+  background: rgba(55, 31, 8, 0.94);
+  color: #fef3c7;
+  font-size: clamp(12px, 1.8vw, 15px);
+  line-height: 1.4;
+  text-align: center;
+}
+
+#lightning-countdown {
+  margin-right: 0.35em;
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+}
+
+#lightning-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* 屏幕上方事件横幅 */
 #event-banner {
-  position: fixed;
-  top: 62px;
-  left: 50%;
-  transform: translate(-50%, -10px);
+  box-sizing: border-box;
+  max-width: min(520px, 100%);
+  transform: translateY(-4px);
   padding: 10px 24px;
   border-radius: 8px;
   background: rgba(15, 23, 42, 0.84);
@@ -122,12 +173,11 @@ h1 {
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.25s ease, transform 0.25s ease;
-  z-index: 11;
 }
 
 #event-banner.visible {
   opacity: 1;
-  transform: translate(-50%, 0);
+  transform: translateY(0);
 }
 
 #event-banner.tone-danger {
@@ -932,6 +982,41 @@ h1 {
   transform: scale(0.97);
 }
 
+#weather-test-controls {
+  align-self: center;
+  margin: 12px 0 0;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 4px 12px 10px;
+  box-sizing: border-box;
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  border-radius: 8px;
+  color: #bae6fd;
+  font-size: 13px;
+  cursor: default;
+}
+
+#weather-test-controls legend {
+  padding-inline: 6px;
+}
+
+.weather-test-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.weather-test-buttons [aria-pressed="true"] {
+  border-color: #7dd3fc;
+  background: #0c4a6e;
+}
+
+.weather-test-buttons button:focus-visible {
+  outline: 2px solid #fef3c7;
+  outline-offset: 2px;
+}
+
 /* 方案 A：无侵入暗色适配个人空间导航并排到开始按钮下方 */
 #overlay #instructions > .yfh-space-nav {
   order: 99;
@@ -1043,6 +1128,9 @@ h1 {
 #mp-status {
   color: #86efac;
   font-weight: bold;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 #btn-tp-teammate {
@@ -1114,16 +1202,35 @@ h1 {
 }
 
 @media (max-width: 900px) {
+  #survival-header {
+    top: max(42px, env(safe-area-inset-top));
+  }
+
   #survival-top {
-    top: 48px;
-    max-width: 92vw;
-    flex-wrap: wrap;
-    justify-content: center;
+    gap: 4px 8px;
+    padding-inline: 10px;
   }
 
   #event-banner {
-    top: 94px;
-    max-width: 88vw;
+    padding: 8px 16px;
+  }
+}
+
+@media (max-width: 700px) {
+  #survival-header {
+    gap: 6px;
+  }
+
+  #survival-top .divider {
+    display: none;
+  }
+
+  #event-banner-title {
+    font-size: 17px;
+  }
+
+  #event-banner-sub {
+    font-size: 12px;
   }
 }
 
@@ -1167,6 +1274,46 @@ body.touch-mode #touch-controls {
   background: rgba(30, 41, 59, 0.9);
 }
 
+@media (min-width: 901px) {
+  body.touch-mode #survival-header {
+    left: max(190px, env(safe-area-inset-left));
+    right: max(190px, env(safe-area-inset-right));
+  }
+}
+
+@media (max-width: 900px) {
+  body.touch-mode #touch-controls {
+    display: contents;
+  }
+
+  #touch-quick-bar {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  #touch-quick-bar .touch-pill {
+    padding: 4px 8px;
+    font-size: 12px;
+    pointer-events: auto;
+  }
+}
+
+@media (max-width: 520px) {
+  #touch-quick-bar {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+  }
+
+  #touch-quick-bar .touch-pill {
+    padding-inline: 5px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+}
+
 #touch-joystick-zone {
   position: fixed;
   bottom: calc(clamp(36px, 7.2vw, 54px) + 74px);
@@ -1199,6 +1346,23 @@ body.touch-mode #touch-controls {
   border: 2px solid #ffffff;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
   pointer-events: none;
+}
+
+@media (max-width: 360px) {
+  #touch-joystick-zone {
+    width: 130px;
+    height: 130px;
+  }
+
+  #touch-joystick-base {
+    width: 116px;
+    height: 116px;
+  }
+
+  #touch-joystick-knob {
+    width: 46px;
+    height: 46px;
+  }
 }
 
 #touch-actions {
@@ -1262,6 +1426,58 @@ body.touch-mode #touch-controls {
 #btn-touch-place {
   width: 58px;
   height: 58px;
+}
+
+@media (min-width: 521px) and (max-width: 900px) and (max-height: 500px) {
+  body.touch-mode #survival-header {
+    top: max(32px, env(safe-area-inset-top));
+  }
+
+  body.touch-mode #event-banner,
+  body.touch-mode #lightning-warning {
+    box-sizing: border-box;
+    max-width: calc(100% - 314px);
+    margin-right: 54px;
+  }
+
+  #touch-joystick-zone,
+  #touch-actions {
+    bottom: calc(clamp(36px, 7.2vw, 54px) + 61px);
+  }
+
+  #touch-joystick-zone {
+    width: 118px;
+    height: 118px;
+  }
+
+  #touch-joystick-base {
+    width: 110px;
+    height: 110px;
+  }
+
+  #touch-joystick-knob {
+    width: 42px;
+    height: 42px;
+  }
+
+  #touch-actions {
+    gap: 8px;
+  }
+
+  #btn-touch-action {
+    width: 60px;
+    height: 60px;
+  }
+
+  #btn-touch-jump {
+    width: 50px;
+    height: 50px;
+  }
+
+  #btn-touch-place {
+    width: 46px;
+    height: 46px;
+  }
 }
 
 #btn-touch-place.dimmed {

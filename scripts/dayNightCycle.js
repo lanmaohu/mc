@@ -7,6 +7,15 @@ const NIGHT_SKY = new THREE.Color(0x0b1326);
 const SUN_COLOR = new THREE.Color(0xfff6e0);
 const DUSK_LIGHT = new THREE.Color(0xff9f68);
 const MOON_LIGHT = new THREE.Color(0x7496ff);
+const OVERCAST_DAY = new THREE.Color(0x7d8b9a);
+const OVERCAST_NIGHT = new THREE.Color(0x162134);
+const OVERCAST_LIGHT = new THREE.Color(0xb7c9de);
+
+const WEATHER_LIGHT = {
+  clear: { tint: 0, fog: 1, sun: 1, ambient: 1 },
+  rain: { tint: 0.55, fog: 0.8, sun: 0.76, ambient: 0.92 },
+  storm: { tint: 0.82, fog: 0.65, sun: 0.52, ambient: 0.83 }
+};
 
 /**
  * 昼夜循环与天空视觉系统
@@ -37,6 +46,9 @@ export class DayNightCycle {
 
   #skyColor = new THREE.Color().copy(DAY_SKY);
   #lightColor = new THREE.Color().copy(SUN_COLOR);
+  #overcastColor = new THREE.Color();
+  #weather = WEATHER_LIGHT.clear;
+  #weatherFlash = 0;
   #orbitRadius = 82;
 
   /**
@@ -50,6 +62,7 @@ export class DayNightCycle {
     this.renderer = renderer;
     this.sun = sun;
     this.ambient = ambient;
+    this.baseFog = scene.fog ? { near: scene.fog.near, far: scene.fog.far } : null;
 
     this.#createSkyObjects();
     this.#syncPhaseFlags();
@@ -103,6 +116,11 @@ export class DayNightCycle {
   #syncPhaseFlags() {
     this.isNight = this.timeOfDay >= 0.60;
     this.isDuskWarning = this.timeOfDay >= 0.52 && this.timeOfDay < 0.60;
+  }
+
+  setWeather(phase, flash = 0) {
+    this.#weather = Object.hasOwn(WEATHER_LIGHT, phase) ? WEATHER_LIGHT[phase] : WEATHER_LIGHT.clear;
+    this.#weatherFlash = flash;
   }
 
   /**
@@ -214,9 +232,25 @@ export class DayNightCycle {
       this.starMaterial.opacity = 0.9 * (1 - k);
     }
 
+    const weather = this.#weather;
+    if (weather.tint > 0) {
+      this.#overcastColor.copy(OVERCAST_NIGHT).lerp(OVERCAST_DAY, Math.max(0, (this.sun.intensity - 0.5) / 1.0));
+      this.#skyColor.lerp(this.#overcastColor, weather.tint);
+      this.#lightColor.lerp(OVERCAST_LIGHT, weather.tint * 0.55);
+      this.sun.intensity *= weather.sun;
+      this.ambient.intensity *= weather.ambient;
+      this.sunMesh.visible = false;
+      this.moonMesh.visible = false;
+      this.starMaterial.opacity *= 1 - weather.tint;
+    }
+    this.#skyColor.lerp(OVERCAST_LIGHT, this.#weatherFlash * 0.1);
+    this.ambient.intensity += this.#weatherFlash * 0.08;
+
     this.renderer.setClearColor(this.#skyColor);
-    if (this.scene.fog) {
+    if (this.scene.fog && this.baseFog) {
       this.scene.fog.color.copy(this.#skyColor);
+      this.scene.fog.near = this.baseFog.near * weather.fog;
+      this.scene.fog.far = this.baseFog.far * weather.fog;
     }
 
     // 平行光随当前主导天体（太阳或月亮）移动
