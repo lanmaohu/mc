@@ -18,6 +18,9 @@
  * - scoreValue: 击杀获得的分数
  * - healOnKill: 击杀后为玩家恢复的生命值
  * - burnInSunlight: 白天太阳下是否着火掉血
+ * - flies: 是否飞行怪（无重力、3D 追击，见 voxelMob 飞行分支）
+ * - fuseSeconds / triggerRange / explosionRadius / explosionDamage:
+ *   自爆怪（飞翼炸弹怪）的引信秒数、触发距离、爆炸半径与中心伤害
  * - minNight: 第几夜开始出现
  * - spawnWeight: 刷怪权重（越大越容易刷出）
  * - visual: 方块拼装外观（颜色用 0xRRGGBB 十六进制表示）
@@ -111,6 +114,43 @@ export const MOB_TYPES = {
       weaponType: 'greatsword',
       hasShield: true,
       hasCrown: true
+    }
+  },
+
+  wingBomber: {
+    id: 'wingBomber',
+    name: '💣 飞翼炸弹怪',
+    attackType: 'melee',
+    maxHealth: 40,
+    speed: 3.0,
+    // damage 仅为字段占位：它的攻击方式是贴近后自爆，不走近战挥击
+    damage: 10,
+    attackRange: 3,
+    attackCooldown: 1.0,
+    detectRange: 24,
+    knockbackForce: 9.0,
+    knockbackResistance: 0.1,
+    scoreValue: 50,
+    healOnKill: 8,
+    burnInSunlight: false,
+    flies: true,
+    // 引信与爆炸参数：靠近 3 格开始倒数 3 秒，离开范围计时清零；爆炸不破坏方块
+    fuseSeconds: 3,
+    triggerRange: 3,
+    explosionRadius: 3.5,
+    explosionDamage: 26,
+    minNight: 2,
+    spawnWeight: 2,
+    visual: {
+      scale: 0.95,
+      skinColor: 0x23232b,
+      torsoColor: 0x2b2f36,
+      legColor: 0x191c21,
+      eyeColor: 0xffa726,
+      helmetColor: 0x101216,
+      wingColor: 0x7d8590,
+      hasWings: true,
+      bombFuse: true
     }
   },
 

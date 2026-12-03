@@ -34,6 +34,14 @@ export class VoxelMob extends THREE.Group {
   swingTimer = 0;
   hitFlashTimer = 0;
   deathTimer = 0;
+
+  // 飞翼炸弹怪专用：引信计时（>0 表示正在倒数）、闪烁相位、自爆标记
+  fuseTimer = 0;
+  fuseBlinkPhase = 0;
+  fuseVisualActive = false;
+  exploded = false;
+  leftWingPivot = null;
+  rightWingPivot = null;
   burnTickTimer = 0;
   sunCheckTimer = 0;
   exposedToSun = true;
@@ -147,6 +155,18 @@ export class VoxelMob extends THREE.Group {
       }
     }
 
+    // 炸弹引线（仅飞翼炸弹怪等带 bombFuse 标记的怪物）：头顶一截引线 + 橙色火花头
+    if (v.bombFuse) {
+      const fuseMat = new THREE.MeshLambertMaterial({ color: 0x8a6f4d });
+      const fuseSparkMat = new THREE.MeshBasicMaterial({ color: 0xff7722 });
+      const fuse = this.#makePart(0.09, 0.18, 0.09, fuseMat);
+      fuse.position.set(0, 0.36, 0);
+      this.headGroup.add(fuse);
+      const spark = this.#makePart(0.13, 0.09, 0.13, fuseSparkMat, false);
+      spark.position.set(0, 0.48, 0);
+      this.headGroup.add(spark);
+    }
+
     const leftEye = this.#makePart(0.09, 0.06, 0.04, eyeMat, false);
     leftEye.position.set(-0.11, 0.02, 0.225);
     this.headGroup.add(leftEye);
@@ -155,6 +175,25 @@ export class VoxelMob extends THREE.Group {
     rightEye.position.set(0.11, 0.02, 0.225);
     this.headGroup.add(rightEye);
     this.bodyGroup.add(this.headGroup);
+
+    // 翅膀（仅飞翼炸弹怪等带 hasWings 标记的怪物）：背上两只扁平翅膀，绕 Z 轴扇动（动画在 #animateBody）
+    if (v.hasWings) {
+      const wingMat = new THREE.MeshLambertMaterial({ color: v.wingColor ?? 0x7d8590 });
+
+      this.leftWingPivot = new THREE.Group();
+      this.leftWingPivot.position.set(-0.26, 1.30, -0.10);
+      const leftWing = this.#makePart(0.66, 0.07, 0.36, wingMat);
+      leftWing.position.set(-0.36, 0, -0.05);
+      this.leftWingPivot.add(leftWing);
+      this.bodyGroup.add(this.leftWingPivot);
+
+      this.rightWingPivot = new THREE.Group();
+      this.rightWingPivot.position.set(0.26, 1.30, -0.10);
+      const rightWing = this.#makePart(0.66, 0.07, 0.36, wingMat);
+      rightWing.position.set(0.36, 0, -0.05);
+      this.rightWingPivot.add(rightWing);
+      this.bodyGroup.add(this.rightWingPivot);
+    }
 
     // 左臂（枢轴在肩部 y = 1.32）
     const armOffsetX = torsoW / 2 + limbW / 2 + 0.02;
@@ -342,6 +381,45 @@ export class VoxelMob extends THREE.Group {
   }
 
   /**
+   * 引信预警视觉（飞翼炸弹怪）：倒数期间身体红白闪烁、频率随进度加快，并轻微膨胀。
+   * 与受击红闪共用 flash 材质的 emissive 通道，受击闪的 0.16 秒内让位给受击闪。
+   * fuseTimer 由房主逻辑（或联机同步）驱动，本方法只负责表现，房主与客户端共用。
+   */
+  #updateFuseVisual(dt) {
+    const active = this.fuseTimer > 0 && this.state !== 'dead';
+    if (!active) {
+      if (this.fuseVisualActive) {
+        this.fuseVisualActive = false;
+        this.fuseBlinkPhase = 0;
+        if (this.hitFlashTimer <= 0) {
+          for (const mat of this.#flashMaterials) {
+            if (mat.emissive) mat.emissive.setHex(0x000000);
+          }
+        }
+        if (this.state !== 'dead') {
+          this.bodyGroup.scale.setScalar(this.mobScale);
+        }
+      }
+      return;
+    }
+
+    this.fuseVisualActive = true;
+    const fuseSeconds = this.config.fuseSeconds ?? 3;
+    const progress = Math.min(1, this.fuseTimer / fuseSeconds);
+    // 闪烁频率随引信进度从约 3Hz 提升到约 14Hz
+    this.fuseBlinkPhase += dt * (3 + progress * 11);
+    if (this.hitFlashTimer <= 0) {
+      const on = (this.fuseBlinkPhase % 1) < 0.55;
+      const color = on ? 0xff2222 : 0x000000;
+      for (const mat of this.#flashMaterials) {
+        if (mat.emissive) mat.emissive.setHex(color);
+      }
+    }
+    const pulse = 1 + 0.10 * progress * (0.5 + 0.5 * Math.sin(this.fuseBlinkPhase * Math.PI * 2));
+    this.bodyGroup.scale.setScalar(this.mobScale * pulse);
+  }
+
+  /**
    * 仅检查水平移动后的脚部与躯干范围是否碰到实心方块
    */
   #collidesHorizontally(world, testX, testY, testZ) {
@@ -413,10 +491,176 @@ export class VoxelMob extends THREE.Group {
   }
 
   /**
+   * 扫描当前水平坐标正下方最近的实心方块顶面高度（飞行巡逻定高用）
+   */
+  #findGroundTopY(world) {
+    const bx = Math.floor(this.position.x + 0.5);
+    const bz = Math.floor(this.position.z + 0.5);
+    const startY = Math.min(world.chunkSize.height - 1, Math.floor(this.position.y) + 8);
+    for (let by = startY; by >= 0; by--) {
+      if (isSolidBlockAt(world, bx, by, bz)) {
+        return by + 0.5;
+      }
+    }
+    return 1.5;
+  }
+
+  /**
+   * 飞翼炸弹怪自爆：对半径内每个玩家目标按距离衰减结算伤害与击退，
+   * 走与近战攻击完全相同的受伤通道（本地 player.takeDamage / 远程 onHitRemotePlayer）。
+   * 注意：爆炸【不破坏任何方块】——这是有意为之，防止炸毁玩家建筑，只伤人。
+   * 自爆后自身死亡但不走 mobManager 的击杀结算（#handleMobKilled 只由外部伤害触发），
+   * 因此不给分数、不回血、不掉落。
+   */
+  #explode(player, callbacks) {
+    const cfg = this.config;
+    const radius = cfg.explosionRadius ?? 3.5;
+    const maxDamage = cfg.explosionDamage ?? 26;
+    const center = new THREE.Vector3(
+      this.position.x,
+      this.position.y + this.height * 0.5,
+      this.position.z
+    );
+
+    // 爆炸粒子：火光 + 余烬 + 烟尘多组齐发
+    callbacks.spawnParticles?.(center, 0xff6b35, 18);
+    callbacks.spawnParticles?.(center, 0xffd166, 12);
+    callbacks.spawnParticles?.(center, 0x555555, 10);
+
+    const targets = callbacks.getTargets
+      ? callbacks.getTargets()
+      : [{ id: 'local', isRemote: false, isDead: player.isDead, position: player.position, height: player.height }];
+
+    for (const target of targets) {
+      if (!target || target.isDead) continue;
+      const tCenter = new THREE.Vector3(
+        target.position.x,
+        target.position.y - target.height * 0.5,
+        target.position.z
+      );
+      const dist = center.distanceTo(tCenter);
+      if (dist > radius) continue;
+
+      // 中心伤害最高、随距离线性衰减并保底（与 TNT 炸怪同一衰减口径）
+      const damage = Math.max(4, Math.round(maxDamage * (1 - dist / (radius + 0.8))));
+      const knockDir = new THREE.Vector3(tCenter.x - center.x, 0, tCenter.z - center.z);
+      if (knockDir.lengthSq() < 0.001) knockDir.set(1, 0, 0);
+      knockDir.normalize();
+      const kb = cfg.knockbackForce ?? 9;
+
+      if (target.isRemote) {
+        callbacks.onHitRemotePlayer?.(target.id, damage, knockDir, kb, cfg.name);
+      } else {
+        player.takeDamage(damage, knockDir, kb, cfg.name);
+      }
+    }
+
+    this.exploded = true;
+    this.hp = 0;
+    this.fuseTimer = 0;
+    this.state = 'dead';
+    this.deathTimer = 0.35;
+    this.#hpBarSprite.visible = false;
+  }
+
+  /**
+   * 飞行怪专用更新（config.flies）：无重力 3D 追击/巡逻 + 引信状态机。
+   * 引信规则：与最近目标的 3D 距离 ≤ triggerRange 才累计计时，离开范围立即清零；
+   * 满 fuseSeconds 触发自爆。被外部伤害打死时 state 已是 dead，update 开头就返回，
+   * 引信永远不会在死后触发——击杀优先于自爆。
+   */
+  #updateFlight(dt, world, player, callbacks, nearestTarget, dx, dz, nearestDist3d) {
+    const cfg = this.config;
+    let desired = null;
+    let speed = cfg.speed;
+
+    if (nearestTarget) {
+      this.state = 'chase';
+      this.rotation.y = Math.atan2(dx, dz);
+      const tFeetY = nearestTarget.position.y - nearestTarget.height;
+      desired = new THREE.Vector3(
+        nearestTarget.position.x,
+        tFeetY + nearestTarget.height * 0.55,
+        nearestTarget.position.z
+      );
+
+      if (nearestDist3d <= (cfg.triggerRange ?? 3)) {
+        this.fuseTimer += dt;
+        if (this.fuseTimer >= (cfg.fuseSeconds ?? 3)) {
+          this.#explode(player, callbacks);
+          return;
+        }
+      } else {
+        this.fuseTimer = 0;
+      }
+    } else {
+      this.state = 'patrol';
+      this.fuseTimer = 0;
+      this.patrolTimer -= dt;
+      const pdx = this.patrolTarget.x - this.position.x;
+      const pdz = this.patrolTarget.z - this.position.z;
+      const pDist = Math.hypot(pdx, pdz);
+      if (this.patrolTimer <= 0 || pDist < 0.8) {
+        this.#pickPatrolTarget();
+      } else {
+        this.rotation.y = Math.atan2(pdx, pdz);
+      }
+      // 出生点附近低空巡逻：保持在地面上方约 2.2 格
+      const groundY = this.#findGroundTopY(world);
+      desired = new THREE.Vector3(this.patrolTarget.x, groundY + 2.2, this.patrolTarget.z);
+      speed = cfg.speed * 0.45;
+    }
+
+    // 朝期望点的 3D 速度（到达附近自动减速停住），叠加衰减中的击退速度
+    const toX = desired.x - this.position.x;
+    const toY = desired.y - this.position.y;
+    const toZ = desired.z - this.position.z;
+    const dist = Math.hypot(toX, toY, toZ);
+    let vx = 0;
+    let vy = 0;
+    let vz = 0;
+    if (dist > 0.15) {
+      const s = Math.min(speed, dist / Math.max(dt, 0.001));
+      vx = (toX / dist) * s;
+      vy = (toY / dist) * s;
+      vz = (toZ / dist) * s;
+    }
+    const decay = Math.exp(-7 * dt);
+    this.knockbackVel.multiplyScalar(decay);
+    if (this.knockbackVel.lengthSq() < 0.01) this.knockbackVel.set(0, 0, 0);
+    vx += this.knockbackVel.x;
+    vz += this.knockbackVel.z;
+
+    // 逐轴移动与碰撞：水平受阻时先上升越障
+    const nextX = this.position.x + vx * dt;
+    if (!this.#collidesHorizontally(world, nextX, this.position.y, this.position.z)) {
+      this.position.x = nextX;
+    } else {
+      vy += 3.5;
+    }
+    const nextZ = this.position.z + vz * dt;
+    if (!this.#collidesHorizontally(world, this.position.x, this.position.y, nextZ)) {
+      this.position.z = nextZ;
+    } else {
+      vy += 3.5;
+    }
+    const nextY = this.position.y + vy * dt;
+    if (!this.#collidesHorizontally(world, this.position.x, nextY, this.position.z)) {
+      this.position.y = nextY;
+    }
+    this.position.y = Math.max(1.2, Math.min(world.chunkSize.height - 2, this.position.y));
+    this.vy = 0;
+    this.onGround = false;
+
+    this.#animateBody(dt, Math.hypot(vx, vz), false);
+  }
+
+  /**
    * 每帧更新怪物 AI、物理碰撞、阳光灼烧和肢体动画
    */
   update(dt, player, world, dayNight, callbacks) {
     this.#updateHitFlash(dt);
+    this.#updateFuseVisual(dt);
 
     if (this.state === 'dead') {
       this.deathTimer -= dt;
@@ -476,6 +720,7 @@ export class VoxelMob extends THREE.Group {
 
     let nearestTarget = null;
     let horizDist = Infinity;
+    let nearestDist3d = Infinity;
     let dx = 0;
     let dz = 0;
     let dy = 0;
@@ -493,7 +738,16 @@ export class VoxelMob extends THREE.Group {
         dx = tdx;
         dz = tdz;
         dy = tdy;
+        // 双方身体中心之间的 3D 距离（飞行怪引信判定用）
+        const centerDy = (tFeetY + target.height * 0.5) - (this.position.y + this.height * 0.5);
+        nearestDist3d = Math.hypot(tdx, centerDy, tdz);
       }
+    }
+
+    // 飞行怪走专用分支（3D 追击 + 引信自爆），不进地面物理/挥击逻辑
+    if (this.config.flies) {
+      this.#updateFlight(dt, world, player, callbacks, nearestTarget, dx, dz, nearestDist3d);
+      return;
     }
 
     let moveDirX = 0;
@@ -692,6 +946,11 @@ export class VoxelMob extends THREE.Group {
       this.#redrawHealthBar();
     }
 
+    // 引信进度（飞翼炸弹怪）：仅用于客户端预警闪烁表现，逻辑仍在房主
+    if (Number.isFinite(data.fuse)) {
+      this.fuseTimer = data.fuse;
+    }
+
     if (data.state === 'dead' && this.state !== 'dead') {
       this.state = 'dead';
       this.deathTimer = 0.35;
@@ -710,6 +969,7 @@ export class VoxelMob extends THREE.Group {
    */
   updateRemote(dt) {
     this.#updateHitFlash(dt);
+    this.#updateFuseVisual(dt);
 
     if (this.state === 'dead') {
       this.deathTimer -= dt;
@@ -740,6 +1000,19 @@ export class VoxelMob extends THREE.Group {
   }
 
   #animateBody(dt, actualHorizSpeed, grounded) {
+    // 飞行怪：翅膀持续扇动（速度越快扇得越急），双腿悬空微垂，不做地面行走摆动
+    if (this.config.flies && this.leftWingPivot && this.rightWingPivot) {
+      this.walkPhase += dt * (7 + Math.min(6, actualHorizSpeed * 1.6));
+      const flap = Math.sin(this.walkPhase) * 0.55;
+      this.leftWingPivot.rotation.z = 0.15 + flap;
+      this.rightWingPivot.rotation.z = -0.15 - flap;
+      this.leftLegPivot.rotation.x = 0.18 + Math.sin(this.walkPhase * 0.5) * 0.06;
+      this.rightLegPivot.rotation.x = 0.18 - Math.sin(this.walkPhase * 0.5) * 0.06;
+      this.leftArmPivot.rotation.x *= 0.85;
+      this.rightArmPivot.rotation.x = this.state === 'chase' ? -Math.PI / 2.6 : this.rightArmPivot.rotation.x * 0.85;
+      return;
+    }
+
     if (actualHorizSpeed > 0.25 && grounded) {
       this.walkPhase += dt * Math.min(10, actualHorizSpeed * 2.4);
       const swing = Math.sin(this.walkPhase) * 0.65;

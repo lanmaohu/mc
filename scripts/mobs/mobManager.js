@@ -513,7 +513,9 @@ export class MobManager {
       yaw: Number(m.rotation.y.toFixed(2)),
       hp: Math.ceil(m.hp),
       state: m.state,
-      swinging: m.swingTimer > 0
+      swinging: m.swingTimer > 0,
+      // 飞翼炸弹怪引信进度（其他怪恒为 0）：供非房主客户端显示闪烁预警
+      fuse: Number((m.fuseTimer ?? 0).toFixed(2))
     }));
   }
 
