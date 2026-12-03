@@ -35,6 +35,8 @@ export class VoxelMob extends THREE.Group {
   hitFlashTimer = 0;
   deathTimer = 0;
   burnTickTimer = 0;
+  sunCheckTimer = 0;
+  exposedToSun = true;
   walkPhase = 0;
 
   patrolTarget = new THREE.Vector3();
@@ -381,6 +383,23 @@ export class VoxelMob extends THREE.Group {
   }
 
   /**
+   * 头顶正上方任意一格有方块就算被遮挡（木块、玻璃等透明方块都算），
+   * 只有头顶到天空完全无遮挡时才算暴露在阳光下
+   */
+  #hasBlockAboveHead(world) {
+    const bx = Math.floor(this.position.x + 0.5);
+    const bz = Math.floor(this.position.z + 0.5);
+    const startY = Math.ceil(this.position.y + this.height);
+    for (let by = startY; by < world.chunkSize.height; by++) {
+      const block = world.getBlock(bx, by, bz);
+      if (block && block.id !== blocks.empty.id) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
    * 每帧更新怪物 AI、物理碰撞、阳光灼烧和肢体动画
    */
   update(dt, player, world, dayNight, callbacks) {
@@ -404,24 +423,31 @@ export class VoxelMob extends THREE.Group {
       return;
     }
 
-    // 白天阳光灼烧机制
+    // 白天阳光灼烧机制：头顶有任何方块遮挡（透明方块也算）时不灼烧，每 0.4 秒复查一次遮挡
     if (!dayNight.isNight && this.config.burnInSunlight) {
-      this.burnTickTimer += dt;
-      if (this.burnTickTimer >= 0.4) {
-        this.burnTickTimer = 0;
-        callbacks.spawnParticles?.(
-          new THREE.Vector3(this.position.x, this.position.y + this.height * 0.7, this.position.z),
-          0xff7722,
-          3
-        );
+      this.sunCheckTimer -= dt;
+      if (this.sunCheckTimer <= 0) {
+        this.sunCheckTimer = 0.4;
+        this.exposedToSun = !this.#hasBlockAboveHead(world);
       }
-      if (this.takeDamage(12 * dt, null, 0)) {
-        callbacks.spawnParticles?.(
-          new THREE.Vector3(this.position.x, this.position.y + 1, this.position.z),
-          0xffaa33,
-          10
-        );
-        return;
+      if (this.exposedToSun) {
+        this.burnTickTimer += dt;
+        if (this.burnTickTimer >= 0.4) {
+          this.burnTickTimer = 0;
+          callbacks.spawnParticles?.(
+            new THREE.Vector3(this.position.x, this.position.y + this.height * 0.7, this.position.z),
+            0xff7722,
+            3
+          );
+        }
+        if (this.takeDamage(12 * dt, null, 0)) {
+          callbacks.spawnParticles?.(
+            new THREE.Vector3(this.position.x, this.position.y + 1, this.position.z),
+            0xffaa33,
+            10
+          );
+          return;
+        }
       }
     }
 
