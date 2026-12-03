@@ -1,3 +1,7 @@
+:root {
+  --slot-size: clamp(28px, calc((100vw - 68px) / 10), 54px);
+}
+
 @font-face {
   font-family: 'Minecraft';
   src: url('/fonts/Minecraft.ttf') format('truetype');
@@ -209,7 +213,7 @@ h1 {
 /* 轻量底部提示条 */
 #hud-toast {
   position: fixed;
-  bottom: calc(clamp(36px, 7.2vw, 54px) + 76px);
+  bottom: calc(var(--slot-size) + 76px);
   left: 50%;
   transform: translate(-50%, 6px);
   padding: 6px 14px;
@@ -233,14 +237,15 @@ h1 {
 /* 底部生命值与积分栏 */
 #survival-bottom {
   position: fixed;
-  bottom: calc(clamp(36px, 7.2vw, 54px) + 30px);
+  bottom: calc(var(--slot-size) + 30px);
   left: 50%;
   transform: translateX(-50%);
-  width: min(540px, 92vw);
+  width: min(640px, calc(100vw - 16px));
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
-  gap: 14px;
+  gap: 6px 12px;
   pointer-events: none;
   z-index: 10;
 }
@@ -249,7 +254,8 @@ h1 {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 1;
+  min-width: 148px;
+  flex: 1 1 150px;
 }
 
 .hp-heart {
@@ -260,6 +266,7 @@ h1 {
 #hp-bar-bg {
   position: relative;
   flex: 1;
+  min-width: 112px;
   height: 22px;
   background: rgba(0, 0, 0, 0.65);
   border: 2px solid rgba(255, 255, 255, 0.45);
@@ -280,6 +287,9 @@ h1 {
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   font-size: 13px;
   color: #ffffff;
   text-shadow: 1px 1px 2px #000000;
@@ -294,6 +304,8 @@ h1 {
   border-radius: 4px;
   color: #f8fafc;
   font-size: 14px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* 矿石资源栏 */
@@ -307,6 +319,35 @@ h1 {
   border-radius: 4px;
   color: #f8fafc;
   font-size: 13px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 600px) {
+  #survival-bottom {
+    gap: 5px 8px;
+  }
+
+  #hp-wrap {
+    min-width: 132px;
+    gap: 5px;
+  }
+
+  #hp-bar-bg {
+    min-width: 100px;
+    height: 20px;
+  }
+
+  #score-wrap,
+  #resource-wrap {
+    padding: 3px 8px;
+    gap: 8px;
+    font-size: 12px;
+  }
+
+  #hud-toast {
+    bottom: calc(var(--slot-size) + 108px);
+  }
 }
 
 .res-item {
@@ -639,13 +680,37 @@ h1 {
 #info {
   position: fixed;
   font-family: monospace;
-  font-size: 15px;
-  right: 12px;
-  bottom: 8px;
-  color: rgba(255, 255, 255, 0.85);
+  font-size: 13px;
+  right: 14px;
+  bottom: 12px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.52);
+  color: rgba(255, 255, 255, 0.9);
   text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
   pointer-events: none;
-  z-index: 8;
+  z-index: 11;
+}
+
+@media (max-width: 1079px) and (min-width: 901px) {
+  #info {
+    right: 12px;
+    bottom: calc(var(--slot-size) + 22px);
+    top: auto;
+    left: auto;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 900px) {
+  #info {
+    top: max(26px, env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
+    left: auto;
+    bottom: auto;
+    font-size: 11px;
+  }
 }
 
 /* 快捷工具栏 */
@@ -673,8 +738,8 @@ h1 {
 
 .toolbar-slot {
   position: relative;
-  width: clamp(36px, 7.2vw, 54px);
-  height: clamp(36px, 7.2vw, 54px);
+  width: var(--slot-size);
+  height: var(--slot-size);
   outline: 3px solid rgb(52, 52, 52);
   background: rgba(0, 0, 0, 0.25);
   cursor: pointer;
@@ -686,8 +751,8 @@ h1 {
 }
 
 .toolbar-icon {
-  width: clamp(36px, 7.2vw, 54px);
-  height: clamp(36px, 7.2vw, 54px);
+  width: var(--slot-size);
+  height: var(--slot-size);
   display: block;
   image-rendering: pixelated;
 }
@@ -1203,7 +1268,7 @@ h1 {
 
 @media (max-width: 900px) {
   #survival-header {
-    top: max(42px, env(safe-area-inset-top));
+    top: max(48px, env(safe-area-inset-top));
   }
 
   #survival-top {
@@ -1302,6 +1367,17 @@ body.touch-mode #touch-controls {
 }
 
 @media (max-width: 520px) {
+  #toolbar {
+    border-width: 3px;
+    padding: 4px;
+    column-gap: 3px;
+  }
+
+  .slot-key,
+  .slot-count {
+    font-size: 10px;
+  }
+
   #touch-quick-bar {
     display: grid;
     grid-template-columns: repeat(4, auto);
@@ -1316,7 +1392,7 @@ body.touch-mode #touch-controls {
 
 #touch-joystick-zone {
   position: fixed;
-  bottom: calc(clamp(36px, 7.2vw, 54px) + 74px);
+  bottom: calc(var(--slot-size) + 74px);
   left: max(20px, env(safe-area-inset-left));
   width: 148px;
   height: 148px;
@@ -1367,7 +1443,7 @@ body.touch-mode #touch-controls {
 
 #touch-actions {
   position: fixed;
-  bottom: calc(clamp(36px, 7.2vw, 54px) + 72px);
+  bottom: calc(var(--slot-size) + 72px);
   right: max(20px, env(safe-area-inset-right));
   display: flex;
   align-items: flex-end;
@@ -1442,7 +1518,7 @@ body.touch-mode #touch-controls {
 
   #touch-joystick-zone,
   #touch-actions {
-    bottom: calc(clamp(36px, 7.2vw, 54px) + 61px);
+    bottom: calc(var(--slot-size) + 61px);
   }
 
   #touch-joystick-zone {
@@ -1477,6 +1553,13 @@ body.touch-mode #touch-controls {
   #btn-touch-place {
     width: 46px;
     height: 46px;
+  }
+}
+
+@media (max-width: 600px) {
+  #touch-joystick-zone,
+  #touch-actions {
+    bottom: calc(var(--slot-size) + 106px);
   }
 }
 
