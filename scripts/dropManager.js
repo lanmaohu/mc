@@ -34,6 +34,7 @@ export class DropManager {
 
     this.coalMat = new THREE.MeshLambertMaterial({ color: 0x27272a });
     this.ironMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
+    this.keyMat = new THREE.MeshLambertMaterial({ color: 0xffd700 });
     this.glowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.45 });
 
     this.appleMat = new THREE.MeshLambertMaterial({ color: 0xef4444 });
@@ -54,7 +55,13 @@ export class DropManager {
   spawnDrop(pos, type) {
     const root = new THREE.Group();
 
-    if (type === 'coal') {
+    if (type === 'castleKey') {
+      // 城堡钥匙：金色方块 + 光晕，王怪掉落，一眼能认出来
+      const coreMesh = new THREE.Mesh(DROP_BOX, this.keyMat);
+      coreMesh.castShadow = true;
+      const glow = new THREE.Mesh(GLOW_BOX, this.glowMat);
+      root.add(coreMesh, glow);
+    } else if (type === 'coal') {
       const coreMesh = new THREE.Mesh(DROP_BOX, this.coalMat);
       coreMesh.castShadow = true;
       root.add(coreMesh);
@@ -282,6 +289,7 @@ export class DropManager {
     this.drops = [];
     this.coalMat.dispose();
     this.ironMat.dispose();
+    this.keyMat.dispose();
     this.glowMat.dispose();
     this.appleMat.dispose();
     this.appleStemMat.dispose();

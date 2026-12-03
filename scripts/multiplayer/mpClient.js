@@ -12,9 +12,25 @@ import {
   wildlifeRefillBudget
 } from '../wildlifeState.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
+import {
+  CASTLE_CHEST_REWARDS,
+  CASTLE_KEY_RESOURCE,
+  createCastleState,
+  markCastleGenerated,
+  markCastleGuardsSpawned,
+  markCastleKingDead,
+  tryOpenCastleChest
+} from '../castleState.js';
+import {
+  CASTLE_GUARD_TRIGGER_RADIUS,
+  buildCastleLayout,
+  findCastleSite,
+  placeCastle
+} from '../castleBuilder.js';
 import { RemotePlayer } from './remotePlayer';
 
 const OFFLINE_WILDLIFE_KEY = 'minecraft_offline_wildlife';
+const OFFLINE_CASTLE_KEY = 'minecraft_offline_castle';
 const WEATHER_PHASES = new Set(['clear', 'rain', 'storm']);
 
 function isLightningSpot(spot) {
@@ -69,6 +85,11 @@ export class MultiplayerClient {
   #offlineWildlife = false;
   #wildlifeRefillTimer = 0;
   #wildlifePickupPending = null;
+  #castle = createCastleState();
+  #castleJoined = false;
+  #hasSharedCastle = false;
+  #offlineCastle = false;
+  #castleTimer = 0;
 
   onInitReceived = null;
   onProfileData = null;
@@ -348,7 +369,13 @@ export class MultiplayerClient {
         score: this.mobManager.score,
         attackerName: attackerName || this.player.playerName
       });
+      if (mob.config.id === 'castleKing') {
+        this.#handleCastleKingKilled(mob);
+      }
     };
+
+    // 4. 城堡宝箱：player 的交互/挖掘路径命中宝箱坐标时回调到这里
+    this.player.onChestInteract = (x, y, z) => this.#tryCastleChest(x, y, z);
 
     this.mobManager.onAnimalKilled = (animal) => {
       const { x, y, z } = animal.position;
@@ -422,6 +449,186 @@ export class MultiplayerClient {
 
   #collectWildlifeFood(typeKey) {
     if (this.player.collectAnimalFood(typeKey) > 0) this.onWildlifeHeal?.();
+  }
+
+  // ===== 石城堡宝库：状态镜像、离线存档、生成/守卫/开箱编排 =====
+
+  #applyCastle(castle) {
+    if (!castle) return;
+    this.#castle = createCastleState(castle);
+  }
+
+  #beginOfflineCastle() {
+    this.#offlineCastle = true;
+    let saved;
+    try {
+      saved = JSON.parse(localStorage.getItem(OFFLINE_CASTLE_KEY));
+    } catch {
+      // 本地没有城堡存档就从未生成状态开始
+    }
+    this.#castle = createCastleState(saved);
+  }
+
+  #saveOfflineCastle() {
+    try {
+      localStorage.setItem(OFFLINE_CASTLE_KEY, JSON.stringify(this.#castle));
+    } catch {
+      // 存储不可用时只保留本次会话内的状态
+    }
+  }
+
+  #handleCastleKingKilled(mob) {
+    // 钥匙掉落在王怪倒下处（房主客户端生成，走与方块掉落相同的磁吸拾取链路）
+    const { x, y, z } = mob.position;
+    this.player.dropManager?.spawnDrop({ x, y: y + 0.4, z }, CASTLE_KEY_RESOURCE);
+    this.hud?.showBanner(
+      '🗝️ 城堡钥匙掉落了！',
+      '拾取金色钥匙后，爬上宝库最高处点开宝箱',
+      'good',
+      4200
+    );
+    if (this.#castleJoined) {
+      this.#send({ type: 'castle_king_killed' });
+      markCastleKingDead(this.#castle);
+    } else if (this.#offlineCastle && !this.connected) {
+      if (markCastleKingDead(this.#castle)) this.#saveOfflineCastle();
+    }
+  }
+
+  #grantCastleRewards(rewards = CASTLE_CHEST_REWARDS) {
+    this.player.spendResource(CASTLE_KEY_RESOURCE, 1);
+    for (const [type, amount] of Object.entries(rewards)) {
+      this.player.addResource(type, amount);
+    }
+    this.mobManager.sound?.playPickup?.();
+    this.hud?.showBanner(
+      '🎉 宝库开启！',
+      '原木 ×32、石头 ×32、梯子 ×12、火把 ×12、木门 ×2、TNT ×4 已装进背包',
+      'good',
+      4600
+    );
+  }
+
+  /**
+   * 玩家看向宝箱并点击时由 player.js 钩子回调。
+   * 命中宝箱坐标就消费这次交互（返回 true），否则放行原有方块逻辑。
+   */
+  #tryCastleChest(x, y, z) {
+    const castle = this.#castle;
+    if (!castle?.generated || !castle.chest) return false;
+    if (castle.chest.x !== x || castle.chest.y !== y || castle.chest.z !== z) return false;
+
+    if (castle.chestOpened) {
+      this.hud?.showToast?.('🎁 宝箱已经开启过了', 1800);
+      return true;
+    }
+    if ((this.player.inventory.castleKey ?? 0) <= 0) {
+      this.hud?.showBanner(
+        '🔒 需要城堡钥匙',
+        '先打倒宝库中的👑城堡之王，拾取它掉落的金色钥匙',
+        'warn',
+        3200
+      );
+      return true;
+    }
+
+    if (this.#castleJoined) {
+      // 先把含钥匙的最新背包刷给服务端，再发开箱请求（同连接按序到达，服务端按存档校验）
+      this.sendSaveProgress({
+        ...this.player.serializeProgress(),
+        name: this.player.playerName,
+        updatedAt: Date.now(),
+        manual: false
+      });
+      this.#send({ type: 'castle_chest_open' });
+    } else if (!this.connected) {
+      // 离线模式：本地状态机直接裁决
+      if (tryOpenCastleChest(this.#castle)) {
+        if (this.#offlineCastle) this.#saveOfflineCastle();
+        this.#grantCastleRewards();
+      }
+    }
+    return true;
+  }
+
+  #updateCastle(dt) {
+    const canStartOffline = !this.connected && !this.#hasSharedCastle &&
+      this.socket?.readyState !== WebSocket.CONNECTING;
+    if (canStartOffline && !this.#offlineCastle && this.player.isActive) {
+      this.#beginOfflineCastle();
+    }
+    const offline = this.#offlineCastle && !this.connected;
+    const authority = offline || (this.#castleJoined && this.isHost);
+    if (!authority || !this.player.isActive) return;
+
+    this.#castleTimer -= dt;
+    if (this.#castleTimer > 0) return;
+    this.#castleTimer = 1.0;
+
+    if (!this.#castle.generated) {
+      const terrain = {
+        chunkSize: this.world.chunkSize,
+        getTerrainBlockId: (x, y, z) => this.world.getTerrainBlockId(x, y, z),
+        dataStoreContains: (x, y, z) => {
+          const { chunk, block } = this.world.worldToChunkCoords(x, y, z);
+          const w = this.world.chunkSize.width;
+          return this.world.dataStore.contains(chunk.x * w, chunk.z * w, block.x, block.y, block.z);
+        }
+      };
+      const site = findCastleSite(terrain, Math.random, {
+        minSurfaceY: this.world.params.terrain.waterOffset + 2
+      });
+      if (!site) return;
+
+      const layout = buildCastleLayout(site);
+      placeCastle(this.world, layout, true);
+      const info = { x: site.x, z: site.z, baseY: site.baseY, chest: layout.chest };
+      markCastleGenerated(this.#castle, info);
+      if (offline) {
+        this.#saveOfflineCastle();
+      } else {
+        this.#send({ type: 'castle_generated', castle: info });
+      }
+      this.hud?.showBanner(
+        '🏰 石城堡出现了！',
+        '出生点不远处立着一座石塔，宝库就在塔顶——先打倒城堡之王拿钥匙',
+        'info',
+        5200
+      );
+      return;
+    }
+
+    if (!this.#castle.guardsSpawned) {
+      const positions = [
+        this.player.position,
+        ...Array.from(this.remotePlayersMap.values()).map((rp) => rp.targetPosition ?? rp.position)
+      ];
+      const near = positions.some(
+        (pos) => Math.hypot(pos.x - this.#castle.x, pos.z - this.#castle.z) <= CASTLE_GUARD_TRIGGER_RADIUS
+      );
+      if (!near) return;
+
+      const layout = buildCastleLayout({
+        x: this.#castle.x,
+        z: this.#castle.z,
+        baseY: this.#castle.baseY
+      });
+      for (const post of layout.guardPosts) {
+        this.mobManager.spawnMobAtPosition(post.typeKey, new THREE.Vector3(post.x, post.y, post.z));
+      }
+      markCastleGuardsSpawned(this.#castle);
+      if (offline) {
+        this.#saveOfflineCastle();
+      } else {
+        this.#send({ type: 'castle_guards_spawned' });
+      }
+      this.hud?.showBanner(
+        '⚔️ 城堡守卫苏醒了！',
+        '巡逻兵、骨弓手分布各层，👑城堡之王守在宝库中央',
+        'warn',
+        3600
+      );
+    }
   }
 
   #requestWildlifePickup(id) {
@@ -602,6 +809,7 @@ export class MultiplayerClient {
       this.weather?.useOffline();
       this.#wildlifeJoined = false;
       this.#wildlifePickupPending = null;
+      this.#castleJoined = false;
       this.mobManager.animalsAuthoritative = false;
       this.onConnectionChange?.(false);
       this.#updateStatusBadge();
@@ -726,6 +934,12 @@ export class MultiplayerClient {
           this.#offlineWildlife = false;
           this.mobManager.animalsAuthoritative = this.isHost;
         }
+        this.#castleJoined = Boolean(msg.castle);
+        if (this.#castleJoined) {
+          this.#hasSharedCastle = true;
+          this.#offlineCastle = false;
+          this.#applyCastle(msg.castle);
+        }
 
         if (msg.sharedScore) {
           this.mobManager.kills = msg.sharedScore.kills ?? 0;
@@ -783,6 +997,7 @@ export class MultiplayerClient {
         this.#hasSharedWildlife = true;
         this.#wildlifeJoined = false;
         this.#wildlifePickupPending = null;
+        this.#castleJoined = false;
         this.mobManager.animalsAuthoritative = false;
         clearTimeout(this.#reconnectTimer);
         this.onConnectionChange?.(false);
@@ -809,6 +1024,7 @@ export class MultiplayerClient {
       case 'sync_snapshot': {
         this.onSyncSnapshot?.(msg);
         this.#applyWildlife(msg.wildlife, true);
+        this.#applyCastle(msg.castle);
         const weather = readWeatherSnapshot(msg.weather);
         if (weather) this.weather?.syncRoom(weather);
         break;
@@ -877,6 +1093,7 @@ export class MultiplayerClient {
 
       case 'host_change': {
         this.#applyWildlife(msg.wildlife, true);
+        this.#applyCastle(msg.castle);
         this.hostId = msg.hostId;
         this.isHost = this.selfId === this.hostId;
         this.mobManager.isHost = this.isHost;
@@ -933,6 +1150,32 @@ export class MultiplayerClient {
           const moved = new Map(msg.animals.map((animal) => [animal.id, animal]));
           this.#wildlife.animals = this.#wildlife.animals.map((animal) => moved.get(animal.id) ?? animal);
           this.mobManager.applyAnimalSnapshot(this.#wildlife.animals);
+        }
+        break;
+      }
+
+      case 'castle_state': {
+        if (this.#castleJoined) this.#applyCastle(msg.castle);
+        break;
+      }
+
+      case 'castle_chest_opened': {
+        this.#applyCastle(msg.castle);
+        this.#grantCastleRewards(msg.rewards ?? CASTLE_CHEST_REWARDS);
+        break;
+      }
+
+      case 'castle_chest_rejected': {
+        this.#applyCastle(msg.castle);
+        if (msg.reason === 'no_key') {
+          this.hud?.showBanner(
+            '🔒 需要城堡钥匙',
+            '先打倒宝库中的👑城堡之王，拾取它掉落的金色钥匙',
+            'warn',
+            3200
+          );
+        } else {
+          this.hud?.showToast?.('🎁 宝箱已经开启过了', 1800);
         }
         break;
       }
@@ -1146,6 +1389,7 @@ export class MultiplayerClient {
     this.#updateTeammateMarkers();
     this.#updateStatusBadge();
     this.#updateWildlife(dt);
+    this.#updateCastle(dt);
 
     if (!this.connected) return;
 

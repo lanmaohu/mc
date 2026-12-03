@@ -134,6 +134,19 @@ export class VoxelMob extends THREE.Group {
     helmet.position.set(0, 0.17, 0);
     this.headGroup.add(helmet);
 
+    // 王冠（仅城堡之王等带 hasCrown 标记的怪物）：金色冠环 + 五个尖角，压在头盔上方
+    if (v.hasCrown) {
+      const crownMat = new THREE.MeshLambertMaterial({ color: 0xffd700 });
+      const crownBand = this.#makePart(0.54, 0.11, 0.54, crownMat);
+      crownBand.position.set(0, 0.31, 0);
+      this.headGroup.add(crownBand);
+      for (const [sx, sz] of [[-0.19, -0.19], [0.19, -0.19], [-0.19, 0.19], [0.19, 0.19], [0, 0]]) {
+        const spike = this.#makePart(0.13, 0.17, 0.13, crownMat);
+        spike.position.set(sx, 0.44, sz);
+        this.headGroup.add(spike);
+      }
+    }
+
     const leftEye = this.#makePart(0.09, 0.06, 0.04, eyeMat, false);
     leftEye.position.set(-0.11, 0.02, 0.225);
     this.headGroup.add(leftEye);

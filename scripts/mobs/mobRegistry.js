@@ -83,6 +83,37 @@ export const MOB_TYPES = {
     }
   },
 
+  castleKing: {
+    id: 'castleKing',
+    name: '👑 城堡之王',
+    attackType: 'melee',
+    maxHealth: 320,
+    speed: 2.4,
+    damage: 22,
+    attackRange: 2.6,
+    attackCooldown: 1.4,
+    detectRange: 30,
+    knockbackForce: 12.0,
+    knockbackResistance: 0.8,
+    scoreValue: 300,
+    healOnKill: 30,
+    burnInSunlight: false,
+    // minNight 设得极大 + spawnWeight 0：永不进夜晚随机刷怪池，只由城堡守卫逻辑定点刷出
+    minNight: 9999,
+    spawnWeight: 0,
+    visual: {
+      scale: 1.5,
+      skinColor: 0x6b5a43,
+      torsoColor: 0x5b2333,
+      legColor: 0x2f2430,
+      eyeColor: 0xffd700,
+      helmetColor: 0x3d3d4d,
+      weaponType: 'greatsword',
+      hasShield: true,
+      hasCrown: true
+    }
+  },
+
   ironWarden: {
     id: 'ironWarden',
     name: '铁甲重盾亡灵',

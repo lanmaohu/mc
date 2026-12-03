@@ -12,6 +12,14 @@ import {
   refillWildlife,
   spawnWildlifeNow
 } from '../wildlifeState.js';
+import {
+  CASTLE_CHEST_REWARDS,
+  createCastleState,
+  markCastleGenerated,
+  markCastleGuardsSpawned,
+  markCastleKingDead,
+  tryOpenCastleChest
+} from '../castleState.js';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const WEATHER_TICK_MS = 100;
@@ -28,7 +36,8 @@ const INVENTORY_KEYS = [
   'ladder',
   'torch',
   'door',
-  'tnt'
+  'tnt',
+  'castleKey'
 ];
 
 function pickColorForName(name, fallbackIndex = 0) {
@@ -102,14 +111,16 @@ function loadRoomFromDisk(saveDir, roomKey) {
   let dayNight = { timeOfDay: 0.0, dayCount: 1 };
   let sharedScore = { kills: 0, score: 0 };
   let wildlife = createWildlifeState();
+  let castle = createCastleState();
   let savedAt = null;
 
   try {
     if (!fs.existsSync(filePath)) {
-      return { blockChanges, profiles, dayNight, sharedScore, wildlife, savedAt };
+      return { blockChanges, profiles, dayNight, sharedScore, wildlife, castle, savedAt };
     }
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     wildlife = createWildlifeState(raw?.wildlife);
+    castle = createCastleState(raw?.castle);
     if (Array.isArray(raw?.blocks)) {
       for (const item of raw.blocks) {
         let bx, by, bz, blockId;
@@ -167,7 +178,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
     console.warn(`[MP-SAVE] 读取房间存档失败 (${filePath}):`, err.message);
   }
 
-  return { blockChanges, profiles, dayNight, sharedScore, wildlife, savedAt };
+  return { blockChanges, profiles, dayNight, sharedScore, wildlife, castle, savedAt };
 }
 
 function persistRoomNow(saveDir, room) {
@@ -189,6 +200,7 @@ function persistRoomNow(saveDir, room) {
       dayNight: room.dayNight,
       sharedScore: room.sharedScore,
       wildlife: room.wildlife,
+      castle: room.castle,
       blocks: Array.from(room.blockChanges.values()).map((b) => [b.x, b.y, b.z, b.blockId]),
       profiles: Object.fromEntries(room.profiles.entries())
     };
@@ -377,6 +389,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         weather: null,
         sharedScore: loaded.sharedScore,
         wildlife: loaded.wildlife,
+        castle: loaded.castle,
         savedAt: loaded.savedAt,
         dirty: false,
         saveTimer: null,
@@ -418,6 +431,11 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       scheduleRoomSave(room);
     };
 
+    const publishCastle = () => {
+      broadcast({ type: 'castle_state', castle: room.castle });
+      scheduleRoomSave(room);
+    };
+
     const removePlayer = (id) => {
       const player = room.players.get(id);
       if (!player) return;
@@ -431,7 +449,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         const next = room.players.keys().next();
         room.hostId = next.done ? null : next.value;
         if (room.hostId) {
-          broadcast({ type: 'host_change', hostId: room.hostId, wildlife: room.wildlife });
+          broadcast({ type: 'host_change', hostId: room.hostId, wildlife: room.wildlife, castle: room.castle });
         }
       }
 
@@ -521,6 +539,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             weather: weatherSnapshot(room.weather),
             sharedScore: room.sharedScore,
             wildlife: room.wildlife,
+            castle: room.castle,
             worldPersisted: true,
             worldSavedAt: room.savedAt || null,
             savedProfile
@@ -638,6 +657,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             weather: weatherSnapshot(room.weather),
             sharedScore: room.sharedScore,
             wildlife: room.wildlife,
+            castle: room.castle,
             worldSavedAt: room.savedAt || null
           });
           break;
@@ -733,6 +753,63 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.hp = Math.min(player.maxHp, player.hp + ANIMAL_RULES[drop.typeKey].heal);
           publishWildlife();
           sendJson(player.socket, { type: 'wildlife_heal', id: drop.id, typeKey: drop.typeKey });
+          break;
+        }
+
+        case 'castle_generated': {
+          if (!player.joined || player.id !== room.hostId) break;
+          if (markCastleGenerated(room.castle, msg.castle)) publishCastle();
+          break;
+        }
+
+        case 'castle_guards_spawned': {
+          if (!player.joined || player.id !== room.hostId) break;
+          if (markCastleGuardsSpawned(room.castle)) publishCastle();
+          break;
+        }
+
+        case 'castle_king_killed': {
+          if (!player.joined || player.id !== room.hostId) break;
+          if (markCastleKingDead(room.castle)) publishCastle();
+          break;
+        }
+
+        case 'castle_chest_open': {
+          if (!player.joined || room.players.get(player.id) !== player) break;
+          const castle = room.castle;
+          if (!castle.generated || !castle.chest) {
+            sendJson(player.socket, { type: 'castle_chest_rejected', reason: 'not_ready', castle });
+            break;
+          }
+          // 必须人在宝箱附近（服务端按同步坐标粗校验，防远程误触）
+          const dist = Math.hypot(player.x - castle.chest.x, player.z - castle.chest.z);
+          if (dist > 8 || Math.abs(player.y - castle.chest.y) > 8) {
+            sendJson(player.socket, { type: 'castle_chest_rejected', reason: 'too_far', castle });
+            break;
+          }
+          if (castle.chestOpened) {
+            sendJson(player.socket, { type: 'castle_chest_rejected', reason: 'opened', castle });
+            break;
+          }
+          // 钥匙按服务端存档背包校验（客户端发请求前刚刷过一次 save_progress）
+          const profileKey = normalizeProfileKey(player.name);
+          const profile = room.profiles.get(profileKey);
+          if (!profile || (profile.inventory.castleKey ?? 0) < 1) {
+            sendJson(player.socket, { type: 'castle_chest_rejected', reason: 'no_key', castle });
+            break;
+          }
+          if (!tryOpenCastleChest(room.castle)) {
+            sendJson(player.socket, { type: 'castle_chest_rejected', reason: 'opened', castle });
+            break;
+          }
+          profile.inventory.castleKey -= 1;
+          profile.updatedAt = Date.now();
+          publishCastle();
+          sendJson(player.socket, {
+            type: 'castle_chest_opened',
+            rewards: CASTLE_CHEST_REWARDS,
+            castle: room.castle
+          });
           break;
         }
 

@@ -51,12 +51,15 @@ export class Player {
     ladder: 0,
     torch: 0,
     door: 0,
-    tnt: 0
+    tnt: 0,
+    castleKey: 0
   };
   isWeaponAwakened = false;
   onLadder = false;
   dropManager = null;
   toolEffects = null;
+  // 城堡宝箱交互钩子：(x, y, z) => boolean，由联机层注入；命中宝箱坐标时消费本次交互/挖掘
+  onChestInteract = null;
   onInventoryChange = null;
   #inventoryListeners = [];
   #lastEmptyHintTime = 0;
@@ -550,6 +553,19 @@ export class Player {
     this.#notifyInventoryChange();
     const name = RESOURCE_NAMES[type] || type;
     this.hud?.showToast?.(`+${amount} ${name} (当前: ${this.inventory[type]})`, 1600);
+  }
+
+  /**
+   * 消耗背包资源（如开宝箱消耗城堡钥匙），不足时返回 false 且不扣减
+   * @param {string} type
+   * @param {number} amount
+   * @returns {boolean}
+   */
+  spendResource(type, amount = 1) {
+    if (!(type in this.inventory) || this.inventory[type] < amount) return false;
+    this.inventory[type] -= amount;
+    this.#notifyInventoryChange();
+    return true;
   }
 
   collectAnimalFood(typeKey) {
@@ -1048,6 +1064,9 @@ export class Player {
     const block = this.world.getBlock(hx, hy, hz);
     if (!block) return false;
 
+    // 城堡宝箱优先于一切方块自带交互（宝箱本体是铁矿石块，靠坐标识别）
+    if (this.onChestInteract?.(hx, hy, hz)) return true;
+
     if (doors && (block.id === blocks.doorClosed.id || block.id === blocks.doorOpen.id)) {
       const prevId = block.id;
       const nextId = prevId === blocks.doorClosed.id ? blocks.doorOpen.id : blocks.doorClosed.id;
@@ -1128,6 +1147,17 @@ export class Player {
 
       if (this.selectedCoords) {
         if (this.selectedCoords.y <= 0) return;
+
+        // 镐子点中宝箱时走开箱交互，绝不能把宝箱挖掉
+        if (
+          this.onChestInteract?.(
+            this.selectedCoords.x,
+            this.selectedCoords.y,
+            this.selectedCoords.z
+          )
+        ) {
+          return;
+        }
 
         const targetBlock = this.world.getBlock(
           this.selectedCoords.x,

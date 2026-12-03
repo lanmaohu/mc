@@ -27,6 +27,7 @@ export class SurvivalHUD {
     this.phaseBadge = document.getElementById('phase-badge');
     this.phaseTimer = document.getElementById('phase-timer');
     this.mobCounter = document.getElementById('mob-counter');
+    this.castleKeyBadge = document.getElementById('castle-key-badge');
     this.weatherBadge = document.getElementById('weather-badge');
     this.lightningWarning = document.getElementById('lightning-warning');
     this.lightningCountdown = document.getElementById('lightning-countdown');
@@ -94,6 +95,15 @@ export class SurvivalHUD {
       const aliveCount = mobManager.mobs.filter((m) => m.state !== 'dead').length;
       this.mobCounter.textContent = `怪物: ${aliveCount}`;
       this.mobCounter.classList.toggle('danger', aliveCount > 0);
+    }
+
+    if (this.castleKeyBadge) {
+      const keys = player.inventory?.castleKey ?? 0;
+      this.castleKeyBadge.hidden = keys <= 0;
+      if (keys > 0) {
+        const label = `🗝️ 城堡钥匙 ×${keys}`;
+        if (this.castleKeyBadge.textContent !== label) this.castleKeyBadge.textContent = label;
+      }
     }
 
     if (this.hpBarFill && this.hpText) {

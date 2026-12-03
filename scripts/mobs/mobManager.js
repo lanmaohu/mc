@@ -264,6 +264,17 @@ export class MobManager {
     return this.spawnRandomMobNearPosition(player.position, dayCount, minDist, maxDist);
   }
 
+  /**
+   * 在精确坐标定点刷怪（城堡守卫/王怪用：塔内楼层不能用贴地扫描，会落到屋顶）
+   * @param {string} typeKey
+   * @param {THREE.Vector3} pos 脚底坐标（楼层方块 y + 0.5）
+   */
+  spawnMobAtPosition(typeKey, pos) {
+    if (!this.isHost) return null;
+    const cfg = MOB_TYPES[typeKey] ?? MOB_TYPES.patrolZombie;
+    return this.#createMob(cfg, pos.clone());
+  }
+
   spawnMobAtCoords(typeKey, x, z, fallbackPos) {
     const cfg = MOB_TYPES[typeKey] ?? MOB_TYPES.patrolZombie;
     const groundY = this.findSafeGroundY(x, z);

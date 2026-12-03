@@ -266,7 +266,8 @@ export const RESOURCE_NAMES = {
   torch: '火把',
   door: '木门',
   tnt: 'TNT',
-  apple: '仙桃'
+  apple: '仙桃',
+  castleKey: '城堡钥匙'
 };
 
 const BLOCK_DROP_MAP = {

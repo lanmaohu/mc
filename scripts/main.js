@@ -254,7 +254,7 @@ player.onDeath = (killerName) => {
 };
 
 // 便捷测试与玩法快捷键（N 入夜 / G 白天 / B 刷怪 / P 刷动物 / M 静音）
-const MOB_KEYS = ['patrolZombie', 'boneArcher', 'ironWarden'];
+const MOB_KEYS = ['patrolZombie', 'boneArcher', 'ironWarden', 'castleKing'];
 document.addEventListener('keydown', (event) => {
   if (event.repeat || player.isDead) return;
   switch (event.code) {
