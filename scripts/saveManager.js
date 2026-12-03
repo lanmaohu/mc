@@ -1,11 +1,33 @@
 import { blocks, isSolidBlockId } from './blocks';
 
+const PROFILE_STORAGE_PREFIX = 'mc_save_profile_';
+const LEGACY_PROFILE_KEY = 'minecraft_player_inventory';
+
 function normalizeProfileKey(name) {
   return String(name ?? '').trim().toUpperCase().slice(0, 16) || 'PLAYER';
 }
 
 function getProfileStorageKey(name) {
-  return `mc_save_profile_${normalizeProfileKey(name)}`;
+  return `${PROFILE_STORAGE_PREFIX}${normalizeProfileKey(name)}`;
+}
+
+function readStoredProfile(key) {
+  try {
+    const profile = JSON.parse(localStorage.getItem(key));
+    if (profile && typeof profile === 'object' && !Array.isArray(profile)) return profile;
+  } catch {
+    // 忽略损坏的本地存档
+  }
+  return null;
+}
+
+function belongsToProfile(profileName, name) {
+  return typeof profileName === 'string' && profileName.trim() !== '' &&
+    normalizeProfileKey(profileName) === normalizeProfileKey(name);
+}
+
+function savedTimestamp(value) {
+  return Number.isFinite(value) && value > 0 ? value : null;
 }
 
 function getWorldStorageKey() {
@@ -32,6 +54,7 @@ export class SaveManager {
   hasRestoredPosition = false;
 
   #profileHydrated = false;
+  #profileChangePending = false;
   #hasCompletedInitialSync = false;
   #lastSavedAt = null;
   #lastCloudSavedAt = null;
@@ -81,34 +104,41 @@ export class SaveManager {
     return false;
   }
 
-  #readLocalProfile(name) {
+  #readLocalProfile(name, allowAnonymousLegacy = false) {
+    const key = getProfileStorageKey(name);
+    const stored = readStoredProfile(key);
+    if (stored && (!stored.name || belongsToProfile(stored.name, name))) return stored;
+
+    const legacy = readStoredProfile(LEGACY_PROFILE_KEY);
+    if (!legacy) return null;
+
     try {
-      const key = getProfileStorageKey(name);
-      const raw = localStorage.getItem(key);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') return parsed;
+      if (legacy.name) {
+        if (!belongsToProfile(legacy.name, name)) return null;
+      } else {
+        // 旧版无名存档只属于本次启动前已记录的角色。
+        if (!allowAnonymousLegacy || !belongsToProfile(this.mpClient.initialSavedPlayerName, name)) return null;
+        for (let index = 0; index < localStorage.length; index++) {
+          if (localStorage.key(index)?.startsWith(PROFILE_STORAGE_PREFIX)) return null;
+        }
       }
-      // 兼容旧版单一存档 key（仅在初次无新 key 时回退读取）
-      const legacy = localStorage.getItem('minecraft_player_inventory');
-      if (legacy) {
-        const parsedLegacy = JSON.parse(legacy);
-        if (parsedLegacy && typeof parsedLegacy === 'object') return parsedLegacy;
-      }
+
+      const migrated = { ...legacy, name };
+      if (this.#writeLocalProfile(name, migrated)) localStorage.removeItem(LEGACY_PROFILE_KEY);
+      return migrated;
     } catch {
-      // 忽略损坏的本地存档
+      return null;
     }
-    return null;
   }
 
   #writeLocalProfile(name, payload) {
     try {
       const json = JSON.stringify(payload);
       localStorage.setItem(getProfileStorageKey(name), json);
-      localStorage.setItem('minecraft_player_inventory', json);
       this.#lastSavedAt = payload.updatedAt || Date.now();
+      return true;
     } catch {
-      // 忽略存储配额异常
+      return false;
     }
   }
 
@@ -118,8 +148,9 @@ export class SaveManager {
       const worldJson = JSON.stringify(this.world.dataStore.data);
       localStorage.setItem(getWorldStorageKey(), worldJson);
       localStorage.setItem('minecraft_data', worldJson);
+      return true;
     } catch {
-      // 忽略存储配额异常
+      return false;
     }
   }
 
@@ -141,7 +172,7 @@ export class SaveManager {
   }
 
   #prefillLocalProfile() {
-    const localProfile = this.#readLocalProfile(this.player.playerName);
+    const localProfile = this.#readLocalProfile(this.player.playerName, true);
     if (localProfile) {
       this.hasRestoredPosition = this.player.restoreProgress(localProfile, {
         restorePosition: true
@@ -176,13 +207,14 @@ export class SaveManager {
   #bindMultiplayerHooks() {
     this.mpClient.onInitReceived = (msg, { isReconnect = false } = {}) => {
       clearTimeout(this.#offlineFallbackTimer);
+      const profileName = msg.profileName || msg.savedProfile?.name;
+      if (profileName && !belongsToProfile(profileName, this.player.playerName)) {
+        return { restoredPosition: true };
+      }
 
       // 若是断线重连（或已完成过初始同步），绝不能用旧存档坐标覆盖玩家当前正在移动的位置
-      if (isReconnect || this.#hasCompletedInitialSync) {
-        this.#profileHydrated = true;
-        if (msg.worldSavedAt) {
-          this.#lastCloudSavedAt = msg.worldSavedAt;
-        }
+      if (this.#profileHydrated && (isReconnect || this.#hasCompletedInitialSync)) {
+        this.#lastCloudSavedAt = savedTimestamp(msg.worldSavedAt) ?? this.#lastCloudSavedAt;
         this.#saveProfileForName(this.player.playerName, false);
         this.#updateStatusText();
         return { restoredPosition: true };
@@ -190,12 +222,13 @@ export class SaveManager {
 
       const localProfile = this.#readLocalProfile(this.player.playerName);
       const cloudProfile = msg.savedProfile || null;
+      const hasLocalProgress = this.#hasMeaningfulProfile(localProfile);
       const cloudTs = Number(cloudProfile?.updatedAt) || 0;
       const localTs = Number(localProfile?.updatedAt) || 0;
       const canRestorePosition = !this.player.isActive;
 
       let restoredPos = false;
-      if (cloudProfile && (cloudTs >= localTs || !this.#hasMeaningfulProfile(localProfile))) {
+      if (cloudProfile && (cloudTs >= localTs || !hasLocalProgress)) {
         restoredPos = this.player.restoreProgress(cloudProfile, { restorePosition: canRestorePosition });
         const savedPayload = {
           ...this.player.serializeProgress(),
@@ -203,30 +236,33 @@ export class SaveManager {
           updatedAt: cloudTs || Date.now()
         };
         this.#writeLocalProfile(this.player.playerName, savedPayload);
-        this.#lastCloudSavedAt = cloudTs || msg.worldSavedAt || Date.now();
-      } else if (this.#hasMeaningfulProfile(localProfile)) {
+      } else if (this.#profileHydrated) {
+        this.#saveProfileForName(this.player.playerName, false);
+        restoredPos = this.hasRestoredPosition;
+      } else if (localProfile) {
         restoredPos = this.player.restoreProgress(localProfile, { restorePosition: canRestorePosition });
-        const syncPayload = {
-          ...this.player.serializeProgress(),
-          name: this.player.playerName,
-          updatedAt: localTs || Date.now()
-        };
-        this.mpClient.sendSaveProgress({ ...syncPayload, manual: false });
-        if (msg.worldSavedAt) {
-          this.#lastCloudSavedAt = msg.worldSavedAt;
+        if (hasLocalProgress) {
+          this.mpClient.sendSaveProgress({
+            ...this.player.serializeProgress(),
+            name: this.player.playerName,
+            updatedAt: localTs || Date.now(),
+            manual: false
+          });
         }
-      } else if (msg.worldSavedAt) {
-        this.#lastCloudSavedAt = msg.worldSavedAt;
+      } else if (this.#profileChangePending) {
+        this.player.resetProgress();
       }
 
+      this.#lastCloudSavedAt = savedTimestamp(msg.worldSavedAt);
       this.hasRestoredPosition = restoredPos;
       this.#profileHydrated = true;
+      this.#profileChangePending = false;
       this.#hasCompletedInitialSync = true;
       this.ensureSafePosition();
       this.#updateStatusText();
 
-      if (cloudProfile || this.#hasMeaningfulProfile(localProfile)) {
-        this.hud?.showToast?.(`☁️ 已同步 ${this.player.playerName} 的存档`, 2000);
+      if (cloudProfile || localProfile) {
+        this.hud?.showToast?.(`💾 已加载 ${this.player.playerName} 的存档`, 2000);
       }
 
       return { restoredPosition: restoredPos };
@@ -238,6 +274,9 @@ export class SaveManager {
       }
       clearTimeout(this.#invSaveTimer);
       this.#profileHydrated = false;
+      this.#profileChangePending = true;
+      this.#lastSavedAt = null;
+      this.#lastCloudSavedAt = null;
       if (!this.mpClient.connected) {
         this.#hasCompletedInitialSync = false;
       }
@@ -257,6 +296,7 @@ export class SaveManager {
           this.#lastSavedAt = null;
         }
         this.#profileHydrated = true;
+        this.#profileChangePending = false;
         this.ensureSafePosition();
         this.#updateStatusText();
       }
@@ -268,26 +308,30 @@ export class SaveManager {
       }
       const localProfile = this.#readLocalProfile(msg.name);
       const cloudProfile = msg.profile || null;
+      const hasLocalProgress = this.#hasMeaningfulProfile(localProfile);
       const cloudTs = Number(cloudProfile?.updatedAt) || 0;
       const localTs = Number(localProfile?.updatedAt) || 0;
 
-      if (cloudProfile && (cloudTs >= localTs || !this.#hasMeaningfulProfile(localProfile))) {
+      if (cloudProfile && (cloudTs >= localTs || !hasLocalProgress)) {
         this.player.restoreProgress(cloudProfile, { restorePosition: true });
         this.#writeLocalProfile(msg.name, {
           ...this.player.serializeProgress(),
           name: msg.name,
           updatedAt: cloudTs || Date.now()
         });
-        this.#lastCloudSavedAt = cloudTs || Date.now();
+        this.#lastCloudSavedAt = savedTimestamp(msg.worldSavedAt);
         this.hud?.showToast?.(`☁️ 已加载 ${msg.name} 云端存档`, 2000);
-      } else if (this.#hasMeaningfulProfile(localProfile)) {
+      } else if (localProfile) {
         this.player.restoreProgress(localProfile, { restorePosition: true });
-        this.mpClient.sendSaveProgress({
-          ...this.player.serializeProgress(),
-          name: msg.name,
-          updatedAt: localTs || Date.now(),
-          manual: false
-        });
+        this.#lastSavedAt = savedTimestamp(localTs);
+        if (hasLocalProgress) {
+          this.mpClient.sendSaveProgress({
+            ...this.player.serializeProgress(),
+            name: msg.name,
+            updatedAt: localTs || Date.now(),
+            manual: false
+          });
+        }
         this.hud?.showToast?.(`💾 已加载 ${msg.name} 本地存档`, 2000);
       } else {
         this.player.resetProgress();
@@ -295,19 +339,30 @@ export class SaveManager {
       }
 
       this.#profileHydrated = true;
+      this.#profileChangePending = false;
+      this.#hasCompletedInitialSync = true;
       this.ensureSafePosition();
       this.#updateStatusText();
     };
 
     this.mpClient.onSaveAck = (msg) => {
-      this.#lastCloudSavedAt = msg.savedAt || Date.now();
-      this.#updateStatusText();
-      if (msg.manual) {
-        this.hud?.showToast?.('✅ 已保存到本地与云服务器', 2200);
+      if (msg.profileName && !belongsToProfile(msg.profileName, this.player.playerName)) return;
+      const savedAt = savedTimestamp(msg.savedAt);
+      if (msg.ok === true && savedAt !== null) {
+        this.#lastCloudSavedAt = savedAt;
+        this.#updateStatusText();
+        if (msg.manual) this.hud?.showToast?.('✅ 已保存到云服务器', 2200);
+      } else if (msg.manual) {
+        this.hud?.showToast?.(
+          msg.ok === false ? '⚠️ 云端保存失败' : '⚠️ 云端保存结果未确认',
+          2200
+        );
       }
     };
 
     this.mpClient.onSyncSnapshot = (msg) => {
+      const profileName = msg.profileName || msg.savedProfile?.name;
+      if (profileName && !belongsToProfile(profileName, this.player.playerName)) return;
       this.world.dataStore.clear();
       const chunkW = this.world.chunkSize.width;
       for (const b of msg.blocks || []) {
@@ -342,18 +397,23 @@ export class SaveManager {
         });
       }
 
-      this.#lastCloudSavedAt = msg.worldSavedAt || Date.now();
+      this.#lastCloudSavedAt = savedTimestamp(msg.worldSavedAt);
       this.#profileHydrated = true;
       this.ensureSafePosition();
       this.#updateStatusText();
       this.hud?.showToast?.('📂 已从云端读取最新世界与角色存档', 2400);
     };
 
-    this.mpClient.onProfileResetAck = () => {
-      this.#lastSavedAt = null;
-      this.#lastCloudSavedAt = Date.now();
-      this.#updateStatusText();
-      this.hud?.showToast?.(`🔄 已重置 ${this.player.playerName} 角色存档`, 2200);
+    this.mpClient.onProfileResetAck = (msg) => {
+      if (!belongsToProfile(msg.name, this.player.playerName)) return;
+      const savedAt = savedTimestamp(msg.savedAt);
+      if (msg.ok === true && savedAt !== null) {
+        this.#lastCloudSavedAt = savedAt;
+        this.#updateStatusText();
+        this.hud?.showToast?.(`🔄 已重置 ${this.player.playerName} 角色存档`, 2200);
+      } else {
+        this.hud?.showToast?.('⚠️ 云端角色重置暂未保存', 2200);
+      }
     };
 
     this.mpClient.onConnectionChange = () => {
@@ -477,37 +537,45 @@ export class SaveManager {
       name,
       updatedAt: Date.now()
     };
-    this.#writeLocalProfile(name, payload);
+    const savedLocally = this.#writeLocalProfile(name, payload);
     if (this.mpClient.connected) {
       this.mpClient.sendSaveProgress({ ...payload, manual });
     }
-    return payload;
+    return savedLocally;
   }
 
   saveNow(manual = true) {
-    if (!this.#profileHydrated && !manual) return;
-    const payload = this.#saveProfileForName(this.player.playerName, manual);
-    this.#writeLocalWorld();
+    if (!this.#profileHydrated) {
+      if (manual) this.hud?.showToast?.('⌛ 正在读取当前角色存档，请稍后再保存', 2200);
+      return;
+    }
+    const profileSavedLocally = this.#saveProfileForName(this.player.playerName, manual);
+    const worldSavedLocally = this.#writeLocalWorld();
     this.#updateStatusText();
 
     if (manual) {
       const statusEl = document.getElementById('status');
-      if (statusEl) {
+      const savedLocally = profileSavedLocally && worldSavedLocally;
+      if (statusEl && savedLocally) {
         statusEl.textContent = 'GAME SAVED';
         setTimeout(() => {
           if (statusEl.textContent === 'GAME SAVED') statusEl.textContent = '';
         }, 3000);
       }
-      if (!this.mpClient.connected) {
+      if (!savedLocally) {
+        this.hud?.showToast?.('⚠️ 本地保存失败', 2200);
+      } else if (!this.mpClient.connected) {
         this.hud?.showToast?.('💾 已保存到本设备（当前离线）', 2200);
-      } else {
-        this.#lastCloudSavedAt = payload.updatedAt;
       }
     }
   }
 
   loadNow() {
     if (this.mpClient.connected) {
+      if (!this.#profileHydrated) {
+        this.hud?.showToast?.('⌛ 正在读取当前角色存档', 2200);
+        return;
+      }
       this.mpClient.requestSync(this.player.playerName);
       return;
     }
@@ -533,9 +601,11 @@ export class SaveManager {
     const name = this.player.playerName;
     this.player.resetProgress();
     this.hasRestoredPosition = false;
+    this.#lastSavedAt = null;
     try {
       localStorage.removeItem(getProfileStorageKey(name));
-      localStorage.removeItem('minecraft_player_inventory');
+      const legacy = readStoredProfile(LEGACY_PROFILE_KEY);
+      if (belongsToProfile(legacy?.name, name)) localStorage.removeItem(LEGACY_PROFILE_KEY);
       if (!this.mpClient.connected) {
         localStorage.removeItem(getWorldStorageKey());
         localStorage.removeItem('minecraft_data');
@@ -548,10 +618,9 @@ export class SaveManager {
     if (this.mpClient.connected) {
       this.mpClient.sendResetProfile(name);
     } else {
-      this.#lastSavedAt = null;
-      this.#updateStatusText();
       this.hud?.showToast?.('🔄 已重置本地角色与新世界', 2200);
     }
+    this.#updateStatusText();
   }
 
   #flushOnLeave() {
@@ -617,9 +686,10 @@ export class SaveManager {
     if (!this.statusEl) return;
     const name = this.player.playerName;
     if (this.mpClient.connected) {
-      const ts = this.#lastCloudSavedAt || this.#lastSavedAt;
-      if (ts) {
-        this.statusEl.textContent = `☁️ 云端 + 本地自动存档已启用 (${name} · ${formatTimeLabel(ts)})`;
+      if (this.#lastCloudSavedAt) {
+        this.statusEl.textContent = `☁️ 云端最近保存 (${name} · ${formatTimeLabel(this.#lastCloudSavedAt)})`;
+      } else if (this.#lastSavedAt) {
+        this.statusEl.textContent = `💾 本地最近保存 (${name} · ${formatTimeLabel(this.#lastSavedAt)})`;
       } else {
         this.statusEl.textContent = `☁️ 云端同步就绪 (${name} · 自动保存中)`;
       }

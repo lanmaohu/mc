@@ -37,18 +37,17 @@ export class WorldChunk extends THREE.Group {
     * Generates the world data and meshes
     */
   generate() {
-    const start = performance.now();
+    this.generateTerrainData();
+    this.loadPlayerChanges();
+    this.generateMeshes();
+    this.loaded = true;
+  }
 
+  generateTerrainData() {
     const rng = new RNG(this.params.seed);
     this.initializeTerrain();
     this.generateTerrain(rng);
     this.generateClouds(rng);
-    this.loadPlayerChanges();
-    this.generateMeshes();
-
-    this.loaded = true;
-
-    //console.log(`Loaded chunk in ${performance.now() - start}ms`);
   }
 
   /**

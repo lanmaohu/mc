@@ -3,6 +3,8 @@ import { WorldChunk } from './worldChunk';
 import { DataStore } from './dataStore';
 import { blocks } from './blocks';
 
+const TERRAIN_CACHE_LIMIT = 24;
+
 export class World extends THREE.Group {
 
   /**
@@ -63,6 +65,7 @@ export class World extends THREE.Group {
   dataStore = new DataStore();
   maxChunksPerFrame = 2;
   #chunkBuildQueue = [];
+  #terrainBlockIds = new Map();
   #blockChangeListeners = [];
   onBlockChanged = null;
   onTorchChange = null;
@@ -137,6 +140,7 @@ export class World extends THREE.Group {
     }
 
     this.#chunkBuildQueue = [];
+    this.#terrainBlockIds.clear();
     this.disposeChunks();
 
     const coords = [];
@@ -321,6 +325,42 @@ export class World extends THREE.Group {
     } else {
       return null;
     }
+  }
+
+  // Wildlife simulation reads terrain independently of the local view distance.
+  getTerrainBlockId(x, y, z) {
+    const { width, height } = this.chunkSize;
+    if (y < 0 || y >= height) return null;
+
+    const { chunk, block: local } = this.worldToChunkCoords(x, y, z);
+    const rendered = this.getChunk(chunk.x, chunk.z);
+    if (rendered?.loaded) return rendered.getBlock(local.x, y, local.z)?.id ?? null;
+
+    const originX = chunk.x * width;
+    const originZ = chunk.z * width;
+    const changedId = this.dataStore.get(originX, originZ, local.x, y, local.z);
+    if (changedId !== undefined) return changedId;
+
+    const key = `${chunk.x},${chunk.z}`;
+    let ids = this.#terrainBlockIds.get(key);
+    if (!ids) {
+      const terrain = new WorldChunk(this.chunkSize, this.params, this.dataStore);
+      terrain.position.set(originX, 0, originZ);
+      terrain.generateTerrainData();
+
+      ids = new Uint16Array(width * height * width);
+      let index = 0;
+      for (const slice of terrain.data) {
+        for (const row of slice) {
+          for (const block of row) ids[index++] = block.id;
+        }
+      }
+      if (this.#terrainBlockIds.size >= TERRAIN_CACHE_LIMIT) {
+        this.#terrainBlockIds.delete(this.#terrainBlockIds.keys().next().value);
+      }
+      this.#terrainBlockIds.set(key, ids);
+    }
+    return ids[(local.x * height + y) * width + local.z];
   }
 
   /**

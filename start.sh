@@ -17,10 +17,13 @@ fi
 
 echo "✅ Node.js 版本: $(node -v)"
 
-# 2. 安装生产运行依赖
-if [ ! -d "node_modules" ]; then
-  echo "📦 正在安装依赖..."
-  npm install --omit=dev
+# 2. 首次部署时构建生产服务需要的页面
+if [ ! -f "dist/index.html" ] || [ ! -f "dist/preview.html" ]; then
+  if [ ! -x "node_modules/.bin/vite" ]; then
+    echo "📦 正在安装构建依赖..."
+    npm ci --include=dev
+  fi
+  npm run build
 fi
 
 # 3. 停止旧的可能占用的 80 端口进程

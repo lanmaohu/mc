@@ -173,10 +173,11 @@ function persistRoomNow(saveDir, room) {
     room.saveTimer = null;
   }
 
+  let tmpPath = null;
   try {
     fs.mkdirSync(saveDir, { recursive: true });
     const filePath = path.join(saveDir, `room_${sanitizeRoomKey(room.key)}.json`);
-    const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+    tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
     const savedAt = Date.now();
     const payload = {
       version: 1,
@@ -193,6 +194,14 @@ function persistRoomNow(saveDir, room) {
     room.dirty = false;
     return savedAt;
   } catch (err) {
+    room.dirty = true;
+    if (tmpPath) {
+      try {
+        fs.rmSync(tmpPath, { force: true });
+      } catch {
+        // A failed write may also prevent cleaning up its temporary file.
+      }
+    }
     console.error(`[MP-SAVE] 写入房间存档失败 (${room.key}):`, err.message);
     return null;
   }
@@ -249,11 +258,21 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       clearTimeout(room.saveTimer);
     }
     room.saveTimer = setTimeout(() => {
-      persistRoomNow(saveDir, room);
+      saveRoom(room);
     }, delayMs);
     if (typeof room.saveTimer.unref === 'function') {
       room.saveTimer.unref();
     }
+  };
+
+  const saveRoom = (room) => {
+    const savedAt = persistRoomNow(saveDir, room);
+    if (savedAt === null) {
+      scheduleRoomSave(room, 10000);
+    } else if (room.players.size === 0 && room.key !== 'default') {
+      rooms.delete(room.key);
+    }
+    return savedAt;
   };
 
   const flushAll = () => {
@@ -367,9 +386,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
       if (room.players.size === 0) {
         if (room.dirty || room.saveTimer) {
-          persistRoomNow(saveDir, room);
-        }
-        if (room.key !== 'default') {
+          saveRoom(room);
+        } else if (room.key !== 'default') {
           rooms.delete(room.key);
         }
       }
@@ -440,6 +458,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             type: 'init',
             selfId: player.id,
             hostId: room.hostId,
+            profileName: cleanName,
             players: Array.from(room.players.values())
               .filter((p) => p.id !== player.id && p.joined)
               .map(serializePlayer),
@@ -519,11 +538,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             player.weaponAwakened = true;
           }
           if (msg.manual) {
-            const savedAt = persistRoomNow(saveDir, room);
+            const savedAt = saveRoom(room);
             sendJson(player.socket, {
               type: 'save_ack',
               manual: true,
-              savedAt: savedAt || Date.now(),
+              ok: savedAt !== null,
+              savedAt,
               profileName: targetName,
               blockCount: room.blockChanges.size
             });
@@ -552,6 +572,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const savedProfile = room.profiles.get(profileKey) || null;
           sendJson(player.socket, {
             type: 'sync_snapshot',
+            profileName: cleanName,
             blocks: Array.from(room.blockChanges.values()),
             savedProfile,
             dayNight: room.dayNight,
@@ -567,11 +588,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const profileKey = normalizeProfileKey(cleanName);
           room.profiles.delete(profileKey);
           player.weaponAwakened = false;
-          const savedAt = persistRoomNow(saveDir, room);
+          const savedAt = saveRoom(room);
           sendJson(player.socket, {
             type: 'profile_reset_ack',
             name: cleanName,
-            savedAt: savedAt || Date.now()
+            ok: savedAt !== null,
+            savedAt
           });
           break;
         }
@@ -587,7 +609,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const entry = { x: bx, y: by, z: bz, blockId };
           room.blockChanges.set(`${bx},${by},${bz}`, entry);
           scheduleRoomSave(room, 2500);
-          broadcast({ type: 'block_change', ...entry, fromId: player.id }, player.id);
+          broadcast({ type: 'block_change', ...entry, fromId: player.id });
           break;
         }
 

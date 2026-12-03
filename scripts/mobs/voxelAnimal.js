@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
-import { isSolidBlockAt } from './voxelMob';
+import { isSolidBlockId } from '../blocks';
 
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 const VISUALS = {
@@ -190,9 +190,8 @@ export class VoxelAnimal extends THREE.Group {
     const maxHeight = blockCoord(y + this.height - 0.03);
     for (let bx = blockCoord(x - this.radius); bx <= blockCoord(x + this.radius); bx++) {
       for (let bz = blockCoord(z - this.radius); bz <= blockCoord(z + this.radius); bz++) {
-        if (!world.getBlock(bx, 0, bz)) return false;
         for (let by = minHeight; by <= maxHeight; by++) {
-          if (isSolidBlockAt(world, bx, by, bz)) return false;
+          if (isSolidBlockId(world.getTerrainBlockId(bx, by, bz))) return false;
         }
       }
     }
@@ -202,7 +201,7 @@ export class VoxelAnimal extends THREE.Group {
   #hasGroundAt(world, x, y, z) {
     for (let bx = blockCoord(x - this.radius); bx <= blockCoord(x + this.radius); bx++) {
       for (let bz = blockCoord(z - this.radius); bz <= blockCoord(z + this.radius); bz++) {
-        if (isSolidBlockAt(world, bx, y, bz)) return true;
+        if (isSolidBlockId(world.getTerrainBlockId(bx, y, bz))) return true;
       }
     }
     return false;
@@ -235,7 +234,6 @@ export class VoxelAnimal extends THREE.Group {
 
   update(dt, world) {
     if (!this.#updateAppearance(dt)) return;
-    if (!world.getBlock(blockCoord(this.position.x), 0, blockCoord(this.position.z))) return;
 
     let speed = this.visual.speed;
     this.#fleeTimer = Math.max(0, this.#fleeTimer - dt);

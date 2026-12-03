@@ -98,13 +98,11 @@ export class MobManager {
   }
 
   #findAnimalGroundY(x, z) {
-    if (!this.world.getBlock(x, 0, z)) return null;
     const minY = Math.floor(this.world.params.terrain.waterOffset) + 1;
     for (let y = this.world.chunkSize.height - 1; y >= minY; y--) {
-      const block = this.world.getBlock(x, y, z);
-      if (!block) return null;
-      if (block.id === blocks.empty.id || block.id === blocks.cloud.id) continue;
-      if (!ANIMAL_GROUND_IDS.has(block.id) || y >= this.world.chunkSize.height - 2) return null;
+      const id = this.world.getTerrainBlockId(x, y, z);
+      if (id === blocks.empty.id || id === blocks.cloud.id) continue;
+      if (!ANIMAL_GROUND_IDS.has(id) || y >= this.world.chunkSize.height - 2) return null;
 
       const { chunk, block: local } = this.world.worldToChunkCoords(x, y, z);
       const width = this.world.chunkSize.width;

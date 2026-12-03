@@ -4,10 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachMultiplayerWebSocket } from './scripts/server/mpServerPlugin.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const DIST_DIR = path.join(__dirname, 'dist');
-const ROOT_DIR = __dirname;
+const APP_DIR = fs.realpathSync(path.dirname(fileURLToPath(import.meta.url)));
+const STATIC_DIRS = [path.join(APP_DIR, 'dist'), path.join(APP_DIR, 'public')];
 const PORT = Number(process.env.PORT || 80);
 
 const MIME_TYPES = {
@@ -27,28 +25,28 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon'
 };
 
-function safeResolve(reqUrl) {
-  let pathname = decodeURIComponent(new URL(reqUrl, `http://localhost:${PORT}`).pathname);
-  if (pathname === '/') {
-    pathname = '/index.html';
+function resolveStaticFile(reqUrl) {
+  let pathname;
+  try {
+    pathname = decodeURIComponent(reqUrl.split('?', 1)[0]);
+  } catch {
+    return null;
+  }
+  if (!pathname.startsWith('/') || pathname.startsWith('//') || pathname.includes('\\') ||
+      pathname.includes('\0') || pathname.split('/').some((part) => part.startsWith('.'))) {
+    return null;
   }
 
-  // 1. 先尝试在 dist 目录查找
-  const distPath = path.normalize(path.join(DIST_DIR, pathname));
-  if (distPath.startsWith(DIST_DIR) && fs.existsSync(distPath) && fs.statSync(distPath).isFile()) {
-    return distPath;
-  }
-
-  // 2. 检查 preview.html 或静态资源是否在根目录/public
-  const rootPath = path.normalize(path.join(ROOT_DIR, pathname));
-  if (rootPath.startsWith(ROOT_DIR) && fs.existsSync(rootPath) && fs.statSync(rootPath).isFile()) {
-    return rootPath;
-  }
-
-  // 3. SPA 兜底：如果是页面跳转，返回 index.html
-  const fallback = path.join(DIST_DIR, 'index.html');
-  if (fs.existsSync(fallback)) {
-    return fallback;
+  const filename = pathname === '/' ? 'index.html' : pathname.slice(1);
+  for (const directory of STATIC_DIRS) {
+    try {
+      const filePath = fs.realpathSync(path.resolve(directory, filename));
+      const relative = path.relative(directory, filePath);
+      if (path.isAbsolute(relative) || relative.split(path.sep).some((part) => part.startsWith('.'))) continue;
+      if (fs.statSync(filePath).isFile()) return filePath;
+    } catch {
+      // The path may exist in the next public directory.
+    }
   }
 
   return null;
@@ -71,10 +69,10 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const filePath = safeResolve(req.url);
+  const filePath = resolveStaticFile(req.url);
   if (!filePath) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('404 Not Found - 请先执行 npm run build');
+    res.end('404 Not Found');
     return;
   }
 

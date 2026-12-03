@@ -32,8 +32,19 @@ export function createWildlifeState(saved, now = Date.now()) {
   const animals = [];
   const drops = [];
   const seen = new Set();
+  const savedAnimals = Array.isArray(saved?.animals) ? saved.animals : [];
+  const savedDrops = Array.isArray(saved?.drops) ? saved.drops : [];
+  let nextManualAnimalId = Number.isSafeInteger(saved?.nextManualAnimalId) && saved.nextManualAnimalId > 0
+    ? saved.nextManualAnimalId
+    : 1;
 
-  for (const value of Array.isArray(saved?.animals) ? saved.animals : []) {
+  for (const value of [...savedAnimals, ...savedDrops]) {
+    if (typeof value?.id !== 'string') continue;
+    const sequence = Number(/^(?:food-)?animal-manual-(\d+)$/.exec(value.id)?.[1]);
+    if (Number.isSafeInteger(sequence)) nextManualAnimalId = Math.max(nextManualAnimalId, sequence + 1);
+  }
+
+  for (const value of savedAnimals) {
     const rule = animalRule(value?.typeKey);
     if (!rule || !hasPosition(value) || typeof value.id !== 'string' || seen.has(value.id)) continue;
     if (value.state === 'dead' || !Number.isFinite(value.hp) || value.hp <= 0) continue;
@@ -50,14 +61,24 @@ export function createWildlifeState(saved, now = Date.now()) {
     }
   }
 
-  for (const value of Array.isArray(saved?.drops) ? saved.drops : []) {
-    if (!animalRule(value?.typeKey) || !hasPosition(value) || typeof value.id !== 'string' || seen.has(value.id)) continue;
+  // A legacy manual spawn could reuse a live animal's future food ID or an existing drop ID.
+  for (const animal of animals) seen.add(`food-${animal.id}`);
+  const savedDropIds = new Set(savedDrops.map((drop) => drop?.id));
+  let restoredDropSequence = 1;
+  for (const value of savedDrops) {
+    if (!animalRule(value?.typeKey) || !hasPosition(value) || typeof value.id !== 'string') continue;
     if (!Number.isFinite(value.expiresAt) || value.expiresAt <= now) continue;
-    seen.add(value.id);
-    drops.push({ id: value.id, typeKey: value.typeKey, x: value.x, y: value.y, z: value.z, expiresAt: value.expiresAt });
+    let id = value.id;
+    if (seen.has(id)) {
+      do {
+        id = `food-restored-${restoredDropSequence++}`;
+      } while (seen.has(id) || savedDropIds.has(id));
+    }
+    seen.add(id);
+    drops.push({ id, typeKey: value.typeKey, x: value.x, y: value.y, z: value.z, expiresAt: value.expiresAt });
   }
 
-  return { refillDay, remaining, animals, drops };
+  return { refillDay, remaining, animals, drops, nextManualAnimalId };
 }
 
 export function wildlifeRefillBudget(state, dayCount) {
@@ -78,19 +99,28 @@ export function refillWildlife(state, dayCount, candidates) {
     changed = true;
   }
 
-  for (const candidate of Array.isArray(candidates) ? candidates.slice(0, totalCapacity) : []) {
-    const rule = animalRule(candidate?.typeKey);
-    if (!rule || !hasPosition(candidate) || state.remaining[candidate.typeKey] <= 0) continue;
+  const spawnCandidates = Array.isArray(candidates) ? candidates.slice(0, totalCapacity) : [];
+  return addWildlifeAnimals(state, spawnCandidates, dayCount) > 0 || changed;
+}
 
-    const { typeKey } = candidate;
-    const ordinal = rule.count - state.remaining[typeKey] + 1;
-    const id = `animal-${dayCount}-${typeKey}-${ordinal}`;
+function addWildlifeAnimals(state, candidates, dayCount = null) {
+  let spawned = 0;
+  for (const candidate of candidates) {
+    const typeKey = candidate?.typeKey;
+    const rule = animalRule(typeKey);
+    if (!rule || !hasPosition(candidate)) continue;
+    const living = state.animals.filter((animal) => animal.typeKey === typeKey).length;
+    const remaining = state.remaining[typeKey];
+    if (living >= rule.count || (dayCount !== null && remaining <= 0)) continue;
+
+    const id = dayCount === null
+      ? `animal-manual-${state.nextManualAnimalId++}`
+      : `animal-${dayCount}-${typeKey}-${rule.count - remaining + 1}`;
     state.animals.push({ id, typeKey, ...readAnimalPose(candidate), hp: rule.maxHp });
-    state.remaining[typeKey] -= 1;
-    changed = true;
+    state.remaining[typeKey] = Math.max(0, remaining - 1);
+    spawned += 1;
   }
-
-  return changed;
+  return spawned;
 }
 
 export function moveWildlife(state, poses) {
@@ -151,25 +181,5 @@ export function pruneWildlifeDrops(state, now = Date.now()) {
 }
 
 export function spawnWildlifeNow(state, candidates) {
-  const usedIds = new Set(state.animals.map((animal) => animal.id));
-  let spawned = 0;
-
-  for (const candidate of Array.isArray(candidates) ? candidates : []) {
-    const rule = animalRule(candidate?.typeKey);
-    if (!rule || !hasPosition(candidate)) continue;
-    const living = state.animals.filter((animal) => animal.typeKey === candidate.typeKey).length;
-    if (living >= rule.count) continue;
-
-    let seq = 1;
-    let id = `animal-manual-${seq}-${candidate.typeKey}-${living + 1}`;
-    while (usedIds.has(id)) {
-      seq += 1;
-      id = `animal-manual-${seq}-${candidate.typeKey}-${living + 1}`;
-    }
-    usedIds.add(id);
-    state.animals.push({ id, typeKey: candidate.typeKey, ...readAnimalPose(candidate), hp: rule.maxHp });
-    spawned += 1;
-  }
-
-  return spawned;
+  return addWildlifeAnimals(state, Array.isArray(candidates) ? candidates : []);
 }

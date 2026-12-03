@@ -28,6 +28,7 @@ export class MultiplayerClient {
   selfId = null;
   hostId = null;
   isHost = true;
+  initialSavedPlayerName = null;
 
   remotePlayersMap = new Map();
 
@@ -79,8 +80,8 @@ export class MultiplayerClient {
   }
 
   #initPlayerNameUI() {
-    const saved = localStorage.getItem('mc_player_name');
-    const defaultName = saved && saved.trim() ? saved.trim() : isTouchDevice() ? 'HYF' : 'HB';
+    this.initialSavedPlayerName = localStorage.getItem('mc_player_name')?.trim() || null;
+    const defaultName = this.initialSavedPlayerName || (isTouchDevice() ? 'HYF' : 'HB');
     this.#applyPlayerName(defaultName, false);
 
     const input = document.getElementById('player-name-input');
