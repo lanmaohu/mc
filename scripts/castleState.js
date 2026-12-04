@@ -10,6 +10,7 @@
 
 /** 钥匙在玩家背包中的资源键（blocks.js RESOURCE_NAMES 与 player.inventory 同步） */
 export const CASTLE_KEY_RESOURCE = 'castleKey';
+export const CASTLE_KEY_PICKUP_RADIUS = 1.6;
 
 /** 宝箱奖励：全部为游戏现有物品，数量给得比较足 */
 export const CASTLE_CHEST_REWARDS = Object.freeze({
@@ -34,8 +35,24 @@ function readCastleInfo(value) {
   return { x, z, baseY, chest: { x: chest.x, y: chest.y, z: chest.z } };
 }
 
+function readKeyPosition(value) {
+  if (!value || ![value.x, value.y, value.z].every(Number.isFinite) || value.y < 0 || value.y > 64) return null;
+  return { x: value.x, y: value.y, z: value.z };
+}
+
+function readId(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 64 ? value : null;
+}
+
 export function createCastleState(saved) {
   const info = saved?.generated ? readCastleInfo(saved) : null;
+  const kingDead = Boolean(info && saved.kingDead);
+  const chestOpened = Boolean(info && saved.chestOpened);
+  const keyHolder = kingDead && !chestOpened ? readId(saved.keyHolder) : null;
+  const keyDrop = kingDead && !chestOpened && !keyHolder ? readKeyPosition(saved.keyDrop) : null;
+  const offlineReward = chestOpened && readId(saved.offlineReward?.id) && readId(saved.offlineReward?.holder)
+    ? { id: saved.offlineReward.id, holder: saved.offlineReward.holder }
+    : null;
   return {
     generated: Boolean(info),
     x: info?.x ?? null,
@@ -43,8 +60,11 @@ export function createCastleState(saved) {
     baseY: info?.baseY ?? null,
     chest: info?.chest ?? null,
     guardsSpawned: Boolean(info && saved.guardsSpawned),
-    kingDead: Boolean(info && saved.kingDead),
-    chestOpened: Boolean(info && saved.chestOpened)
+    kingDead,
+    chestOpened,
+    keyDrop,
+    keyHolder,
+    offlineReward
   };
 }
 
@@ -70,19 +90,72 @@ export function markCastleGuardsSpawned(state) {
   return true;
 }
 
-export function markCastleKingDead(state) {
+export function markCastleKingDead(state, keyPosition) {
   if (!state?.generated || state.kingDead) return false;
   state.kingDead = true;
+  if (!state.chestOpened) {
+    state.keyDrop = readKeyPosition(keyPosition) ?? recoveryKeyPosition(state);
+  }
   return true;
 }
 
-/**
- * 尝试开启宝箱：只有已生成且从未开启过时成功，并原子地标记为已开启。
- * 钥匙的持有校验由调用方负责（服务端查存档背包 / 离线查本地背包）。
- * @returns {boolean} 是否开启成功
- */
-export function tryOpenCastleChest(state) {
-  if (!state?.generated || state.chestOpened) return false;
-  state.chestOpened = true;
+function recoveryKeyPosition({ chest }) {
+  return { x: chest.x, y: chest.y - 0.15, z: chest.z + 1 };
+}
+
+export function recoverCastleKey(state, legacyHolder = null) {
+  if (!state.kingDead || state.chestOpened || state.keyDrop || state.keyHolder) return false;
+  state.keyHolder = readId(legacyHolder);
+  if (!state.keyHolder) state.keyDrop = recoveryKeyPosition(state);
   return true;
+}
+
+export function releaseCastleKey(state, holder) {
+  if (!holder || state.keyHolder !== holder || state.chestOpened) return false;
+  state.keyHolder = null;
+  state.keyDrop = recoveryKeyPosition(state);
+  return true;
+}
+
+export function isWithinCastleKeyReach(position, keyDrop) {
+  return keyDrop != null && Math.hypot(
+    position.x - keyDrop.x,
+    position.y - 0.9 - keyDrop.y,
+    position.z - keyDrop.z
+  ) <= CASTLE_KEY_PICKUP_RADIUS;
+}
+
+export function claimCastleKey(state, holder, position) {
+  if (!readId(holder) || state.keyHolder || !isWithinCastleKeyReach(position, state.keyDrop)) return false;
+  state.keyHolder = holder;
+  state.keyDrop = null;
+  return true;
+}
+
+export function tryOpenCastleChest(state, holder) {
+  if (!holder || state.keyHolder !== holder || state.chestOpened) return false;
+  state.chestOpened = true;
+  state.keyHolder = null;
+  return true;
+}
+
+export function addCastleRewards(inventory) {
+  for (const [type, amount] of Object.entries(CASTLE_CHEST_REWARDS)) {
+    inventory[type] = (inventory[type] ?? 0) + amount;
+  }
+}
+
+export function reconcileCastleInventory(progress, saved, { legacy = false } = {}) {
+  const inventory = { ...progress.inventory, [CASTLE_KEY_RESOURCE]: saved?.inventory?.[CASTLE_KEY_RESOURCE] ?? 0 };
+  const castleRewardId = readId(saved?.castleRewardId);
+  if (castleRewardId && progress.castleRewardId !== castleRewardId) {
+    if (legacy) {
+      for (const type of Object.keys(CASTLE_CHEST_REWARDS)) {
+        inventory[type] = saved.inventory[type];
+      }
+    } else {
+      addCastleRewards(inventory);
+    }
+  }
+  return { ...progress, castleRewardId, inventory };
 }

@@ -14,12 +14,12 @@ import {
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { findForwardAnimalSpawn } from '../animalSpawn.js';
 import {
-  CASTLE_CHEST_REWARDS,
-  CASTLE_KEY_RESOURCE,
+  claimCastleKey,
   createCastleState,
   markCastleGenerated,
   markCastleGuardsSpawned,
   markCastleKingDead,
+  recoverCastleKey,
   tryOpenCastleChest
 } from '../castleState.js';
 import {
@@ -29,11 +29,15 @@ import {
   findCastleSite,
   placeCastle
 } from '../castleBuilder.js';
+import { BlockEditOutbox, blockBatchKey, blockEditKey } from './blockEdits.js';
 import { RemotePlayer } from './remotePlayer';
 
 const OFFLINE_WILDLIFE_KEY = 'minecraft_offline_wildlife';
 const OFFLINE_CASTLE_KEY = 'minecraft_offline_castle';
+const PROFILE_SESSION_PREFIX = 'mc_profile_session_';
 const WEATHER_PHASES = new Set(['clear', 'rain', 'storm']);
+
+const normalizeProfileKey = (name) => String(name ?? '').trim().toUpperCase().slice(0, 16) || 'PLAYER';
 
 function isLightningSpot(spot) {
   return Boolean(spot) && Number.isSafeInteger(spot.id) && spot.id > 0 &&
@@ -72,6 +76,10 @@ export class MultiplayerClient {
   #timeSyncTimer = 0;
   #lastSentMobCount = 0;
   #reconnectTimer = null;
+  #blockEdits;
+  #blockEditsReady = false;
+  #blockFlushScheduled = false;
+  #sentBlockBatches = new Set();
   #forwardVec = new THREE.Vector3();
   #projVec = new THREE.Vector3();
   #viewVec = new THREE.Vector3();
@@ -80,6 +88,9 @@ export class MultiplayerClient {
   #lastBadgeText = '';
   #hasInitializedOnce = false;
   #kickedDuplicate = false;
+  #saveSession = null;
+  #readyProfileKey = null;
+  #displacedProfile = null;
   #waitingVisibilityReconnect = false;
   #wildlife = createWildlifeState();
   #wildlifeJoined = false;
@@ -102,6 +113,7 @@ export class MultiplayerClient {
   onPlayerNameChanged = null;
   onConnectionChange = null;
   onWildlifeHeal = null;
+  onCastleInventoryChanged = null;
 
   constructor(scene, world, player, dayNight, mobManager, hud, weather = null) {
     this.scene = scene;
@@ -112,6 +124,10 @@ export class MultiplayerClient {
     this.mobManager.animalsAuthoritative = false;
     this.hud = hud;
     this.weather = weather;
+    const writerId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+      byte.toString(16).padStart(2, '0')
+    ).join('');
+    this.#blockEdits = new BlockEditOutbox(localStorage, 'default', writerId);
 
     this.#markersContainer = document.getElementById('teammate-markers');
     this.#initPlayerNameUI();
@@ -307,6 +323,7 @@ export class MultiplayerClient {
     const changed = prevName !== name;
     if (sendUpdate && changed) {
       this.onPlayerNameWillChange?.(prevName, name);
+      this.#readyProfileKey = null;
     }
 
     this.player.playerName = name;
@@ -338,9 +355,14 @@ export class MultiplayerClient {
   #bindGameHooks() {
     // 1. 方块挖/放同步
     this.world.addBlockChangeListener((x, y, z, blockId, notify) => {
-      if (notify) {
-        this.#send({ type: 'block_change', x, y, z, blockId });
-      }
+      if (!notify || !this.#blockEdits.hasSharedWorld || this.#kickedDuplicate) return;
+      this.#blockEdits.record({ x, y, z, blockId });
+      if (this.#blockFlushScheduled) return;
+      this.#blockFlushScheduled = true;
+      queueMicrotask(() => {
+        this.#blockFlushScheduled = false;
+        this.flushPendingBlockEdits();
+      });
     });
 
     // 2. 昼夜切换包装，使键盘 N/G、iPad 按钮、调试面板都自动同步给队友
@@ -458,6 +480,7 @@ export class MultiplayerClient {
   #applyCastle(castle) {
     if (!castle) return;
     this.#castle = createCastleState(castle);
+    this.player.dropManager?.applyCastleKeyDrop(this.#castle.keyDrop);
   }
 
   #beginOfflineCastle() {
@@ -468,40 +491,88 @@ export class MultiplayerClient {
     } catch {
       // 本地没有城堡存档就从未生成状态开始
     }
-    this.#castle = createCastleState(saved);
+    const castle = createCastleState(saved);
+    const legacyHolder = this.player.inventory.castleKey > 0 ? normalizeProfileKey(this.player.playerName) : null;
+    if (recoverCastleKey(castle, legacyHolder)) this.#saveOfflineCastle(castle);
+    this.#applyCastle(castle);
   }
 
-  #saveOfflineCastle() {
+  #saveOfflineCastle(castle = this.#castle) {
     try {
-      localStorage.setItem(OFFLINE_CASTLE_KEY, JSON.stringify(this.#castle));
+      localStorage.setItem(OFFLINE_CASTLE_KEY, JSON.stringify(castle));
+      return true;
     } catch {
-      // 存储不可用时只保留本次会话内的状态
+      return false;
     }
   }
 
+  #commitOfflineCastle(castle) {
+    if (!this.#saveOfflineCastle(castle)) {
+      this.hud?.showToast?.('⚠️ 城堡进度保存失败，请重试', 2200);
+      return false;
+    }
+    this.#applyCastle(castle);
+    this.#syncOfflineCastleInventory();
+    return true;
+  }
+
+  #syncOfflineCastleInventory() {
+    const holder = normalizeProfileKey(this.player.playerName);
+    const { keyHolder, offlineReward } = this.#castle;
+    const rewardId = offlineReward?.holder === holder ? offlineReward.id : null;
+    if (this.player.applyOfflineCastleInventory(keyHolder === holder, rewardId)) {
+      this.onCastleInventoryChanged?.();
+    }
+  }
+
+  #applyRoomCastleInventory(profile) {
+    if (!profile || normalizeProfileKey(profile.name) !== normalizeProfileKey(this.player.playerName)) return false;
+    if (!this.player.applyCastleInventory(profile)) return false;
+    this.onCastleInventoryChanged?.();
+    return true;
+  }
+
   #handleCastleKingKilled(mob) {
-    // 钥匙掉落在王怪倒下处（房主客户端生成，走与方块掉落相同的磁吸拾取链路）
     const { x, y, z } = mob.position;
-    this.player.dropManager?.spawnDrop({ x, y: y + 0.4, z }, CASTLE_KEY_RESOURCE);
+    const keyDrop = { x, y: y + 0.4, z };
+    if (this.#castleJoined) {
+      this.#send({ type: 'castle_king_killed', keyDrop });
+    } else if (this.#offlineCastle && !this.connected) {
+      const castle = createCastleState(this.#castle);
+      if (markCastleKingDead(castle, keyDrop) && this.#commitOfflineCastle(castle)) {
+        this.#announceCastleKeyDrop();
+      }
+    }
+  }
+
+  #announceCastleKeyDrop() {
     this.hud?.showBanner(
       '🗝️ 城堡钥匙掉落了！',
       '拾取金色钥匙后，爬上宝库最高处点开宝箱',
       'good',
       4200
     );
+  }
+
+  #pickupCastleKey() {
     if (this.#castleJoined) {
-      this.#send({ type: 'castle_king_killed' });
-      markCastleKingDead(this.#castle);
+      this.#sendPlayerUpdate();
+      this.#send({ type: 'castle_key_pickup' });
     } else if (this.#offlineCastle && !this.connected) {
-      if (markCastleKingDead(this.#castle)) this.#saveOfflineCastle();
+      const castle = createCastleState(this.#castle);
+      if (claimCastleKey(castle, normalizeProfileKey(this.player.playerName), this.player.position) &&
+          this.#commitOfflineCastle(castle)) {
+        this.#announceCastleKeyPickup();
+      }
     }
   }
 
-  #grantCastleRewards(rewards = CASTLE_CHEST_REWARDS) {
-    this.player.spendResource(CASTLE_KEY_RESOURCE, 1);
-    for (const [type, amount] of Object.entries(rewards)) {
-      this.player.addResource(type, amount);
-    }
+  #announceCastleKeyPickup() {
+    this.mobManager.sound?.playPickup?.();
+    this.hud?.showToast?.('🗝️ 已拾取城堡钥匙', 2200);
+  }
+
+  #announceCastleRewards() {
     this.mobManager.sound?.playPickup?.();
     this.hud?.showBanner(
       '🎉 宝库开启！',
@@ -524,7 +595,8 @@ export class MultiplayerClient {
       this.hud?.showToast?.('🎁 宝箱已经开启过了', 1800);
       return true;
     }
-    if ((this.player.inventory.castleKey ?? 0) <= 0) {
+    const holder = normalizeProfileKey(this.player.playerName);
+    if (castle.keyHolder !== holder) {
       this.hud?.showBanner(
         '🔒 需要城堡钥匙',
         '先打倒宝库中的👑城堡之王，拾取它掉落的金色钥匙',
@@ -535,7 +607,8 @@ export class MultiplayerClient {
     }
 
     if (this.#castleJoined) {
-      // 先把含钥匙的最新背包刷给服务端，再发开箱请求（同连接按序到达，服务端按存档校验）
+      this.#sendPlayerUpdate();
+      // 先同步当前背包，服务端按同一连接的消息顺序结算并保存钥匙和奖励。
       this.sendSaveProgress({
         ...this.player.serializeProgress(),
         name: this.player.playerName,
@@ -543,11 +616,12 @@ export class MultiplayerClient {
         manual: false
       });
       this.#send({ type: 'castle_chest_open' });
-    } else if (!this.connected) {
-      // 离线模式：本地状态机直接裁决
-      if (tryOpenCastleChest(this.#castle)) {
-        if (this.#offlineCastle) this.#saveOfflineCastle();
-        this.#grantCastleRewards();
+    } else if (this.#offlineCastle && !this.connected) {
+      const next = createCastleState(castle);
+      if (tryOpenCastleChest(next, holder)) {
+        const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+        next.offlineReward = { id, holder };
+        if (this.#commitOfflineCastle(next)) this.#announceCastleRewards();
       }
     }
     return true;
@@ -560,12 +634,16 @@ export class MultiplayerClient {
       this.#beginOfflineCastle();
     }
     const offline = this.#offlineCastle && !this.connected;
+    if (offline || this.#castleJoined) {
+      this.player.dropManager?.updateCastleKeyDrop(dt, this.player, () => this.#pickupCastleKey());
+    }
     const authority = offline || (this.#castleJoined && this.isHost);
     if (!authority || !this.player.isActive) return;
 
     this.#castleTimer -= dt;
     if (this.#castleTimer > 0) return;
     this.#castleTimer = 1.0;
+    if (offline) this.#syncOfflineCastleInventory();
 
     if (!this.#castle.generated) {
       const terrain = {
@@ -589,6 +667,7 @@ export class MultiplayerClient {
       if (offline) {
         this.#saveOfflineCastle();
       } else {
+        this.flushPendingBlockEdits();
         this.#send({ type: 'castle_generated', castle: info });
       }
       this.hud?.showBanner(
@@ -711,11 +790,55 @@ export class MultiplayerClient {
     return { ok: true, name: ANIMAL_RULES[animal.typeKey].name };
   }
 
+  #getResumeToken(name) {
+    const profileKey = normalizeProfileKey(name);
+    if (this.#displacedProfile === profileKey) return undefined;
+    if (this.#saveSession?.profileKey === profileKey) return this.#saveSession.token;
+    try {
+      return sessionStorage.getItem(PROFILE_SESSION_PREFIX + profileKey) || undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  #receiveSaveSession(name, token) {
+    const profileKey = normalizeProfileKey(name ?? this.player.playerName);
+    if (profileKey !== normalizeProfileKey(this.player.playerName)) return;
+    this.#readyProfileKey = profileKey;
+    if (this.#displacedProfile === profileKey) this.#displacedProfile = null;
+    if (this.#saveSession?.token === token) return;
+    this.#saveSession = typeof token === 'string' && token ? { profileKey, token, sequence: 0 } : null;
+    try {
+      const key = PROFILE_SESSION_PREFIX + profileKey;
+      if (this.#saveSession) sessionStorage.setItem(key, token);
+      else sessionStorage.removeItem(key);
+    } catch {
+      // 当前页面仍可通过内存中的会话继续存档。
+    }
+  }
+
+  isProfileSaveBlocked(name) {
+    return this.#displacedProfile === normalizeProfileKey(name);
+  }
+
+  prepareProfileSave(payload) {
+    const { name = this.player.playerName } = payload;
+    const session = this.#saveSession;
+    if (session?.profileKey !== normalizeProfileKey(name) || this.isProfileSaveBlocked(name)) return payload;
+    return { ...payload, saveSession: session.token, saveSequence: ++session.sequence };
+  }
+
   sendSaveProgress(payload) {
+    if (this.#readyProfileKey !== normalizeProfileKey(payload.name ?? this.player.playerName)) return;
     this.#send({
       type: 'save_progress',
-      ...payload
+      ...(payload.saveSession ? payload : this.prepareProfileSave(payload))
     });
+  }
+
+  resetOfflineCastle() {
+    localStorage.removeItem(OFFLINE_CASTLE_KEY);
+    if (this.#offlineCastle) this.#applyCastle(createCastleState());
   }
 
   requestProfile(name) {
@@ -726,6 +849,7 @@ export class MultiplayerClient {
   }
 
   requestSync(name) {
+    this.flushPendingBlockEdits();
     this.#send({
       type: 'request_sync',
       name
@@ -733,9 +857,10 @@ export class MultiplayerClient {
   }
 
   sendResetProfile(name) {
+    if (this.#readyProfileKey !== normalizeProfileKey(name)) return;
     this.#send({
       type: 'reset_profile',
-      name
+      ...this.prepareProfileSave({ name })
     });
   }
 
@@ -773,6 +898,8 @@ export class MultiplayerClient {
       this.#send({
         type: 'join',
         name: this.player.playerName,
+        profileSaveSessions: true,
+        saveSession: this.#getResumeToken(this.player.playerName),
         x: Number(this.player.position.x.toFixed(3)),
         y: Number(this.player.position.y.toFixed(3)),
         z: Number(this.player.position.z.toFixed(3)),
@@ -800,6 +927,9 @@ export class MultiplayerClient {
     const onDisconnect = () => {
       if (sock !== this.socket) return;
       this.connected = false;
+      this.#readyProfileKey = null;
+      this.#blockEditsReady = false;
+      this.#sentBlockBatches.clear();
       this.weather?.useOffline();
       this.#wildlifeJoined = false;
       this.#wildlifePickupPending = null;
@@ -844,6 +974,40 @@ export class MultiplayerClient {
   #send(payload) {
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(payload));
+    }
+  }
+
+  flushPendingBlockEdits() {
+    if (!this.#blockEdits.seal()) {
+      this.hud?.showToast?.('⚠️ 方块改动暂时无法保存到本设备', 2500);
+    }
+    if (!this.#blockEditsReady || this.socket?.readyState !== WebSocket.OPEN) return;
+    for (const batch of this.#blockEdits.batches()) {
+      const key = blockBatchKey(batch);
+      if (this.#sentBlockBatches.has(key)) continue;
+      const { writerId, sequence, edits } = batch;
+      this.#send({ type: 'block_changes', writerId, sequence, edits });
+      this.#sentBlockBatches.add(key);
+    }
+  }
+
+  restorePendingBlockEdits() {
+    if (!this.#blockEdits.hasSharedWorld) return false;
+    const edits = this.#blockEdits.pendingEdits();
+    for (const edit of edits.values()) this.#applyBlockEdit(edit);
+    return edits.size > 0;
+  }
+
+  detachBlockEdits() {
+    this.flushPendingBlockEdits();
+    this.#blockEdits.detachWorld();
+  }
+
+  #applyBlockEdit({ x, y, z, blockId }) {
+    if (blockId === blocks.empty.id) {
+      this.world.removeBlock(x, y, z, false);
+    } else {
+      this.world.addBlock(x, y, z, blockId, false);
     }
   }
 
@@ -917,6 +1081,7 @@ export class MultiplayerClient {
   #handleMessage(msg) {
     switch (msg.type) {
       case 'init': {
+        this.#receiveSaveSession(msg.profileName, msg.saveSession);
         this.selfId = msg.selfId;
         this.hostId = msg.hostId;
         this.weather?.useRoom(readWeatherSnapshot(msg.weather));
@@ -946,13 +1111,11 @@ export class MultiplayerClient {
           this.dayNight.dayCount = msg.dayNight.dayCount ?? 1;
         }
 
-        for (const b of msg.blocks || []) {
-          if (b.blockId === blocks.empty.id) {
-            this.world.removeBlock(b.x, b.y, b.z, false);
-          } else {
-            this.world.addBlock(b.x, b.y, b.z, b.blockId, false);
-          }
-        }
+        for (const edit of msg.blocks || []) this.#applyBlockEdit(edit);
+        for (const edit of this.#blockEdits.pendingEdits().values()) this.#applyBlockEdit(edit);
+        this.#blockEdits.markSharedWorld();
+        this.#blockEditsReady = true;
+        this.flushPendingBlockEdits();
 
         const isReconnect = this.#hasInitializedOnce;
         this.#hasInitializedOnce = true;
@@ -985,8 +1148,19 @@ export class MultiplayerClient {
       }
 
       case 'kicked_duplicate': {
+        const profileKey = normalizeProfileKey(msg.name || this.player.playerName);
+        this.#displacedProfile = profileKey;
+        this.#readyProfileKey = null;
+        if (this.#saveSession?.profileKey === profileKey) this.#saveSession = null;
+        try {
+          sessionStorage.removeItem(PROFILE_SESSION_PREFIX + profileKey);
+        } catch {
+          // 浏览器可能禁用会话存储。
+        }
         this.#kickedDuplicate = true;
         this.connected = false;
+        this.#blockEditsReady = false;
+        this.#sentBlockBatches.clear();
         this.weather?.useOffline();
         this.#hasSharedWildlife = true;
         this.#wildlifeJoined = false;
@@ -1011,12 +1185,16 @@ export class MultiplayerClient {
       }
 
       case 'profile_data': {
+        this.#receiveSaveSession(msg.name, msg.saveSession);
         this.onProfileData?.(msg);
         break;
       }
 
       case 'sync_snapshot': {
-        this.onSyncSnapshot?.(msg);
+        this.onSyncSnapshot?.({
+          ...msg,
+          blocks: [...(msg.blocks || []), ...this.#blockEdits.pendingEdits().values()]
+        });
         this.#applyWildlife(msg.wildlife, true);
         this.#applyCastle(msg.castle);
         const weather = readWeatherSnapshot(msg.weather);
@@ -1099,10 +1277,17 @@ export class MultiplayerClient {
       }
 
       case 'block_change': {
-        if (msg.blockId === blocks.empty.id) {
-          this.world.removeBlock(msg.x, msg.y, msg.z, false);
-        } else {
-          this.world.addBlock(msg.x, msg.y, msg.z, msg.blockId, false);
+        const pending = this.#blockEdits.pendingEdits().get(blockEditKey(msg));
+        if (!pending) this.#applyBlockEdit(msg);
+        break;
+      }
+
+      case 'block_changes_ack': {
+        if (!this.#blockEdits.acknowledge(msg)) break;
+        this.#sentBlockBatches.delete(blockBatchKey(msg));
+        const pending = this.#blockEdits.pendingEdits();
+        for (const edit of msg.edits || []) {
+          if (!pending.has(blockEditKey(edit))) this.#applyBlockEdit(edit);
         }
         break;
       }
@@ -1149,13 +1334,23 @@ export class MultiplayerClient {
       }
 
       case 'castle_state': {
-        if (this.#castleJoined) this.#applyCastle(msg.castle);
+        if (this.#castleJoined) {
+          const showDrop = !this.#castle.kingDead && Boolean(msg.castle?.keyDrop);
+          this.#applyCastle(msg.castle);
+          if (showDrop) this.#announceCastleKeyDrop();
+        }
+        break;
+      }
+
+      case 'castle_key_picked_up': {
+        this.#applyCastle(msg.castle);
+        if (this.#applyRoomCastleInventory(msg.profile)) this.#announceCastleKeyPickup();
         break;
       }
 
       case 'castle_chest_opened': {
         this.#applyCastle(msg.castle);
-        this.#grantCastleRewards(msg.rewards ?? CASTLE_CHEST_REWARDS);
+        if (this.#applyRoomCastleInventory(msg.profile)) this.#announceCastleRewards();
         break;
       }
 
@@ -1168,7 +1363,9 @@ export class MultiplayerClient {
             'warn',
             3200
           );
-        } else {
+        } else if (msg.reason === 'save_failed') {
+          this.hud?.showToast?.('⚠️ 宝箱奖励保存失败，请重试', 2200);
+        } else if (msg.reason === 'opened') {
           this.hud?.showToast?.('🎁 宝箱已经开启过了', 1800);
         }
         break;

@@ -1,0 +1,314 @@
+import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { Texture, TextureLoader, Vector3 } from 'three';
+import { createServer as createViteServer } from 'vite';
+import { BlockEditOutbox } from '../scripts/multiplayer/blockEdits.js';
+import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
+
+const FIRST_WRITER = 'a'.repeat(32);
+const SECOND_WRITER = 'b'.repeat(32);
+const WALL = { x: 4, y: 5, z: 6, blockId: 3 };
+
+class MemoryStorage {
+  entries = new Map();
+
+  get length() { return this.entries.size; }
+  key(index) { return [...this.entries.keys()][index] ?? null; }
+  getItem(key) { return this.entries.get(key) ?? null; }
+  setItem(key, value) { this.entries.set(key, value); }
+  removeItem(key) { this.entries.delete(key); }
+}
+
+test('persisted edits survive a reload and concurrent tabs without importing a new offline world', () => {
+  const storage = new MemoryStorage();
+  const firstTab = new BlockEditOutbox(storage, 'default', FIRST_WRITER);
+  firstTab.record(WALL);
+  firstTab.seal();
+  assert.equal([...firstTab.batches()].length, 0);
+  firstTab.markSharedWorld();
+
+  const secondTab = new BlockEditOutbox(storage, 'default', SECOND_WRITER);
+  const door = { ...WALL, x: 5, blockId: 17 };
+  firstTab.record(WALL);
+  firstTab.seal();
+  secondTab.record(door);
+  secondTab.seal();
+  const reopened = new BlockEditOutbox(storage, 'default', 'c'.repeat(32));
+  assert.deepEqual([...reopened.pendingEdits().values()].sort((a, b) => a.x - b.x), [WALL, door]);
+  assert.equal(reopened.acknowledge({ writerId: FIRST_WRITER, sequence: 1 }), true);
+  assert.equal(reopened.acknowledge({ writerId: FIRST_WRITER, sequence: 1 }), false);
+
+  reopened.detachWorld();
+  const resetTab = new BlockEditOutbox(storage, 'default', FIRST_WRITER);
+  assert.equal(resetTab.hasSharedWorld, false);
+  resetTab.record(WALL);
+  resetTab.seal();
+  assert.deepEqual([...resetTab.pendingEdits().values()], [door]);
+});
+
+class TestSocket extends EventEmitter {
+  destroyed = false;
+  writable = true;
+  messages = [];
+
+  setNoDelay() {}
+
+  write(frame) {
+    if (typeof frame === 'string') return;
+    const length = frame[1] & 0x7f;
+    const start = length === 126 ? 4 : length === 127 ? 10 : 2;
+    const message = JSON.parse(frame.subarray(start).toString('utf8'));
+    this.messages.push(message);
+    this.emit('message', message);
+  }
+
+  send(message) {
+    const payload = Buffer.from(JSON.stringify(message));
+    const mask = Buffer.from([1, 2, 3, 4]);
+    const offset = payload.length < 126 ? 2 : 4;
+    const frame = Buffer.alloc(offset + mask.length + payload.length);
+    frame[0] = 0x81;
+    frame[1] = 0x80 | (offset === 2 ? payload.length : 126);
+    if (offset === 4) frame.writeUInt16BE(payload.length, 2);
+    mask.copy(frame, offset);
+    for (let index = 0; index < payload.length; index++) {
+      frame[offset + mask.length + index] = payload[index] ^ mask[index % mask.length];
+    }
+    this.emit('data', frame);
+  }
+
+  destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.emit('close');
+  }
+
+  waitForAck() {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for saved block edits')), 2_000);
+      const onMessage = (message) => {
+        if (message.type !== 'block_changes_ack') return;
+        clearTimeout(timer);
+        this.off('message', onMessage);
+        resolve(message);
+      };
+      this.on('message', onMessage);
+    });
+  }
+}
+
+function joinRoom(server, name) {
+  const socket = new TestSocket();
+  server.emit('upgrade', {
+    url: '/mp-ws',
+    headers: { 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' }
+  }, socket);
+  socket.send({ type: 'join', name });
+  assert.ok(socket.messages.some((msg) => msg.type === 'init'));
+  return socket;
+}
+
+test('server confirms durable edits and a restart cannot replay a lost ACK over a teammate edit', async (t) => {
+  const saveDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mc-block-edits-'));
+  t.after(() => fs.rm(saveDir, { recursive: true, force: true }));
+  const savePath = path.join(saveDir, 'room_default.json');
+  await fs.writeFile(savePath, JSON.stringify({ version: 1, blocks: [[8, 5, 6, 3]] }));
+
+  let server = new EventEmitter();
+  attachMultiplayerWebSocket(server, { saveDir });
+  const first = joinRoom(server, 'BuilderOne');
+  const second = joinRoom(server, 'BuilderTwo');
+  const initial = { type: 'block_changes', writerId: FIRST_WRITER, sequence: 1, edits: [WALL] };
+  first.send(initial);
+  assert.equal(first.messages.some((msg) => msg.type === 'block_changes_ack'), false);
+  assert.equal(second.messages.find((msg) => msg.type === 'block_change').blockId, 3);
+  first.destroy();
+
+  const replacement = { ...WALL, blockId: 0 };
+  const acknowledged = second.waitForAck();
+  second.send({ type: 'block_changes', writerId: SECOND_WRITER, sequence: 1, edits: [replacement] });
+  await acknowledged;
+  const saved = JSON.parse(await fs.readFile(savePath, 'utf8'));
+  assert.deepEqual(saved.blocks, [[8, 5, 6, 3], [4, 5, 6, 0]]);
+  assert.equal(saved.blockEditSequences[FIRST_WRITER], 1);
+  assert.equal(saved.blockEditSequences[SECOND_WRITER], 1);
+  second.destroy();
+  server.emit('close');
+
+  server = new EventEmitter();
+  attachMultiplayerWebSocket(server, { saveDir });
+  const returning = joinRoom(server, 'BuilderOne');
+  const witness = joinRoom(server, 'Witness');
+  t.after(() => {
+    returning.destroy();
+    witness.destroy();
+    server.emit('close');
+  });
+  returning.send(initial);
+  assert.deepEqual(returning.messages.find((msg) => msg.type === 'block_changes_ack')?.edits, [replacement]);
+  assert.equal(witness.messages.some((msg) => msg.type === 'block_change'), false);
+  witness.send({ type: 'request_sync', name: 'Witness' });
+  const snapshot = witness.messages.find((msg) => msg.type === 'sync_snapshot');
+  assert.deepEqual(snapshot.blocks.at(-1), replacement);
+});
+
+class BrowserSocket extends EventTarget {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSED = 3;
+  readyState = BrowserSocket.CONNECTING;
+  sent = [];
+
+  open() {
+    this.readyState = BrowserSocket.OPEN;
+    this.dispatchEvent(new Event('open'));
+  }
+
+  close() {
+    this.readyState = BrowserSocket.CLOSED;
+    this.dispatchEvent(new Event('close'));
+  }
+
+  send(text) {
+    this.sent.push(JSON.parse(text));
+  }
+
+  receive(message) {
+    this.dispatchEvent(Object.assign(new Event('message'), { data: JSON.stringify(message) }));
+  }
+}
+
+function worldStub() {
+  const listeners = [];
+  const key = (x, y, z) => [x, y, z].join(',');
+  const dataStore = {
+    data: {},
+    clear() { this.data = {}; },
+    set(_chunkX, _chunkZ, x, y, z, id) { this.data[key(x, y, z)] = id; }
+  };
+  const world = {
+    params: {},
+    chunkSize: { width: 32, height: 32 },
+    dataStore,
+    addBlockChangeListener(listener) { listeners.push(listener); },
+    worldToChunkCoords(x, y, z) { return { chunk: { x: 0, z: 0 }, block: { x, y, z } }; },
+    addBlock(x, y, z, id, notify = true) {
+      dataStore.set(0, 0, x, y, z, id);
+      for (const listener of listeners) listener(x, y, z, id, notify);
+    },
+    removeBlock(x, y, z, notify = true) { this.addBlock(x, y, z, 0, notify); },
+    getBlock(x, y, z) { return { id: dataStore.data[key(x, y, z)] ?? 0 }; },
+    generate() {}
+  };
+  return world;
+}
+
+test('a returning browser replays its edits after room init and overlays a cloud Load until ACK', async (t) => {
+  const vite = await createViteServer({
+    configFile: false,
+    server: { middlewareMode: true, hmr: { server: new EventEmitter() }, watch: null }
+  });
+  t.after(() => vite.close());
+  const loadTexture = TextureLoader.prototype.load;
+  TextureLoader.prototype.load = () => new Texture();
+  let MultiplayerClient;
+  let SaveManager;
+  try {
+    ({ MultiplayerClient } = await vite.ssrLoadModule('/scripts/multiplayer/mpClient.js'));
+    ({ SaveManager } = await vite.ssrLoadModule('/scripts/saveManager.js'));
+  } finally {
+    TextureLoader.prototype.load = loadTexture;
+  }
+
+  const globals = new Map();
+  const setGlobal = (name, value) => {
+    if (!globals.has(name)) globals.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+  };
+  const timers = [];
+  const timeout = globalThis.setTimeout;
+  const interval = globalThis.setInterval;
+  setGlobal('setTimeout', (...args) => {
+    const timer = timeout(...args);
+    timers.push(timer);
+    return timer;
+  });
+  setGlobal('setInterval', (...args) => {
+    const timer = interval(...args);
+    timers.push(timer);
+    return timer;
+  });
+  t.after(() => {
+    for (const timer of timers) clearTimeout(timer);
+    for (const [name, descriptor] of globals) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  });
+
+  const storage = new MemoryStorage();
+  setGlobal('localStorage', storage);
+  setGlobal('navigator', { maxTouchPoints: 0 });
+  setGlobal('crypto', webcrypto);
+  setGlobal('WebSocket', BrowserSocket);
+
+  function openGame() {
+    const doc = Object.assign(new EventTarget(), {
+      visibilityState: 'visible',
+      getElementById: () => null,
+      querySelectorAll: () => []
+    });
+    const window = Object.assign(new EventTarget(), {
+      location: { protocol: 'http:', host: 'localhost', search: '' }
+    });
+    setGlobal('document', doc);
+    setGlobal('window', window);
+    const world = worldStub();
+    const player = {
+      position: new Vector3(32, 10, 32),
+      height: 1.75,
+      isActive: false,
+      camera: { getWorldDirection: (direction) => direction.set(0, 0, -1) },
+      addInventoryListener() {},
+      restoreProgress: () => false,
+      serializeProgress: () => ({ inventory: {} })
+    };
+    const dayNight = { skipToNight() {}, skipToDay() {} };
+    const mobManager = {};
+    const hud = {};
+    const mpClient = new MultiplayerClient({}, world, player, dayNight, mobManager, hud);
+    const saveManager = new SaveManager({ world, player, mpClient, dayNight, mobManager, hud });
+    return { window, socket: mpClient.socket, world, saveManager };
+  }
+
+  const init = { type: 'init', profileName: 'HB', selfId: 'p1', hostId: 'p1', players: [] };
+  const before = openGame();
+  before.socket.open();
+  before.socket.receive(init);
+  before.socket.close();
+  before.world.addBlock(WALL.x, WALL.y, WALL.z, WALL.blockId);
+  assert.equal(before.socket.sent.some((msg) => msg.type === 'block_changes'), false);
+  before.window.dispatchEvent(new Event('pagehide'));
+
+  const after = openGame();
+  after.socket.open();
+  assert.equal(after.socket.sent.some((msg) => msg.type === 'block_changes'), false);
+  after.socket.receive({ ...init, blocks: [{ ...WALL, blockId: 0 }] });
+  const queued = after.socket.sent.find((msg) => msg.type === 'block_changes');
+  assert.deepEqual(queued?.edits, [WALL]);
+  assert.equal(after.world.getBlock(WALL.x, WALL.y, WALL.z).id, 3);
+  after.saveManager.saveNow();
+  after.saveManager.loadNow();
+  after.socket.receive({ type: 'sync_snapshot', profileName: 'HB', blocks: [] });
+  assert.equal(after.world.getBlock(WALL.x, WALL.y, WALL.z).id, 3);
+
+  const { writerId, sequence } = queued;
+  after.socket.receive({ type: 'block_changes_ack', writerId, sequence, edits: [{ ...WALL, blockId: 0 }] });
+  assert.equal(after.world.getBlock(WALL.x, WALL.y, WALL.z).id, 0);
+  assert.equal([...new BlockEditOutbox(storage, 'default', SECOND_WRITER).batches()].length, 0);
+});

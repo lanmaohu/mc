@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { World } from './world';
 import { ANIMAL_RULES } from './animalDefinitions.js';
+import { addCastleRewards, reconcileCastleInventory } from './castleState.js';
 import {
   blocks,
   TOOLBAR_BLOCK_SLOTS,
@@ -55,6 +56,8 @@ export class Player {
     castleKey: 0
   };
   isWeaponAwakened = false;
+  #castleRewardId = null;
+  #offlineCastleRewardId = null;
   onLadder = false;
   dropManager = null;
   toolEffects = null;
@@ -1261,6 +1264,8 @@ export class Player {
   serializeProgress() {
     return {
       inventory: { ...this.inventory },
+      castleRewardId: this.#castleRewardId,
+      offlineCastleRewardId: this.#offlineCastleRewardId,
       isWeaponAwakened: Boolean(this.isWeaponAwakened),
       health: Math.max(1, Math.min(this.maxHealth, Math.round(this.health))),
       activeSlot: this.activeSlot,
@@ -1272,11 +1277,39 @@ export class Player {
     };
   }
 
+  applyCastleInventory(savedProfile) {
+    const { inventory, castleRewardId } = reconcileCastleInventory(this.serializeProgress(), savedProfile);
+    const receiptChanged = this.#castleRewardId !== castleRewardId;
+    this.#castleRewardId = castleRewardId;
+    return this.#updateCastleInventory(inventory) || receiptChanged;
+  }
+
+  applyOfflineCastleInventory(hasKey, rewardId) {
+    const inventory = { ...this.inventory, castleKey: hasKey ? 1 : 0 };
+    const newReward = Boolean(rewardId && this.#offlineCastleRewardId !== rewardId);
+    if (newReward) {
+      addCastleRewards(inventory);
+      this.#offlineCastleRewardId = rewardId;
+    }
+    return this.#updateCastleInventory(inventory) || newReward;
+  }
+
+  #updateCastleInventory(inventory) {
+    const changed = Object.keys(this.inventory).some((key) => this.inventory[key] !== inventory[key]);
+    if (!changed) return false;
+    Object.assign(this.inventory, inventory);
+    this.#updateAvatarHeldItem(this.activeSlot);
+    this.#notifyInventoryChange();
+    return true;
+  }
+
   restoreProgress(data, options = {}) {
     if (!data || typeof data !== 'object') return false;
     for (const key of Object.keys(this.inventory)) {
       this.inventory[key] = 0;
     }
+    this.#castleRewardId = data.castleRewardId ?? null;
+    this.#offlineCastleRewardId = data.offlineCastleRewardId ?? null;
     if (data.inventory && typeof data.inventory === 'object') {
       for (const key of Object.keys(this.inventory)) {
         const val = Number(data.inventory[key]);
@@ -1314,6 +1347,8 @@ export class Player {
     for (const key of Object.keys(this.inventory)) {
       this.inventory[key] = 0;
     }
+    this.#castleRewardId = null;
+    this.#offlineCastleRewardId = null;
     this.isWeaponAwakened = false;
     this.health = this.maxHealth;
     this.isDead = false;

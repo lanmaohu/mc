@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { blocks, isSolidBlockId } from './blocks';
+import { isWithinCastleKeyReach } from './castleState.js';
 import {
   ANIMAL_RULES,
   WILDLIFE_PICKUP_RADIUS,
@@ -21,6 +22,8 @@ export class DropManager {
   drops = [];
   #wildlifeDrops = new Map();
   #wildlifePickupCooldown = 0;
+  #castleKeyDrop = null;
+  #castleKeyPickupCooldown = 0;
   #foodMaterials;
   #foodTrimMaterial;
 
@@ -55,13 +58,7 @@ export class DropManager {
   spawnDrop(pos, type) {
     const root = new THREE.Group();
 
-    if (type === 'castleKey') {
-      // 城堡钥匙：金色方块 + 光晕，王怪掉落，一眼能认出来
-      const coreMesh = new THREE.Mesh(DROP_BOX, this.keyMat);
-      coreMesh.castShadow = true;
-      const glow = new THREE.Mesh(GLOW_BOX, this.glowMat);
-      root.add(coreMesh, glow);
-    } else if (type === 'coal') {
+    if (type === 'coal') {
       const coreMesh = new THREE.Mesh(DROP_BOX, this.coalMat);
       coreMesh.castShadow = true;
       root.add(coreMesh);
@@ -115,6 +112,39 @@ export class DropManager {
       groundY: pos.y,
       life: 180
     });
+  }
+
+  applyCastleKeyDrop(position) {
+    if (!position) {
+      if (this.#castleKeyDrop) this.group.remove(this.#castleKeyDrop.group);
+      this.#castleKeyDrop = null;
+      return;
+    }
+    if (!this.#castleKeyDrop) {
+      const group = new THREE.Group();
+      const key = new THREE.Mesh(DROP_BOX, this.keyMat);
+      key.castShadow = true;
+      group.add(key, new THREE.Mesh(GLOW_BOX, this.glowMat));
+      this.group.add(group);
+      this.#castleKeyDrop = { group, phase: 0 };
+    }
+    const drop = this.#castleKeyDrop;
+    drop.position = position;
+    drop.group.position.set(position.x, position.y, position.z);
+  }
+
+  updateCastleKeyDrop(dt, player, onPickupRequest) {
+    this.#castleKeyPickupCooldown = Math.max(0, this.#castleKeyPickupCooldown - dt);
+    const drop = this.#castleKeyDrop;
+    if (!drop) return;
+    drop.phase += dt * 3.5;
+    drop.group.rotation.y += dt * 2.2;
+    drop.group.position.y = drop.position.y + Math.sin(drop.phase) * 0.06;
+    if (this.#castleKeyPickupCooldown === 0 && player.isActive && !player.isDead &&
+        isWithinCastleKeyReach(player.position, drop.position)) {
+      this.#castleKeyPickupCooldown = FOOD_PICKUP_RETRY_SECONDS;
+      onPickupRequest();
+    }
   }
 
   /**
@@ -287,6 +317,7 @@ export class DropManager {
       this.group.remove(d.group);
     }
     this.drops = [];
+    this.applyCastleKeyDrop(null);
     this.coalMat.dispose();
     this.ironMat.dispose();
     this.keyMat.dispose();
