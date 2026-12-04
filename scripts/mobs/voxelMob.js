@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { blocks, isSolidBlockId } from '../blocks';
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+export const MOB_BASE_HEIGHT = 1.85;
+export const MOB_BASE_RADIUS = 0.42;
 
 /**
  * 判断体素整数坐标 (bx, by, bz) 是否是实体方块（未加载区块视作非阻挡）
@@ -74,8 +76,8 @@ export class VoxelMob extends THREE.Group {
 
     const scale = config.visual?.scale ?? 1.0;
     this.mobScale = scale;
-    this.height = 1.85 * scale;
-    this.radius = 0.42 * scale;
+    this.height = MOB_BASE_HEIGHT * scale;
+    this.radius = MOB_BASE_RADIUS * scale;
 
     this.position.copy(spawnPos);
     this.#buildModel();

@@ -12,6 +12,7 @@ import {
   wildlifeRefillBudget
 } from '../wildlifeState.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
+import { findForwardAnimalSpawn } from '../animalSpawn.js';
 import {
   CASTLE_CHEST_REWARDS,
   CASTLE_KEY_RESOURCE,
@@ -24,6 +25,7 @@ import {
 import {
   CASTLE_GUARD_TRIGGER_RADIUS,
   buildCastleLayout,
+  findCastleGuardPosts,
   findCastleSite,
   placeCastle
 } from '../castleBuilder.js';
@@ -403,8 +405,8 @@ export class MultiplayerClient {
       });
     };
 
-    this.mobManager.onClientRequestSpawnMob = (typeKey, x, z) => {
-      this.#send({ type: 'request_spawn_mob', typeKey, x, z });
+    this.mobManager.onClientRequestSpawnMob = (typeKey, x, y, z) => {
+      this.#send({ type: 'request_spawn_mob', typeKey, x, y, z });
     };
   }
 
@@ -598,37 +600,41 @@ export class MultiplayerClient {
       return;
     }
 
-    if (!this.#castle.guardsSpawned) {
-      const positions = [
-        this.player.position,
-        ...Array.from(this.remotePlayersMap.values()).map((rp) => rp.targetPosition ?? rp.position)
-      ];
-      const near = positions.some(
-        (pos) => Math.hypot(pos.x - this.#castle.x, pos.z - this.#castle.z) <= CASTLE_GUARD_TRIGGER_RADIUS
-      );
-      if (!near) return;
+    if (this.#castle.kingDead || this.mobManager.mobs.some(
+      (mob) => mob.config.id === 'castleKing' && mob.state !== 'dead'
+    )) return;
 
-      const layout = buildCastleLayout({
-        x: this.#castle.x,
-        z: this.#castle.z,
-        baseY: this.#castle.baseY
-      });
-      for (const post of layout.guardPosts) {
-        this.mobManager.spawnMobAtPosition(post.typeKey, new THREE.Vector3(post.x, post.y, post.z));
-      }
-      markCastleGuardsSpawned(this.#castle);
-      if (offline) {
-        this.#saveOfflineCastle();
-      } else {
-        this.#send({ type: 'castle_guards_spawned' });
-      }
-      this.hud?.showBanner(
-        '⚔️ 城堡守卫苏醒了！',
-        '巡逻兵、骨弓手分布各层，👑城堡之王守在宝库中央',
-        'warn',
-        3600
-      );
+    const positions = [
+      this.player.position,
+      ...Array.from(this.remotePlayersMap.values()).map((rp) => rp.targetPosition ?? rp.position)
+    ];
+    const near = positions.some(
+      (pos) => Math.hypot(pos.x - this.#castle.x, pos.z - this.#castle.z) <= CASTLE_GUARD_TRIGGER_RADIUS
+    );
+    if (!near) return;
+
+    const posts = findCastleGuardPosts(this.#castle, (typeKey, x, y, z) =>
+      this.mobManager.canSpawnMobAt(typeKey, x, y, z)
+    );
+    const kingPost = posts.find((post) => post.typeKey === 'castleKing');
+    if (!kingPost) return;
+
+    // 房间重新载入后，补回还没有被击败的城堡之王。
+    for (const { typeKey, x, y, z } of this.#castle.guardsSpawned ? [kingPost] : posts) {
+      this.mobManager.spawnMobAtPosition(typeKey, new THREE.Vector3(x, y, z));
     }
+    if (!markCastleGuardsSpawned(this.#castle)) return;
+    if (offline) {
+      this.#saveOfflineCastle();
+    } else {
+      this.#send({ type: 'castle_guards_spawned' });
+    }
+    this.hud?.showBanner(
+      '⚔️ 城堡守卫苏醒了！',
+      '巡逻兵、骨弓手分布各层，👑城堡之王守在宝库内',
+      'warn',
+      3600
+    );
   }
 
   #requestWildlifePickup(id) {
@@ -686,35 +692,23 @@ export class MultiplayerClient {
     }
   }
 
-  /**
-   * 界面「刷动物」按钮：把猪/牛/鸡/羊按各自上限补满。
-   * 动物是服务端权威状态：房主把出生点附近的候选位置发给服务端统一入账并广播，
-   * 离线模式则直接写入本地状态；客人点击会返回 not_host。
-   */
-  spawnAnimalsNow() {
+  spawnAnimalNow() {
     const offline = this.#offlineWildlife && !this.connected;
     const authority = offline || (this.#wildlifeJoined && this.isHost);
     if (!authority) return { ok: false, reason: 'not_host' };
 
-    const budget = Object.fromEntries(
-      Object.entries(ANIMAL_RULES).map(([typeKey, rule]) => [
-        typeKey,
-        Math.max(0, rule.count - this.#wildlife.animals.filter((animal) => animal.typeKey === typeKey).length)
-      ])
-    );
-    if (!Object.values(budget).some((count) => count > 0)) return { ok: false, reason: 'full' };
-
-    const animals = this.mobManager.findAnimalSpawnCandidates(budget, this.player);
-    if (animals.length === 0) return { ok: false, reason: 'no_space' };
+    const { yaw } = this.#getCameraLookAngles();
+    const { position, height } = this.player;
+    const animal = findForwardAnimalSpawn(this.world, position, height, yaw);
+    if (!animal) return { ok: false, reason: 'no_space' };
 
     if (offline) {
-      const spawned = spawnWildlifeNow(this.#wildlife, animals);
-      if (spawned > 0) this.#saveOfflineWildlife();
-      return { ok: spawned > 0, spawned };
+      spawnWildlifeNow(this.#wildlife, animal);
+      this.#saveOfflineWildlife();
+    } else {
+      this.#send({ type: 'wildlife_spawn', animal });
     }
-
-    this.#send({ type: 'wildlife_spawn', animals });
-    return { ok: true, spawned: animals.length };
+    return { ok: true, name: ANIMAL_RULES[animal.typeKey].name };
   }
 
   sendSaveProgress(payload) {
@@ -1221,8 +1215,8 @@ export class MultiplayerClient {
           const spawned = this.mobManager.spawnMobAtCoords(
             msg.typeKey,
             msg.x,
-            msg.z,
-            this.player.position
+            msg.y,
+            msg.z
           );
           if (spawned) {
             this.hud.showBanner(

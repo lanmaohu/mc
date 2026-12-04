@@ -1,0 +1,39 @@
+import { blocks, isSolidBlockId } from './blocks.js';
+
+export function getSpawnFloorY(feetY) {
+  return Math.floor(feetY) + 0.5;
+}
+
+export function isSpawnSpaceClear(world, x, feetY, z, radius, height) {
+  const minX = Math.floor(x - radius + 0.5);
+  const maxX = Math.ceil(x + radius + 0.5) - 1;
+  const minZ = Math.floor(z - radius + 0.5);
+  const maxZ = Math.ceil(z + radius + 0.5) - 1;
+  const minY = Math.floor(feetY + 0.5);
+  const maxY = Math.ceil(feetY + height + 0.5) - 1;
+  if (![minX, maxX, minZ, maxZ, minY, maxY].every(Number.isSafeInteger) || minY < 0) return false;
+
+  for (let by = minY; by <= maxY && by < world.chunkSize.height; by++) {
+    for (let bx = minX; bx <= maxX; bx++) {
+      for (let bz = minZ; bz <= maxZ; bz++) {
+        const id = world.getTerrainBlockId(bx, by, bz);
+        if (id == null || isSolidBlockId(id)) return false;
+      }
+    }
+  }
+  return true;
+}
+
+export function canSpawnOnFloor(world, x, feetY, z, radius, height) {
+  const bx = Math.round(x);
+  const bz = Math.round(z);
+  const floor = Math.floor(feetY);
+  if (
+    !Number.isSafeInteger(bx) || !Number.isSafeInteger(bz) ||
+    feetY !== floor + 0.5 || floor < 0 || floor >= world.chunkSize.height
+  ) return false;
+
+  const id = world.getTerrainBlockId(bx, floor, bz);
+  return isSolidBlockId(id) && id !== blocks.leaves.id && id !== blocks.jungleLeaves.id &&
+    id !== blocks.tnt.id && isSpawnSpaceClear(world, x, feetY, z, radius, height);
+}

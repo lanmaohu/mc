@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
+import { MOB_TYPES } from '../mobs/mobRegistry.js';
 import { WeatherSchedule, pickLightningSpot } from '../weatherSchedule.js';
 import {
   claimWildlifeDrop,
@@ -22,6 +23,7 @@ import {
 } from '../castleState.js';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+const PLAYER_HEIGHT = 1.75;
 const WEATHER_TICK_MS = 100;
 const WEATHER_MAX_STEP_MS = 250;
 const WEATHER_PLAYER_TIMEOUT_MS = 2000;
@@ -722,7 +724,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
         case 'wildlife_spawn': {
           if (!player.joined || player.id !== room.hostId) break;
-          if (spawnWildlifeNow(room.wildlife, msg.animals) > 0) publishWildlife();
+          if (spawnWildlifeNow(room.wildlife, msg.animal)) publishWildlife();
           break;
         }
 
@@ -851,15 +853,20 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         }
 
         case 'request_spawn_mob': {
-          if (room.hostId && room.players.has(room.hostId)) {
-            sendJson(room.players.get(room.hostId).socket, {
-              type: 'request_spawn_mob',
-              typeKey: msg.typeKey,
-              x: msg.x,
-              z: msg.z,
-              fromName: player.name
-            });
-          }
+          const host = room.players.get(room.hostId);
+          if (!player.joined || !host?.joined || msg.typeKey === 'castleKing' ||
+              !Object.hasOwn(MOB_TYPES, msg.typeKey)) break;
+          // 旧客户端没有发送落点高度，沿用请求者最近同步的楼层。
+          const y = msg.y === undefined ? Math.floor(player.y - PLAYER_HEIGHT) + 0.5 : msg.y;
+          if (![msg.x, y, msg.z].every(Number.isFinite)) break;
+          sendJson(host.socket, {
+            type: 'request_spawn_mob',
+            typeKey: msg.typeKey,
+            x: msg.x,
+            y,
+            z: msg.z,
+            fromName: player.name
+          });
           break;
         }
 

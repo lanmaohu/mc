@@ -4,10 +4,10 @@ import { isSolidBlockId } from '../blocks';
 
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 const VISUALS = {
-  pig: { height: 1.08, radius: 0.37, speed: 1.05, body: 0xe5979d },
-  cow: { height: 1.51, radius: 0.46, speed: 0.85, body: 0xe5d2ae },
-  chicken: { height: 0.88, radius: 0.25, speed: 1.2, body: 0xf4eee3 },
-  sheep: { height: 1.18, radius: 0.43, speed: 0.95, body: 0xf0e4ce }
+  pig: { speed: 1.05, body: 0xe5979d },
+  cow: { speed: 0.85, body: 0xe5d2ae },
+  chicken: { speed: 1.2, body: 0xf4eee3 },
+  sheep: { speed: 0.95, body: 0xf0e4ce }
 };
 const EYE = 0x251e1d;
 const DEATH_DURATION = 0.32;
@@ -36,8 +36,8 @@ export class VoxelAnimal extends THREE.Group {
     this.mobId = id;
     this.hp = this.config.maxHp;
     this.visual = VISUALS[typeKey];
-    this.height = this.visual.height;
-    this.radius = this.visual.radius;
+    this.height = this.config.height;
+    this.radius = this.config.radius;
     this.add(this.#body);
     this.#buildModel(typeKey);
   }

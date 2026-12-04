@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { blocks, isSolidBlockId } from '../blocks';
+import { canSpawnOnFloor, getSpawnFloorY } from '../spawnTerrain.js';
 import { MOB_TYPES } from './mobRegistry';
 import { VoxelAnimal } from './voxelAnimal';
-import { VoxelMob, isSolidBlockAt } from './voxelMob';
+import { MOB_BASE_HEIGHT, MOB_BASE_RADIUS, VoxelMob, isSolidBlockAt } from './voxelMob';
 
 const CENTER_SCREEN = new THREE.Vector2(0, 0);
 const PARTICLE_GEO = new THREE.BoxGeometry(0.16, 0.16, 0.16);
@@ -203,7 +204,9 @@ export class MobManager {
   }
 
   #pickWeightedMobConfig(dayCount) {
-    const eligible = Object.values(MOB_TYPES).filter((cfg) => dayCount >= (cfg.minNight ?? 1));
+    const eligible = Object.values(MOB_TYPES).filter((cfg) =>
+      dayCount >= (cfg.minNight ?? 1) && (cfg.spawnWeight ?? 1) > 0
+    );
     if (eligible.length === 0) return MOB_TYPES.patrolZombie;
 
     const totalWeight = eligible.reduce((sum, cfg) => sum + (cfg.spawnWeight ?? 1), 0);
@@ -242,26 +245,31 @@ export class MobManager {
     return targets;
   }
 
-  /**
-   * 在目标坐标附近指定环带范围内随机刷出 1 只怪物
-   */
-  spawnRandomMobNearPosition(centerPos, dayCount = 1, minDist = 14, maxDist = 25) {
-    const cfg = this.#pickWeightedMobConfig(dayCount);
+  #findNearbyMobSpawn(typeKey, centerPos, floorY, minDist, maxDist) {
     for (let attempt = 0; attempt < 12; attempt++) {
       const angle = Math.random() * Math.PI * 2;
       const dist = minDist + Math.random() * (maxDist - minDist);
       const tx = centerPos.x + Math.cos(angle) * dist;
       const tz = centerPos.z + Math.sin(angle) * dist;
-      const groundY = this.findSafeGroundY(tx, tz);
-      if (groundY !== null) {
-        return this.#createMob(cfg, new THREE.Vector3(tx, groundY, tz));
+      if (this.canSpawnMobAt(typeKey, tx, floorY, tz)) {
+        return new THREE.Vector3(tx, floorY, tz);
       }
     }
     return null;
   }
 
   spawnRandomMobNearPlayer(player, dayCount = 1, minDist = 14, maxDist = 25) {
-    return this.spawnRandomMobNearPosition(player.position, dayCount, minDist, maxDist);
+    if (!this.isHost) return null;
+    const cfg = this.#pickWeightedMobConfig(dayCount);
+    const floorY = getSpawnFloorY(player.position.y - player.height);
+    const position = this.#findNearbyMobSpawn(cfg.id, player.position, floorY, minDist, maxDist);
+    return position ? this.#createMob(cfg, position) : null;
+  }
+
+  canSpawnMobAt(typeKey, x, y, z) {
+    if (!Object.hasOwn(MOB_TYPES, typeKey)) return false;
+    const scale = MOB_TYPES[typeKey].visual?.scale ?? 1;
+    return canSpawnOnFloor(this.world, x, y, z, MOB_BASE_RADIUS * scale, MOB_BASE_HEIGHT * scale);
   }
 
   /**
@@ -270,21 +278,13 @@ export class MobManager {
    * @param {THREE.Vector3} pos 脚底坐标（楼层方块 y + 0.5）
    */
   spawnMobAtPosition(typeKey, pos) {
-    if (!this.isHost) return null;
-    const cfg = MOB_TYPES[typeKey] ?? MOB_TYPES.patrolZombie;
-    return this.#createMob(cfg, pos.clone());
+    if (!this.isHost || !this.canSpawnMobAt(typeKey, pos.x, pos.y, pos.z)) return null;
+    return this.#createMob(MOB_TYPES[typeKey], pos.clone());
   }
 
-  spawnMobAtCoords(typeKey, x, z, fallbackPos) {
-    const cfg = MOB_TYPES[typeKey] ?? MOB_TYPES.patrolZombie;
-    const groundY = this.findSafeGroundY(x, z);
-    if (groundY !== null) {
-      return this.#createMob(cfg, new THREE.Vector3(x, groundY, z));
-    }
-    if (fallbackPos) {
-      return this.spawnRandomMobNearPosition(fallbackPos, 1, 5, 9);
-    }
-    return null;
+  spawnMobAtCoords(typeKey, x, y, z) {
+    if (typeKey === 'castleKing') return null;
+    return this.spawnMobAtPosition(typeKey, new THREE.Vector3(x, y, z));
   }
 
   /**
@@ -294,7 +294,7 @@ export class MobManager {
    * @param {number} distance
    */
   spawnSpecificMob(typeKey, player, distance = 7) {
-    const cfg = MOB_TYPES[typeKey] ?? MOB_TYPES.patrolZombie;
+    if (typeKey === 'castleKing' || !Object.hasOwn(MOB_TYPES, typeKey)) return null;
     const forward = new THREE.Vector3();
     player.camera.getWorldDirection(forward);
     forward.y = 0;
@@ -303,25 +303,16 @@ export class MobManager {
 
     const targetX = player.position.x + forward.x * distance;
     const targetZ = player.position.z + forward.z * distance;
+    const floorY = getSpawnFloorY(player.position.y - player.height);
+    const position = this.canSpawnMobAt(typeKey, targetX, floorY, targetZ)
+      ? new THREE.Vector3(targetX, floorY, targetZ)
+      : this.#findNearbyMobSpawn(typeKey, player.position, floorY, 6, 6);
+    if (!position) return null;
 
-    if (!this.isHost && this.onClientRequestSpawnMob) {
-      this.onClientRequestSpawnMob(cfg.id, targetX, targetZ);
-      return { config: cfg };
-    }
-
-    let groundY = this.findSafeGroundY(targetX, targetZ);
-    if (groundY !== null) {
-      return this.#createMob(cfg, new THREE.Vector3(targetX, groundY, targetZ));
-    }
-
-    for (let attempt = 0; attempt < 12; attempt++) {
-      const angle = Math.random() * Math.PI * 2;
-      const rx = player.position.x + Math.cos(angle) * 6;
-      const rz = player.position.z + Math.sin(angle) * 6;
-      groundY = this.findSafeGroundY(rx, rz);
-      if (groundY !== null) {
-        return this.#createMob(cfg, new THREE.Vector3(rx, groundY, rz));
-      }
+    if (this.isHost) return this.#createMob(MOB_TYPES[typeKey], position);
+    if (this.onClientRequestSpawnMob) {
+      this.onClientRequestSpawnMob(typeKey, position.x, position.y, position.z);
+      return { config: MOB_TYPES[typeKey] };
     }
     return null;
   }
@@ -617,7 +608,7 @@ export class MobManager {
         this.spawnTimer -= dt;
         if (this.spawnTimer <= 0 && this.mobs.length < cap) {
           const pickedTarget = targets[Math.floor(Math.random() * targets.length)];
-          this.spawnRandomMobNearPosition(pickedTarget.position, dayNight.dayCount);
+          this.spawnRandomMobNearPlayer(pickedTarget, dayNight.dayCount);
           this.spawnTimer = interval;
         }
       }

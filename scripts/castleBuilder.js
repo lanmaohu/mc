@@ -95,6 +95,48 @@ export function findCastleSite(terrain, rng = Math.random, { minSurfaceY = 6, ma
   return null;
 }
 
+function getCastleGuardPosts({ x, z, baseY }) {
+  const floorY = baseY + 1;
+  return [
+    { typeKey: 'patrolZombie', x: x - 1, y: floorY + 0.5, z: z + 1 },
+    { typeKey: 'patrolZombie', x: x + 2, y: floorY + 0.5, z: z - 1 },
+    { typeKey: 'boneArcher', x: x + 2, y: floorY + 4.5, z: z + 2 },
+    { typeKey: 'patrolZombie', x: x - 2, y: floorY + 4.5, z: z - 2 },
+    { typeKey: 'boneArcher', x: x - 2, y: floorY + 8.5, z: z - 1 },
+    { typeKey: 'patrolZombie', x: x + 2, y: floorY + 8.5, z: z - 1 },
+    { typeKey: 'castleKing', x, y: floorY + 8.5, z: z + 1 }
+  ];
+}
+
+/**
+ * 为每名守卫选择原楼层内最近的可用岗位。国王优先，保证宝库进度可继续。
+ * @param {{ x:number, z:number, baseY:number }} site
+ * @param {(typeKey:string, x:number, y:number, z:number) => boolean} canSpawn
+ */
+export function findCastleGuardPosts(site, canSpawn) {
+  const preferred = getCastleGuardPosts(site);
+  const king = preferred.pop();
+  const posts = [];
+  const innerHalf = CASTLE_HALF - 1;
+
+  for (const post of [king, ...preferred]) {
+    let best = null;
+    let bestDistanceSq = Infinity;
+    for (let x = site.x - innerHalf; x <= site.x + innerHalf; x++) {
+      for (let z = site.z - innerHalf; z <= site.z + innerHalf; z++) {
+        const distanceSq = (x - post.x) ** 2 + (z - post.z) ** 2;
+        if (distanceSq >= bestDistanceSq) continue;
+        if (posts.some((p) => p.y === post.y && p.x === x && p.z === z)) continue;
+        if (!canSpawn(post.typeKey, x, post.y, z)) continue;
+        best = { typeKey: post.typeKey, x, y: post.y, z };
+        bestDistanceSq = distanceSq;
+      }
+    }
+    if (best) posts.push(best);
+  }
+  return posts;
+}
+
 /**
  * 由选址生成完整搭建图纸：方块清单（已去重）、守卫岗位、宝箱坐标。
  * 楼层结构（floorY = baseY + 1 为一层地板）：
@@ -184,18 +226,7 @@ export function buildCastleLayout(site) {
   put(cx + 2, floorY + 10, minZ + 1, B.torch);
   put(cx + 2, floorY + 2, maxZ - 1, B.torch); // 一层照明
 
-  // 守卫岗位（y 为脚底高度 = 所在楼层方块 y + 0.5，与 mobManager 刷怪口径一致）
-  const guardPosts = [
-    { typeKey: 'patrolZombie', x: cx - 1, y: floorY + 0.5, z: cz + 1 },
-    { typeKey: 'patrolZombie', x: cx + 2, y: floorY + 0.5, z: cz - 1 },
-    { typeKey: 'boneArcher', x: cx + 2, y: floorY + 4.5, z: cz + 2 },
-    { typeKey: 'patrolZombie', x: cx - 2, y: floorY + 4.5, z: cz - 2 },
-    { typeKey: 'boneArcher', x: cx - 2, y: floorY + 8.5, z: cz - 1 },
-    { typeKey: 'patrolZombie', x: cx + 2, y: floorY + 8.5, z: cz - 1 },
-    { typeKey: 'castleKing', x: cx, y: floorY + 8.5, z: cz + 1 }
-  ];
-
-  return { blocks: [...map.values()], guardPosts, chest };
+  return { blocks: [...map.values()], guardPosts: getCastleGuardPosts(site), chest };
 }
 
 /**

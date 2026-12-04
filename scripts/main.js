@@ -146,17 +146,15 @@ if (import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(location
   }
 }
 
-// 界面「刷动物」按钮 / P 键：按上限补满猪牛鸡羊（联机仅房主，离线直接生效）
+// 「刷动物」按钮和 P 键共用一次生成一只动物的入口。
 const handleSpawnAnimals = () => {
-  const result = mpClient.spawnAnimalsNow();
+  const result = mpClient.spawnAnimalNow();
   if (result.ok) {
-    hud.showBanner(`🐷 已刷出 ${result.spawned} 只动物`, '猪、牛、鸡、羊会出现在出生点附近的草地上', 'good', 2200);
-  } else if (result.reason === 'full') {
-    hud.showBanner('🐮 动物已经满员', '每种动物都有数量上限，先打掉一些再刷', 'info', 2200);
+    hud.showBanner(`🐾 已刷出一只${result.name}`, '', 'good', 2200);
   } else if (result.reason === 'not_host') {
     hud.showBanner('🔒 只有房主能刷动物', '联机时动物由房主统一管理', 'warn', 2200);
   } else {
-    hud.showBanner('🌱 附近没有合适的草地', '换个开阔的草地区域再试', 'warn', 2200);
+    hud.showBanner('前方没有可刷动物的位置', '面向同一层的开阔地面再试', 'warn', 2200);
   }
 };
 touchControls.onSpawnAnimals = handleSpawnAnimals;
@@ -254,7 +252,7 @@ player.onDeath = (killerName) => {
 };
 
 // 便捷测试与玩法快捷键（N 入夜 / G 白天 / B 刷怪 / P 刷动物 / M 静音）
-const MOB_KEYS = ['patrolZombie', 'boneArcher', 'ironWarden', 'castleKing'];
+const MOB_KEYS = ['patrolZombie', 'boneArcher', 'ironWarden'];
 document.addEventListener('keydown', (event) => {
   if (event.repeat || player.isDead) return;
   switch (event.code) {
