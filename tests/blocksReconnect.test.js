@@ -208,7 +208,7 @@ function worldStub() {
   return world;
 }
 
-test('a returning browser replays its edits after room init and overlays a cloud Load until ACK', async (t) => {
+async function mockBrowser(t) {
   const vite = await createViteServer({
     configFile: false,
     server: { middlewareMode: true, hmr: { server: new EventEmitter() }, watch: null }
@@ -253,6 +253,7 @@ test('a returning browser replays its edits after room init and overlays a cloud
 
   const storage = new MemoryStorage();
   setGlobal('localStorage', storage);
+  setGlobal('sessionStorage', new MemoryStorage());
   setGlobal('navigator', { maxTouchPoints: 0 });
   setGlobal('crypto', webcrypto);
   setGlobal('WebSocket', BrowserSocket);
@@ -275,18 +276,29 @@ test('a returning browser replays its edits after room init and overlays a cloud
       isActive: false,
       camera: { getWorldDirection: (direction) => direction.set(0, 0, -1) },
       addInventoryListener() {},
-      restoreProgress: () => false,
-      serializeProgress: () => ({ inventory: {} })
+      stone: 0,
+      restoreProgress(progress) {
+        this.stone = progress.inventory?.stone ?? 0;
+        return false;
+      },
+      serializeProgress() {
+        return { inventory: { stone: this.stone }, position: { x: 32, y: 10, z: 32 } };
+      }
     };
     const dayNight = { skipToNight() {}, skipToDay() {} };
     const mobManager = {};
     const hud = {};
     const mpClient = new MultiplayerClient({}, world, player, dayNight, mobManager, hud);
     const saveManager = new SaveManager({ world, player, mpClient, dayNight, mobManager, hud });
-    return { window, socket: mpClient.socket, world, saveManager };
+    return { window, socket: mpClient.socket, world, player, saveManager };
   }
+  return { openGame, storage };
+}
 
-  const init = { type: 'init', profileName: 'HB', selfId: 'p1', hostId: 'p1', players: [] };
+const init = { type: 'init', profileName: 'HB', selfId: 'p1', hostId: 'p1', players: [] };
+
+test('a returning browser replays its edits after room init and overlays a cloud Load until ACK', async (t) => {
+  const { openGame, storage } = await mockBrowser(t);
   const before = openGame();
   before.socket.open();
   before.socket.receive(init);
@@ -311,4 +323,110 @@ test('a returning browser replays its edits after room init and overlays a cloud
   after.socket.receive({ type: 'block_changes_ack', writerId, sequence, edits: [{ ...WALL, blockId: 0 }] });
   assert.equal(after.world.getBlock(WALL.x, WALL.y, WALL.z).id, 0);
   assert.equal([...new BlockEditOutbox(storage, 'default', SECOND_WRITER).batches()].length, 0);
+});
+
+test('a resumed tab keeps an intentionally empty offline inventory while replaying construction', async (t) => {
+  const { openGame, storage } = await mockBrowser(t);
+  const savedProfile = { name: 'HB', inventory: { stone: 1 }, updatedAt: 1_000 };
+  const before = openGame();
+  before.socket.open();
+  before.socket.receive({ ...init, savedProfile, saveSession: 'same-tab' });
+  assert.equal(before.player.stone, 1);
+
+  before.socket.close();
+  before.player.stone = 0;
+  before.world.addBlock(WALL.x, WALL.y, WALL.z, WALL.blockId);
+  before.window.dispatchEvent(new Event('pagehide'));
+  const localSave = JSON.parse(storage.getItem('mc_save_profile_HB'));
+  assert.equal(localSave.inventory.stone, 0);
+  assert.ok(localSave.updatedAt > savedProfile.updatedAt);
+  assert.equal(localSave.saveSession, undefined);
+
+  const after = openGame();
+  after.socket.open();
+  assert.equal(after.socket.sent.find((msg) => msg.type === 'join')?.saveSession, 'same-tab');
+  after.socket.receive({
+    ...init,
+    savedProfile: { ...savedProfile, updatedAt: localSave.updatedAt + 60_000 },
+    saveSession: 'same-tab', saveSessionSequence: 0, saveSessionResumed: true
+  });
+
+  const replayed = after.socket.sent.find((msg) => msg.type === 'block_changes');
+  assert.deepEqual(replayed?.edits, [WALL]);
+  assert.equal(after.player.stone, 0);
+  assert.equal(after.socket.sent.find((msg) => msg.type === 'save_progress')?.inventory.stone, 0);
+});
+
+test('a fresh owner loads cloud progress even if the previous local save has a later timestamp', async (t) => {
+  const { openGame, storage } = await mockBrowser(t);
+  storage.setItem('mc_save_profile_HB', JSON.stringify({
+    name: 'HB', inventory: { stone: 99 }, updatedAt: 2_000
+  }));
+  const game = openGame();
+  game.socket.open();
+  game.socket.receive({ ...init, saveSession: 'new-owner', saveSessionResumed: false,
+    savedProfile: { name: 'HB', inventory: { stone: 15 }, updatedAt: 1_000 }
+  });
+  assert.equal(game.player.stone, 15);
+  assert.equal(JSON.parse(storage.getItem('mc_save_profile_HB')).inventory.stone, 15);
+  assert.equal(game.socket.sent.some((msg) => msg.type === 'save_progress'), false);
+});
+
+test('another offline save after reloading replaces the earlier tab checkpoint', async (t) => {
+  const { openGame, storage } = await mockBrowser(t);
+  const savedProfile = { name: 'HB', inventory: { stone: 2 }, updatedAt: 1_000 };
+  const original = openGame();
+  original.socket.open();
+  original.socket.receive({ ...init, savedProfile, saveSession: 'same-tab', saveSessionSequence: 0 });
+  original.socket.close();
+  original.player.stone = 1;
+  original.world.addBlock(WALL.x, WALL.y, WALL.z, WALL.blockId);
+  original.window.dispatchEvent(new Event('pagehide'));
+
+  const offline = openGame();
+  offline.saveManager.loadNow();
+  assert.equal(offline.player.stone, 1);
+  offline.player.stone = 0;
+  offline.world.addBlock(WALL.x + 1, WALL.y, WALL.z, WALL.blockId);
+  offline.window.dispatchEvent(new Event('pagehide'));
+  const localSave = JSON.parse(storage.getItem('mc_save_profile_HB'));
+  assert.equal(localSave.inventory.stone, 0);
+
+  const reconnected = openGame();
+  reconnected.socket.open();
+  reconnected.socket.receive({
+    ...init,
+    savedProfile: { ...savedProfile, updatedAt: localSave.updatedAt + 60_000 },
+    saveSession: 'same-tab', saveSessionSequence: 0, saveSessionResumed: true
+  });
+  assert.equal(reconnected.player.stone, 0);
+  assert.equal(reconnected.socket.sent.find((msg) => msg.type === 'save_progress')?.inventory.stone, 0);
+  assert.equal(reconnected.world.getBlock(WALL.x, WALL.y, WALL.z).id, WALL.blockId);
+  assert.equal(reconnected.world.getBlock(WALL.x + 1, WALL.y, WALL.z).id, WALL.blockId);
+});
+
+test('a newer local snapshot stays usable when the tab checkpoint cannot be updated', async (t) => {
+  const { openGame } = await mockBrowser(t);
+  const savedProfile = { name: 'HB', inventory: { stone: 2 }, updatedAt: 1_000 };
+  const original = openGame();
+  original.socket.open();
+  original.socket.receive({ ...init, savedProfile, saveSession: 'same-tab', saveSessionSequence: 0 });
+  original.socket.close();
+  original.player.stone = 1;
+  original.window.dispatchEvent(new Event('pagehide'));
+
+  const setItem = sessionStorage.setItem.bind(sessionStorage);
+  sessionStorage.setItem = (key, value) => {
+    if (key === 'mc_tab_profile_HB') throw new Error('Tab save storage is full');
+    setItem(key, value);
+  };
+  original.player.stone = 0;
+  original.window.dispatchEvent(new Event('pagehide'));
+
+  const reconnected = openGame();
+  reconnected.socket.open();
+  reconnected.socket.receive({ ...init, savedProfile, saveSession: 'same-tab', saveSessionSequence: 0,
+    saveSessionResumed: true });
+  assert.equal(reconnected.player.stone, 0);
+  assert.equal(reconnected.socket.sent.find((msg) => msg.type === 'save_progress')?.inventory.stone, 0);
 });

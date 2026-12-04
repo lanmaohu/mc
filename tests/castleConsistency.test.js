@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import test from 'node:test';
+import { Texture, TextureLoader, Vector3 } from 'three';
+import { createServer as createViteServer } from 'vite';
+import { buildCastleLayout } from '../scripts/castleBuilder.js';
+import { createCastleState } from '../scripts/castleState.js';
+import { DataStore } from '../scripts/dataStore.js';
+
+const OFFLINE_SAVE = 'mc_offline_world_localhost';
+const SHARED_WORLD = { type: 'init', profileName: 'HB', selfId: 'p1', hostId: 'p1', players: [],
+  castle: createCastleState(), atomicCastleGeneration: true, blocks: [] };
+
+class Storage {
+  entries = new Map();
+  get length() { return this.entries.size; }
+  key(index) { return [...this.entries.keys()][index] ?? null; }
+  getItem(key) { return this.entries.get(key) ?? null; }
+  setItem(key, value) { this.entries.set(key, value); }
+  removeItem(key) { this.entries.delete(key); }
+}
+
+class Socket extends EventTarget {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSED = 3;
+  readyState = Socket.CONNECTING;
+  sent = [];
+  open() {
+    this.readyState = Socket.OPEN;
+    this.dispatchEvent(new Event('open'));
+  }
+  close() {
+    this.readyState = Socket.CLOSED;
+    this.dispatchEvent(new Event('close'));
+  }
+  send(text) { this.sent.push(JSON.parse(text)); }
+  receive(msg) {
+    this.dispatchEvent(Object.assign(new Event('message'), { data: JSON.stringify(msg) }));
+  }
+}
+
+async function createBrowserFixture(t) {
+  const vite = await createViteServer({
+    configFile: false,
+    server: { middlewareMode: true, hmr: { server: new EventEmitter() }, watch: null }
+  });
+  t.after(() => vite.close());
+  const loadTexture = TextureLoader.prototype.load;
+  TextureLoader.prototype.load = () => new Texture();
+  let MultiplayerClient, SaveManager;
+  try {
+    ({ MultiplayerClient } = await vite.ssrLoadModule('/scripts/multiplayer/mpClient.js'));
+    ({ SaveManager } = await vite.ssrLoadModule('/scripts/saveManager.js'));
+  } finally {
+    TextureLoader.prototype.load = loadTexture;
+  }
+
+  const globals = new Map();
+  const setGlobal = (name, value) => {
+    if (!globals.has(name)) globals.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+  };
+  const timers = [];
+  const timeout = globalThis.setTimeout;
+  const interval = globalThis.setInterval;
+  setGlobal('setTimeout', (...args) => {
+    const timer = timeout(...args);
+    timers.push(timer);
+    return timer;
+  });
+  setGlobal('setInterval', (...args) => {
+    const timer = interval(...args);
+    timers.push(timer);
+    return timer;
+  });
+  setGlobal('crypto', webcrypto);
+  setGlobal('WebSocket', Socket);
+  const random = Math.random;
+  t.after(() => {
+    Math.random = random;
+    for (const timer of timers) clearTimeout(timer);
+    for (const [name, descriptor] of globals) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  });
+
+  return (storage = new Storage()) => {
+    setGlobal('localStorage', storage);
+    setGlobal('sessionStorage', new Storage());
+    setGlobal('navigator', { maxTouchPoints: 0 });
+    setGlobal('document', Object.assign(new EventTarget(), {
+      visibilityState: 'visible', getElementById: () => null, querySelectorAll: () => []
+    }));
+    setGlobal('window', Object.assign(new EventTarget(), {
+      location: { protocol: 'http:', host: 'localhost', search: '' }
+    }));
+    const listenerList = [];
+    const dataStore = new DataStore();
+    const world = {
+      params: { terrain: { waterOffset: 0 } },
+      chunkSize: { width: 32, height: 32 },
+      dataStore,
+      worldToChunkCoords(x, y, z) { return { chunk: { x: 0, z: 0 }, block: { x, y, z } }; },
+      addBlockChangeListener(listener) { listenerList.push(listener); },
+      addBlock(x, y, z, id, notify = true) {
+        dataStore.set(0, 0, x, y, z, id);
+        for (const listener of listenerList) listener(x, y, z, id, notify);
+      },
+      removeBlock(x, y, z, notify = true) { this.addBlock(x, y, z, 0, notify); },
+      getTerrainBlockId(x, y, z) { return dataStore.get(0, 0, x, y, z) ?? (y <= 10 ? 3 : 0); },
+      getBlock(x, y, z) { return { id: this.getTerrainBlockId(x, y, z) }; },
+      generate(clear) { if (clear) dataStore.clear(); }
+    };
+    const player = {
+      isActive: true, position: new Vector3(32, 13, 32), velocity: new Vector3(), height: 1.75,
+      camera: { getWorldDirection: (direction) => direction.set(0, 0, -1) },
+      inventory: { castleKey: 0 }, applyOfflineCastleInventory: () => false,
+      addInventoryListener() {}, restoreProgress: () => false,
+      serializeProgress: () => ({ inventory: {} }), resetProgress() {}
+    };
+    const dayNight = { isNight: true, dayCount: 1, skipToDay() {}, skipToNight() {} };
+    const mobManager = {
+      mobs: [],
+      applyAnimalSnapshot() {},
+      canSpawnMobAt: () => false,
+      clearAllMobs() { this.mobs = []; }
+    };
+    const hud = { showBanner() {} };
+    const client = new MultiplayerClient({}, world, player, dayNight, mobManager, hud);
+    const save = new SaveManager({ world, player, mpClient: client, dayNight, mobManager, hud });
+    return { world, player, client, mobManager, save, storage };
+  };
+}
+
+test('standalone castles survive early reload and stay separate from shared worlds', async (t) => {
+  const openGame = await createBrowserFixture(t);
+  Math.random = () => 0;
+
+  const first = openGame();
+  first.client.socket.close();
+  first.client.update(1.1);
+  const saved = JSON.parse(first.storage.getItem(OFFLINE_SAVE));
+  const chest = saved.castle.chest;
+  const chestId = (game) => game.world.getBlock(chest.x, chest.y, chest.z).id;
+  assert.equal(saved.castle.generated, true);
+  assert.equal(chestId(first), 5);
+  assert.equal(first.storage.getItem('mc_world_data_localhost'), null);
+
+  const reloaded = openGame(first.storage);
+  reloaded.client.socket.close();
+  reloaded.client.update(1.1);
+  assert.equal(chestId(reloaded), 5);
+  assert.equal(reloaded.player.onChestInteract(chest.x, chest.y, chest.z), true);
+  reloaded.mobManager.mobs.push({ config: { id: 'castleKing' }, state: 'patrol' });
+
+  reloaded.client.reconnectIfNeeded();
+  reloaded.client.socket.open();
+  reloaded.client.socket.receive(SHARED_WORLD);
+  assert.equal(chestId(reloaded), 0);
+  assert.equal(reloaded.mobManager.mobs.length, 0);
+  assert.deepEqual(JSON.parse(reloaded.storage.getItem(OFFLINE_SAVE)).castle.chest, chest);
+  reloaded.client.update(1.1);
+  assert.ok(reloaded.client.socket.sent.find((msg) => msg.type === 'castle_generated'));
+  assert.equal(chestId(reloaded), 0);
+
+  reloaded.client.socket.close();
+  const sharedEdit = { x: 5, y: 12, z: 5 };
+  reloaded.world.addBlock(sharedEdit.x, sharedEdit.y, sharedEdit.z, 3);
+  reloaded.save.resetCurrentProfile();
+  reloaded.client.update(1.1);
+  assert.equal(chestId(reloaded), 5);
+  assert.equal(reloaded.world.getBlock(sharedEdit.x, sharedEdit.y, sharedEdit.z).id, 0);
+
+  reloaded.client.reconnectIfNeeded();
+  reloaded.client.socket.open();
+  reloaded.client.socket.receive(SHARED_WORLD);
+  assert.equal(chestId(reloaded), 0);
+  assert.equal(reloaded.world.getBlock(sharedEdit.x, sharedEdit.y, sharedEdit.z).id, 3);
+  assert.ok(reloaded.client.socket.sent.find((msg) => msg.type === 'block_changes'));
+});
+
+test('legacy orphaned castle marker is repaired without rebuilding deliberately changed blocks', async (t) => {
+  const openGame = await createBrowserFixture(t);
+  const site = { x: 67, z: 32, baseY: 10 };
+  const { chest } = buildCastleLayout(site);
+  const castle = JSON.stringify({ ...site, chest, generated: true });
+  const recoverable = openGame();
+  recoverable.storage.setItem('minecraft_offline_castle', castle);
+  recoverable.client.socket.close();
+  recoverable.client.update(1.1);
+  assert.equal(recoverable.world.getBlock(chest.x, chest.y, chest.z).id, 5);
+  assert.equal(JSON.parse(recoverable.storage.getItem(OFFLINE_SAVE)).castle.generated, true);
+
+  const changed = openGame();
+  changed.storage.setItem('minecraft_offline_castle', castle);
+  changed.storage.setItem('minecraft_data', JSON.stringify({ [[0, 0, chest.x, chest.y, chest.z].join(',')]: 0 }));
+  changed.client.socket.close();
+  changed.client.update(1.1);
+  assert.equal(changed.world.getBlock(chest.x, chest.y, chest.z).id, 0);
+});

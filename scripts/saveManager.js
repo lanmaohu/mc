@@ -1,6 +1,8 @@
 import { blocks, isSolidBlockId } from './blocks';
+import { readOfflineWorld } from './offlineWorld.js';
 
 const PROFILE_STORAGE_PREFIX = 'mc_save_profile_';
+const TAB_PROFILE_STORAGE_PREFIX = 'mc_tab_profile_';
 const LEGACY_PROFILE_KEY = 'minecraft_player_inventory';
 
 function normalizeProfileKey(name) {
@@ -60,6 +62,7 @@ export class SaveManager {
   #lastCloudSavedAt = null;
   #invSaveTimer = null;
   #worldSaveTimer = null;
+  #localWorldRestored = false;
   #offlineFallbackTimer = null;
   #resetConfirmTimer = null;
   #resetConfirming = false;
@@ -131,6 +134,41 @@ export class SaveManager {
     }
   }
 
+  #readTabProfile(name, saveSession = this.mpClient.getProfileSaveSessionToken?.(name)) {
+    if (!saveSession) return null;
+    try {
+      const data = JSON.parse(sessionStorage.getItem(TAB_PROFILE_STORAGE_PREFIX + normalizeProfileKey(name)));
+      if (data?.saveSession === saveSession && belongsToProfile(data.name, name) &&
+          Number.isSafeInteger(data.saveSequence) && data.saveSequence > 0) return data;
+    } catch {
+      // Older saves and browsers without session storage still use the local profile.
+    }
+    return null;
+  }
+
+  #clearTabProfile(name) {
+    try {
+      sessionStorage.removeItem(TAB_PROFILE_STORAGE_PREFIX + normalizeProfileKey(name));
+    } catch {
+      // Session storage may be unavailable.
+    }
+  }
+
+  #prepareProfileSnapshot(payload) {
+    const cloudPayload = this.mpClient.prepareProfileSave(payload);
+    if (!cloudPayload.saveSession) {
+      this.#clearTabProfile(payload.name);
+      return cloudPayload;
+    }
+    try {
+      sessionStorage.setItem(TAB_PROFILE_STORAGE_PREFIX + normalizeProfileKey(payload.name), JSON.stringify(cloudPayload));
+    } catch {
+      // A stale tab checkpoint must not hide the new local snapshot when storage is full.
+      this.#clearTabProfile(payload.name);
+    }
+    return cloudPayload;
+  }
+
   #writeLocalProfile(name, payload) {
     if (this.mpClient.isProfileSaveBlocked(name)) return false;
     try {
@@ -145,6 +183,7 @@ export class SaveManager {
 
   #writeLocalWorld() {
     if (this.mpClient.isProfileSaveBlocked(this.player.playerName)) return false;
+    if (!this.mpClient.hasSharedWorld) return this.mpClient.saveLocalCastleWorld();
     try {
       localStorage.setItem('minecraft_params', JSON.stringify(this.world.params));
       const worldJson = JSON.stringify(this.world.dataStore.data);
@@ -157,7 +196,17 @@ export class SaveManager {
   }
 
   #restoreLocalWorld() {
+    this.#localWorldRestored = true;
     try {
+      if (!this.mpClient.hasSharedWorld) {
+        const snapshot = readOfflineWorld();
+        if (snapshot) {
+          this.world.params = snapshot.params ?? this.world.params;
+          this.world.dataStore.data = snapshot.data;
+          this.world.generate(false);
+          return true;
+        }
+      }
       const savedParams = localStorage.getItem('minecraft_params');
       const savedData =
         localStorage.getItem(getWorldStorageKey()) || localStorage.getItem('minecraft_data');
@@ -175,7 +224,8 @@ export class SaveManager {
   }
 
   #prefillLocalProfile() {
-    const localProfile = this.#readLocalProfile(this.player.playerName, true);
+    const name = this.player.playerName;
+    const localProfile = this.#readTabProfile(name) ?? this.#readLocalProfile(name, true);
     if (localProfile) {
       this.hasRestoredPosition = this.player.restoreProgress(localProfile, {
         restorePosition: true
@@ -229,15 +279,24 @@ export class SaveManager {
         return { restoredPosition: true };
       }
 
-      const localProfile = this.#readLocalProfile(this.player.playerName);
+      const name = this.player.playerName;
+      const tabProfile = msg.saveSessionResumed === true ? this.#readTabProfile(name, msg.saveSession) : null;
+      const hasOrderedResume = tabProfile && Number.isSafeInteger(msg.saveSessionSequence);
+      const hasPendingProfile = hasOrderedResume && tabProfile.saveSequence > msg.saveSessionSequence;
+      const localProfile = tabProfile ?? this.#readLocalProfile(name);
       const hasLocalProgress = this.#hasMeaningfulProfile(localProfile);
       const cloudTs = Number(cloudProfile?.updatedAt) || 0;
       const localTs = Number(localProfile?.updatedAt) || 0;
       const newCloudSession = Boolean(msg.saveSession) && !resumed;
+      const hasResumableLocalProgress = msg.saveSessionResumed === true &&
+        (hasOrderedResume ? hasPendingProfile : localTs > cloudTs);
       const canRestorePosition = !this.player.isActive || newCloudSession;
+      const preferCloud = newCloudSession || (hasOrderedResume ? !hasPendingProfile :
+        cloudTs >= localTs || (!hasLocalProgress && !hasResumableLocalProgress));
 
       let restoredPos = false;
-      if (cloudProfile && (newCloudSession || cloudTs >= localTs || !hasLocalProgress)) {
+      if (cloudProfile && preferCloud) {
+        this.#clearTabProfile(name);
         restoredPos = this.player.restoreProgress(cloudProfile, { restorePosition: canRestorePosition });
         const savedPayload = {
           ...this.player.serializeProgress(),
@@ -248,13 +307,8 @@ export class SaveManager {
       } else if (localProfile) {
         restoredPos = this.player.restoreProgress(localProfile, { restorePosition: canRestorePosition });
         if (cloudProfile) this.player.applyCastleInventory?.(cloudProfile);
-        if (hasLocalProgress) {
-          this.mpClient.sendSaveProgress({
-            ...this.player.serializeProgress(),
-            name: this.player.playerName,
-            updatedAt: localTs || Date.now(),
-            manual: false
-          });
+        if (hasLocalProgress || hasResumableLocalProgress) {
+          this.#saveProfileForName(name, false);
         }
       } else if (this.#profileChangePending) {
         this.player.resetProgress();
@@ -294,7 +348,7 @@ export class SaveManager {
       if (this.mpClient.connected) {
         this.mpClient.requestProfile(newName);
       } else {
-        const local = this.#readLocalProfile(newName);
+        const local = this.#readTabProfile(newName) ?? this.#readLocalProfile(newName);
         if (local) {
           this.player.restoreProgress(local, { restorePosition: true });
           this.#lastSavedAt = local.updatedAt || null;
@@ -320,6 +374,7 @@ export class SaveManager {
       const localTs = Number(localProfile?.updatedAt) || 0;
 
       if (cloudProfile && (msg.saveSession || cloudTs >= localTs || !hasLocalProgress)) {
+        this.#clearTabProfile(msg.name);
         this.player.restoreProgress(cloudProfile, { restorePosition: true });
         this.#writeLocalProfile(msg.name, {
           ...this.player.serializeProgress(),
@@ -396,6 +451,7 @@ export class SaveManager {
       }
 
       if (msg.savedProfile) {
+        this.#clearTabProfile(this.player.playerName);
         this.player.restoreProgress(msg.savedProfile, { restorePosition: true });
         this.#writeLocalProfile(this.player.playerName, {
           ...this.player.serializeProgress(),
@@ -432,6 +488,9 @@ export class SaveManager {
     };
     this.mpClient.onCastleInventoryChanged = () => {
       if (this.#profileHydrated) this.#saveProfileForName(this.player.playerName);
+    };
+    this.mpClient.onBeforeOfflineCastle = () => {
+      if (!this.#localWorldRestored) this.#restoreLocalWorld();
     };
   }
 
@@ -548,9 +607,10 @@ export class SaveManager {
       name,
       updatedAt: Date.now()
     };
+    const cloudPayload = this.#prepareProfileSnapshot(payload);
     const savedLocally = this.#writeLocalProfile(name, payload);
     if (this.mpClient.connected) {
-      this.mpClient.sendSaveProgress({ ...payload, manual });
+      this.mpClient.sendSaveProgress({ ...cloudPayload, manual });
     }
     return savedLocally;
   }
@@ -597,7 +657,8 @@ export class SaveManager {
     }
 
     const restoredWorld = this.#restoreLocalWorld();
-    const localProfile = this.#readLocalProfile(this.player.playerName);
+    const name = this.player.playerName;
+    const localProfile = this.#readTabProfile(name) ?? this.#readLocalProfile(name);
     if (localProfile) {
       this.player.restoreProgress(localProfile, { restorePosition: true });
       this.#lastSavedAt = localProfile.updatedAt || Date.now();
@@ -619,6 +680,7 @@ export class SaveManager {
     this.player.resetProgress();
     this.hasRestoredPosition = false;
     this.#lastSavedAt = null;
+    this.#clearTabProfile(name);
     try {
       localStorage.removeItem(getProfileStorageKey(name));
       const legacy = readStoredProfile(LEGACY_PROFILE_KEY);
@@ -653,7 +715,7 @@ export class SaveManager {
     this.#writeLocalProfile(this.player.playerName, payload);
     this.#writeLocalWorld();
 
-    const cloudPayload = this.mpClient.prepareProfileSave(payload);
+    const cloudPayload = this.#prepareProfileSnapshot(payload);
     if (this.mpClient.connected) {
       this.mpClient.sendSaveProgress({ ...cloudPayload, manual: false });
     }

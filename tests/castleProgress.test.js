@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { buildCastleLayout } from '../scripts/castleBuilder.js';
 import { createCastleState } from '../scripts/castleState.js';
 import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
 
@@ -47,14 +48,14 @@ function startRoom(saveDir) {
   attachMultiplayerWebSocket(server, { saveDir });
   const connections = [];
   return {
-    join(name) {
+    join(name, fields = {}) {
       const client = new RoomClient();
       connections.push(client);
       server.emit('upgrade', {
         url: '/mp-ws?room=castle-test',
         headers: { 'sec-websocket-key': 'test' }
       }, client, Buffer.alloc(0));
-      client.send('join', { name, ...playerPosition });
+      client.send('join', { name, ...playerPosition, ...fields });
       client.send('player_update', { isActive: true, ...playerPosition });
       return client;
     },
@@ -112,6 +113,46 @@ test('castle key survives restart, is shared, and is granted exactly once', (t) 
   assert.equal(saved.profiles.GUEST.inventory.castleKey, 1);
   assert.equal(saved.profiles.HOST, undefined);
   assert.equal(guest.messages.filter((message) => message.type === 'castle_key_picked_up').length, 1);
+});
+
+test('room generation publishes castle layout and marker only after both are saved', (t) => {
+  const fixture = createRoomFixture(t, createCastleState());
+  const room = fixture.restart();
+  const host = room.join('Host', { atomicCastleGeneration: true });
+  const guest = room.join('Guest', { atomicCastleGeneration: true });
+  const legacyGuest = room.join('Legacy');
+  assert.equal(host.last('init').atomicCastleGeneration, true);
+  const site = { x: 67, z: 32, baseY: 10 };
+  const layout = buildCastleLayout(site);
+
+  const backup = join(fixture.dir, 'original-saves');
+  renameSync(fixture.saveDir, backup);
+  writeFileSync(fixture.saveDir, 'block writes during generation');
+  host.send('castle_generated', { castle: site });
+  assert.equal(guest.last('castle_state'), undefined);
+  assert.equal(legacyGuest.last('block_change'), undefined);
+  guest.send('request_sync');
+  assert.equal(guest.last('sync_snapshot').castle.generated, false);
+  assert.deepEqual(guest.last('sync_snapshot').blocks, []);
+  host.send('request_sync', { name: 'Host' });
+  assert.equal(host.last('sync_snapshot').castle.generated, false);
+  assert.deepEqual(host.last('sync_snapshot').blocks, []);
+
+  rmSync(fixture.saveDir);
+  renameSync(backup, fixture.saveDir);
+  host.send('castle_generated', { castle: site });
+  const update = guest.last('castle_state');
+  assert.deepEqual(update.castle.chest, layout.chest);
+  assert.deepEqual(update.blocks, layout.blocks.map(({ id, ...edit }) => ({ ...edit, blockId: id })));
+  assert.deepEqual(legacyGuest.messages.filter((message) => message.type === 'block_change')
+    .map(({ type, ...edit }) => edit), update.blocks);
+  assert.deepEqual(legacyGuest.last('castle_state').castle, update.castle);
+  assert.equal(fixture.read().castle.generated, true);
+  assert.deepEqual(fixture.read().blocks, layout.blocks.map(({ x, y, z, id }) => [x, y, z, id]));
+
+  const resumed = fixture.restart().join('Host');
+  assert.deepEqual(resumed.last('init').castle.chest, layout.chest);
+  assert.deepEqual(resumed.last('init').blocks, update.blocks);
 });
 
 test('chest rewards survive a lost reply and stale inventory save', (t) => {

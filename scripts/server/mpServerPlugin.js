@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { MOB_TYPES } from '../mobs/mobRegistry.js';
+import { buildCastleLayout, isCastleSite } from '../castleBuilder.js';
 import { BLOCK_EDIT_BATCH_SIZE, blockEditKey, isBlockBatchId, isBlockEdit } from '../multiplayer/blockEdits.js';
 import { WeatherSchedule, pickLightningSpot } from '../weatherSchedule.js';
 import {
@@ -61,6 +62,15 @@ function normalizeProfileKey(name) {
 
 function sanitizeRoomKey(roomKey) {
   return String(roomKey || 'default').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'default';
+}
+
+function roomSavePath(saveDir, roomKey) {
+  return path.join(saveDir, `room_${sanitizeRoomKey(roomKey)}.json`);
+}
+
+function saveSessionTokenHash(token) {
+  if (typeof token !== 'string' || !token || token.length > 64) return null;
+  return crypto.createHash('sha256').update(token).digest('hex');
 }
 
 function sanitizeProfileData(raw, fallbackName = '') {
@@ -124,9 +134,10 @@ function reconcileSavedCastleInventory(room, profileKey, progress, payload) {
 }
 
 function loadRoomFromDisk(saveDir, roomKey) {
-  const filePath = path.join(saveDir, `room_${sanitizeRoomKey(roomKey)}.json`);
+  const filePath = roomSavePath(saveDir, roomKey);
   const blockChanges = new Map();
   const blockEditSequences = new Map();
+  const profileSaveSessions = new Map();
   const profiles = new Map();
   let dayNight = { timeOfDay: 0.0, dayCount: 1 };
   let sharedScore = { kills: 0, score: 0 };
@@ -136,13 +147,19 @@ function loadRoomFromDisk(saveDir, roomKey) {
 
   try {
     if (!fs.existsSync(filePath)) {
-      return { blockChanges, blockEditSequences, profiles, dayNight, sharedScore, wildlife, castle, savedAt };
+      return { blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle, savedAt };
     }
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     wildlife = createWildlifeState(raw?.wildlife);
     castle = createCastleState(raw?.castle);
     for (const [writerId, sequence] of Object.entries(raw?.blockEditSequences ?? {})) {
       if (isBlockBatchId({ writerId, sequence })) blockEditSequences.set(writerId, sequence);
+    }
+    for (const [profileKey, session] of Object.entries(raw?.profileSaveSessions ?? {})) {
+      if (profileKey !== normalizeProfileKey(profileKey) || typeof session?.tokenHash !== 'string' ||
+          !/^[0-9a-f]{64}$/.test(session.tokenHash) ||
+          !Number.isSafeInteger(session.savedSequence) || session.savedSequence < 0) continue;
+      profileSaveSessions.set(profileKey, { profileKey, tokenHash: session.tokenHash, savedSequence: session.savedSequence });
     }
     if (Array.isArray(raw?.blocks)) {
       for (const item of raw.blocks) {
@@ -201,13 +218,21 @@ function loadRoomFromDisk(saveDir, roomKey) {
     console.warn(`[MP-SAVE] 读取房间存档失败 (${filePath}):`, err.message);
   }
 
+  if (castle.generated && !castle.chestOpened && isCastleSite(castle)) {
+    const layout = buildCastleLayout(castle);
+    if (!layout.blocks.some((edit) => blockChanges.has(blockEditKey(edit)))) {
+      for (const { id, ...edit } of layout.blocks) {
+        blockChanges.set(blockEditKey(edit), { ...edit, blockId: id });
+      }
+    }
+  }
   const legacyHolder = [...profiles].find(([, profile]) => profile.inventory.castleKey > 0)?.[0];
   recoverCastleKey(castle, legacyHolder);
   if (castle.keyHolder && !profiles.has(castle.keyHolder)) releaseCastleKey(castle, castle.keyHolder);
   for (const [profileKey, profile] of profiles) {
     profile.inventory.castleKey = castle.keyHolder === profileKey ? 1 : 0;
   }
-  return { blockChanges, blockEditSequences, profiles, dayNight, sharedScore, wildlife, castle, savedAt };
+  return { blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle, savedAt };
 }
 
 function persistRoomNow(saveDir, room) {
@@ -220,7 +245,7 @@ function persistRoomNow(saveDir, room) {
   let tmpPath = null;
   try {
     fs.mkdirSync(saveDir, { recursive: true });
-    const filePath = path.join(saveDir, `room_${sanitizeRoomKey(room.key)}.json`);
+    const filePath = roomSavePath(saveDir, room.key);
     tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
     const savedAt = Date.now();
     const payload = {
@@ -232,6 +257,7 @@ function persistRoomNow(saveDir, room) {
       castle: room.castle,
       blocks: Array.from(room.blockChanges.values()).map((b) => [b.x, b.y, b.z, b.blockId]),
       blockEditSequences: Object.fromEntries(room.blockEditSequences),
+      profileSaveSessions: Object.fromEntries(room.profileSaveSessions),
       profiles: Object.fromEntries(room.profiles.entries())
     };
     fs.writeFileSync(tmpPath, JSON.stringify(payload), 'utf8');
@@ -308,21 +334,18 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   const saveDir =
     options.saveDir || process.env.MC_SAVE_DIR || path.resolve(process.cwd(), 'saves');
   const rooms = new Map();
-  const profileSaveSessions = new Map();
   let nextPlayerSeq = 1;
-
-  const profileSessionKey = (roomKey, profileKey) => `${roomKey}:${profileKey}`;
 
   const ownsProfile = (room, player, profileKey) => player.joined &&
     room.players.get(player.id) === player &&
     player.saveSession?.profileKey === profileKey &&
-    profileSaveSessions.get(profileSessionKey(room.key, profileKey)) === player.saveSession;
+    room.profileSaveSessions.get(profileKey) === player.saveSession;
 
   const acceptsSaveSequence = (session, sequence) => sequence === undefined ||
     (Number.isSafeInteger(sequence) && sequence > session.savedSequence);
 
   const ownsProfileWrite = (room, player, profileKey, payload) => ownsProfile(room, player, profileKey) &&
-    (!player.usesSaveSessions || (payload.saveSession === player.saveSession.token &&
+    (!player.usesSaveSessions || (payload.saveSession === player.saveSessionToken &&
       Number.isSafeInteger(payload.saveSequence)));
 
   const applyProfileSave = (room, profileKey, session, payload, fallbackName) => {
@@ -443,10 +466,11 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     flushAll();
   });
 
-  const getRoom = (roomKey) => {
+  const getRoom = (roomKey, { existingOnly = false } = {}) => {
     const cleanKey = sanitizeRoomKey(roomKey);
     let room = rooms.get(cleanKey);
     if (!room) {
+      if (existingOnly && !fs.existsSync(roomSavePath(saveDir, cleanKey))) return null;
       const loaded = loadRoomFromDisk(saveDir, cleanKey);
       room = {
         key: cleanKey,
@@ -455,6 +479,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         blockEditSequences: loaded.blockEditSequences,
         blockSaveTimer: null,
         blockAcks: [],
+        profileSaveSessions: loaded.profileSaveSessions,
         profiles: loaded.profiles,
         dayNight: loaded.dayNight,
         weather: null,
@@ -507,17 +532,35 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       scheduleRoomSave(room);
     };
 
-    const commitCastle = (castle, profileKey, profile) => {
+    const commitCastle = (castle, profileKey, profile, placedBlocks) => {
       const previousCastle = room.castle;
       const previousProfile = room.profiles.get(profileKey);
+      const previousBlocks = room.blockChanges;
       room.castle = castle;
       if (profile === null) room.profiles.delete(profileKey);
       else if (profile) room.profiles.set(profileKey, profile);
+      if (placedBlocks) {
+        room.blockChanges = new Map(previousBlocks);
+        for (const edit of placedBlocks) room.blockChanges.set(blockEditKey(edit), edit);
+      }
       if (saveRoom(room) !== null) {
-        broadcast({ type: 'castle_state', castle: room.castle });
+        const update = { type: 'castle_state', castle: room.castle };
+        if (placedBlocks) {
+          for (const client of room.players.values()) {
+            if (client.atomicCastleGeneration) {
+              sendJson(client.socket, { ...update, blocks: placedBlocks });
+            } else {
+              for (const edit of placedBlocks) sendJson(client.socket, { type: 'block_change', ...edit });
+              sendJson(client.socket, update);
+            }
+          }
+        } else {
+          broadcast(update);
+        }
         return true;
       }
       room.castle = previousCastle;
+      room.blockChanges = previousBlocks;
       if (previousProfile) room.profiles.set(profileKey, previousProfile);
       else if (profile) room.profiles.delete(profileKey);
       return false;
@@ -551,43 +594,58 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
     };
 
-    const kickDuplicate = (player, name) => {
+    const disconnectPlayer = (player, message) => {
       removePlayer(player.id);
-      sendJson(player.socket, { type: 'kicked_duplicate', name });
+      if (message) sendJson(player.socket, message);
       player.socket.end();
       setTimeout(() => player.socket.destroy(), 300).unref();
     };
 
     const claimProfile = (player, name, resumeToken) => {
       const profileKey = normalizeProfileKey(name);
-      const key = profileSessionKey(room.key, profileKey);
-      const previous = profileSaveSessions.get(key);
-      if (typeof resumeToken === 'string' && previous && previous.token !== resumeToken) {
-        kickDuplicate(player, name);
+      const sessions = room.profileSaveSessions;
+      const previous = sessions.get(profileKey);
+      const resumed = Boolean(previous && previous.tokenHash === saveSessionTokenHash(resumeToken));
+      if (typeof resumeToken === 'string' && previous && !resumed) {
+        disconnectPlayer(player, { type: 'kicked_duplicate', name });
         return null;
       }
       if (player.saveSession?.profileKey === profileKey && player.saveSession === previous) {
         player.name = name;
-        return { session: previous, resumed: true };
+        return { session: previous, token: player.saveSessionToken, resumed: true };
       }
 
-      const oldProfileKey = player.saveSession?.profileKey;
-      if (oldProfileKey && ownsProfile(room, player, oldProfileKey)) {
-        profileSaveSessions.delete(profileSessionKey(room.key, oldProfileKey));
+      const keepSession = resumed && player.retrySafeSaveSessions;
+      const token = keepSession ? resumeToken : crypto.randomUUID();
+      const session = keepSession
+        ? previous
+        : { profileKey, tokenHash: saveSessionTokenHash(token), savedSequence: 0 };
+      const oldSession = player.saveSession;
+      const releasesOldProfile = oldSession && ownsProfile(room, player, oldSession.profileKey);
+
+      if (session !== previous || releasesOldProfile) {
+        if (releasesOldProfile) sessions.delete(oldSession.profileKey);
+        sessions.set(profileKey, session);
+        if (saveRoom(room) === null) {
+          if (previous) sessions.set(profileKey, previous);
+          else sessions.delete(profileKey);
+          if (releasesOldProfile) sessions.set(oldSession.profileKey, oldSession);
+          disconnectPlayer(player);
+          return null;
+        }
       }
 
       player.name = name;
       player.color = pickColorForName(name, player.seq);
       player.weaponAwakened = Boolean(room.profiles.get(profileKey)?.isWeaponAwakened);
-      const session = { profileKey, token: crypto.randomUUID(), savedSequence: 0 };
       player.saveSession = session;
-      profileSaveSessions.set(key, session);
+      player.saveSessionToken = token;
       for (const other of [...room.players.values()]) {
         if (other !== player && other.joined && normalizeProfileKey(other.name) === profileKey) {
-          kickDuplicate(other, other.name);
+          disconnectPlayer(other, { type: 'kicked_duplicate', name: other.name });
         }
       }
-      return { session, resumed: Boolean(previous && previous.token === resumeToken) };
+      return { session, token, resumed };
     };
 
     const handleMessage = (player, msg) => {
@@ -598,9 +656,11 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const cleanName =
             String(msg.name || `玩家${player.seq}`).trim().slice(0, 16) || `玩家${player.seq}`;
           if (player.joined) break;
+          player.usesSaveSessions = msg.profileSaveSessions === true;
+          player.retrySafeSaveSessions = player.usesSaveSessions && msg.retrySafeSaveSessions === true;
           const claim = claimProfile(player, cleanName, msg.saveSession);
           if (!claim) break;
-          player.usesSaveSessions = msg.profileSaveSessions === true;
+          player.atomicCastleGeneration = msg.atomicCastleGeneration === true;
           if (Number.isFinite(msg.x)) player.x = msg.x;
           if (Number.isFinite(msg.y)) player.y = msg.y;
           if (Number.isFinite(msg.z)) player.z = msg.z;
@@ -618,7 +678,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             selfId: player.id,
             hostId: room.hostId,
             profileName: cleanName,
-            saveSession: claim.session.token,
+            saveSession: claim.token,
+            saveSessionSequence: claim.session.savedSequence,
             saveSessionResumed: claim.resumed,
             players: Array.from(room.players.values())
               .filter((p) => p.id !== player.id && p.joined)
@@ -629,6 +690,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             sharedScore: room.sharedScore,
             wildlife: room.wildlife,
             castle: room.castle,
+            atomicCastleGeneration: true,
             worldPersisted: true,
             worldSavedAt: room.savedAt || null,
             savedProfile
@@ -711,12 +773,14 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (!player.joined) break;
           const cleanName = String(msg.name || player.name || '').trim().slice(0, 16) || player.name;
           const claim = claimProfile(player, cleanName);
+          if (!claim) break;
           const profile = room.profiles.get(claim.session.profileKey) || null;
           sendJson(player.socket, {
             type: 'profile_data',
             name: cleanName,
             profile,
-            saveSession: claim.session.token,
+            saveSession: claim.token,
+            saveSessionSequence: claim.session.savedSequence,
             worldSavedAt: room.savedAt || null
           });
           break;
@@ -875,8 +939,17 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         }
 
         case 'castle_generated': {
-          if (!player.joined || player.id !== room.hostId) break;
-          if (markCastleGenerated(room.castle, msg.castle)) publishCastle();
+          if (!player.joined || player.id !== room.hostId || room.castle.generated || !isCastleSite(msg.castle)) break;
+          const { x, z, baseY } = msg.castle;
+          const layout = buildCastleLayout({ x, z, baseY });
+          const edits = layout.blocks.map(({ id, ...edit }) => ({ ...edit, blockId: id }));
+          if (edits.some((edit) => {
+            const previous = room.blockChanges.get(blockEditKey(edit));
+            return previous && (player.atomicCastleGeneration || previous.blockId !== edit.blockId);
+          })) break;
+          const castle = createCastleState(room.castle);
+          markCastleGenerated(castle, { x, z, baseY, chest: layout.chest });
+          commitCastle(castle, undefined, undefined, edits);
           break;
         }
 
@@ -1237,15 +1310,15 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           res.end('Invalid payload');
           return;
         }
-        const roomKey = sanitizeRoomKey(parsed.room);
         const profileKey = normalizeProfileKey(parsed.name);
-        const session = profileSaveSessions.get(profileSessionKey(roomKey, profileKey));
-        if (!session || parsed.saveSession !== session.token || !Number.isSafeInteger(parsed.saveSequence)) {
+        const room = getRoom(parsed.room, { existingOnly: true });
+        const session = room?.profileSaveSessions.get(profileKey);
+        if (!session || saveSessionTokenHash(parsed.saveSession) !== session.tokenHash ||
+            !Number.isSafeInteger(parsed.saveSequence)) {
           res.writeHead(409, { 'Access-Control-Allow-Origin': '*' });
           res.end('Save session replaced');
           return;
         }
-        const room = getRoom(roomKey);
         if (applyProfileSave(room, profileKey, session, parsed, parsed.name)) {
           scheduleRoomSave(room, 500);
         }

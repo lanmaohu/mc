@@ -28,6 +28,14 @@ export const CASTLE_MAX_DISTANCE = 50;
 export const CASTLE_HALF = 3; // 占地 7×7，中心到边 3 格
 export const CASTLE_GUARD_TRIGGER_RADIUS = 40;
 
+export function isCastleSite(site) {
+  if (!site || ![site.x, site.z, site.baseY].every(Number.isSafeInteger)) return false;
+  // 选址之后会把中心坐标取整。
+  const distance = Math.hypot(site.x - CASTLE_SPAWN.x, site.z - CASTLE_SPAWN.z);
+  return distance >= CASTLE_MIN_DISTANCE - 1 && distance <= CASTLE_MAX_DISTANCE + 1 &&
+    site.baseY >= 2 && site.baseY <= 17;
+}
+
 // 地表判定：这些方块出现在柱子顶部说明是树冠/树干/仙人掌，换个地方
 const OBSTRUCT_IDS = new Set([7, 12, 6, 11, 13]); // leaves, jungleLeaves, tree, jungleTree, cactus
 // 可以作地基的地面方块
