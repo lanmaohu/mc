@@ -6,7 +6,7 @@ export const MOB_BASE_HEIGHT = 1.85;
 export const MOB_BASE_RADIUS = 0.42;
 
 /**
- * 判断体素整数坐标 (bx, by, bz) 是否是实体方块（未加载区块视作非阻挡）
+ * 判断体素整数坐标 (bx, by, bz) 是否是实体方块，包含未渲染区块的地形和方块改动
  * @param {import('../world').World} world
  * @param {number} bx
  * @param {number} by
@@ -16,9 +16,7 @@ export const MOB_BASE_RADIUS = 0.42;
 export function isSolidBlockAt(world, bx, by, bz) {
   if (by < 0) return true;
   if (by >= world.chunkSize.height) return false;
-  const block = world.getBlock(bx, by, bz);
-  if (!block) return false;
-  return isSolidBlockId(block.id);
+  return isSolidBlockId(world.getTerrainBlockId(bx, by, bz));
 }
 
 /**
@@ -484,8 +482,8 @@ export class VoxelMob extends THREE.Group {
     const bz = Math.floor(this.position.z + 0.5);
     const startY = Math.ceil(this.position.y + this.height);
     for (let by = startY; by < world.chunkSize.height; by++) {
-      const block = world.getBlock(bx, by, bz);
-      if (block && block.id !== blocks.empty.id) {
+      const blockId = world.getTerrainBlockId(bx, by, bz);
+      if (blockId != null && blockId !== blocks.empty.id) {
         return true;
       }
     }
@@ -675,10 +673,10 @@ export class VoxelMob extends THREE.Group {
       return;
     }
 
-    // 所在区块尚未异步加载完成时暂停物理，避免穿地
+    // 房主无需渲染队友所在区块即可更新附近怪物
     const cx = Math.floor(this.position.x + 0.5);
     const cz = Math.floor(this.position.z + 0.5);
-    if (world.getBlock(cx, 0, cz) === null) {
+    if (world.getTerrainBlockId(cx, 0, cz) == null) {
       return;
     }
 

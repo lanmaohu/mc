@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import test, { after, before } from 'node:test';
+import { Texture, TextureLoader, Vector3 } from 'three';
+import { createServer as createViteServer } from 'vite';
+import { MOB_TYPES } from '../scripts/mobs/mobRegistry.js';
+
+let vite;
+let World;
+let VoxelMob;
+let blocks;
+const originalDocument = globalThis.document;
+
+before(async () => {
+  vite = await createViteServer({
+    configFile: false,
+    server: { middlewareMode: true, hmr: { server: new EventEmitter() }, watch: null }
+  });
+  const loadTexture = TextureLoader.prototype.load;
+  TextureLoader.prototype.load = () => new Texture();
+  try {
+    ({ World } = await vite.ssrLoadModule('/scripts/world.js'));
+    ({ VoxelMob } = await vite.ssrLoadModule('/scripts/mobs/voxelMob.js'));
+    ({ blocks } = await vite.ssrLoadModule('/scripts/blocks.js'));
+  } finally {
+    TextureLoader.prototype.load = loadTexture;
+  }
+  globalThis.document = {
+    addEventListener() {},
+    createElement: () => ({
+      getContext: () => ({ clearRect() {}, fillRect() {}, strokeRect() {}, fillText() {} })
+    })
+  };
+});
+
+after(async () => {
+  if (originalDocument === undefined) delete globalThis.document;
+  else globalThis.document = originalDocument;
+  await vite?.close();
+});
+
+const feetY = 5.5;
+const playerHeight = 1.75;
+const host = { id: 'host', position: new Vector3(0, feetY + playerHeight, 16), height: playerHeight };
+const guest = {
+  id: 'guest',
+  isRemote: true,
+  position: new Vector3(206, feetY + playerHeight, 16),
+  height: playerHeight
+};
+
+function makeFlatWorld() {
+  const world = new World();
+  Object.assign(world.params.terrain, { magnitude: 0, offset: 5, waterOffset: 0 });
+  world.params.trees.frequency = 0;
+  world.params.clouds.density = 0;
+  return world;
+}
+
+test('a zombie beyond the host draw distance pursues and attacks the guest while respecting edited terrain', () => {
+  const world = makeFlatWorld();
+  const spawn = new Vector3(200, feetY, 16);
+  const wallX = 203;
+  const remoteHits = [];
+  const callbacks = { getTargets: () => [host, guest], onHitRemotePlayer: (id) => remoteHits.push(id) };
+
+  // Prime the procedural terrain cache before writing the wall into the unrendered chunk.
+  assert.notEqual(world.getTerrainBlockId(spawn.x, 5, spawn.z), blocks.empty.id);
+  for (let y = 6; y <= 10; y++) world.addBlock(wallX, y, spawn.z, blocks.stone.id, false);
+
+  const zombie = new VoxelMob(MOB_TYPES.patrolZombie, spawn);
+  for (let frame = 0; frame < 120; frame++) zombie.update(1 / 60, host, world, { isNight: true }, callbacks);
+
+  assert.equal(zombie.state, 'chase');
+  assert.ok(zombie.position.x > spawn.x + 1);
+  assert.ok(zombie.position.x + zombie.radius <= wallX - 0.5);
+  assert.equal(zombie.position.y, feetY);
+  assert.deepEqual(remoteHits, []);
+
+  for (let y = 6; y <= 10; y++) world.removeBlock(wallX, y, spawn.z, false);
+  for (let frame = 0; frame < 60; frame++) zombie.update(1 / 60, host, world, { isNight: true }, callbacks);
+
+  assert.ok(zombie.position.x > wallX + 0.5);
+  assert.deepEqual(remoteHits, [guest.id]);
+  assert.equal(world.getBlock(spawn.x, 5, spawn.z), null);
+  assert.equal(world.children.length, 0);
+});
+
+test('sunlight and movement match when the same terrain is rendered and unrendered', () => {
+  const remoteWorld = makeFlatWorld();
+  const renderedWorld = makeFlatWorld();
+  const spawn = new Vector3(200, feetY, 16);
+  for (const world of [remoteWorld, renderedWorld]) {
+    for (let x = 200; x <= 201; x++) world.addBlock(x, 10, spawn.z, blocks.stone.id, false);
+  }
+  renderedWorld.asyncLoading = false;
+  const { chunk } = renderedWorld.worldToChunkCoords(spawn.x, 5, spawn.z);
+  renderedWorld.generateChunk(chunk.x, chunk.z);
+  assert.ok(renderedWorld.getBlock(spawn.x, 5, spawn.z));
+  assert.equal(remoteWorld.getBlock(spawn.x, 5, spawn.z), null);
+
+  const renderedZombie = new VoxelMob(MOB_TYPES.patrolZombie, spawn);
+  const remoteZombie = new VoxelMob(MOB_TYPES.patrolZombie, spawn);
+  const callbacks = { getTargets: () => [host, guest] };
+  const daylight = { isNight: false };
+  for (let frame = 0; frame < 22; frame++) {
+    renderedZombie.update(1 / 60, host, renderedWorld, daylight, callbacks);
+    remoteZombie.update(1 / 60, host, remoteWorld, daylight, callbacks);
+  }
+  assert.equal(remoteZombie.hp, MOB_TYPES.patrolZombie.maxHealth);
+
+  for (let frame = 0; frame < 45; frame++) {
+    renderedZombie.update(1 / 60, host, renderedWorld, daylight, callbacks);
+    remoteZombie.update(1 / 60, host, remoteWorld, daylight, callbacks);
+  }
+  assert.ok(remoteZombie.hp < MOB_TYPES.patrolZombie.maxHealth);
+  assert.equal(remoteZombie.hp, renderedZombie.hp);
+  assert.deepEqual(remoteZombie.position.toArray(), renderedZombie.position.toArray());
+});

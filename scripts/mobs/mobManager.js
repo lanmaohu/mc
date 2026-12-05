@@ -41,6 +41,9 @@ export class MobManager {
   onHostHitRemotePlayer = null;
   onClientRequestSpawnMob = null;
 
+  #mobIdNamespace = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('');
   #nextMobId = 1;
   #raycaster = new THREE.Raycaster();
   #pendingAnimalDeaths = new Set();
@@ -318,7 +321,7 @@ export class MobManager {
   }
 
   #createMob(config, spawnPos, forcedId = null) {
-    const mobId = forcedId || `mob_${this.#nextMobId++}`;
+    const mobId = forcedId ?? `mob_${this.#mobIdNamespace}_${this.#nextMobId++}`;
     const mob = new VoxelMob(config, spawnPos, mobId);
     this.mobs.push(mob);
     this.mobGroup.add(mob);
@@ -515,12 +518,13 @@ export class MobManager {
 
     const seenIds = new Set();
     for (const data of mobList) {
-      if (!data?.id) continue;
-      seenIds.add(data.id);
-      let mob = this.mobs.find((m) => m.mobId === data.id);
+      const id = data?.id;
+      if (!id && id !== 0) continue;
+      seenIds.add(id);
+      let mob = this.mobs.find((m) => m.mobId === id);
       if (!mob && data.state !== 'dead') {
         const cfg = MOB_TYPES[data.typeKey] ?? MOB_TYPES.patrolZombie;
-        mob = this.#createMob(cfg, new THREE.Vector3(data.x, data.y, data.z), data.id);
+        mob = this.#createMob(cfg, new THREE.Vector3(data.x, data.y, data.z), id);
       }
       if (mob) {
         mob.applyRemoteSync(data);
