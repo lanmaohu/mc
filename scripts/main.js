@@ -19,6 +19,7 @@ import { ForgeUI } from './forgeUI';
 import { SaveManager } from './saveManager';
 import { WeatherController } from './weatherController.js';
 import { WeatherVisuals } from './weatherVisuals.js';
+import { FeiyuNpc } from './feiyuNpc.js';
 
 const isTouch = isTouchDevice();
 const isCompactMobile = isTouch && Math.min(window.innerWidth, window.innerHeight) <= 768;
@@ -160,6 +161,21 @@ const handleSpawnAnimals = () => {
 touchControls.onSpawnAnimals = handleSpawnAnimals;
 const forgeUI = new ForgeUI(player, mpClient);
 const saveManager = new SaveManager({ world, player, mpClient, dayNight, mobManager, hud });
+const feiyuNpc = new FeiyuNpc(scene, world);
+const feiyuGreetHint = document.getElementById('feiyu-greet-hint');
+const feiyuGreetButton = document.getElementById('btn-feiyu-greet');
+
+function canGreetFeiyu() {
+  return player.isActive && !forgeUI.isOpen() && feiyuNpc.canGreetFrom(player.position);
+}
+
+function greetFeiyu() {
+  if (!canGreetFeiyu()) return false;
+  hud.showToast('肥鱼：嗨！我是肥鱼，欢迎来玩。', 3000);
+  return true;
+}
+
+touchControls.onGreetFeiyu = greetFeiyu;
 
 // 挂载玩家武器模型和战斗回调
 player.setSound(sound);
@@ -289,6 +305,12 @@ document.addEventListener('keydown', (event) => {
       mpClient.teleportToTeammate();
       break;
     }
+    case 'KeyF': {
+      if (event.altKey || event.ctrlKey || event.metaKey) break;
+      if (event.target?.closest?.('input, select, textarea, [contenteditable]')) break;
+      if (greetFeiyu()) event.preventDefault();
+      break;
+    }
   }
 });
 
@@ -378,6 +400,10 @@ function animate() {
   }
 
   mpClient.update(dt);
+  feiyuNpc.update(dt, player.position);
+  const canGreet = canGreetFeiyu();
+  feiyuGreetHint.toggleAttribute('hidden', !canGreet || touchControls.enabled);
+  feiyuGreetButton.toggleAttribute('hidden', !canGreet || !touchControls.enabled);
   hud.update(player, dayNight, mobManager);
   hud.updateWeather(weatherState);
 

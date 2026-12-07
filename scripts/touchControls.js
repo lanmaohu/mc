@@ -32,6 +32,7 @@ export class TouchControls {
   enabled = false;
   onTeleportTeammate = null;
   onSpawnAnimals = null;
+  onGreetFeiyu = null;
 
   #joystickTouchId = null;
   #lookTouchId = null;
@@ -290,6 +291,10 @@ export class TouchControls {
 
     this.#bindTapButton(this.btnCam, () => {
       this.player.toggleViewMode();
+    });
+
+    this.#bindTapButton(document.getElementById('btn-feiyu-greet'), () => {
+      this.onGreetFeiyu?.();
     });
   }
 

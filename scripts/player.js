@@ -926,7 +926,7 @@ export class Player {
   }
 
   onKeyDown(event) {
-    const nonLockKeys = ['KeyU', 'KeyC', 'F10', 'F1', 'F2', 'F5', 'KeyN', 'KeyG', 'KeyB', 'KeyM', 'Escape', 'Tab'];
+    const nonLockKeys = ['KeyU', 'KeyC', 'KeyF', 'F10', 'F1', 'F2', 'F5', 'KeyN', 'KeyG', 'KeyB', 'KeyM', 'Escape', 'Tab'];
     if (!this.isActive && !this.isDead && !nonLockKeys.includes(event.code)) {
       this.startPlaying(true);
     }
