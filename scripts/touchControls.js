@@ -259,7 +259,7 @@ export class TouchControls {
 
     this.#bindTapButton(this.btnDay, () => {
       this.dayNight.skipToDay(this.player.position);
-      this.hud.showBanner('☀️ 已切换至白天', '阳光会让亡灵持续着火掉血', 'info', 2200);
+      this.hud.showBanner('☀️ 已切换至白天', '阳光会让露天怪物持续着火掉血', 'info', 2200);
     });
 
     this.#bindTapButton(this.btnSpawn, () => {

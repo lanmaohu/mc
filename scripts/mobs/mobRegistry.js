@@ -17,7 +17,6 @@
  * - knockbackResistance: 击退抗性（0 ~ 1，越大越难被击退）
  * - scoreValue: 击杀获得的分数
  * - healOnKill: 击杀后为玩家恢复的生命值
- * - burnInSunlight: 白天太阳下是否着火掉血
  * - flies: 是否飞行怪（无重力、3D 追击，见 voxelMob 飞行分支）
  * - fuseSeconds / triggerRange / explosionRadius / explosionDamage:
  *   自爆怪（飞翼炸弹怪）的引信秒数、触发距离、爆炸半径与中心伤害
@@ -40,7 +39,6 @@ export const MOB_TYPES = {
     knockbackResistance: 0.15,
     scoreValue: 30,
     healOnKill: 6,
-    burnInSunlight: true,
     minNight: 1,
     spawnWeight: 5,
     visual: {
@@ -71,7 +69,6 @@ export const MOB_TYPES = {
     knockbackResistance: 0.1,
     scoreValue: 45,
     healOnKill: 8,
-    burnInSunlight: true,
     minNight: 1,
     spawnWeight: 3,
     visual: {
@@ -104,7 +101,6 @@ export const MOB_TYPES = {
     knockbackResistance: 0.15,
     scoreValue: 60,
     healOnKill: 8,
-    burnInSunlight: true,
     minNight: 1,
     spawnWeight: 2,
     visual: {
@@ -133,7 +129,6 @@ export const MOB_TYPES = {
     knockbackResistance: 0.8,
     scoreValue: 300,
     healOnKill: 30,
-    burnInSunlight: false,
     // minNight 设得极大 + spawnWeight 0：永不进夜晚随机刷怪池，只由城堡守卫逻辑定点刷出
     minNight: 9999,
     spawnWeight: 0,
@@ -165,7 +160,6 @@ export const MOB_TYPES = {
     knockbackResistance: 0.1,
     scoreValue: 50,
     healOnKill: 8,
-    burnInSunlight: false,
     flies: true,
     // 引信与爆炸参数：靠近 3 格开始倒数 3 秒，离开范围计时清零；爆炸不破坏方块
     fuseSeconds: 3,
@@ -201,7 +195,6 @@ export const MOB_TYPES = {
     knockbackResistance: 0.65,
     scoreValue: 100,
     healOnKill: 18,
-    burnInSunlight: true,
     minNight: 1,
     spawnWeight: 1.5,
     visual: {
@@ -235,7 +228,6 @@ export const MOB_TYPES = {
  *   knockbackResistance: 0.35,
  *   scoreValue: 75,
  *   healOnKill: 12,
- *   burnInSunlight: false, // false 表示白天也不会着火！
  *   minNight: 1,
  *   spawnWeight: 2,
  *   visual: {

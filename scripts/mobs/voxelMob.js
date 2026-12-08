@@ -741,7 +741,7 @@ export class VoxelMob extends THREE.Group {
     }
 
     // 白天阳光灼烧机制：头顶有任何方块遮挡（透明方块也算）时不灼烧，每 0.4 秒复查一次遮挡
-    if (!dayNight.isNight && this.config.burnInSunlight) {
+    if (!dayNight.isNight) {
       this.sunCheckTimer -= dt;
       if (this.sunCheckTimer <= 0) {
         this.sunCheckTimer = 0.4;

@@ -117,3 +117,52 @@ test('sunlight and movement match when the same terrain is rendered and unrender
   assert.equal(remoteZombie.hp, renderedZombie.hp);
   assert.deepEqual(remoteZombie.position.toArray(), renderedZombie.position.toArray());
 });
+
+function updateMobForOneSecond(mob, world, isNight) {
+  const particles = [];
+  const callbacks = {
+    getTargets: () => [],
+    spawnParticles: (_position, color) => particles.push(color)
+  };
+  for (let frame = 0; frame < 60; frame++) mob.update(1 / 60, host, world, { isNight }, callbacks);
+  return particles;
+}
+
+test('every monster loses twelve health per second in open daylight and stops burning at night', () => {
+  const world = makeFlatWorld();
+  const spawn = new Vector3(200, feetY, 16);
+
+  for (const config of Object.values(MOB_TYPES)) {
+    const mob = new VoxelMob(config, spawn);
+    assert.ok(updateMobForOneSecond(mob, world, false).includes(0xff7722), config.name);
+    assert.ok(Math.abs(mob.hp - (config.maxHealth - 12)) < 1e-9, config.name);
+    if (config.id === 'wingBomber') {
+      assert.ok(mob.position.y > feetY + 0.2);
+      assert.equal(mob.onGround, false);
+    }
+
+    const daytimeHealth = mob.hp;
+    assert.deepEqual(updateMobForOneSecond(mob, world, true), [], config.name);
+    assert.equal(mob.hp, daytimeHealth, config.name);
+    mob.dispose();
+  }
+});
+
+test('stone roofs, leaves and open doors all shade monsters from sunlight', () => {
+  const spawn = new Vector3(200, feetY, 16);
+
+  for (const roof of [blocks.stone, blocks.leaves, blocks.doorOpen]) {
+    const world = makeFlatWorld();
+    for (let x = 197; x <= 203; x++) {
+      for (let z = 13; z <= 19; z++) world.addBlock(x, 11, z, roof.id, false);
+    }
+
+    for (const config of Object.values(MOB_TYPES)) {
+      const mob = new VoxelMob(config, spawn);
+      const label = `${config.name} under ${roof.name}`;
+      assert.deepEqual(updateMobForOneSecond(mob, world, false), [], label);
+      assert.equal(mob.hp, config.maxHealth, label);
+      mob.dispose();
+    }
+  }
+});

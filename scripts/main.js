@@ -264,7 +264,7 @@ dayNight.onDawnStart = (newDay) => {
   player.heal(25);
   hud.showBanner(
     `☀️ 第 ${newDay} 天黎明破晓！`,
-    '成功熬过黑夜，恢复 25 点生命值，亡灵正在阳光下燃烧！',
+    '成功熬过黑夜，恢复 25 点生命值，露天怪物正在阳光下燃烧！',
     'good',
     4200
   );
@@ -313,7 +313,7 @@ document.addEventListener('keydown', (event) => {
       break;
     case 'KeyG':
       dayNight.skipToDay(player.position);
-      hud.showBanner('☀️ 已切换至白天', '阳光会让亡灵持续着火掉血', 'info', 2200);
+      hud.showBanner('☀️ 已切换至白天', '阳光会让露天怪物持续着火掉血', 'info', 2200);
       break;
     case 'KeyB': {
       handleSpawnMob();
