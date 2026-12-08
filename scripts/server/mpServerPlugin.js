@@ -7,6 +7,16 @@ import { buildCastleLayout, isCastleSite } from '../castleBuilder.js';
 import { BLOCK_EDIT_BATCH_SIZE, blockEditKey, isBlockBatchId, isBlockEdit } from '../multiplayer/blockEdits.js';
 import { WeatherSchedule, pickLightningSpot } from '../weatherSchedule.js';
 import {
+  expireFeiyuMode,
+  FEIYU_GUARD_RANGE,
+  FEIYU_REACH,
+  harmFeiyu,
+  purchaseFeiyuMode,
+  readFeiyuCompanion,
+  readFeiyuPosition,
+  summonFeiyu
+} from '../feiyuState.js';
+import {
   claimWildlifeDrop,
   createWildlifeState,
   killWildlifeAnimal,
@@ -34,6 +44,10 @@ const WEATHER_TICK_MS = 100;
 const WEATHER_MAX_STEP_MS = 250;
 const WEATHER_PLAYER_TIMEOUT_MS = 2000;
 const BLOCK_SAVE_DELAY_MS = 350;
+const PLACEMENT_REQUEST_TIMEOUT_MS = 3000;
+const FEIYU_RETRY_DELAY_MS = 1000;
+const PURCHASE_RECEIPT_LIMIT = 64;
+const RECENT_MOB_EVENT_LIMIT = 4096;
 const FALLBACK_COLORS = [0x10b981, 0xf59e0b, 0x8b5cf6, 0x06b6d4];
 const INVENTORY_KEYS = [
   'coal',
@@ -71,6 +85,41 @@ function roomSavePath(saveDir, roomKey) {
 function saveSessionTokenHash(token) {
   if (typeof token !== 'string' || !token || token.length > 64) return null;
   return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function isRequestId(value) {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(value);
+}
+
+function isMobId(value) {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value);
+}
+
+function isScoredMobId(value) {
+  return isMobId(value) || (Number.isSafeInteger(value) && value >= 0);
+}
+
+function rememberEvent(set, id) {
+  if (set.has(id)) return false;
+  set.add(id);
+  if (set.size > RECENT_MOB_EVENT_LIMIT) set.delete(set.values().next().value);
+  return true;
+}
+
+function appendReceipt(receipts, requestId) {
+  return [...(receipts ?? []), requestId].slice(-PURCHASE_RECEIPT_LIMIT);
+}
+
+function isValidPlacement(candidate, request, minDistance, maxDistance) {
+  if (!readFeiyuPosition(candidate)) return false;
+  const { position, yaw, height } = request;
+  const dx = candidate.x - position.x;
+  const dz = candidate.z - position.z;
+  const forward = dx * Math.sin(yaw) + dz * Math.cos(yaw);
+  const lateral = dx * Math.cos(yaw) - dz * Math.sin(yaw);
+  return candidate.y === Math.floor(position.y - height) + 0.5 &&
+    candidate.y >= 0.5 && candidate.y < 32 &&
+    forward >= minDistance - 0.01 && forward <= maxDistance + 0.01 && Math.abs(lateral) <= 0.01;
 }
 
 function sanitizeProfileData(raw, fallbackName = '') {
@@ -139,6 +188,10 @@ function loadRoomFromDisk(saveDir, roomKey) {
   const blockEditSequences = new Map();
   const profileSaveSessions = new Map();
   const profiles = new Map();
+  const personalScores = new Map();
+  const feiyuCompanions = new Map();
+  const feiyuPurchaseReceipts = new Map();
+  const scoredMobIds = new Set();
   let dayNight = { timeOfDay: 0.0, dayCount: 1 };
   let sharedScore = { kills: 0, score: 0 };
   let wildlife = createWildlifeState();
@@ -147,7 +200,10 @@ function loadRoomFromDisk(saveDir, roomKey) {
 
   try {
     if (!fs.existsSync(filePath)) {
-      return { blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle, savedAt };
+      return {
+        blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
+        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt
+      };
     }
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     wildlife = createWildlifeState(raw?.wildlife);
@@ -211,6 +267,26 @@ function loadRoomFromDisk(saveDir, roomKey) {
       };
     }
 
+    for (const [ownerKey, points] of Object.entries(raw?.personalScores ?? {})) {
+      if (ownerKey === normalizeProfileKey(ownerKey) && Number.isSafeInteger(points) && points >= 0) {
+        personalScores.set(ownerKey, points);
+      }
+    }
+    for (const [ownerKey, saved] of Object.entries(raw?.feiyuCompanions ?? {})) {
+      const companion = readFeiyuCompanion(saved);
+      if (ownerKey === normalizeProfileKey(ownerKey) && companion) feiyuCompanions.set(ownerKey, companion);
+    }
+    for (const [ownerKey, ids] of Object.entries(raw?.feiyuPurchaseReceipts ?? {})) {
+      if (ownerKey === normalizeProfileKey(ownerKey) && Array.isArray(ids)) {
+        feiyuPurchaseReceipts.set(ownerKey, ids.filter(isRequestId).slice(-PURCHASE_RECEIPT_LIMIT));
+      }
+    }
+    if (Array.isArray(raw?.scoredMobIds)) {
+      for (const id of raw.scoredMobIds) {
+        if (isScoredMobId(id)) rememberEvent(scoredMobIds, id);
+      }
+    }
+
     if (Number.isFinite(Number(raw?.savedAt))) {
       savedAt = Number(raw.savedAt);
     }
@@ -232,7 +308,10 @@ function loadRoomFromDisk(saveDir, roomKey) {
   for (const [profileKey, profile] of profiles) {
     profile.inventory.castleKey = castle.keyHolder === profileKey ? 1 : 0;
   }
-  return { blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle, savedAt };
+  return {
+    blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
+    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt
+  };
 }
 
 function persistRoomNow(saveDir, room) {
@@ -253,6 +332,10 @@ function persistRoomNow(saveDir, room) {
       savedAt,
       dayNight: room.dayNight,
       sharedScore: room.sharedScore,
+      personalScores: Object.fromEntries(room.personalScores),
+      feiyuCompanions: Object.fromEntries(room.feiyuCompanions),
+      feiyuPurchaseReceipts: Object.fromEntries(room.feiyuPurchaseReceipts),
+      scoredMobIds: [...room.scoredMobIds],
       wildlife: room.wildlife,
       castle: room.castle,
       blocks: Array.from(room.blockChanges.values()).map((b) => [b.x, b.y, b.z, b.blockId]),
@@ -402,6 +485,113 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     return `[MP-ROOM:${room.key}] host=${room.hostId || '-'} count=${room.players.size} players=[${list.join(' | ')}]`;
   };
 
+  const getActiveOwnerKey = (room, player) => {
+    const ownerKey = player?.saveSession?.profileKey;
+    return ownerKey && ownsProfile(room, player, ownerKey) ? ownerKey : null;
+  };
+
+  const activeOwners = (room) => new Map([...room.players.values()].flatMap((player) => {
+    const ownerKey = getActiveOwnerKey(room, player);
+    return ownerKey ? [[ownerKey, player]] : [];
+  }));
+
+  const visibleCompanions = (room, owners = activeOwners(room)) => [...owners.keys()].flatMap((ownerKey) => {
+    const companion = expireFeiyuMode(room.feiyuCompanions.get(ownerKey));
+    return companion ? [{ ownerKey, ...companion }] : [];
+  });
+
+  const feiyuSnapshot = (room, player, companions = visibleCompanions(room)) => {
+    const ownerKey = getActiveOwnerKey(room, player);
+    return { ownerKey, personalScore: room.personalScores.get(ownerKey) ?? 0, companions };
+  };
+
+  const publishFeiyu = (room) => {
+    const owners = activeOwners(room);
+    const companions = visibleCompanions(room, owners);
+    for (const player of owners.values()) {
+      sendJson(player.socket, { type: 'feiyu_state', ...feiyuSnapshot(room, player, companions) });
+    }
+  };
+
+  const placementKey = (kind, targetId, requestId) => kind === 'animal_spawn'
+    ? `${kind}:${targetId}:${requestId}`
+    : `${kind}:${targetId}`;
+
+  const sendPlacementResult = (player, request, result) => {
+    if (!player || request.automatic) return;
+    const { kind, requestId } = request;
+    if (kind === 'animal_spawn') {
+      sendJson(player.socket, { type: 'animal_spawn_result', requestId, ...result });
+    } else {
+      sendJson(player.socket, { type: 'feiyu_result', action: 'summon', requestId, ...result });
+    }
+  };
+
+  const finishPlacement = (room, request, result) => {
+    const target = room.players.get(request.targetId);
+    if (!request.automatic && getActiveOwnerKey(room, target) === request.ownerKey) {
+      target.placementResults.set(`${request.kind}:${request.requestId}`, result);
+      if (target.placementResults.size > PURCHASE_RECEIPT_LIMIT) {
+        target.placementResults.delete(target.placementResults.keys().next().value);
+      }
+      sendPlacementResult(target, request, result);
+    }
+  };
+
+  const requestPlacement = (room, kind, target, requestId, { automatic = false, now = Date.now() } = {}) => {
+    const ownerKey = getActiveOwnerKey(room, target);
+    const request = { kind, targetId: target.id, requestId, ownerKey, automatic };
+    const respond = (reason) => sendPlacementResult(target, request, { ok: false, reason });
+    const host = room.players.get(room.hostId);
+    if (!ownerKey || !target.isActive || target.isDead || !host?.joined) return respond('not_ready');
+    const receipt = target.placementResults.get(`${kind}:${requestId}`);
+    if (receipt && !automatic) return sendPlacementResult(target, request, receipt);
+
+    const pendingKey = placementKey(kind, target.id, requestId);
+    const existing = room.placementRequests.get(pendingKey);
+    if (existing) {
+      if (existing.requestId !== requestId) respond('busy');
+      return;
+    }
+    if (kind === 'feiyu_summon' && room.feiyuCompanions.get(ownerKey)?.respawnAt > now) {
+      return respond('cooldown');
+    }
+    const position = { x: target.x, y: target.y, z: target.z };
+    const { yaw } = target;
+    const height = PLAYER_HEIGHT;
+    Object.assign(request, { position, yaw, height, hostId: host.id, expiresAt: now + PLACEMENT_REQUEST_TIMEOUT_MS });
+    room.placementRequests.set(pendingKey, request);
+    sendJson(host.socket, { type: `${kind}_check`, requestId, targetId: target.id, position, height, yaw });
+  };
+
+  const updateFeiyuTimers = (room, now) => {
+    for (const [key, request] of room.placementRequests) {
+      if (request.expiresAt <= now || request.hostId !== room.hostId) {
+        room.placementRequests.delete(key);
+        finishPlacement(room, request, { ok: false, reason: 'not_ready' });
+      }
+    }
+
+    let changed = false;
+    for (const [ownerKey, player] of activeOwners(room)) {
+      const companion = room.feiyuCompanions.get(ownerKey);
+      if (!companion) continue;
+      const next = expireFeiyuMode(companion, now);
+      if (next !== companion) {
+        room.feiyuCompanions.set(ownerKey, next);
+        changed = true;
+      }
+      if (next.hp > 0 || next.respawnAt > now || !player.isActive || player.isDead) continue;
+      if (now < (player.nextFeiyuRespawnTryAt ?? 0) || room.placementRequests.has(placementKey('feiyu_summon', player.id))) continue;
+      player.nextFeiyuRespawnTryAt = now + FEIYU_RETRY_DELAY_MS;
+      requestPlacement(room, 'feiyu_summon', player, `respawn-${now}`, { automatic: true, now });
+    }
+    if (changed) {
+      scheduleRoomSave(room);
+      publishFeiyu(room);
+    }
+  };
+
   const logInterval = setInterval(() => {
     for (const room of rooms.values()) {
       if (room.players.size > 0) {
@@ -420,6 +610,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     lastWeatherTick = now;
 
     for (const room of rooms.values()) {
+      updateFeiyuTimers(room, Date.now());
       const weather = room.weather;
       if (!weather) continue;
 
@@ -484,6 +675,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         dayNight: loaded.dayNight,
         weather: null,
         sharedScore: loaded.sharedScore,
+        personalScores: loaded.personalScores,
+        feiyuCompanions: loaded.feiyuCompanions,
+        feiyuPurchaseReceipts: loaded.feiyuPurchaseReceipts,
+        scoredMobIds: loaded.scoredMobIds,
+        mobHitEvents: new Set(),
+        placementRequests: new Map(),
         wildlife: loaded.wildlife,
         castle: loaded.castle,
         savedAt: loaded.savedAt,
@@ -532,6 +729,93 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       scheduleRoomSave(room);
     };
 
+    const handlePlacementResult = (host, kind, msg) => {
+      if (!host.joined || host.id !== room.hostId || typeof msg.targetId !== 'string') return;
+      const key = placementKey(kind, msg.targetId, msg.requestId);
+      const request = room.placementRequests.get(key);
+      if (!request || request.hostId !== host.id || request.requestId !== msg.requestId) return;
+      room.placementRequests.delete(key);
+      const player = room.players.get(request.targetId);
+      const finish = (result) => finishPlacement(room, request, result);
+      const now = Date.now();
+      if (getActiveOwnerKey(room, player) !== request.ownerKey) return;
+      if (request.expiresAt <= now) return finish({ ok: false, reason: 'not_ready' });
+      if (!player.isActive || player.isDead) return finish({ ok: false, reason: 'not_ready' });
+
+      if (kind === 'animal_spawn') {
+        const animal = msg.animal;
+        if (!isValidPlacement(animal, request, 3, 4) || !spawnWildlifeNow(room.wildlife, animal)) {
+          return finish({ ok: false, reason: 'no_space' });
+        }
+        publishWildlife();
+        return finish({ ok: true, typeKey: animal.typeKey, name: ANIMAL_RULES[animal.typeKey].name });
+      }
+
+      if (!isValidPlacement(msg.position, request, 2, 3)) return finish({ ok: false, reason: 'no_space' });
+      const previous = room.feiyuCompanions.get(request.ownerKey);
+      const companion = summonFeiyu(previous, msg.position, msg.yaw, now);
+      if (!companion) return finish({ ok: false, reason: 'cooldown' });
+      room.feiyuCompanions.set(request.ownerKey, companion);
+      if (saveRoom(room) === null) {
+        if (previous) room.feiyuCompanions.set(request.ownerKey, previous);
+        else room.feiyuCompanions.delete(request.ownerKey);
+        return finish({ ok: false, reason: 'save_failed' });
+      }
+      player.nextFeiyuRespawnTryAt = 0;
+      publishFeiyu(room);
+      return finish({ ok: true });
+    };
+
+    const purchaseCompanionMode = (player, { requestId, mode }) => {
+      if (!isRequestId(requestId)) return;
+      const sendResult = (result) => {
+        sendJson(player.socket, { type: 'feiyu_result', action: 'purchase', requestId, ...result });
+      };
+      const ownerKey = getActiveOwnerKey(room, player);
+      if (!ownerKey || player.isDead) return sendResult({ ok: false, reason: 'not_ready' });
+      const receipts = room.feiyuPurchaseReceipts.get(ownerKey);
+      if (receipts?.includes(requestId)) return sendResult({ ok: true });
+      if (player.slot !== 9) return sendResult({ ok: false, reason: 'staff_required' });
+
+      const companion = room.feiyuCompanions.get(ownerKey);
+      const balance = room.personalScores.get(ownerKey) ?? 0;
+      const next = purchaseFeiyuMode(companion, balance, mode);
+      if (!next.ok) return sendResult(next);
+      const { x, y, z } = companion.position;
+      if (Math.hypot(player.x - x, player.y - y - 1.3, player.z - z) > FEIYU_REACH) {
+        return sendResult({ ok: false, reason: 'out_of_reach' });
+      }
+      room.personalScores.set(ownerKey, next.balance);
+      room.feiyuCompanions.set(ownerKey, next.companion);
+      room.feiyuPurchaseReceipts.set(ownerKey, appendReceipt(receipts, requestId));
+      if (saveRoom(room) === null) {
+        room.personalScores.set(ownerKey, balance);
+        room.feiyuCompanions.set(ownerKey, companion);
+        if (receipts) room.feiyuPurchaseReceipts.set(ownerKey, receipts);
+        else room.feiyuPurchaseReceipts.delete(ownerKey);
+        return sendResult({ ok: false, reason: 'save_failed' });
+      }
+      publishFeiyu(room);
+      return sendResult({ ok: true });
+    };
+
+    const companionDamage = (ownerKey, companion, damage, now = Date.now()) => {
+      const next = harmFeiyu(companion, damage, now);
+      if (next === companion) return;
+      room.feiyuCompanions.set(ownerKey, next);
+      if (next.hp === 0) saveRoom(room);
+      else scheduleRoomSave(room, 500);
+      publishFeiyu(room);
+    };
+
+    const readMobHit = (msg, targetKey) => {
+      if (!Number.isFinite(msg.damage) || msg.damage <= 0 || msg.damage > 100) return null;
+      const { volleyId, arrowIndex } = msg;
+      if (!isMobId(volleyId) || !Number.isInteger(arrowIndex) || arrowIndex < 0 || arrowIndex > 2) return {};
+      if (!rememberEvent(room.mobHitEvents, JSON.stringify([targetKey, volleyId, arrowIndex]))) return null;
+      return { volleyId, arrowIndex };
+    };
+
     const commitCastle = (castle, profileKey, profile, placedBlocks) => {
       const previousCastle = room.castle;
       const previousProfile = room.profiles.get(profileKey);
@@ -570,6 +854,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       const player = room.players.get(id);
       if (!player) return;
       room.players.delete(id);
+      for (const [key, request] of room.placementRequests) {
+        if (request.targetId === id) room.placementRequests.delete(key);
+      }
       if (player.joined && !Array.from(room.players.values()).some((member) => member.joined)) {
         room.weather = null;
       }
@@ -582,6 +869,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           broadcast({ type: 'host_change', hostId: room.hostId, wildlife: room.wildlife, castle: room.castle });
         }
       }
+
+      if (player.joined) publishFeiyu(room);
 
       console.log(`[MP-LEAVE] ${player.name}(${player.ip || '?'}) -> ${formatRoomSummary(room)}`);
 
@@ -688,6 +977,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             dayNight: room.dayNight,
             weather: weatherSnapshot(room.weather),
             sharedScore: room.sharedScore,
+            feiyu: feiyuSnapshot(room, player),
             wildlife: room.wildlife,
             castle: room.castle,
             atomicCastleGeneration: true,
@@ -697,6 +987,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           });
 
           broadcast({ type: 'player_join', player: serializePlayer(player) }, player.id);
+          publishFeiyu(room);
           console.log(`[MP-JOIN] ${player.name}(${player.ip || '?'}) -> ${formatRoomSummary(room)}`);
           break;
         }
@@ -783,6 +1074,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             saveSessionSequence: claim.session.savedSequence,
             worldSavedAt: room.savedAt || null
           });
+          publishFeiyu(room);
           break;
         }
 
@@ -799,6 +1091,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             dayNight: room.dayNight,
             weather: weatherSnapshot(room.weather),
             sharedScore: room.sharedScore,
+            feiyu: feiyuSnapshot(room, player),
             wildlife: room.wildlife,
             castle: room.castle,
             worldSavedAt: room.savedAt || null
@@ -908,6 +1201,65 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           break;
         }
 
+        case 'animal_spawn_request': {
+          if (isRequestId(msg.requestId)) requestPlacement(room, 'animal_spawn', player, msg.requestId);
+          break;
+        }
+
+        case 'animal_spawn_check_result': {
+          handlePlacementResult(player, 'animal_spawn', msg);
+          break;
+        }
+
+        case 'feiyu_summon': {
+          if (isRequestId(msg.requestId)) requestPlacement(room, 'feiyu_summon', player, msg.requestId);
+          break;
+        }
+
+        case 'feiyu_summon_check_result': {
+          handlePlacementResult(player, 'feiyu_summon', msg);
+          break;
+        }
+
+        case 'feiyu_purchase': {
+          purchaseCompanionMode(player, msg);
+          break;
+        }
+
+        case 'feiyu_motion': {
+          if (!player.joined || player.id !== room.hostId || !Array.isArray(msg.companions)) break;
+          const owners = activeOwners(room);
+          const poses = [];
+          for (const pose of msg.companions.slice(0, owners.size)) {
+            if (!owners.has(pose?.ownerKey)) continue;
+            const companion = room.feiyuCompanions.get(pose.ownerKey);
+            const position = readFeiyuPosition(pose.position);
+            if (!companion || companion.hp <= 0 || !position || !Number.isFinite(pose.yaw)) continue;
+            if (position.y < 0 || position.y > 32) continue;
+            const yaw = pose.yaw;
+            const prior = companion.position;
+            if (position.x === prior.x && position.y === prior.y && position.z === prior.z && yaw === companion.yaw) continue;
+            room.feiyuCompanions.set(pose.ownerKey, { ...companion, position, yaw });
+            poses.push({ ownerKey: pose.ownerKey, position, yaw });
+          }
+          if (poses.length > 0) {
+            room.dirty = true;
+            broadcast({ type: 'feiyu_motion', companions: poses }, player.id);
+          }
+          break;
+        }
+
+        case 'feiyu_hit': {
+          if (!player.joined || player.id !== room.hostId) break;
+          const owner = activeOwners(room).get(msg.ownerKey);
+          const companion = room.feiyuCompanions.get(msg.ownerKey);
+          const now = Date.now();
+          if (!owner || companion?.mode !== 'battle' || companion.battleEndsAt <= now) break;
+          if (!readMobHit(msg, `pet:${msg.ownerKey}`)) break;
+          companionDamage(msg.ownerKey, companion, msg.damage, now);
+          break;
+        }
+
         case 'wildlife_motion': {
           if (!player.joined || player.id !== room.hostId) break;
           const animals = moveWildlife(room.wildlife, msg.animals);
@@ -955,7 +1307,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
         case 'castle_guards_spawned': {
           if (!player.joined || player.id !== room.hostId) break;
-          if (markCastleGuardsSpawned(room.castle)) publishCastle();
+          if (markCastleGuardsSpawned(room.castle, msg.slots)) publishCastle();
           break;
         }
 
@@ -1047,19 +1399,39 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         }
 
         case 'mob_killed': {
-          if (player.id === room.hostId) {
-            if (Number.isFinite(msg.kills)) room.sharedScore.kills = msg.kills;
-            if (Number.isFinite(msg.score)) room.sharedScore.score = msg.score;
-            scheduleRoomSave(room, 3000);
-            broadcast({
-              type: 'mob_killed',
-              mobName: msg.mobName,
-              scoreValue: msg.scoreValue,
-              healOnKill: msg.healOnKill,
-              kills: room.sharedScore.kills,
-              score: room.sharedScore.score,
-              attackerName: msg.attackerName
-            });
+          if (!player.joined || player.id !== room.hostId) break;
+          const legacy = msg.mobId === undefined && msg.typeKey === undefined;
+          if (!legacy && (!isScoredMobId(msg.mobId) || !Object.hasOwn(MOB_TYPES, msg.typeKey))) break;
+          const config = legacy
+            ? Object.values(MOB_TYPES).find((mob) => mob.name === msg.mobName)
+            : MOB_TYPES[msg.typeKey];
+          if (!config) break;
+          const scoreValue = config.scoreValue ?? 25;
+          // An older host sends absolute team totals and has no mob or killer ID.
+          // Only the next compatible kill can advance its team score.
+          if (legacy) {
+            if (msg.kills !== room.sharedScore.kills + 1 || msg.score !== room.sharedScore.score + scoreValue) break;
+          } else if (!rememberEvent(room.scoredMobIds, msg.mobId)) {
+            break;
+          }
+          const attacker = legacy ? null : room.players.get(msg.attackerId);
+          const ownerKey = getActiveOwnerKey(room, attacker);
+          room.sharedScore.kills += 1;
+          room.sharedScore.score += scoreValue;
+          if (ownerKey) room.personalScores.set(ownerKey, (room.personalScores.get(ownerKey) ?? 0) + scoreValue);
+          scheduleRoomSave(room, 500);
+          broadcast({
+            type: 'mob_killed',
+            mobId: msg.mobId,
+            mobName: config.name,
+            scoreValue,
+            healOnKill: config.healOnKill ?? 0,
+            kills: room.sharedScore.kills,
+            score: room.sharedScore.score,
+            attackerName: attacker?.name ?? (legacy ? msg.attackerName : undefined)
+          });
+          if (ownerKey) {
+            sendJson(attacker.socket, { type: 'feiyu_state', ...feiyuSnapshot(room, attacker) });
           }
           break;
         }
@@ -1069,8 +1441,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (!player.joined || !host?.joined || msg.typeKey === 'castleKing' ||
               !Object.hasOwn(MOB_TYPES, msg.typeKey)) break;
           // 旧客户端没有发送落点高度，沿用请求者最近同步的楼层。
-          const y = msg.y === undefined ? Math.floor(player.y - PLAYER_HEIGHT) + 0.5 : msg.y;
-          if (![msg.x, y, msg.z].every(Number.isFinite)) break;
+          const floor = Math.floor(player.y - PLAYER_HEIGHT) + 0.5;
+          const y = msg.y === undefined ? floor : msg.y;
+          if (![msg.x, msg.z].every(Number.isFinite) || y !== floor || y < 0.5 || y >= 32) break;
           sendJson(host.socket, {
             type: 'request_spawn_mob',
             typeKey: msg.typeKey,
@@ -1089,17 +1462,35 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           break;
         }
 
-        case 'player_damaged_by_mob': {
-          if (player.id === room.hostId && msg.targetId && room.players.has(msg.targetId)) {
-            sendJson(room.players.get(msg.targetId).socket, {
-              type: 'player_damaged_by_mob',
-              damage: msg.damage,
-              knockX: msg.knockX,
-              knockZ: msg.knockZ,
-              knockbackForce: msg.knockbackForce,
-              sourceName: msg.sourceName
-            });
+        case 'projectile_remove': {
+          if (player.joined && player.id === room.hostId && isMobId(msg.projectileId)) {
+            broadcast({ type: 'projectile_remove', projectileId: msg.projectileId }, player.id);
           }
+          break;
+        }
+
+        case 'player_damaged_by_mob': {
+          const target = room.players.get(msg.targetId);
+          if (!player.joined || player.id !== room.hostId || !target?.joined || target.isDead) break;
+          const volley = readMobHit(msg, `player:${target.id}`);
+          if (!volley) break;
+          const ownerKey = getActiveOwnerKey(room, target);
+          const guard = room.feiyuCompanions.get(ownerKey);
+          if (msg.feiyuCanGuard === true && guard?.mode === 'defense' && guard.hp > 0 &&
+              Math.hypot(target.x - guard.position.x, target.y - PLAYER_HEIGHT - guard.position.y,
+                target.z - guard.position.z) <= FEIYU_GUARD_RANGE) {
+            companionDamage(ownerKey, guard, msg.damage);
+            break;
+          }
+          sendJson(target.socket, {
+            type: 'player_damaged_by_mob',
+            damage: msg.damage,
+            knockX: msg.knockX,
+            knockZ: msg.knockZ,
+            knockbackForce: msg.knockbackForce,
+            sourceName: msg.sourceName,
+            ...volley
+          });
           break;
         }
       }
@@ -1164,7 +1555,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       isActive: false,
       weatherActive: false,
       weatherUpdatedAt: 0,
-      swingSeq: 0
+      swingSeq: 0,
+      placementResults: new Map()
     };
     room.players.set(id, player);
     if (!room.hostId) room.hostId = id;

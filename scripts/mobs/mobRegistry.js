@@ -86,6 +86,39 @@ export const MOB_TYPES = {
     }
   },
 
+  arrowWraith: {
+    id: 'arrowWraith',
+    name: '悬箭亡灵',
+    attackType: 'ranged',
+    maxHealth: 60,
+    speed: 3.1,
+    damage: 5,
+    volleySize: 3,
+    attackRange: 16,
+    preferredRange: 9,
+    minRange: 4,
+    attackCooldown: 2.3,
+    detectRange: 22,
+    projectileSpeed: 18,
+    knockbackForce: 3.5,
+    knockbackResistance: 0.15,
+    scoreValue: 60,
+    healOnKill: 8,
+    burnInSunlight: true,
+    minNight: 1,
+    spawnWeight: 2,
+    visual: {
+      scale: 1.0,
+      skinColor: 0x5d8c5a,
+      torsoColor: 0x2f4b66,
+      legColor: 0x2a2d3a,
+      eyeColor: 0x9ce8d0,
+      helmetColor: 0x7b8591,
+      hasArms: false,
+      orbitArrows: 8
+    }
+  },
+
   castleKing: {
     id: 'castleKing',
     name: '👑 城堡之王',

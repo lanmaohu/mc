@@ -1,7 +1,5 @@
 import { TOOLBAR_BLOCK_SLOTS } from './blocks';
 
-const MOB_KEYS = ['patrolZombie', 'boneArcher', 'ironWarden'];
-
 /**
  * 检测当前设备是否需要启用触屏控制（包含 iPadOS Safari 伪装成 Mac UA 的情况）
  * 桌面端可通过 URL 参数 ?touch=1 预览触屏界面
@@ -32,7 +30,9 @@ export class TouchControls {
   enabled = false;
   onTeleportTeammate = null;
   onSpawnAnimals = null;
+  onSpawnMob = null;
   onGreetFeiyu = null;
+  onSummonFeiyu = null;
 
   #joystickTouchId = null;
   #lookTouchId = null;
@@ -49,13 +49,11 @@ export class TouchControls {
   /**
    * @param {import('./player').Player} player
    * @param {import('./dayNightCycle').DayNightCycle} dayNight
-   * @param {import('./mobs/mobManager').MobManager} mobManager
    * @param {import('./hud').SurvivalHUD} hud
    */
-  constructor(player, dayNight, mobManager, hud) {
+  constructor(player, dayNight, hud) {
     this.player = player;
     this.dayNight = dayNight;
-    this.mobManager = mobManager;
     this.hud = hud;
 
     this.joystickZone = document.getElementById('touch-joystick-zone');
@@ -161,7 +159,7 @@ export class TouchControls {
       this.joystickZone.addEventListener(
         'touchstart',
         (e) => {
-          if (!this.enabled || !this.player.isActive || this.#joystickTouchId !== null) return;
+          if (!this.enabled || !this.player.isActive || this.player.interactionModalOpen || this.#joystickTouchId !== null) return;
           e.preventDefault();
           e.stopPropagation();
           this.#recordTouch();
@@ -176,7 +174,7 @@ export class TouchControls {
     window.addEventListener(
       'touchmove',
       (e) => {
-        if (!this.enabled) return;
+        if (!this.enabled || this.player.interactionModalOpen) return;
         for (const touch of e.changedTouches) {
           if (touch.identifier === this.#joystickTouchId) {
             e.preventDefault();
@@ -211,7 +209,7 @@ export class TouchControls {
     document.addEventListener(
       'touchstart',
       (e) => {
-        if (!this.enabled || !this.player.isActive || this.#lookTouchId !== null) return;
+        if (!this.enabled || !this.player.isActive || this.player.interactionModalOpen || this.#lookTouchId !== null) return;
         for (const touch of e.changedTouches) {
           if (touch.target?.closest?.('#touch-controls, #toolbar, #overlay, #death-overlay, #forge-modal, .lil-gui, #btn-tp-teammate, .teammate-waypointer')) {
             continue;
@@ -265,16 +263,7 @@ export class TouchControls {
     });
 
     this.#bindTapButton(this.btnSpawn, () => {
-      const pick = MOB_KEYS[Math.floor(Math.random() * MOB_KEYS.length)];
-      const spawned = this.mobManager.spawnSpecificMob(pick, this.player, 7);
-      if (spawned) {
-        this.hud.showBanner(
-          `⚠️ 生成测试怪物：${spawned.config.name}`,
-          '点底部 9 切铁剑并点击“挥砍”迎战！',
-          'warn',
-          2400
-        );
-      }
+      this.onSpawnMob?.();
     });
 
     this.#bindTapButton(this.btnPause, () => {
@@ -295,6 +284,9 @@ export class TouchControls {
 
     this.#bindTapButton(document.getElementById('btn-feiyu-greet'), () => {
       this.onGreetFeiyu?.();
+    });
+    this.#bindTapButton(document.getElementById('btn-touch-feiyu'), () => {
+      this.onSummonFeiyu?.();
     });
   }
 

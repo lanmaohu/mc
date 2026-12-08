@@ -4,16 +4,70 @@ import { blocks, isSolidBlockId } from '../blocks';
 import { canSpawnOnFloor, getSpawnFloorY } from '../spawnTerrain.js';
 import { MOB_TYPES } from './mobRegistry';
 import { VoxelAnimal } from './voxelAnimal';
-import { MOB_BASE_HEIGHT, MOB_BASE_RADIUS, VoxelMob, isSolidBlockAt } from './voxelMob';
+import { ARROW_GRAVITY, MOB_BASE_HEIGHT, MOB_BASE_RADIUS, VoxelMob, createMobArrow, isSolidBlockAt } from './voxelMob';
 
 const CENTER_SCREEN = new THREE.Vector2(0, 0);
 const PARTICLE_GEO = new THREE.BoxGeometry(0.16, 0.16, 0.16);
-const ARROW_GEO = new THREE.BoxGeometry(0.1, 0.1, 0.7);
-const ARROW_MAT = new THREE.MeshLambertMaterial({ color: 0xe2d5b5 });
 const ANIMAL_GROUND_IDS = new Set([blocks.grass.id, blocks.jungleGrass.id, blocks.sand.id, blocks.snow.id]);
 const GROUND_NEIGHBORS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const WORLD_SPAWN_X = 32;
 const WORLD_SPAWN_Z = 32;
+
+function traceArrowTerrain(world, from, movement) {
+  const start = [from.x + 0.5, from.y + 0.5, from.z + 0.5];
+  const delta = [movement.x, movement.y, movement.z];
+  const cell = start.map(Math.floor);
+  const step = delta.map(Math.sign);
+  const interval = delta.map((value) => Math.abs(1 / value));
+  const next = delta.map((value, axis) => value === 0 ? Infinity :
+    (cell[axis] + (step[axis] > 0 ? 1 : 0) - start[axis]) / value);
+
+  let time = 0;
+  while (time <= 1) {
+    if (isSolidBlockAt(world, ...cell)) return time;
+    time = Math.min(...next);
+    if (time > 1) break;
+    for (let axis = 0; axis < 3; axis++) {
+      if (next[axis] !== time) continue;
+      cell[axis] += step[axis];
+      next[axis] += interval[axis];
+    }
+  }
+  return Infinity;
+}
+
+function traceArrowTarget(target, from, movement) {
+  const { position, height, radius = 0.5 } = target;
+  const offsetX = from.x - position.x;
+  const offsetZ = from.z - position.z;
+  const horizontalSpeed = movement.x ** 2 + movement.z ** 2;
+  const outsideRadius = offsetX ** 2 + offsetZ ** 2 - (radius + 0.18) ** 2;
+  let entry = 0;
+  let exit = 1;
+
+  if (horizontalSpeed === 0) {
+    if (outsideRadius > 0) return Infinity;
+  } else {
+    const along = offsetX * movement.x + offsetZ * movement.z;
+    const discriminant = along ** 2 - horizontalSpeed * outsideRadius;
+    if (discriminant < 0) return Infinity;
+    const span = Math.sqrt(discriminant);
+    entry = Math.max(entry, (-along - span) / horizontalSpeed);
+    exit = Math.min(exit, (-along + span) / horizontalSpeed);
+  }
+
+  const feet = position.y - height;
+  const top = position.y + 0.1;
+  if (movement.y === 0) {
+    if (from.y < feet || from.y > top) return Infinity;
+  } else {
+    const first = (feet - from.y) / movement.y;
+    const second = (top - from.y) / movement.y;
+    entry = Math.max(entry, Math.min(first, second));
+    exit = Math.min(exit, Math.max(first, second));
+  }
+  return entry <= exit ? entry : Infinity;
+}
 
 /**
  * 怪物管理器：负责刷怪、攻击射线命中判定、弓箭投射物、粒子特效与联机房主同步
@@ -38,13 +92,18 @@ export class MobManager {
   onClientHitMob = null;
   onHostMobKilled = null;
   onHostSpawnProjectile = null;
+  onHostRemoveProjectile = null;
   onHostHitRemotePlayer = null;
   onClientRequestSpawnMob = null;
+  getCompanionTargets = null;
+  onMonsterHit = null;
 
   #mobIdNamespace = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
     byte.toString(16).padStart(2, '0')
   ).join('');
   #nextMobId = 1;
+  #nextProjectileId = 1;
+  #nextVolleyId = 1;
   #raycaster = new THREE.Raycaster();
   #pendingAnimalDeaths = new Set();
 
@@ -245,7 +304,7 @@ export class MobManager {
         });
       }
     }
-    return targets;
+    return targets.concat(this.getCompanionTargets?.() ?? []);
   }
 
   #findNearbyMobSpawn(typeKey, centerPos, floorY, minDist, maxDist) {
@@ -333,7 +392,7 @@ export class MobManager {
     return mob;
   }
 
-  #handleMobKilled(mob, player, attackerName) {
+  #handleMobKilled(mob, player, attackerName, attackerId) {
     if (mob instanceof VoxelAnimal) {
       if (this.onAnimalKilled) this.#pendingAnimalDeaths.add(mob.mobId);
       this.onAnimalKilled?.(mob);
@@ -343,7 +402,7 @@ export class MobManager {
     this.kills += 1;
     this.score += mob.config.scoreValue ?? 25;
     if (mob.config.healOnKill) {
-      player.heal(mob.config.healOnKill);
+      player?.heal?.(mob.config.healOnKill);
     }
     this.sound?.playMobDeath();
     this.spawnParticles(
@@ -352,7 +411,7 @@ export class MobManager {
       14
     );
     this.onMobKilled?.(mob, attackerName);
-    this.onHostMobKilled?.(mob, attackerName);
+    this.onHostMobKilled?.(mob, attackerName, attackerId);
   }
 
   #canHitMob(mob) {
@@ -422,7 +481,7 @@ export class MobManager {
 
     const killed = mob.takeDamage(weaponStats.damage, knockDir, weaponStats.knockback);
     if (killed) {
-      this.#handleMobKilled(mob, player, player.playerName);
+      this.#handleMobKilled(mob, player, player.playerName, 'local');
     }
 
     return { hit: true, killed, mob };
@@ -431,7 +490,7 @@ export class MobManager {
   /**
    * 房主收到队友客户端发来的打怪请求后应用伤害
    */
-  applyClientMobDamage({ mobId, damage, knockX, knockZ, knockback, attackerName }, hostPlayer) {
+  applyClientMobDamage({ mobId, damage, knockX, knockZ, knockback, attackerName, attackerId }, hostPlayer) {
     if (!this.isHost) return;
     const mob = this.animals.get(mobId) ?? this.mobs.find((m) => m.mobId === mobId);
     if (!this.#canHitMob(mob)) return;
@@ -446,8 +505,19 @@ export class MobManager {
     );
     const killed = mob.takeDamage(damage, dir, knockback ?? 6);
     if (killed) {
-      this.#handleMobKilled(mob, hostPlayer, attackerName || '队友');
+      this.#handleMobKilled(mob, hostPlayer, attackerName || '队友', attackerId);
     }
+  }
+
+  attackWithCompanion(mob, ownerActor, localPlayer, damage = 15) {
+    if (!this.isHost || !this.mobs.includes(mob) || !this.#canHitMob(mob) ||
+        !ownerActor?.id || !Number.isFinite(damage) || damage <= 0) return false;
+
+    const knockDir = ownerActor.position ? mob.position.clone().sub(ownerActor.position).setY(0).normalize() : null;
+    const killed = mob.takeDamage(damage, knockDir, 2.5);
+    this.spawnParticles(mob.position.clone().add(new THREE.Vector3(0, 1, 0)), 0x99ebed, 5);
+    if (killed) this.#handleMobKilled(mob, localPlayer, ownerActor.name ?? ownerActor.playerName, ownerActor.id);
+    return true;
   }
 
   /**
@@ -491,7 +561,7 @@ export class MobManager {
       } else {
         const killed = mob.takeDamage(damage, knockDir, 12);
         if (killed) {
-          this.#handleMobKilled(mob, player, player?.playerName);
+          this.#handleMobKilled(mob, player, player?.playerName, 'local');
         }
       }
     }
@@ -541,39 +611,79 @@ export class MobManager {
     }
   }
 
-  spawnProjectile = ({ origin, direction, speed, damage, knockbackForce, ownerName, fromNetwork = false }) => {
+  spawnProjectile = ({ origin, direction, speed, damage, knockbackForce, ownerName, projectileId, volleyId, arrowIndex,
+    fromNetwork = false }) => {
+    if (!origin || !direction ||
+        ![origin.x, origin.y, origin.z, direction.x, direction.y, direction.z, speed, damage].every(Number.isFinite) ||
+        speed <= 0 || damage <= 0) return;
+
     const originVec = origin instanceof THREE.Vector3 ? origin : new THREE.Vector3(origin.x, origin.y, origin.z);
     const dirVec = direction instanceof THREE.Vector3
       ? direction
       : new THREE.Vector3(direction.x, direction.y, direction.z);
 
-    const mesh = new THREE.Mesh(ARROW_GEO, ARROW_MAT);
+    const mesh = createMobArrow();
     mesh.position.copy(originVec);
     const velocity = dirVec.clone().multiplyScalar(speed);
     mesh.lookAt(originVec.clone().add(velocity));
     this.projectileGroup.add(mesh);
 
+    const authoritative = this.isHost && !fromNetwork;
+    const id = projectileId ?? (authoritative ? `arrow_${this.#mobIdNamespace}_${this.#nextProjectileId++}` : null);
+    const hitMeta = volleyId ? { volleyId, arrowIndex } : undefined;
     this.projectiles.push({
+      id,
       mesh,
       velocity,
       damage,
       knockbackForce,
       ownerName,
+      hitMeta,
+      authoritative,
       life: 3.5
     });
-    this.sound?.playBowShoot();
+    if (arrowIndex == null || arrowIndex === 0) this.sound?.playBowShoot();
 
-    if (this.isHost && !fromNetwork) {
+    if (authoritative) {
       this.onHostSpawnProjectile?.({
         origin: { x: originVec.x, y: originVec.y, z: originVec.z },
         direction: { x: dirVec.x, y: dirVec.y, z: dirVec.z },
         speed,
         damage,
         knockbackForce,
-        ownerName
+        ownerName,
+        projectileId: id,
+        ...hitMeta
       });
     }
   };
+
+  spawnVolley = (arrows) => {
+    const volleyId = `volley_${this.#mobIdNamespace}_${this.#nextVolleyId++}`;
+    arrows.forEach((arrow, arrowIndex) => this.spawnProjectile({ ...arrow, volleyId, arrowIndex }));
+  };
+
+  removeRemoteProjectile(projectileId) {
+    if (!projectileId) return;
+    const index = this.projectiles.findIndex((projectile) => !projectile.authoritative && projectile.id === projectileId);
+    if (index >= 0) this.#removeProjectile(index);
+  }
+
+  #removeProjectile(index) {
+    const [projectile] = this.projectiles.splice(index, 1);
+    this.projectileGroup.remove(projectile.mesh);
+    if (this.isHost && projectile.authoritative) this.onHostRemoveProjectile?.(projectile.id);
+  }
+
+  #routeMonsterHit(player, target, damage, knockDir, force, sourceName, hitMeta) {
+    if (this.onMonsterHit) {
+      this.onMonsterHit(target, damage, knockDir, force, sourceName, hitMeta);
+    } else if (target.isRemote) {
+      this.onHostHitRemotePlayer?.(target.id, damage, knockDir, force, sourceName, hitMeta);
+    } else if (!target.isCompanion) {
+      player.takeDamage(damage, knockDir, force, sourceName, hitMeta);
+    }
+  }
 
   spawnParticles = (origin, colorHex = 0xffffff, count = 6) => {
     for (let i = 0; i < count; i++) {
@@ -604,7 +714,7 @@ export class MobManager {
    */
   update(dt, player, dayNight) {
     if (this.isHost) {
-      const targets = this.#getActiveTargets(player);
+      const targets = this.#getActiveTargets(player).filter((target) => !target.isCompanion);
       // 夜晚自动按波次上限在任意存活玩家周围刷怪
       if (dayNight.isNight && targets.length > 0) {
         const cap = Math.min(18, 5 + dayNight.dayCount * 2 + this.remotePlayers.length * 2);
@@ -619,11 +729,11 @@ export class MobManager {
 
       const callbacks = {
         spawnProjectile: this.spawnProjectile,
+        spawnVolley: this.spawnVolley,
         spawnParticles: this.spawnParticles,
         getTargets: () => this.#getActiveTargets(player),
-        onHitRemotePlayer: (targetId, damage, knockDir, knockbackForce, sourceName) => {
-          this.onHostHitRemotePlayer?.(targetId, damage, knockDir, knockbackForce, sourceName);
-        }
+        onHitTarget: (target, damage, knockDir, knockbackForce, sourceName) =>
+          this.#routeMonsterHit(player, target, damage, knockDir, knockbackForce, sourceName)
       };
 
       for (let i = this.mobs.length - 1; i >= 0; i--) {
@@ -669,58 +779,37 @@ export class MobManager {
   }
 
   #updateProjectiles(dt, player) {
+    if (this.projectiles.length === 0) return;
+    const targets = this.isHost ? this.#getActiveTargets(player) : [];
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
+      const time = Math.min(dt, p.life);
       p.life -= dt;
-      p.velocity.y -= 6 * dt;
-      p.mesh.position.addScaledVector(p.velocity, dt);
-      p.mesh.lookAt(p.mesh.position.clone().add(p.velocity));
-
-      const bx = Math.floor(p.mesh.position.x + 0.5);
-      const by = Math.floor(p.mesh.position.y + 0.5);
-      const bz = Math.floor(p.mesh.position.z + 0.5);
-
-      let remove = p.life <= 0 || isSolidBlockAt(this.world, bx, by, bz);
-
-      // 命中本地玩家判定
-      if (!remove && !player.isDead) {
-        const dx = p.mesh.position.x - player.position.x;
-        const dz = p.mesh.position.z - player.position.z;
-        const hitRadius = player.radius + 0.18;
-        const inVertical =
-          p.mesh.position.y >= player.position.y - player.height &&
-          p.mesh.position.y <= player.position.y + 0.1;
-
-        if (dx * dx + dz * dz <= hitRadius * hitRadius && inVertical) {
-          const knockDir = new THREE.Vector3(p.velocity.x, 0, p.velocity.z).normalize();
-          player.takeDamage(p.damage, knockDir, p.knockbackForce, p.ownerName);
-          this.spawnParticles(p.mesh.position, 0xff4444, 5);
-          remove = true;
-        }
-      }
-
-      // 命中远程队友时仅消去箭矢粒子（由队友本地判定扣血）
-      if (!remove) {
-        for (const rp of this.remotePlayers) {
-          if (rp.isDead) continue;
-          const dx = p.mesh.position.x - rp.position.x;
-          const dz = p.mesh.position.z - rp.position.z;
-          const hitRadius = rp.radius + 0.18;
-          const inVertical =
-            p.mesh.position.y >= rp.position.y &&
-            p.mesh.position.y <= rp.position.y + rp.height + 0.1;
-          if (dx * dx + dz * dz <= hitRadius * hitRadius && inVertical) {
-            this.spawnParticles(p.mesh.position, 0xff4444, 4);
-            remove = true;
-            break;
+      const movement = p.velocity.clone().multiplyScalar(time);
+      movement.y -= 0.5 * ARROW_GRAVITY * time ** 2;
+      p.velocity.y -= ARROW_GRAVITY * time;
+      const terrainTime = traceArrowTerrain(this.world, p.mesh.position, movement);
+      let contactTime = terrainTime;
+      let contact = null;
+      if (p.authoritative) {
+        for (const target of targets) {
+          if (!target || target.isDead) continue;
+          const hitTime = traceArrowTarget(target, p.mesh.position, movement);
+          if (hitTime < contactTime) {
+            contactTime = hitTime;
+            contact = target;
           }
         }
       }
 
-      if (remove) {
-        this.projectileGroup.remove(p.mesh);
-        this.projectiles.splice(i, 1);
+      p.mesh.position.addScaledVector(movement, Math.min(contactTime, 1));
+      p.mesh.lookAt(p.mesh.position.clone().add(p.velocity));
+      if (contact) {
+        const knockDir = new THREE.Vector3(p.velocity.x, 0, p.velocity.z).normalize();
+        this.#routeMonsterHit(player, contact, p.damage, knockDir, p.knockbackForce, p.ownerName, p.hitMeta);
+        this.spawnParticles(p.mesh.position, 0xff4444, 5);
       }
+      if (p.life <= 0 || contactTime <= 1) this.#removeProjectile(i);
     }
   }
 

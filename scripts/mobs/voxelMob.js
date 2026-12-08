@@ -1,9 +1,23 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { blocks, isSolidBlockId } from '../blocks';
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+const ARROW_GEO = mergeGeometries([
+  new THREE.BoxGeometry(0.055, 0.055, 0.58),
+  new THREE.ConeGeometry(0.085, 0.2, 4).rotateX(Math.PI / 2).translate(0, 0, 0.34),
+  new THREE.BoxGeometry(0.17, 0.035, 0.18).translate(0, 0, -0.28),
+  new THREE.BoxGeometry(0.035, 0.17, 0.18).translate(0, 0, -0.28)
+]);
+const ARROW_MAT = new THREE.MeshLambertMaterial({ color: 0xe2d5b5 });
+const ORBIT_ARROW_MAT = new THREE.MeshBasicMaterial({ color: 0xb0f7df });
 export const MOB_BASE_HEIGHT = 1.85;
 export const MOB_BASE_RADIUS = 0.42;
+export const ARROW_GRAVITY = 6;
+
+export function createMobArrow() {
+  return new THREE.Mesh(ARROW_GEO, ARROW_MAT);
+}
 
 /**
  * 判断体素整数坐标 (bx, by, bz) 是否是实体方块，包含未渲染区块的地形和方块改动
@@ -60,6 +74,9 @@ export class VoxelMob extends THREE.Group {
   #hpBarTexture = null;
   #hpBarSprite = null;
   #lastRenderedHp = -1;
+  #orbitArrows = null;
+  #orbitPhase = 0;
+  #arrowPose = null;
 
   /**
    * @param {object} config 来自 mobRegistry.js 的怪物配置
@@ -194,6 +211,19 @@ export class VoxelMob extends THREE.Group {
       this.rightWingPivot.add(rightWing);
       this.bodyGroup.add(this.rightWingPivot);
     }
+
+    if (v.orbitArrows) {
+      this.#orbitArrows = new THREE.InstancedMesh(ARROW_GEO, ORBIT_ARROW_MAT, v.orbitArrows);
+      this.#orbitArrows.name = 'FloatingArrows';
+      this.#orbitArrows.userData.ignoreRaycast = true;
+      this.#orbitArrows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.#arrowPose = new THREE.Object3D();
+      this.#arrowPose.scale.setScalar(0.65);
+      this.bodyGroup.add(this.#orbitArrows);
+      this.#animateOrbitArrows(0);
+    }
+
+    if (v.hasArms === false) return;
 
     // 左臂（枢轴在肩部 y = 1.32）
     const armOffsetX = torsoW / 2 + limbW / 2 + 0.02;
@@ -505,10 +535,44 @@ export class VoxelMob extends THREE.Group {
     return 1.5;
   }
 
+  #hitTarget(player, callbacks, target, damage, knockDir, force) {
+    if (callbacks.onHitTarget) {
+      callbacks.onHitTarget(target, damage, knockDir, force, this.config.name);
+    } else if (target.isRemote) {
+      callbacks.onHitRemotePlayer?.(target.id, damage, knockDir, force, this.config.name);
+    } else if (!target.isCompanion) {
+      player.takeDamage(damage, knockDir, force, this.config.name);
+    }
+  }
+
+  #shootAt(target, horizDist, callbacks) {
+    const { projectileSpeed = 18, volleySize, damage, knockbackForce, name } = this.config;
+    const eye = new THREE.Vector3(this.position.x, this.position.y + this.height * 0.78, this.position.z);
+    const shot = (origin, direction) => ({ origin, direction, speed: projectileSpeed, damage, knockbackForce, ownerName: name });
+
+    if (!volleySize) {
+      const aim = target.position.clone().add(new THREE.Vector3(0, -0.25 + horizDist * 0.035, 0));
+      callbacks.spawnProjectile?.(shot(eye, aim.sub(eye).normalize()));
+      return;
+    }
+
+    const side = new THREE.Vector3(Math.cos(this.rotation.y), 0, -Math.sin(this.rotation.y));
+    const arrows = [];
+    for (let index = 0; index < volleySize; index++) {
+      const offset = (index - (volleySize - 1) / 2) * 0.32;
+      const origin = eye.clone().addScaledVector(side, offset);
+      const aim = target.position.clone().add(new THREE.Vector3(0, -target.height * 0.43, 0));
+      const flightTime = Math.hypot(aim.x - origin.x, aim.z - origin.z) / projectileSpeed;
+      aim.y += 0.5 * ARROW_GRAVITY * flightTime ** 2;
+      arrows.push(shot(origin, aim.sub(origin).normalize()));
+    }
+    callbacks.spawnVolley?.(arrows);
+  }
+
   /**
-   * 飞翼炸弹怪自爆：对半径内每个玩家目标按距离衰减结算伤害与击退，
-   * 走与近战攻击完全相同的受伤通道（本地 player.takeDamage / 远程 onHitRemotePlayer）。
-   * 注意：爆炸【不破坏任何方块】——这是有意为之，防止炸毁玩家建筑，只伤人。
+   * 飞翼炸弹怪自爆：对半径内每个目标按距离衰减结算伤害与击退，
+   * 走与近战攻击完全相同的受伤通道。
+   * 爆炸只结算目标伤害与击退，保留玩家建筑。
    * 自爆后自身死亡但不走 mobManager 的击杀结算（#handleMobKilled 只由外部伤害触发），
    * 因此不给分数、不回血、不掉落。
    */
@@ -548,11 +612,7 @@ export class VoxelMob extends THREE.Group {
       knockDir.normalize();
       const kb = cfg.knockbackForce ?? 9;
 
-      if (target.isRemote) {
-        callbacks.onHitRemotePlayer?.(target.id, damage, knockDir, kb, cfg.name);
-      } else {
-        player.takeDamage(damage, knockDir, kb, cfg.name);
-      }
+      this.#hitTarget(player, callbacks, target, damage, knockDir, kb);
     }
 
     this.exploded = true;
@@ -779,21 +839,7 @@ export class VoxelMob extends THREE.Group {
           if (this.#hasLineOfSight(world, nearestTarget.position)) {
             this.attackTimer = this.config.attackCooldown;
             this.swingTimer = 0.25;
-            const eyePos = new THREE.Vector3(
-              this.position.x,
-              this.position.y + this.height * 0.78,
-              this.position.z
-            );
-            const targetAim = nearestTarget.position.clone().add(new THREE.Vector3(0, -0.25 + horizDist * 0.035, 0));
-            const arrowDir = targetAim.sub(eyePos).normalize();
-            callbacks.spawnProjectile?.({
-              origin: eyePos,
-              direction: arrowDir,
-              speed: this.config.projectileSpeed ?? 18,
-              damage: this.config.damage,
-              knockbackForce: this.config.knockbackForce,
-              ownerName: this.config.name
-            });
+            this.#shootAt(nearestTarget, horizDist, callbacks);
           }
         }
       } else {
@@ -806,22 +852,8 @@ export class VoxelMob extends THREE.Group {
         if (horizDist <= this.config.attackRange && Math.abs(dy) < 2.2 && this.attackTimer <= 0) {
           this.attackTimer = this.config.attackCooldown;
           this.swingTimer = 0.28;
-          if (nearestTarget.isRemote) {
-            callbacks.onHitRemotePlayer?.(
-              nearestTarget.id,
-              this.config.damage,
-              new THREE.Vector3(nx, 0, nz),
-              this.config.knockbackForce,
-              this.config.name
-            );
-          } else {
-            player.takeDamage(
-              this.config.damage,
-              new THREE.Vector3(nx, 0, nz),
-              this.config.knockbackForce,
-              this.config.name
-            );
-          }
+          this.#hitTarget(player, callbacks, nearestTarget, this.config.damage,
+            new THREE.Vector3(nx, 0, nz), this.config.knockbackForce);
         }
       }
     } else {
@@ -999,7 +1031,21 @@ export class VoxelMob extends THREE.Group {
     this.#animateBody(dt, speed, true);
   }
 
+  #animateOrbitArrows(dt) {
+    if (!this.#orbitArrows) return;
+    this.#orbitPhase = (this.#orbitPhase + dt * 2.2) % (Math.PI * 2);
+    for (let index = 0; index < this.#orbitArrows.count; index++) {
+      const angle = this.#orbitPhase + (Math.PI * 2 * index) / this.#orbitArrows.count;
+      this.#arrowPose.position.set(Math.cos(angle) * 0.82, 1.08 + Math.sin(angle * 2) * 0.24, Math.sin(angle) * 0.82);
+      this.#arrowPose.rotation.set(Math.sin(angle * 2) * 0.25, -angle, 0);
+      this.#arrowPose.updateMatrix();
+      this.#orbitArrows.setMatrixAt(index, this.#arrowPose.matrix);
+    }
+    this.#orbitArrows.instanceMatrix.needsUpdate = true;
+  }
+
   #animateBody(dt, actualHorizSpeed, grounded) {
+    this.#animateOrbitArrows(dt);
     // 飞行怪：翅膀持续扇动（速度越快扇得越急），双腿悬空微垂，不做地面行走摆动
     if (this.config.flies && this.leftWingPivot && this.rightWingPivot) {
       this.walkPhase += dt * (7 + Math.min(6, actualHorizSpeed * 1.6));
@@ -1018,13 +1064,14 @@ export class VoxelMob extends THREE.Group {
       const swing = Math.sin(this.walkPhase) * 0.65;
       this.leftLegPivot.rotation.x = swing;
       this.rightLegPivot.rotation.x = -swing;
-      this.leftArmPivot.rotation.x = this.config.visual.hasShield ? -0.3 : -swing * 0.7;
+      if (this.leftArmPivot) this.leftArmPivot.rotation.x = this.config.visual.hasShield ? -0.3 : -swing * 0.7;
     } else {
       this.leftLegPivot.rotation.x *= 0.85;
       this.rightLegPivot.rotation.x *= 0.85;
-      this.leftArmPivot.rotation.x = this.config.visual.hasShield ? -0.3 : this.leftArmPivot.rotation.x * 0.85;
+      if (this.leftArmPivot) this.leftArmPivot.rotation.x = this.config.visual.hasShield ? -0.3 : this.leftArmPivot.rotation.x * 0.85;
     }
 
+    if (!this.rightArmPivot) return;
     if (this.swingTimer > 0) {
       this.rightArmPivot.rotation.x = -1.35 * Math.sin((this.swingTimer / 0.28) * Math.PI);
     } else if (this.config.attackType === 'ranged' && this.state === 'chase') {
@@ -1040,6 +1087,7 @@ export class VoxelMob extends THREE.Group {
    * 释放动态纹理与材质，避免内存泄漏
    */
   dispose() {
+    this.#orbitArrows?.dispose();
     for (const mat of this.#flashMaterials) {
       mat.dispose();
     }

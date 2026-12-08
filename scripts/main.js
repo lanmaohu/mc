@@ -19,7 +19,8 @@ import { ForgeUI } from './forgeUI';
 import { SaveManager } from './saveManager';
 import { WeatherController } from './weatherController.js';
 import { WeatherVisuals } from './weatherVisuals.js';
-import { FeiyuNpc } from './feiyuNpc.js';
+import { FeiyuCompanions } from './feiyuNpc.js';
+import { FeiyuShop } from './feiyuShop.js';
 
 const isTouch = isTouchDevice();
 const isCompactMobile = isTouch && Math.min(window.innerWidth, window.innerHeight) <= 768;
@@ -115,7 +116,7 @@ player.dropManager = dropManager;
 const toolEffects = new ToolEffectsManager(scene, world, sound, mobManager, dropManager);
 player.toolEffects = toolEffects;
 
-const touchControls = new TouchControls(player, dayNight, mobManager, hud);
+const touchControls = new TouchControls(player, dayNight, hud);
 const mpClient = new MultiplayerClient(scene, world, player, dayNight, mobManager, hud, weather);
 touchControls.onTeleportTeammate = () => mpClient.teleportToTeammate();
 
@@ -150,23 +151,41 @@ if (import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(location
 // 「刷动物」按钮和 P 键共用一次生成一只动物的入口。
 const handleSpawnAnimals = () => {
   const result = mpClient.spawnAnimalNow();
+  if (result.pending) return;
   if (result.ok) {
     hud.showBanner(`🐾 已刷出一只${result.name}`, '', 'good', 2200);
-  } else if (result.reason === 'not_host') {
-    hud.showBanner('🔒 只有房主能刷动物', '联机时动物由房主统一管理', 'warn', 2200);
-  } else {
+  } else if (result.reason === 'no_space') {
     hud.showBanner('前方没有可刷动物的位置', '面向同一层的开阔地面再试', 'warn', 2200);
+  } else {
+    hud.showToast('等联机就绪后再刷动物。', 2200);
   }
 };
 touchControls.onSpawnAnimals = handleSpawnAnimals;
 const forgeUI = new ForgeUI(player, mpClient);
 const saveManager = new SaveManager({ world, player, mpClient, dayNight, mobManager, hud });
-const feiyuNpc = new FeiyuNpc(scene, world);
+const feiyu = new FeiyuCompanions(scene, world);
+mpClient.feiyu = feiyu;
+mobManager.getCompanionTargets = () => feiyu.battleTargets();
+const feiyuShop = new FeiyuShop(player, feiyu, (mode) => mpClient.purchaseFeiyu(mode));
+mpClient.onFeiyuResult = (result) => {
+  if (result.action === 'purchase') feiyuShop.showResult(result);
+};
 const feiyuGreetHint = document.getElementById('feiyu-greet-hint');
 const feiyuGreetButton = document.getElementById('btn-feiyu-greet');
+const feiyuSummonButton = document.getElementById('btn-feiyu-summon');
+
+function summonFeiyu() {
+  if (!player.isActive || forgeUI.isOpen() || feiyuShop.isOpen()) return false;
+  mpClient.summonFeiyu();
+  return true;
+}
+
+touchControls.onSummonFeiyu = summonFeiyu;
+feiyuSummonButton.addEventListener('mousedown', (event) => event.stopPropagation());
+feiyuSummonButton.addEventListener('click', summonFeiyu);
 
 function canGreetFeiyu() {
-  return player.isActive && !forgeUI.isOpen() && feiyuNpc.canGreetFrom(player.position);
+  return player.isActive && !forgeUI.isOpen() && !feiyuShop.isOpen() && feiyu.canGreetFrom(player.position);
 }
 
 function greetFeiyu() {
@@ -181,7 +200,12 @@ touchControls.onGreetFeiyu = greetFeiyu;
 player.setSound(sound);
 player.setHud(hud);
 player.refreshSkinAndWeapons();
-player.setCombatHandler((weaponStats) => mobManager.tryPlayerAttack(player, weaponStats));
+player.setCombatHandler((weaponStats) => {
+  if (player.activeSlot === 9 && !forgeUI.isOpen() && feiyu.canOpenFrom(player.camera, weaponStats.reach) && feiyuShop.open()) {
+    return { interaction: true };
+  }
+  return mobManager.tryPlayerAttack(player, weaponStats);
+});
 player.onSlotChange = (slot) => touchControls.updateActionButtonLabel(slot);
 player.addInventoryListener(() => touchControls.updateActionButtonLabel(player.activeSlot));
 touchControls.updateActionButtonLabel(player.activeSlot);
@@ -268,9 +292,21 @@ player.onDeath = (killerName) => {
 };
 
 // 便捷测试与玩法快捷键（N 入夜 / G 白天 / B 刷怪 / P 刷动物 / M 静音）
-const MOB_KEYS = ['patrolZombie', 'boneArcher', 'ironWarden'];
+const MOB_KEYS = ['patrolZombie', 'boneArcher', 'ironWarden', 'arrowWraith'];
+function handleSpawnMob() {
+  if (feiyuShop.isOpen()) return;
+  const pick = MOB_KEYS[Math.floor(Math.random() * MOB_KEYS.length)];
+  const spawned = mobManager.spawnSpecificMob(pick, player, 7);
+  if (spawned) {
+    hud.showBanner(`⚠️ 生成测试怪物：${spawned.config.name}`, '切换到 9 号武器迎战！', 'warn', 2400);
+  } else {
+    hud.showToast('同层没有可刷怪的位置。', 2200);
+  }
+}
+touchControls.onSpawnMob = handleSpawnMob;
+
 document.addEventListener('keydown', (event) => {
-  if (event.repeat || player.isDead) return;
+  if (event.repeat || player.isDead || feiyuShop.isOpen()) return;
   switch (event.code) {
     case 'KeyN':
       dayNight.skipToNight(player.position);
@@ -280,16 +316,7 @@ document.addEventListener('keydown', (event) => {
       hud.showBanner('☀️ 已切换至白天', '阳光会让亡灵持续着火掉血', 'info', 2200);
       break;
     case 'KeyB': {
-      const pick = MOB_KEYS[Math.floor(Math.random() * MOB_KEYS.length)];
-      const spawned = mobManager.spawnSpecificMob(pick, player, 7);
-      if (spawned) {
-        hud.showBanner(
-          `⚠️ 生成测试怪物：${spawned.config.name}`,
-          '按 9 切换铁剑左键挥砍迎战！',
-          'warn',
-          2400
-        );
-      }
+      handleSpawnMob();
       break;
     }
     case 'KeyP': {
@@ -311,6 +338,12 @@ document.addEventListener('keydown', (event) => {
       if (greetFeiyu()) event.preventDefault();
       break;
     }
+    case 'KeyH': {
+      if (event.altKey || event.ctrlKey || event.metaKey) break;
+      if (event.target?.closest?.('input, select, textarea, [contenteditable]')) break;
+      if (summonFeiyu()) event.preventDefault();
+      break;
+    }
   }
 });
 
@@ -323,6 +356,7 @@ window.__GAME__ = {
   dayNight,
   weather,
   mobManager,
+  feiyu,
   sound,
   hud,
   touchControls,
@@ -334,6 +368,19 @@ window.__GAME__ = {
 // 主循环
 let previousTime = performance.now();
 let initialGrounded = false;
+function updateFeiyuCompanions(dt) {
+  if (!mpClient.canSimulateFeiyu() || !feiyu.ownerKey) return;
+  const owners = new Map([[feiyu.ownerKey, {
+    id: 'local', name: player.playerName, position: player.position, height: player.height, isDead: player.isDead
+  }]]);
+  for (const remote of mpClient.remotePlayersMap.values()) {
+    owners.set(remote.name.trim().toUpperCase().slice(0, 16), {
+      id: remote.playerId, name: remote.name, position: remote.targetPosition, height: remote.height, isDead: remote.isDead
+    });
+  }
+  mpClient.submitFeiyuMotion(feiyu.simulate(dt, owners, mobManager, player));
+}
+
 function animate() {
   requestAnimationFrame(animate);
 
@@ -365,7 +412,7 @@ function animate() {
   const advanceSurvival = playing || mpClient.remotePlayersMap.size > 0;
 
   if (playing) {
-    touchControls.update(dt);
+    if (!feiyuShop.isOpen()) touchControls.update(dt);
     physics.update(dt, player, world);
     player.update(world, dt);
     world.update(player);
@@ -392,6 +439,7 @@ function animate() {
   if (weatherState.impact) sound.playThunder(sheltered);
 
   if (advanceSurvival) {
+    updateFeiyuCompanions(dt);
     mobManager.update(dt, player, dayNight);
     dropManager.update(dt, player.position, (type) => {
       player.addResource(type, 1);
@@ -400,7 +448,9 @@ function animate() {
   }
 
   mpClient.update(dt);
-  feiyuNpc.update(dt, player.position);
+  feiyu.update(dt);
+  feiyuShop.update();
+  feiyuSummonButton.toggleAttribute('disabled', !player.isActive);
   const canGreet = canGreetFeiyu();
   feiyuGreetHint.toggleAttribute('hidden', !canGreet || touchControls.enabled);
   feiyuGreetButton.toggleAttribute('hidden', !canGreet || !touchControls.enabled);

@@ -39,6 +39,7 @@ export class Player {
   isDead = false;
   hurtCooldown = 0;
   attackCooldown = 0;
+  #receivedVolleys = new Map();
   playerName = 'HB';
   swingSeq = 0;
 
@@ -86,6 +87,7 @@ export class Player {
   controls = new PointerLockControls(this.camera, document.body);
   debugCamera = false;
   fallbackActive = false;
+  interactionModalOpen = false;
   isTouchMode = false;
   onSlotChange = null;
   #lastTouchActionTime = 0;
@@ -156,6 +158,7 @@ export class Player {
       if (
         this.fallbackActive &&
         !this.controls.isLocked &&
+        !this.interactionModalOpen &&
         !this.isDead &&
         (e.buttons & 1 || e.buttons & 2) &&
         !e.target?.closest?.('.lil-gui, #overlay, #death-overlay, #toolbar, #touch-controls')
@@ -335,17 +338,31 @@ export class Player {
   }
 
   onCameraLock() {
+    if (this.interactionModalOpen) {
+      this.controls.unlock();
+      return;
+    }
     this.fallbackActive = false;
     const overlay = document.getElementById('overlay');
     if (overlay) overlay.style.visibility = 'hidden';
   }
 
   onCameraUnlock() {
-    this.fallbackActive = false;
-    if (!this.debugCamera && !this.isDead) {
+    this.fallbackActive = this.interactionModalOpen;
+    if (!this.debugCamera && !this.isDead && !this.interactionModalOpen) {
       const overlay = document.getElementById('overlay');
       if (overlay) overlay.style.visibility = 'visible';
     }
+  }
+
+  setInteractionModalOpen(open) {
+    this.interactionModalOpen = open;
+    if (!open) return;
+    this.input.set(0, 0, 0);
+    for (const key of Object.keys(this.lookKeys)) this.lookKeys[key] = false;
+    this.sprinting = false;
+    this.holdingJump = false;
+    if (this.controls.isLocked) this.controls.unlock();
   }
 
   /**
@@ -855,15 +872,28 @@ export class Player {
   /**
    * 玩家受到伤害与击退
    */
-  takeDamage(amount, knockbackDir, knockbackPower = 6, sourceName = '怪物') {
-    if (this.isDead || this.hurtCooldown > 0) return;
+  takeDamage(amount, knockbackDir, knockbackPower = 6, sourceName = '怪物', hitMeta = null) {
+    if (this.isDead) return;
+    const { volleyId, arrowIndex } = hitMeta ?? {};
+    const isVolley = typeof volleyId === 'string' && volleyId.length > 0 &&
+      Number.isInteger(arrowIndex) && arrowIndex >= 0 && arrowIndex < 3;
+    const now = performance.now();
+    for (const [id, entry] of this.#receivedVolleys) {
+      if (entry.expiresAt <= now) this.#receivedVolleys.delete(id);
+    }
+    const previous = isVolley ? this.#receivedVolleys.get(volleyId) : null;
+    const arrow = isVolley ? 1 << arrowIndex : 0;
+    if (previous ? (previous.hits & arrow) !== 0 : this.hurtCooldown > 0) return;
+    if (isVolley) this.#receivedVolleys.set(volleyId, { hits: (previous?.hits ?? 0) | arrow, expiresAt: now + 5000 });
 
     this.health = Math.max(0, this.health - amount);
-    this.hurtCooldown = 0.45;
-    this.sound?.playPlayerHurt();
-    this.hud?.flashDamage();
+    if (!previous) {
+      this.hurtCooldown = 0.45;
+      this.sound?.playPlayerHurt();
+      this.hud?.flashDamage();
+    }
 
-    if (knockbackDir && knockbackPower > 0) {
+    if (!previous && knockbackDir && knockbackPower > 0) {
       this.knockbackVelocity.x += knockbackDir.x * knockbackPower;
       this.knockbackVelocity.z += knockbackDir.z * knockbackPower;
       this.velocity.y = Math.max(this.velocity.y, 4.5);
@@ -890,6 +920,7 @@ export class Player {
     this.isDead = false;
     this.health = this.maxHealth;
     this.hurtCooldown = 1.0;
+    this.#receivedVolleys.clear();
     this.velocity.set(0, 0, 0);
     this.knockbackVelocity.set(0, 0, 0);
 
@@ -918,7 +949,7 @@ export class Player {
   }
 
   onWheel(event) {
-    if (!this.isActive) return;
+    if (!this.isActive || this.interactionModalOpen) return;
     const idx = TOOLBAR_ORDER.indexOf(this.activeSlot);
     const dir = event.deltaY > 0 ? 1 : -1;
     const nextIdx = (idx + dir + TOOLBAR_ORDER.length) % TOOLBAR_ORDER.length;
@@ -926,7 +957,8 @@ export class Player {
   }
 
   onKeyDown(event) {
-    const nonLockKeys = ['KeyU', 'KeyC', 'KeyF', 'F10', 'F1', 'F2', 'F5', 'KeyN', 'KeyG', 'KeyB', 'KeyM', 'Escape', 'Tab'];
+    if (this.interactionModalOpen) return;
+    const nonLockKeys = ['KeyU', 'KeyC', 'KeyF', 'KeyH', 'F10', 'F1', 'F2', 'F5', 'KeyN', 'KeyG', 'KeyB', 'KeyM', 'Escape', 'Tab'];
     if (!this.isActive && !this.isDead && !nonLockKeys.includes(event.code)) {
       this.startPlaying(true);
     }
@@ -1107,7 +1139,7 @@ export class Player {
    * 主动作（左键 / 触屏主按钮）：挥剑砍怪、铁镐挖矿或放方块
    */
   primaryAction() {
-    if (!this.isActive) return;
+    if (!this.isActive || this.interactionModalOpen) return;
 
     // 9 号栏位：铁剑/专属神兵挥砍攻击（未打到怪时可直接挥剑引爆准星瞄准的 TNT）
     if (this.activeSlot === 9) {
@@ -1124,6 +1156,7 @@ export class Player {
           knockback,
           awakened: this.isWeaponAwakened
         });
+        if (result?.interaction) return;
         if (result?.hit) {
           this.hud?.flashHitMarker();
           if (this.isWeaponAwakened) {
@@ -1215,7 +1248,7 @@ export class Player {
    * 副动作（右键 / 触屏放置按钮）：优先交互（开门/点 TNT），否则消耗库存放置 1-8 号方块或工具
    */
   secondaryAction() {
-    if (!this.isActive) return;
+    if (!this.isActive || this.interactionModalOpen) return;
     if (this.interactTargetBlock()) return;
 
     const slotDef = TOOLBAR_BLOCK_SLOTS[this.activeSlot];
@@ -1361,22 +1394,18 @@ export class Player {
   }
 
   onMouseDown(event) {
-    if (!this.isActive) return;
+    if (!this.isActive || this.interactionModalOpen) return;
     if (performance.now() - this.#lastTouchActionTime < 450) return;
     if (event.target?.closest?.('.lil-gui, #overlay, #death-overlay, #toolbar, #touch-controls')) return;
+    if (event.button !== 0 && event.button !== 2) return;
 
-    // 若通过按键进入降级模式，点击画面时自动重新尝试进入标准 FPS 指针锁定
-    if (this.fallbackActive && !this.controls.isLocked && !this.isTouchMode) {
+    if (event.button === 2) this.secondaryAction();
+    else this.primaryAction();
+
+    // 开商店这一击需要保留鼠标，其他世界操作仍可恢复指针锁定。
+    if (this.fallbackActive && !this.controls.isLocked && !this.isTouchMode && !this.interactionModalOpen) {
       this.#requestPointerLockSafe();
     }
-
-    if (event.button === 2) {
-      this.secondaryAction();
-      return;
-    }
-
-    if (event.button !== 0) return;
-    this.primaryAction();
   }
 
   toString() {

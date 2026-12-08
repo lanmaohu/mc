@@ -22,6 +22,21 @@ export function readLegacyOfflineCastle() {
   return readJson(LEGACY_CASTLE_KEY);
 }
 
+const feiyuStorageKey = (ownerKey) => `mc_offline_feiyu_${window.location.host || 'local'}:${ownerKey}`;
+
+export function readOfflineFeiyu(ownerKey) {
+  return readJson(feiyuStorageKey(ownerKey));
+}
+
+export function saveOfflineFeiyu(ownerKey, state) {
+  try {
+    localStorage.setItem(feiyuStorageKey(ownerKey), JSON.stringify(state));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function preserveLegacyOfflineWorld() {
   if (readOfflineWorld()) return;
   const data = readJson(`mc_world_data_${window.location.host || 'local'}`) ?? readJson('minecraft_data');

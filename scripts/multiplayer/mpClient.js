@@ -23,21 +23,40 @@ import {
   tryOpenCastleChest
 } from '../castleState.js';
 import {
+  CASTLE_GUARD_SLOTS,
   CASTLE_GUARD_TRIGGER_RADIUS,
+  CASTLE_KING_GUARD_SLOT,
   buildCastleLayout,
   findCastleGuardPosts,
   findCastleSite,
   placeCastle
 } from '../castleBuilder.js';
 import {
-  clearOfflineWorld, hasWorldEdit, preserveLegacyOfflineWorld, readLegacyOfflineCastle, readOfflineWorld, saveOfflineWorld
+  clearOfflineWorld, hasWorldEdit, preserveLegacyOfflineWorld, readLegacyOfflineCastle,
+  readOfflineFeiyu, readOfflineWorld, saveOfflineFeiyu, saveOfflineWorld
 } from '../offlineWorld.js';
+import {
+  FEIYU_REACH, expireFeiyuMode, harmFeiyu, purchaseFeiyuMode, readFeiyuCompanion, summonFeiyu
+} from '../feiyuState.js';
 import { BlockEditOutbox, blockBatchKey, blockEditKey } from './blockEdits.js';
 import { RemotePlayer } from './remotePlayer';
 
 const OFFLINE_WILDLIFE_KEY = 'minecraft_offline_wildlife';
 const PROFILE_SESSION_PREFIX = 'mc_profile_session_';
 const WEATHER_PHASES = new Set(['clear', 'rain', 'storm']);
+const FEIYU_RESULT_MESSAGES = {
+  not_ready: '请等联机同步完成后再试',
+  busy: '肥鱼正在处理上一条指令',
+  no_space: '前方没有安全站位，请换个方向',
+  cooldown: '肥鱼还在等待重生',
+  no_companion: '请先召唤你的肥鱼',
+  invalid_mode: '请选择有效的肥鱼模式',
+  insufficient_points: '个人积分不足',
+  same_mode: '肥鱼已经处于这个模式',
+  staff_required: '请装备 9 号武器',
+  out_of_reach: '请靠近自己的肥鱼再兑换',
+  save_failed: '保存失败，请重试'
+};
 
 const normalizeProfileKey = (name) => String(name ?? '').trim().toUpperCase().slice(0, 16) || 'PLAYER';
 
@@ -70,6 +89,8 @@ export class MultiplayerClient {
   hostId = null;
   isHost = true;
   initialSavedPlayerName = null;
+  feiyu = null;
+  onFeiyuResult = null;
 
   remotePlayersMap = new Map();
 
@@ -105,6 +126,13 @@ export class MultiplayerClient {
   #offlineCastle = false;
   #atomicCastleGeneration = false;
   #castleTimer = 0;
+  #gameplayRequestSequence = 0;
+  #gameplayRequestNamespace;
+  #feiyuJoined = false;
+  #offlineFeiyu = null;
+  #offlineFeiyuTimer = 0;
+  #pendingFeiyuMotion = new Map();
+  #pendingFeiyuPurchase = null;
 
   onInitReceived = null;
   onProfileData = null;
@@ -130,6 +158,7 @@ export class MultiplayerClient {
     const writerId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
       byte.toString(16).padStart(2, '0')
     ).join('');
+    this.#gameplayRequestNamespace = writerId;
     this.#blockEdits = new BlockEditOutbox(localStorage, 'default', writerId);
 
     this.#markersContainer = document.getElementById('teammate-markers');
@@ -236,7 +265,7 @@ export class MultiplayerClient {
       type: 'player_update',
       name: this.player.playerName,
       x: Number(this.player.position.x.toFixed(3)),
-      y: Number(this.player.position.y.toFixed(3)),
+      y: this.player.position.y,
       z: Number(this.player.position.z.toFixed(3)),
       yaw: Number(yaw.toFixed(3)),
       pitch: Number(pitch.toFixed(3)),
@@ -337,6 +366,7 @@ export class MultiplayerClient {
 
     if (sendUpdate && changed) {
       this.onPlayerNameChanged?.(name);
+      this.#clearFeiyu();
     }
 
     if (sendUpdate && this.connected) {
@@ -386,16 +416,22 @@ export class MultiplayerClient {
       this.#send({ type: 'mob_damage', ...hitInfo });
     };
 
-    this.mobManager.onHostMobKilled = (mob, attackerName) => {
-      this.#send({
-        type: 'mob_killed',
-        mobName: mob.config.name,
-        scoreValue: mob.config.scoreValue ?? 25,
-        healOnKill: mob.config.healOnKill ?? 0,
-        kills: this.mobManager.kills,
-        score: this.mobManager.score,
-        attackerName: attackerName || this.player.playerName
-      });
+    this.mobManager.onHostMobKilled = (mob, _attackerName, attackerId) => {
+      if (this.connected) {
+        this.#send({
+          type: 'mob_killed',
+          mobId: mob.mobId,
+          typeKey: mob.config.id,
+          attackerId: attackerId === 'local' ? this.selfId : attackerId
+        });
+      } else if (attackerId === 'local' && this.#canUseOfflineFeiyu()) {
+        const state = this.#ensureOfflineFeiyu();
+        const personalScore = state.personalScore + (mob.config.scoreValue ?? 25);
+        const companion = readFeiyuCompanion(this.feiyu?.own) ?? state.companion;
+        if (!this.#commitOfflineFeiyu({ ...state, personalScore, companion })) {
+          this.hud?.showToast?.('个人积分保存失败', 2200);
+        }
+      }
       if (mob.config.id === 'castleKing') {
         this.#handleCastleKingKilled(mob);
       }
@@ -418,19 +454,16 @@ export class MultiplayerClient {
       this.#send({ type: 'projectile_spawn', ...projData });
     };
 
-    this.mobManager.onHostHitRemotePlayer = (targetId, damage, knockDir, knockbackForce, sourceName) => {
-      this.#send({
-        type: 'player_damaged_by_mob',
-        targetId,
-        damage,
-        knockX: knockDir.x,
-        knockZ: knockDir.z,
-        knockbackForce,
-        sourceName
-      });
+    this.mobManager.onHostRemoveProjectile = (projectileId) => {
+      this.#send({ type: 'projectile_remove', projectileId });
+    };
+
+    this.mobManager.onMonsterHit = (target, damage, knockDir, knockbackForce, sourceName, hitMeta) => {
+      this.routeMonsterHit(target, damage, knockDir, knockbackForce, sourceName, hitMeta);
     };
 
     this.mobManager.onClientRequestSpawnMob = (typeKey, x, y, z) => {
+      this.#sendPlayerUpdate();
       this.#send({ type: 'request_spawn_mob', typeKey, x, y, z });
     };
   }
@@ -686,9 +719,12 @@ export class MultiplayerClient {
       return;
     }
 
-    if (this.#castle.kingDead || this.mobManager.mobs.some(
-      (mob) => mob.config.id === 'castleKing' && mob.state !== 'dead'
-    )) return;
+    const livingMobs = this.mobManager.mobs.filter((mob) => mob.state !== 'dead');
+    const needsKing = !this.#castle.kingDead && !livingMobs.some((mob) => mob.config.id === 'castleKing');
+    const slots = CASTLE_GUARD_SLOTS.filter((slot) =>
+      slot === CASTLE_KING_GUARD_SLOT ? needsKing : !this.#castle.guardSlots.includes(slot)
+    );
+    if (slots.length === 0) return;
 
     const positions = [
       this.player.position,
@@ -700,20 +736,19 @@ export class MultiplayerClient {
     if (!near) return;
 
     const posts = findCastleGuardPosts(this.#castle, (typeKey, x, y, z) =>
-      this.mobManager.canSpawnMobAt(typeKey, x, y, z)
+      this.mobManager.canSpawnMobAt(typeKey, x, y, z) && !livingMobs.some(({ position }) =>
+        Math.abs(position.y - y) < 0.6 && Math.hypot(position.x - x, position.z - z) < 0.9
+      ), slots
     );
-    const kingPost = posts.find((post) => post.typeKey === 'castleKing');
-    if (!kingPost) return;
-
-    // 房间重新载入后，补回还没有被击败的城堡之王。
-    for (const { typeKey, x, y, z } of this.#castle.guardsSpawned ? [kingPost] : posts) {
-      this.mobManager.spawnMobAtPosition(typeKey, new THREE.Vector3(x, y, z));
+    const spawned = [];
+    for (const { slot, typeKey, x, y, z } of posts) {
+      if (this.mobManager.spawnMobAtPosition(typeKey, new THREE.Vector3(x, y, z))) spawned.push(slot);
     }
-    if (!markCastleGuardsSpawned(this.#castle)) return;
+    if (!markCastleGuardsSpawned(this.#castle, spawned)) return;
     if (offline) {
       this.#saveOfflineCastle();
     } else {
-      this.#send({ type: 'castle_guards_spawned' });
+      this.#send({ type: 'castle_guards_spawned', slots: spawned });
     }
     this.hud?.showBanner(
       '⚔️ 城堡守卫苏醒了！',
@@ -779,22 +814,207 @@ export class MultiplayerClient {
   }
 
   spawnAnimalNow() {
-    const offline = this.#offlineWildlife && !this.connected;
-    const authority = offline || (this.#wildlifeJoined && this.isHost);
-    if (!authority) return { ok: false, reason: 'not_host' };
+    if (!this.player.isActive) return { ok: false, reason: 'not_ready' };
+    if (this.connected && this.#wildlifeJoined) {
+      this.#sendPlayerUpdate();
+      this.#send({ type: 'animal_spawn_request', requestId: this.#nextGameplayRequestId() });
+      return { ok: true, pending: true };
+    }
+    if (!this.#offlineWildlife || this.connected) return { ok: false, reason: 'not_ready' };
 
     const { yaw } = this.#getCameraLookAngles();
     const { position, height } = this.player;
     const animal = findForwardAnimalSpawn(this.world, position, height, yaw);
     if (!animal) return { ok: false, reason: 'no_space' };
 
-    if (offline) {
-      spawnWildlifeNow(this.#wildlife, animal);
-      this.#saveOfflineWildlife();
-    } else {
-      this.#send({ type: 'wildlife_spawn', animal });
-    }
+    spawnWildlifeNow(this.#wildlife, animal);
+    this.#saveOfflineWildlife();
     return { ok: true, name: ANIMAL_RULES[animal.typeKey].name };
+  }
+
+  #nextGameplayRequestId() {
+    return `${this.#gameplayRequestNamespace}-${++this.#gameplayRequestSequence}`;
+  }
+
+  #canUseOfflineFeiyu() {
+    return !this.connected && !this.#kickedDuplicate && !this.#blockEdits.hasSharedWorld &&
+      (this.#offlineFeiyu !== null || this.socket?.readyState !== WebSocket.CONNECTING);
+  }
+
+  canSimulateFeiyu() {
+    return this.connected ? this.#feiyuJoined && this.isHost : this.#canUseOfflineFeiyu();
+  }
+
+  #applyFeiyuSnapshot(snapshot) {
+    if (!snapshot) return;
+    const ownerKey = normalizeProfileKey(this.player.playerName);
+    const personalScore = snapshot.ownerKey === ownerKey ? snapshot.personalScore ?? 0 : 0;
+    this.#pendingFeiyuMotion.clear();
+    this.feiyu?.applySnapshot({ ownerKey, personalScore, companions: snapshot.companions ?? [] });
+  }
+
+  #clearFeiyu() {
+    if (this.#pendingFeiyuPurchase) {
+      this.onFeiyuResult?.({ action: 'purchase', ok: false, reason: 'not_ready' });
+      this.#pendingFeiyuPurchase = null;
+    }
+    this.#offlineFeiyu = null;
+    this.#offlineFeiyuTimer = 0;
+    this.#applyFeiyuSnapshot({ companions: [] });
+  }
+
+  #applyOfflineFeiyu({ ownerKey, personalScore, companion }) {
+    this.#applyFeiyuSnapshot({
+      ownerKey,
+      personalScore,
+      companions: companion ? [{ ownerKey, ...companion }] : []
+    });
+  }
+
+  #ensureOfflineFeiyu() {
+    const ownerKey = normalizeProfileKey(this.player.playerName);
+    if (this.#offlineFeiyu?.ownerKey === ownerKey) return this.#offlineFeiyu;
+    const saved = readOfflineFeiyu(ownerKey);
+    const personalScore = Number.isSafeInteger(saved?.personalScore) && saved.personalScore >= 0
+      ? saved.personalScore : 0;
+    const companion = readFeiyuCompanion(saved?.companion);
+    this.#offlineFeiyu = { ownerKey, personalScore, companion };
+    this.#applyOfflineFeiyu(this.#offlineFeiyu);
+    return this.#offlineFeiyu;
+  }
+
+  #commitOfflineFeiyu(state) {
+    if (!saveOfflineFeiyu(state.ownerKey, { personalScore: state.personalScore, companion: state.companion })) {
+      return false;
+    }
+    this.#offlineFeiyu = state;
+    this.#applyOfflineFeiyu(state);
+    return true;
+  }
+
+  #showFeiyuResult(result) {
+    this.onFeiyuResult?.(result);
+    const success = result.action === 'purchase' ? '肥鱼已切换模式' : '肥鱼已来到你面前';
+    const message = result.ok ? success : FEIYU_RESULT_MESSAGES[result.reason] ?? '操作失败，请重试';
+    this.hud?.showToast?.(message, 2200);
+    return result;
+  }
+
+  summonFeiyu({ automatic = false } = {}) {
+    const finish = (result) => automatic ? result : this.#showFeiyuResult({ action: 'summon', ...result });
+    if (!this.feiyu || !this.player.isActive) return finish({ ok: false, reason: 'not_ready' });
+    if (this.connected && this.#feiyuJoined) {
+      this.#sendPlayerUpdate();
+      this.#send({ type: 'feiyu_summon', requestId: this.#nextGameplayRequestId() });
+      return { ok: true, pending: true };
+    }
+    if (!this.#canUseOfflineFeiyu()) return finish({ ok: false, reason: 'not_ready' });
+
+    const state = this.#ensureOfflineFeiyu();
+    const now = Date.now();
+    if (state.companion?.hp === 0 && state.companion.respawnAt > now) {
+      return finish({ ok: false, reason: 'cooldown' });
+    }
+    const { yaw } = this.#getCameraLookAngles();
+    const position = this.feiyu.findSpawn(this.player.position, this.player.height, yaw);
+    const companion = summonFeiyu(state.companion, position, yaw + Math.PI, now);
+    if (!companion) return finish({ ok: false, reason: 'no_space' });
+    if (!this.#commitOfflineFeiyu({ ...state, companion })) return finish({ ok: false, reason: 'save_failed' });
+    return finish({ ok: true });
+  }
+
+  purchaseFeiyu(mode) {
+    const finish = (result) => this.#showFeiyuResult({ action: 'purchase', ...result });
+    if (this.connected && this.#feiyuJoined) {
+      if (this.#pendingFeiyuPurchase) return { ok: true, pending: true };
+      const requestId = this.#nextGameplayRequestId();
+      this.#pendingFeiyuPurchase = requestId;
+      this.#sendPlayerUpdate();
+      if (this.isHost) this.#flushFeiyuMotion();
+      this.#send({ type: 'feiyu_purchase', requestId, mode });
+      return { ok: true, pending: true };
+    }
+    if (!this.#canUseOfflineFeiyu()) return finish({ ok: false, reason: 'not_ready' });
+
+    const state = this.#ensureOfflineFeiyu();
+    if (this.player.activeSlot !== 9) return finish({ ok: false, reason: 'staff_required' });
+    const companion = readFeiyuCompanion(this.feiyu?.own) ?? state.companion;
+    const result = purchaseFeiyuMode(companion, state.personalScore, mode);
+    if (!result.ok) return finish(result);
+    const { x, y, z } = this.player.position;
+    const target = companion.position;
+    if (Math.hypot(x - target.x, y - target.y - 1.3, z - target.z) > FEIYU_REACH) {
+      return finish({ ok: false, reason: 'out_of_reach' });
+    }
+    if (!this.#commitOfflineFeiyu({ ...state, companion: result.companion, personalScore: result.balance })) {
+      return finish({ ok: false, reason: 'save_failed' });
+    }
+    return finish({ ok: true });
+  }
+
+  #updateOfflineFeiyu(dt) {
+    if (!this.feiyu || !this.#canUseOfflineFeiyu()) return;
+    this.#offlineFeiyuTimer -= dt;
+    if (this.#offlineFeiyuTimer > 0) return;
+    this.#offlineFeiyuTimer = 0.5;
+
+    const state = this.#ensureOfflineFeiyu();
+    const now = Date.now();
+    const pose = this.#pendingFeiyuMotion.get(state.ownerKey);
+    const moved = pose && state.companion?.hp > 0
+      ? { ...state.companion, position: pose.position, yaw: pose.yaw } : state.companion;
+    const companion = expireFeiyuMode(moved, now);
+    if (companion !== state.companion) this.#commitOfflineFeiyu({ ...state, companion });
+    if (companion?.hp === 0 && companion.respawnAt <= now && this.player.isActive) {
+      this.summonFeiyu({ automatic: true });
+    }
+  }
+
+  submitFeiyuMotion(companions) {
+    if (!this.canSimulateFeiyu()) return;
+    for (const pose of companions) this.#pendingFeiyuMotion.set(pose.ownerKey, pose);
+  }
+
+  #flushFeiyuMotion() {
+    if (this.#pendingFeiyuMotion.size === 0) return;
+    this.#send({ type: 'feiyu_motion', companions: [...this.#pendingFeiyuMotion.values()] });
+    this.#pendingFeiyuMotion.clear();
+  }
+
+  routeMonsterHit(target, damage, knockDir, knockbackForce, sourceName, hitMeta) {
+    const localTarget = !target.isRemote && !target.isCompanion;
+    const targetId = localTarget ? this.selfId : target.id;
+    const remote = target.isRemote ? this.remotePlayersMap.get(targetId) : null;
+    const ownerName = localTarget ? this.player.playerName : remote?.name;
+    const ownerKey = target.isCompanion ? target.ownerKey ?? target.id : normalizeProfileKey(ownerName);
+    const guardTarget = remote ? { ...target, position: {
+      x: remote.targetPos.x, y: remote.targetPos.y + remote.height, z: remote.targetPos.z
+    } } : target;
+    const canGuard = !target.isCompanion && Boolean(this.feiyu?.canGuard(guardTarget, ownerKey));
+
+    if (this.connected && this.#feiyuJoined && this.isHost) {
+      if (target.isCompanion) {
+        this.#send({ type: 'feiyu_hit', ownerKey, damage, ...hitMeta });
+      } else {
+        if (canGuard) {
+          if (localTarget) this.#sendPlayerUpdate();
+          this.#flushFeiyuMotion();
+        }
+        this.#send({
+          type: 'player_damaged_by_mob', targetId, damage, knockX: knockDir?.x, knockZ: knockDir?.z,
+          knockbackForce, sourceName, feiyuCanGuard: canGuard, ...hitMeta
+        });
+      }
+      return;
+    }
+
+    const state = this.#offlineFeiyu;
+    if ((target.isCompanion || canGuard) && state?.ownerKey === ownerKey && this.#canUseOfflineFeiyu()) {
+      const current = readFeiyuCompanion(this.feiyu?.own) ?? state.companion;
+      const companion = harmFeiyu(current, damage);
+      if (companion !== current && this.#commitOfflineFeiyu({ ...state, companion })) return;
+    }
+    if (localTarget) this.player.takeDamage(damage, knockDir, knockbackForce, sourceName, hitMeta);
   }
 
   #readStoredSaveSession(profileKey) {
@@ -993,6 +1213,8 @@ export class MultiplayerClient {
       this.#wildlifeJoined = false;
       this.#wildlifePickupPending = null;
       this.#castleJoined = false;
+      this.#feiyuJoined = false;
+      if (!this.#offlineFeiyu || this.#blockEdits.hasSharedWorld) this.#clearFeiyu();
       this.mobManager.animalsAuthoritative = false;
       this.onConnectionChange?.(false);
       this.#updateStatusBadge();
@@ -1201,6 +1423,9 @@ export class MultiplayerClient {
         this.#blockEdits.markSharedWorld();
         this.#blockEditsReady = true;
         this.flushPendingBlockEdits();
+        this.#clearFeiyu();
+        this.#feiyuJoined = Boolean(msg.feiyu);
+        this.#applyFeiyuSnapshot(msg.feiyu);
 
         const isReconnect = this.#hasInitializedOnce;
         this.#hasInitializedOnce = true;
@@ -1251,6 +1476,8 @@ export class MultiplayerClient {
         this.#wildlifeJoined = false;
         this.#wildlifePickupPending = null;
         this.#castleJoined = false;
+        this.#feiyuJoined = false;
+        this.#clearFeiyu();
         this.mobManager.animalsAuthoritative = false;
         clearTimeout(this.#reconnectTimer);
         this.onConnectionChange?.(false);
@@ -1272,6 +1499,7 @@ export class MultiplayerClient {
       case 'profile_data': {
         this.#receiveSaveSession(msg.name, msg.saveSession, msg.saveSessionSequence);
         this.onProfileData?.(msg);
+        this.#applyFeiyuSnapshot(msg.feiyu);
         break;
       }
 
@@ -1282,6 +1510,7 @@ export class MultiplayerClient {
         });
         this.#applyWildlife(msg.wildlife, true);
         this.#applyCastle(msg.castle);
+        this.#applyFeiyuSnapshot(msg.feiyu);
         const weather = readWeatherSnapshot(msg.weather);
         if (weather) this.weather?.syncRoom(weather);
         break;
@@ -1351,6 +1580,7 @@ export class MultiplayerClient {
       case 'host_change': {
         this.#applyWildlife(msg.wildlife, true);
         this.#applyCastle(msg.castle);
+        this.#applyFeiyuSnapshot(msg.feiyu);
         this.hostId = msg.hostId;
         this.isHost = this.selfId === this.hostId;
         this.mobManager.isHost = this.isHost;
@@ -1401,6 +1631,54 @@ export class MultiplayerClient {
 
       case 'mobs_sync': {
         this.mobManager.applyMobsSync(msg.mobs);
+        break;
+      }
+
+      case 'animal_spawn_check': {
+        if (!this.isHost || !this.#wildlifeJoined) break;
+        const { requestId, targetId, position, height, yaw } = msg;
+        const animal = findForwardAnimalSpawn(this.world, position, height, yaw);
+        this.#send({ type: 'animal_spawn_check_result', requestId, targetId, animal });
+        break;
+      }
+
+      case 'animal_spawn_result': {
+        if (msg.ok) {
+          const name = ANIMAL_RULES[msg.typeKey]?.name ?? msg.name ?? '动物';
+          this.hud?.showBanner(`🐾 已刷出一只${name}`, '', 'good', 2200);
+        } else if (msg.reason === 'no_space') {
+          this.hud?.showBanner('前方没有可刷动物的位置', '面向同一层的开阔地面再试', 'warn', 2200);
+        } else {
+          const failure = msg.reason === 'busy' ? '刷动物请求过多，请稍后再试' : FEIYU_RESULT_MESSAGES[msg.reason];
+          this.hud?.showToast?.(failure ?? '刷动物失败，请重试', 2200);
+        }
+        break;
+      }
+
+      case 'feiyu_summon_check': {
+        if (!this.isHost || !this.#feiyuJoined || !this.feiyu) break;
+        const { requestId, targetId, position, height, yaw } = msg;
+        const placement = this.feiyu.findSpawn(position, height, yaw);
+        this.#send({ type: 'feiyu_summon_check_result', requestId, targetId, position: placement, yaw: yaw + Math.PI });
+        break;
+      }
+
+      case 'feiyu_result': {
+        if (msg.action === 'purchase') {
+          if (msg.requestId !== this.#pendingFeiyuPurchase) break;
+          this.#pendingFeiyuPurchase = null;
+        }
+        this.#showFeiyuResult(msg);
+        break;
+      }
+
+      case 'feiyu_state': {
+        this.#applyFeiyuSnapshot(msg);
+        break;
+      }
+
+      case 'feiyu_motion': {
+        if (!this.isHost && Array.isArray(msg.companions)) this.feiyu?.applyMotion(msg.companions);
         break;
       }
 
@@ -1483,9 +1761,9 @@ export class MultiplayerClient {
       }
 
       case 'mob_killed': {
+        if (Number.isSafeInteger(msg.kills)) this.mobManager.kills = msg.kills;
+        if (Number.isSafeInteger(msg.score)) this.mobManager.score = msg.score;
         if (!this.isHost) {
-          this.mobManager.kills = msg.kills ?? this.mobManager.kills + 1;
-          this.mobManager.score = msg.score ?? this.mobManager.score;
           if (msg.healOnKill) {
             this.player.heal(msg.healOnKill);
           }
@@ -1527,13 +1805,19 @@ export class MultiplayerClient {
         break;
       }
 
+      case 'projectile_remove': {
+        if (!this.isHost) this.mobManager.removeRemoteProjectile(msg.projectileId);
+        break;
+      }
+
       case 'player_damaged_by_mob': {
         const dir = new THREE.Vector3(msg.knockX || 0, 0, msg.knockZ || 0);
         this.player.takeDamage(
           msg.damage ?? 10,
           dir,
           msg.knockbackForce ?? 6,
-          msg.sourceName || '怪物'
+          msg.sourceName || '怪物',
+          { volleyId: msg.volleyId, arrowIndex: msg.arrowIndex }
         );
         break;
       }
@@ -1674,6 +1958,7 @@ export class MultiplayerClient {
     this.#updateStatusBadge();
     this.#updateWildlife(dt);
     this.#updateCastle(dt);
+    this.#updateOfflineFeiyu(dt);
 
     if (!this.connected) return;
 
@@ -1697,6 +1982,7 @@ export class MultiplayerClient {
         if (this.#wildlifeJoined && this.#wildlife.animals.length > 0) {
           this.#send({ type: 'wildlife_motion', animals: this.mobManager.serializeAnimals() });
         }
+        if (this.#feiyuJoined) this.#flushFeiyuMotion();
       }
 
       this.#timeSyncTimer += dt;

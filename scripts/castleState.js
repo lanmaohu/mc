@@ -8,6 +8,8 @@
  *      →（王怪被击杀）钥匙掉落 →（持钥匙点宝箱）宝箱已开启（只能开一次）
  */
 
+import { CASTLE_GUARD_SLOTS } from './castleBuilder.js';
+
 /** 钥匙在玩家背包中的资源键（blocks.js RESOURCE_NAMES 与 player.inventory 同步） */
 export const CASTLE_KEY_RESOURCE = 'castleKey';
 export const CASTLE_KEY_PICKUP_RADIUS = 1.6;
@@ -53,13 +55,20 @@ export function createCastleState(saved) {
   const offlineReward = chestOpened && readId(saved.offlineReward?.id) && readId(saved.offlineReward?.holder)
     ? { id: saved.offlineReward.id, holder: saved.offlineReward.holder }
     : null;
+  let guardSlots = [];
+  if (info && (saved.guardsSpawned || (kingDead && !Array.isArray(saved.guardSlots)))) {
+    guardSlots = [...CASTLE_GUARD_SLOTS];
+  } else if (info && Array.isArray(saved.guardSlots)) {
+    guardSlots = CASTLE_GUARD_SLOTS.filter((slot) => saved.guardSlots.includes(slot));
+  }
   return {
     generated: Boolean(info),
     x: info?.x ?? null,
     z: info?.z ?? null,
     baseY: info?.baseY ?? null,
     chest: info?.chest ?? null,
-    guardsSpawned: Boolean(info && saved.guardsSpawned),
+    guardsSpawned: guardSlots.length === CASTLE_GUARD_SLOTS.length,
+    guardSlots,
     kingDead,
     chestOpened,
     keyDrop,
@@ -84,9 +93,13 @@ export function markCastleGenerated(state, info) {
   return true;
 }
 
-export function markCastleGuardsSpawned(state) {
-  if (!state?.generated || state.guardsSpawned) return false;
-  state.guardsSpawned = true;
+export function markCastleGuardsSpawned(state, slots = CASTLE_GUARD_SLOTS) {
+  if (!state?.generated || state.guardsSpawned || !Array.isArray(slots)) return false;
+  const previous = state.guardSlots ?? [];
+  const next = CASTLE_GUARD_SLOTS.filter((slot) => previous.includes(slot) || slots.includes(slot));
+  if (next.length === previous.length) return false;
+  state.guardSlots = next;
+  state.guardsSpawned = next.length === CASTLE_GUARD_SLOTS.length;
   return true;
 }
 

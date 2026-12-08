@@ -30,6 +30,8 @@
       <span id="castle-key-badge" hidden>🗝️ 城堡钥匙 ×1</span>
       <span id="mp-status">🟡 连接中...</span>
       <button type="button" id="btn-tp-teammate" title="按 T 键或点击立即传送到队友身边">📍 找队友(T)</button>
+      <button type="button" class="touch-pill" id="btn-feiyu-summon">召唤肥鱼 (H)</button>
+      <span id="feiyu-status" hidden></span>
     </div>
 
     <!-- iPad / 平板触屏控制层（仅触屏设备或 ?touch=1 时显示） -->
@@ -41,6 +43,7 @@
         <button type="button" class="touch-pill" id="btn-touch-day">☀️ 白天</button>
         <button type="button" class="touch-pill" id="btn-touch-spawn">👾 刷怪</button>
         <button type="button" class="touch-pill" id="btn-touch-animals">🐷 刷动物</button>
+        <button type="button" class="touch-pill" id="btn-touch-feiyu">召唤肥鱼</button>
         <button type="button" class="touch-pill" id="btn-touch-pause">⏸️ 菜单</button>
         <button type="button" class="touch-pill" id="btn-touch-tp">📍 找队友</button>
       </div>
@@ -92,7 +95,8 @@
     </div>
     <div id="score-wrap">
       <span id="score-kills">击杀: 0</span>
-      <span id="score-points">积分: 0</span>
+      <span id="score-points">队伍积分: 0</span>
+      <span id="feiyu-personal-score">个人积分: 0</span>
     </div>
     <div id="resource-wrap">
       <div class="res-item" title="煤炭（挖煤矿掉落）">
@@ -437,6 +441,27 @@
       </div>
     </div>
   </div>
+
+  <dialog id="feiyu-shop" aria-labelledby="feiyu-shop-title">
+    <header class="feiyu-shop-header">
+      <h2 id="feiyu-shop-title">肥鱼积分商店</h2>
+      <form method="dialog"><button type="submit" class="touch-pill" autofocus>关闭</button></form>
+    </header>
+    <p id="feiyu-shop-balance"></p>
+    <div class="feiyu-shop-modes">
+      <section>
+        <h3>战斗模式</h3>
+        <p>跟随你作战，持续 60 秒。</p>
+        <button type="button" class="touch-pill" data-feiyu-mode="battle"></button>
+      </section>
+      <section>
+        <h3>防御模式</h3>
+        <p>在你身边替你挡下怪物攻击，直到倒下或切换模式。</p>
+        <button type="button" class="touch-pill" data-feiyu-mode="defense"></button>
+      </section>
+    </div>
+    <p id="feiyu-shop-result" role="status"></p>
+  </dialog>
 
   <div id="status"></div>
   <script type="module" src="./scripts/main.js"></script>

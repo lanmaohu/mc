@@ -27,6 +27,8 @@ export const CASTLE_MIN_DISTANCE = 35;
 export const CASTLE_MAX_DISTANCE = 50;
 export const CASTLE_HALF = 3; // 占地 7×7，中心到边 3 格
 export const CASTLE_GUARD_TRIGGER_RADIUS = 40;
+export const CASTLE_KING_GUARD_SLOT = 6;
+export const CASTLE_GUARD_SLOTS = Object.freeze(Array.from({ length: CASTLE_KING_GUARD_SLOT + 1 }, (_, slot) => slot));
 
 export function isCastleSite(site) {
   if (!site || ![site.x, site.z, site.baseY].every(Number.isSafeInteger)) return false;
@@ -120,14 +122,17 @@ function getCastleGuardPosts({ x, z, baseY }) {
  * 为每名守卫选择原楼层内最近的可用岗位。国王优先，保证宝库进度可继续。
  * @param {{ x:number, z:number, baseY:number }} site
  * @param {(typeKey:string, x:number, y:number, z:number) => boolean} canSpawn
+ * @param {number[]} slots 尚未派出守卫的岗位编号
+ * @returns {{slot:number, typeKey:string, x:number, y:number, z:number}[]}
  */
-export function findCastleGuardPosts(site, canSpawn) {
-  const preferred = getCastleGuardPosts(site);
+export function findCastleGuardPosts(site, canSpawn, slots = CASTLE_GUARD_SLOTS) {
+  const preferred = getCastleGuardPosts(site).map((post, slot) => ({ ...post, slot }));
   const king = preferred.pop();
   const posts = [];
   const innerHalf = CASTLE_HALF - 1;
 
   for (const post of [king, ...preferred]) {
+    if (!slots.includes(post.slot)) continue;
     let best = null;
     let bestDistanceSq = Infinity;
     for (let x = site.x - innerHalf; x <= site.x + innerHalf; x++) {
@@ -136,7 +141,7 @@ export function findCastleGuardPosts(site, canSpawn) {
         if (distanceSq >= bestDistanceSq) continue;
         if (posts.some((p) => p.y === post.y && p.x === x && p.z === z)) continue;
         if (!canSpawn(post.typeKey, x, post.y, z)) continue;
-        best = { typeKey: post.typeKey, x, y: post.y, z };
+        best = { slot: post.slot, typeKey: post.typeKey, x, y: post.y, z };
         bestDistanceSq = distanceSq;
       }
     }

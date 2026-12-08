@@ -15,6 +15,7 @@ export function setupUI(world, player, physics, scene, dayNight, mobManager, sou
     spawnZombie: () => mobManager.spawnSpecificMob('patrolZombie', player),
     spawnArcher: () => mobManager.spawnSpecificMob('boneArcher', player),
     spawnWarden: () => mobManager.spawnSpecificMob('ironWarden', player),
+    spawnWraith: () => mobManager.spawnSpecificMob('arrowWraith', player),
     clearMobs: () => mobManager.clearAllMobs(),
     fullHeal: () => player.heal(player.maxHealth)
   };
@@ -23,6 +24,7 @@ export function setupUI(world, player, physics, scene, dayNight, mobManager, sou
   survivalFolder.add(actions, 'spawnZombie').name('🧟 生成：亡灵巡逻兵');
   survivalFolder.add(actions, 'spawnArcher').name('🏹 生成：暗影骨弓手');
   survivalFolder.add(actions, 'spawnWarden').name('🛡️ 生成：铁甲重盾亡灵');
+  survivalFolder.add(actions, 'spawnWraith').name('🏹 生成：悬箭亡灵');
   survivalFolder.add(actions, 'clearMobs').name('🧹 清空所有怪物');
   survivalFolder.add(actions, 'fullHeal').name('❤️ 回满生命值');
   survivalFolder.add(dayNight, 'paused').name('暂停昼夜时间');

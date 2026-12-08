@@ -118,7 +118,7 @@ export class SurvivalHUD {
       this.scoreKills.textContent = `击杀: ${mobManager.kills}`;
     }
     if (this.scorePoints) {
-      this.scorePoints.textContent = `积分: ${mobManager.score}`;
+      this.scorePoints.textContent = `队伍积分: ${mobManager.score}`;
     }
   }
 
