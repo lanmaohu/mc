@@ -1,0 +1,37 @@
+export const DEFAULT_HOTBAR = Object.freeze([
+  'dirt', 'tree', 'stone', 'sand', 'ladder', 'torch', 'door', 'tnt',
+]);
+
+export const PLACEABLE_ITEM_KEYS = Object.freeze([
+  ...DEFAULT_HOTBAR, 'grass', 'leaves', 'snow',
+]);
+
+export const INVENTORY_KEYS = Object.freeze([
+  'coal', 'iron', ...PLACEABLE_ITEM_KEYS, 'castleKey',
+]);
+
+const placeableItems = new Set(PLACEABLE_ITEM_KEYS);
+
+export function normalizeHotbar(layout) {
+  if (!Array.isArray(layout)) return [...DEFAULT_HOTBAR];
+
+  const usedItems = new Set();
+  return DEFAULT_HOTBAR.map((_, index) => {
+    const item = layout[index];
+    if (!placeableItems.has(item) || usedItems.has(item)) return null;
+    usedItems.add(item);
+    return item;
+  });
+}
+
+export function assignHotbarItem(layout, slot, item) {
+  const hotbar = normalizeHotbar(layout);
+  if (!Number.isInteger(slot) || slot < 1 || slot > hotbar.length) return hotbar;
+  if (item !== null && !placeableItems.has(item)) return hotbar;
+
+  const index = slot - 1;
+  const previousIndex = item === null ? -1 : hotbar.indexOf(item);
+  if (previousIndex !== -1) hotbar[previousIndex] = hotbar[index];
+  hotbar[index] = item;
+  return hotbar;
+}

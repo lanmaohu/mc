@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { blocks, getBlockDrop } from './blocks';
+import { blocks, getBlockDrops } from './blocks.js';
+import { hasWorldEdit } from './offlineWorld.js';
 
 const TNT_BOX = new THREE.BoxGeometry(1, 1, 1);
 const TNT_FLASH_BOX = new THREE.BoxGeometry(1.02, 1.02, 1.02);
@@ -142,13 +143,14 @@ export class ToolEffectsManager {
             continue;
           }
 
-          const dropType = getBlockDrop(block.id);
+          const position = { x: bx, y: by, z: bz };
+          const drops = getBlockDrops(block.id, { natural: !hasWorldEdit(this.world, position) });
           this.world.removeBlock(bx, by, bz);
 
-          if (dropType) {
+          for (const dropType of drops) {
             const isOre = dropType === 'coal' || dropType === 'iron';
             if (isOre || Math.random() < 0.35) {
-              this.dropManager?.spawnDrop({ x: bx, y: by, z: bz }, dropType);
+              this.dropManager?.spawnDrop(position, dropType);
             }
           }
         }

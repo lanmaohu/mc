@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
-import { Scene, Texture, TextureLoader, Vector3 } from 'three';
+import { Group, PerspectiveCamera, Scene, Texture, TextureLoader, Vector3 } from 'three';
 import { createServer as createViteServer } from 'vite';
+import { readWeaponTier, WEAPON_TIERS } from '../scripts/weaponTiers.js';
 
 async function loadMobManager(t) {
   const vite = await createViteServer({
@@ -79,4 +80,122 @@ test('host handoff preserves legacy string and numeric identities', async (t) =>
 
   host.applyClientMobDamage({ mobId: 0, damage: 8 });
   assert.deepEqual(host.serializeMobs().map(({ id, hp }) => [id, hp]), [['mob_1', 60], [0, 52]]);
+});
+
+function createWeaponFixture(MobManager) {
+  const world = Object.assign(new Group(), {
+    chunkSize: { height: 32 },
+    params: { terrain: { waterOffset: 0 } },
+    getTerrainBlockId: (_x, y) => y <= 5 ? 3 : 0
+  });
+  const scene = new Scene();
+  const manager = new MobManager(scene, world);
+  manager.spawnTimer = Infinity;
+  const player = {
+    playerName: '房主', height: 1.75,
+    position: new Vector3(0, 7.25, 3), camera: new PerspectiveCamera(),
+    takeDamage() {}, heal() {}
+  };
+  return { manager, player, scene };
+}
+
+const night = { isNight: true, dayCount: 1 };
+
+test('legacy awakened weapons are tier one and tier two launches a monster', async (t) => {
+  assert.equal(readWeaponTier({ isWeaponAwakened: true }), 1);
+  assert.equal(readWeaponTier({ weaponTier: 0, isWeaponAwakened: true }), 0);
+
+  const MobManager = await loadMobManager(t);
+  const { manager, player } = createWeaponFixture(MobManager);
+  const first = manager.spawnMobAtPosition('patrolZombie', new Vector3(0, 5.5, 6));
+  const second = manager.spawnMobAtPosition('patrolZombie', new Vector3(4, 5.5, 6));
+  for (const [mob, weaponTier] of [[first, 1], [second, 2]]) {
+    manager.applyClientMobDamage({
+      mobId: mob.mobId, weapon: 'slot9', weaponTier, damage: 999, knockback: 999, knockX: 1
+    }, player);
+    assert.equal(mob.hp, 8);
+    assert.equal(mob.weaponBurn, null);
+  }
+  manager.update(0.1, player, night);
+  assert.equal(first.position.y, 5.5);
+  assert.ok(second.position.y > 5.5);
+  assert.ok(second.position.x > 4.5);
+
+  const oldFlyingHit = manager.spawnMobAtPosition('wingBomber', new Vector3(0, 5.5, 0));
+  const tierTwoFlyingHit = manager.spawnMobAtPosition('wingBomber', oldFlyingHit.position);
+  const { knockback, lift } = WEAPON_TIERS[2];
+  const direction = new Vector3(1, 0, 0);
+  oldFlyingHit.takeDamage(1, direction, knockback);
+  tierTwoFlyingHit.takeDamage(1, direction, knockback, lift);
+  manager.update(0.1, player, night);
+  assert.ok(tierTwoFlyingHit.position.y > oldFlyingHit.position.y + 0.4);
+});
+
+test('tier three ignites for four five-point ticks and refreshing it preserves the next tick', async (t) => {
+  const MobManager = await loadMobManager(t);
+  const { manager, player } = createWeaponFixture(MobManager);
+  const mob = manager.spawnMobAtPosition('castleKing', new Vector3(6, 5.5, 9));
+  const hit = { mobId: mob.mobId, weapon: 'slot9', weaponTier: 3 };
+  manager.applyClientMobDamage(hit, player);
+  assert.equal(mob.hp, 268);
+  manager.update(0.6, player, night);
+  assert.equal(mob.hp, 268);
+  manager.applyClientMobDamage(hit, player);
+  assert.equal(mob.hp, 216);
+  manager.update(0.4, player, night);
+  assert.equal(mob.hp, 211);
+
+  for (const hp of [206, 201, 196]) {
+    manager.update(1, player, night);
+    assert.equal(mob.hp, hp);
+  }
+  manager.update(1, player, night);
+  assert.equal(mob.hp, 196);
+  assert.equal(mob.weaponBurn, null);
+});
+
+test('a guest shows tier three fire and a promoted guest credits the original hitter once', async (t) => {
+  const MobManager = await loadMobManager(t);
+  const { manager: original, player, scene } = createWeaponFixture(MobManager);
+  const { manager: successor, scene: successorScene } = createWeaponFixture(MobManager);
+  const mob = original.spawnMobAtPosition('patrolZombie', new Vector3(0, 5.5, 0));
+  successor.isHost = false;
+  original.getLocalAttackerIdentity = () => ({
+    attackerId: 'old-socket', attackerName: '房主', attackerProfileKey: 'old-profile'
+  });
+  player.camera.position.copy(player.position);
+  player.camera.lookAt(mob.position.clone().add(new Vector3(0, 1.25, 0)));
+  player.camera.updateMatrixWorld();
+  scene.updateMatrixWorld(true);
+  const weaponStats = { ...WEAPON_TIERS[3], awakened: true, weaponTier: 3 };
+
+  successor.applyMobsSync(original.serializeMobs());
+  successorScene.updateMatrixWorld(true);
+  const requests = [];
+  successor.onClientHitMob = (hit) => requests.push(hit);
+  assert.equal(successor.tryPlayerAttack(player, weaponStats).hit, true);
+  assert.equal(successor.mobs[0].hp, 60);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].weapon, 'slot9');
+  assert.equal(Object.hasOwn(requests[0], 'weaponTier'), false);
+
+  assert.equal(original.tryPlayerAttack(player, weaponStats).hit, true);
+  assert.equal(mob.hp, 8);
+  for (let frame = 0; frame < 10; frame++) original.update(0.1, player, night);
+  assert.equal(mob.hp, 3);
+
+  successor.applyMobsSync(original.serializeMobs());
+  const visuals = [];
+  successor.spawnParticles = (_origin, color) => visuals.push(color);
+  successor.update(0.3, player, night);
+  assert.ok(visuals.includes(0xff7722));
+  assert.equal(successor.mobs[0].hp, 3);
+
+  const kills = [];
+  successor.onHostMobKilled = (target, name, id, profile) => kills.push([target.mobId, name, id, profile]);
+  successor.isHost = true;
+  successor.update(1, player, night);
+  successor.update(0.5, player, night);
+  assert.deepEqual(kills, [[mob.mobId, '房主', 'old-socket', 'old-profile']]);
+  assert.equal(successor.score, 30);
 });

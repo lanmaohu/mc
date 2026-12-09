@@ -21,6 +21,7 @@ import { WeatherController } from './weatherController.js';
 import { WeatherVisuals } from './weatherVisuals.js';
 import { FeiyuCompanions } from './feiyuNpc.js';
 import { FeiyuShop } from './feiyuShop.js';
+import { BackpackUI } from './backpackUI.js';
 
 const isTouch = isTouchDevice();
 const isCompactMobile = isTouch && Math.min(window.innerWidth, window.innerHeight) <= 768;
@@ -162,6 +163,19 @@ const handleSpawnAnimals = () => {
 };
 touchControls.onSpawnAnimals = handleSpawnAnimals;
 const forgeUI = new ForgeUI(player, mpClient);
+const backpack = new BackpackUI(player);
+const backpackButton = document.getElementById('btn-backpack-open');
+const pauseBackpackButton = document.getElementById('btn-pause-backpack');
+
+function openBackpack() {
+  if (player.isDead || player.interactionModalOpen) return;
+  backpack.open();
+}
+
+touchControls.onOpenBackpack = openBackpack;
+backpackButton.addEventListener('mousedown', (event) => event.stopPropagation());
+backpackButton.addEventListener('click', openBackpack);
+pauseBackpackButton.addEventListener('click', openBackpack);
 const saveManager = new SaveManager({ world, player, mpClient, dayNight, mobManager, hud });
 const feiyu = new FeiyuCompanions(scene, world);
 mpClient.feiyu = feiyu;
@@ -175,7 +189,7 @@ const feiyuGreetButton = document.getElementById('btn-feiyu-greet');
 const feiyuSummonButton = document.getElementById('btn-feiyu-summon');
 
 function summonFeiyu() {
-  if (!player.isActive || forgeUI.isOpen() || feiyuShop.isOpen()) return false;
+  if (!player.isActive || player.interactionModalOpen) return false;
   mpClient.summonFeiyu();
   return true;
 }
@@ -185,7 +199,7 @@ feiyuSummonButton.addEventListener('mousedown', (event) => event.stopPropagation
 feiyuSummonButton.addEventListener('click', summonFeiyu);
 
 function canGreetFeiyu() {
-  return player.isActive && !forgeUI.isOpen() && !feiyuShop.isOpen() && feiyu.canGreetFrom(player.position);
+  return player.isActive && !player.interactionModalOpen && feiyu.canGreetFrom(player.position);
 }
 
 function greetFeiyu() {
@@ -280,6 +294,8 @@ mobManager.onMobKilled = (mob, attackerName) => {
 };
 
 player.onDeath = (killerName) => {
+  backpack.close();
+  forgeUI.close();
   hud.showDeathScreen(
     {
       killerName,
@@ -294,7 +310,7 @@ player.onDeath = (killerName) => {
 // 便捷测试与玩法快捷键（N 入夜 / G 白天 / B 刷怪 / P 刷动物 / M 静音）
 const MOB_KEYS = ['patrolZombie', 'boneArcher', 'ironWarden', 'arrowWraith'];
 function handleSpawnMob() {
-  if (feiyuShop.isOpen()) return;
+  if (player.interactionModalOpen) return;
   const pick = MOB_KEYS[Math.floor(Math.random() * MOB_KEYS.length)];
   const spawned = mobManager.spawnSpecificMob(pick, player, 7);
   if (spawned) {
@@ -306,7 +322,16 @@ function handleSpawnMob() {
 touchControls.onSpawnMob = handleSpawnMob;
 
 document.addEventListener('keydown', (event) => {
-  if (event.repeat || player.isDead || feiyuShop.isOpen()) return;
+  if (event.repeat || player.isDead) return;
+  if ((event.code === 'KeyI' || event.key === '!') && !event.altKey && !event.ctrlKey && !event.metaKey &&
+      !event.target?.closest?.('input, select, textarea, [contenteditable]')) {
+    if (backpack.isOpen()) backpack.close();
+    else if (!player.interactionModalOpen) openBackpack();
+    else return;
+    event.preventDefault();
+    return;
+  }
+  if (player.interactionModalOpen) return;
   switch (event.code) {
     case 'KeyN':
       dayNight.skipToNight(player.position);
@@ -412,7 +437,7 @@ function animate() {
   const advanceSurvival = playing || mpClient.remotePlayersMap.size > 0;
 
   if (playing) {
-    if (!feiyuShop.isOpen()) touchControls.update(dt);
+    touchControls.update(dt);
     physics.update(dt, player, world);
     player.update(world, dt);
     world.update(player);

@@ -277,12 +277,29 @@ async function mockBrowser(t) {
       camera: { getWorldDirection: (direction) => direction.set(0, 0, -1) },
       addInventoryListener() {},
       stone: 0,
+      coal: 0,
+      iron: 0,
+      weaponTier: 0,
       restoreProgress(progress) {
         this.stone = progress.inventory?.stone ?? 0;
+        this.coal = progress.inventory?.coal ?? 0;
+        this.iron = progress.inventory?.iron ?? 0;
+        this.weaponTier = progress.weaponTier ?? 0;
         return false;
       },
       serializeProgress() {
-        return { inventory: { stone: this.stone }, position: { x: 32, y: 10, z: 32 } };
+        return {
+          inventory: { stone: this.stone, coal: this.coal, iron: this.iron },
+          position: { x: 32, y: 10, z: 32 },
+          weaponTier: this.weaponTier
+        };
+      },
+      applyWeaponUpgrade(tier, cost) {
+        if (this.weaponTier + 1 !== tier || this.coal < cost || this.iron < cost) return false;
+        this.coal -= cost;
+        this.iron -= cost;
+        this.weaponTier = tier;
+        return true;
       }
     };
     const dayNight = { skipToNight() {}, skipToDay() {} };
@@ -290,7 +307,7 @@ async function mockBrowser(t) {
     const hud = {};
     const mpClient = new MultiplayerClient({}, world, player, dayNight, mobManager, hud);
     const saveManager = new SaveManager({ world, player, mpClient, dayNight, mobManager, hud });
-    return { window, socket: mpClient.socket, world, player, saveManager };
+    return { window, socket: mpClient.socket, world, player, saveManager, mpClient };
   }
   return { openGame, storage };
 }
@@ -429,4 +446,48 @@ test('a newer local snapshot stays usable when the tab checkpoint cannot be upda
     saveSessionResumed: true });
   assert.equal(reconnected.player.stone, 0);
   assert.equal(reconnected.socket.sent.find((msg) => msg.type === 'save_progress')?.inventory.stone, 0);
+});
+
+test('an upgrade with a lost reply resumes without rolling back existing backpack gains', async (t) => {
+  const { openGame } = await mockBrowser(t);
+  const game = openGame();
+  const profile = { name: 'HB', inventory: { stone: 1, coal: 24, iron: 24 }, updatedAt: 1_000 };
+  const session = { saveSession: 'same-tab', saveSessionSequence: 0, saveSessionResumed: false };
+  game.socket.open();
+  game.socket.receive({ ...init, ...session, savedProfile: profile });
+
+  const first = game.mpClient.requestWeaponUpgrade(1);
+  const firstRequest = game.socket.sent.find((msg) => msg.type === 'weapon_upgrade');
+  const firstResult = {
+    type: 'weapon_upgrade_result', requestId: firstRequest.requestId,
+    profileName: 'HB', ok: true, weaponTier: 1, cost: 6
+  };
+  game.socket.receive(firstResult);
+  game.socket.receive(firstResult);
+  assert.equal((await first).ok, true);
+  assert.equal(game.player.coal, 18);
+
+  const pending = game.mpClient.requestWeaponUpgrade(2);
+  const pendingRequest = game.socket.sent.findLast((msg) => msg.type === 'weapon_upgrade');
+  let posted = false;
+  navigator.sendBeacon = () => (posted = true);
+  game.player.stone = 7;
+  game.saveManager.saveNow(false);
+  game.window.dispatchEvent(new Event('pagehide'));
+  assert.equal(posted, false);
+  assert.equal(game.socket.sent.some((msg) => msg.type === 'save_progress'), false);
+
+  game.socket.close();
+  assert.equal((await pending).reason, 'not_ready');
+  game.mpClient.reconnectIfNeeded();
+  const resumedSocket = game.mpClient.socket;
+  resumedSocket.open();
+  resumedSocket.receive({
+    ...init, ...session, saveSessionResumed: true, saveSessionSequence: pendingRequest.saveSequence,
+    savedProfile: { ...profile, inventory: { stone: 1, coal: 6, iron: 6 }, weaponTier: 2 }
+  });
+  assert.equal(game.player.weaponTier, 2);
+  const resumedSave = resumedSocket.sent.find((msg) => msg.type === 'save_progress');
+  assert.deepEqual(resumedSave.inventory, { stone: 7, coal: 6, iron: 6 });
+  assert.equal(resumedSave.weaponTier, 2);
 });

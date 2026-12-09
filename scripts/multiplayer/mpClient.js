@@ -13,6 +13,7 @@ import {
 } from '../wildlifeState.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { findForwardAnimalSpawn } from '../animalSpawn.js';
+import { readWeaponTier, WEAPON_TIERS } from '../weaponTiers.js';
 import {
   claimCastleKey,
   createCastleState,
@@ -113,6 +114,7 @@ export class MultiplayerClient {
   #kickedDuplicate = false;
   #saveSession = null;
   #readyProfileKey = null;
+  #pendingWeaponUpgrade = null;
   #displacedProfile = null;
   #waitingVisibilityReconnect = false;
   #wildlife = createWildlifeState();
@@ -270,6 +272,7 @@ export class MultiplayerClient {
       yaw: Number(yaw.toFixed(3)),
       pitch: Number(pitch.toFixed(3)),
       slot: this.player.activeSlot,
+      heldItemKey: this.player.getHeldPlacementKey?.(),
       hp: this.player.health,
       maxHp: this.player.maxHealth,
       isDead: this.player.isDead,
@@ -278,14 +281,6 @@ export class MultiplayerClient {
       swingSeq: this.player.swingSeq,
       weaponAwakened: this.player.isWeaponAwakened
     });
-  }
-
-  sendWeaponAwakened() {
-    this.#send({
-      type: 'weapon_awakened',
-      name: this.player.playerName
-    });
-    this.#sendPlayerUpdate();
   }
 
   /**
@@ -413,16 +408,23 @@ export class MultiplayerClient {
 
     // 3. 怪物管理器联机回调
     this.mobManager.onClientHitMob = (hitInfo) => {
+      if (hitInfo.weapon === 'slot9') this.#sendPlayerUpdate();
       this.#send({ type: 'mob_damage', ...hitInfo });
     };
 
-    this.mobManager.onHostMobKilled = (mob, _attackerName, attackerId) => {
+    this.mobManager.getLocalAttackerIdentity = () => ({
+      attackerId: this.connected ? this.selfId : 'local',
+      attackerName: this.player.playerName,
+      attackerProfileKey: normalizeProfileKey(this.player.playerName)
+    });
+    this.mobManager.onHostMobKilled = (mob, _attackerName, attackerId, attackerProfileKey) => {
       if (this.connected) {
         this.#send({
           type: 'mob_killed',
           mobId: mob.mobId,
           typeKey: mob.config.id,
-          attackerId: attackerId === 'local' ? this.selfId : attackerId
+          attackerId: attackerId === 'local' ? this.selfId : attackerId,
+          attackerProfileKey
         });
       } else if (attackerId === 'local' && this.#canUseOfflineFeiyu()) {
         const state = this.#ensureOfflineFeiyu();
@@ -1076,6 +1078,67 @@ export class MultiplayerClient {
     return this.#displacedProfile === normalizeProfileKey(name);
   }
 
+  isWeaponUpgradePending(name = this.player.playerName) {
+    return this.#pendingWeaponUpgrade?.profileKey === normalizeProfileKey(name);
+  }
+
+  requestWeaponUpgrade(targetTier) {
+    const name = this.player.playerName;
+    const profileKey = normalizeProfileKey(name);
+    if (!this.connected || this.#readyProfileKey !== profileKey ||
+        this.#saveSession?.profileKey !== profileKey || this.#pendingWeaponUpgrade) {
+      return Promise.resolve({ ok: false, reason: 'not_ready' });
+    }
+    if (targetTier !== this.player.weaponTier + 1 || !WEAPON_TIERS[targetTier]) {
+      return Promise.resolve({ ok: false, reason: 'invalid_tier' });
+    }
+    const payload = {
+      type: 'weapon_upgrade',
+      requestId: this.#nextGameplayRequestId(),
+      targetTier,
+      ...this.prepareProfileSave({ ...this.player.serializeProgress(), name, updatedAt: Date.now() })
+    };
+    const socket = this.socket;
+    return new Promise((resolve) => {
+      const pending = { profileKey, payload, resolve, timer: null };
+      this.#pendingWeaponUpgrade = pending;
+      const send = (retry) => {
+        if (this.#pendingWeaponUpgrade !== pending || this.socket !== socket || !this.connected) return;
+        this.#send(payload);
+        pending.timer = setTimeout(() => {
+          if (this.#pendingWeaponUpgrade !== pending || this.socket !== socket) return;
+          if (retry) socket.close();
+          else send(true);
+        }, 2500);
+      };
+      send(false);
+    });
+  }
+
+  #finishWeaponUpgrade(result) {
+    const pending = this.#pendingWeaponUpgrade;
+    if (!pending) return;
+    this.#pendingWeaponUpgrade = null;
+    clearTimeout(pending.timer);
+    pending.resolve?.(result);
+  }
+
+  #restorePendingWeaponUpgrade(name, profile) {
+    const pending = this.#pendingWeaponUpgrade;
+    if (!pending) return;
+    const { targetTier } = pending.payload;
+    const cost = WEAPON_TIERS[targetTier].cost;
+    if (pending.profileKey !== normalizeProfileKey(name) || readWeaponTier(profile) < targetTier) {
+      this.#finishWeaponUpgrade({ ok: false, reason: 'not_ready' });
+      return;
+    }
+    if (this.isWeaponUpgradePending() && this.player.weaponTier < targetTier &&
+        !this.player.applyWeaponUpgrade(targetTier, cost)) {
+      this.player.restoreProgress(profile, { restorePosition: false });
+    }
+    this.#finishWeaponUpgrade({ ok: true, weaponTier: targetTier, cost });
+  }
+
   prepareProfileSave(payload) {
     const { name = this.player.playerName } = payload;
     if (this.isProfileSaveBlocked(name)) return payload;
@@ -1093,7 +1156,8 @@ export class MultiplayerClient {
   }
 
   sendSaveProgress(payload) {
-    if (this.#readyProfileKey !== normalizeProfileKey(payload.name ?? this.player.playerName)) return;
+    const name = payload.name ?? this.player.playerName;
+    if (this.#readyProfileKey !== normalizeProfileKey(name) || this.isWeaponUpgradePending(name)) return;
     this.#send({
       type: 'save_progress',
       ...(payload.saveSession ? payload : this.prepareProfileSave(payload))
@@ -1134,7 +1198,7 @@ export class MultiplayerClient {
   }
 
   sendResetProfile(name) {
-    if (this.#readyProfileKey !== normalizeProfileKey(name)) return;
+    if (this.#readyProfileKey !== normalizeProfileKey(name) || this.isWeaponUpgradePending(name)) return;
     this.#send({
       type: 'reset_profile',
       ...this.prepareProfileSave({ name })
@@ -1207,6 +1271,12 @@ export class MultiplayerClient {
       if (sock !== this.socket) return;
       this.connected = false;
       this.#readyProfileKey = null;
+      if (this.#pendingWeaponUpgrade) {
+        // Keep writes paused until the next init confirms whether the purchase committed.
+        clearTimeout(this.#pendingWeaponUpgrade.timer);
+        this.#pendingWeaponUpgrade.resolve?.({ ok: false, reason: 'not_ready' });
+        this.#pendingWeaponUpgrade.resolve = null;
+      }
       this.#blockEditsReady = false;
       this.#sentBlockBatches.clear();
       this.weather?.useOffline();
@@ -1430,6 +1500,7 @@ export class MultiplayerClient {
         const isReconnect = this.#hasInitializedOnce;
         this.#hasInitializedOnce = true;
 
+        this.#restorePendingWeaponUpgrade(msg.profileName, msg.savedProfile);
         const initRes = this.onInitReceived?.(msg, { isReconnect });
         this.#applyWildlife(msg.wildlife, true);
 
@@ -1461,6 +1532,7 @@ export class MultiplayerClient {
         const profileKey = normalizeProfileKey(msg.name || this.player.playerName);
         this.#displacedProfile = profileKey;
         this.#readyProfileKey = null;
+        this.#finishWeaponUpgrade({ ok: false, reason: 'not_ready' });
         if (this.#saveSession?.profileKey === profileKey) this.#saveSession = null;
         try {
           sessionStorage.removeItem(PROFILE_SESSION_PREFIX + profileKey);
@@ -1496,8 +1568,30 @@ export class MultiplayerClient {
         break;
       }
 
+      case 'weapon_upgrade_result': {
+        const pending = this.#pendingWeaponUpgrade;
+        if (!pending || msg.requestId !== pending.payload.requestId ||
+            normalizeProfileKey(msg.profileName) !== pending.profileKey) break;
+        if (msg.ok !== true) {
+          this.#finishWeaponUpgrade(msg);
+          break;
+        }
+        const tier = pending.payload.targetTier;
+        if (msg.weaponTier !== tier || msg.cost !== WEAPON_TIERS[tier].cost) break;
+        if (this.isWeaponUpgradePending() && this.player.weaponTier < tier &&
+            !this.player.applyWeaponUpgrade(tier, msg.cost)) {
+          clearTimeout(pending.timer);
+          this.socket.close();
+          break;
+        }
+        this.#finishWeaponUpgrade(msg);
+        this.onSaveAck?.(msg);
+        break;
+      }
+
       case 'profile_data': {
         this.#receiveSaveSession(msg.name, msg.saveSession, msg.saveSessionSequence);
+        this.#restorePendingWeaponUpgrade(msg.name, msg.profile);
         this.onProfileData?.(msg);
         this.#applyFeiyuSnapshot(msg.feiyu);
         break;

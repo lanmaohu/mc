@@ -93,11 +93,13 @@ h1 {
   pointer-events: auto;
 }
 
-#btn-feiyu-summon {
+#btn-feiyu-summon,
+#btn-backpack-open {
   pointer-events: auto;
 }
 
-body.touch-mode #btn-feiyu-summon {
+body.touch-mode #btn-feiyu-summon,
+body.touch-mode #btn-backpack-open {
   display: none;
 }
 
@@ -169,6 +171,182 @@ body.touch-mode #btn-feiyu-summon {
   margin: 12px 0 0;
   min-height: 1.2em;
   color: #bfdbfe;
+}
+
+#backpack-dialog {
+  box-sizing: border-box;
+  width: min(620px, calc(100% - 20px));
+  max-height: calc(100% - 20px);
+  padding: clamp(12px, 3vw, 22px);
+  border: 1px solid #6582ac;
+  border-radius: 12px;
+  background: #111c32;
+  color: #f8fafc;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+html:has(#backpack-dialog[open]),
+body:has(#backpack-dialog[open]) {
+  touch-action: pan-y;
+}
+
+#backpack-dialog::backdrop {
+  background: rgba(5, 10, 24, 0.76);
+}
+
+.backpack-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.backpack-header h2,
+.backpack-header form {
+  margin: 0;
+}
+
+#backpack-instructions {
+  margin: 8px 0 14px;
+  font-size: 14px;
+  color: #cbd5e1;
+}
+
+#backpack-dialog button {
+  min-height: 44px;
+}
+
+#backpack-dialog button:focus-visible {
+  outline: 2px solid #fde68a;
+  outline-offset: 2px;
+}
+
+.backpack-materials,
+.backpack-hotbar {
+  display: grid;
+  gap: 6px;
+}
+
+.backpack-materials {
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+}
+
+.backpack-material,
+.backpack-slot {
+  min-width: 0;
+  padding: 5px;
+  border: 1px solid #465e80;
+  border-radius: 6px;
+  background: #192943;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.backpack-material {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  gap: 5px;
+  text-align: left;
+}
+
+.backpack-material:hover,
+.backpack-slot:hover {
+  border-color: #a0badc;
+}
+
+.backpack-material[aria-pressed='true'] {
+  border-color: #fde68a;
+  background: #4b3c24;
+}
+
+.backpack-material strong,
+.backpack-resources dd {
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+}
+
+.backpack-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  image-rendering: pixelated;
+}
+
+.backpack-icon.tool-svg {
+  padding: 0;
+}
+
+.backpack-clear-icon {
+  color: #bfdbfe;
+  font-size: 18px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.backpack-resources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 12px 0 16px;
+  color: #cbd5e1;
+  font-size: 13px;
+}
+
+.backpack-resources div {
+  display: flex;
+  gap: 5px;
+}
+
+.backpack-resources dd {
+  margin: 0;
+}
+
+#backpack-hotbar-title {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+
+.backpack-hotbar {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+
+.backpack-slot {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-height: 60px;
+}
+
+.backpack-slot-number {
+  position: absolute;
+  top: 4px;
+  left: 5px;
+  color: #bfdbfe;
+  font-size: 11px;
+}
+
+.backpack-slot-icon {
+  height: 20px;
+}
+
+#backpack-result {
+  min-height: 1.4em;
+  margin: 10px 0 0;
+  color: #bfdbfe;
+  font-size: 13px;
+}
+
+@media (max-width: 520px) {
+  .backpack-hotbar {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 /* 受伤红屏闪烁 */
@@ -762,7 +940,17 @@ body.touch-mode #btn-feiyu-summon {
 
 .forge-actions {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+}
+
+#forge-upgrade-result {
+  margin: 8px 0 0;
+  color: #fde68a;
+  text-align: center;
+}
+
+#forge-upgrade-result:empty {
+  display: none;
 }
 
 .forge-btn-awaken {

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { blocks, isSolidBlockId } from '../blocks';
 import { canSpawnOnFloor, getSpawnFloorY } from '../spawnTerrain.js';
+import { getWeaponStats } from '../weaponTiers.js';
 import { MOB_TYPES } from './mobRegistry';
 import { VoxelAnimal } from './voxelAnimal';
 import { ARROW_GRAVITY, MOB_BASE_HEIGHT, MOB_BASE_RADIUS, VoxelMob, createMobArrow, isSolidBlockAt } from './voxelMob';
@@ -96,6 +97,7 @@ export class MobManager {
   onHostHitRemotePlayer = null;
   onClientRequestSpawnMob = null;
   getCompanionTargets = null;
+  getLocalAttackerIdentity = null;
   onMonsterHit = null;
 
   #mobIdNamespace = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
@@ -392,7 +394,7 @@ export class MobManager {
     return mob;
   }
 
-  #handleMobKilled(mob, player, attackerName, attackerId) {
+  #handleMobKilled(mob, player, attackerName, attackerId, attackerProfileKey) {
     if (mob instanceof VoxelAnimal) {
       if (this.onAnimalKilled) this.#pendingAnimalDeaths.add(mob.mobId);
       this.onAnimalKilled?.(mob);
@@ -411,11 +413,21 @@ export class MobManager {
       14
     );
     this.onMobKilled?.(mob, attackerName);
-    this.onHostMobKilled?.(mob, attackerName, attackerId);
+    this.onHostMobKilled?.(mob, attackerName, attackerId, attackerProfileKey);
   }
 
   #canHitMob(mob) {
     return mob && mob.state !== 'dead' && (!(mob instanceof VoxelAnimal) || !this.isHost || this.animalsAuthoritative);
+  }
+
+  #applyPlayerHit(mob, player, stats, knockDir, attacker) {
+    const killed = mob.takeDamage(stats.damage, knockDir, stats.knockback, stats.lift);
+    if (killed) {
+      this.#handleMobKilled(mob, player, attacker.attackerName, attacker.attackerId, attacker.attackerProfileKey);
+    } else if (stats.fireDuration > 0 && mob instanceof VoxelMob) {
+      mob.igniteFromWeapon(attacker);
+    }
+    return killed;
   }
 
   /**
@@ -474,23 +486,22 @@ export class MobManager {
         damage: weaponStats.damage,
         knockX: knockDir.x,
         knockZ: knockDir.z,
-        knockback: weaponStats.knockback
+        knockback: weaponStats.knockback,
+        ...(Number.isInteger(weaponStats.weaponTier) ? { weapon: 'slot9' } : {})
       });
       return { hit: true, killed: false, mob };
     }
 
-    const killed = mob.takeDamage(weaponStats.damage, knockDir, weaponStats.knockback);
-    if (killed) {
-      this.#handleMobKilled(mob, player, player.playerName, 'local');
-    }
-
+    const attacker = this.getLocalAttackerIdentity?.() ?? { attackerName: player.playerName, attackerId: 'local' };
+    const killed = this.#applyPlayerHit(mob, player, weaponStats, knockDir, attacker);
     return { hit: true, killed, mob };
   }
 
   /**
    * 房主收到队友客户端发来的打怪请求后应用伤害
    */
-  applyClientMobDamage({ mobId, damage, knockX, knockZ, knockback, attackerName, attackerId }, hostPlayer) {
+  applyClientMobDamage({ mobId, damage, knockX, knockZ, knockback, weapon, weaponTier,
+    attackerName, attackerId, attackerProfileKey }, hostPlayer) {
     if (!this.isHost) return;
     const mob = this.animals.get(mobId) ?? this.mobs.find((m) => m.mobId === mobId);
     if (!this.#canHitMob(mob)) return;
@@ -503,10 +514,10 @@ export class MobManager {
       0xff4d4d,
       6
     );
-    const killed = mob.takeDamage(damage, dir, knockback ?? 6);
-    if (killed) {
-      this.#handleMobKilled(mob, hostPlayer, attackerName || '队友', attackerId);
-    }
+    const stats = weapon === 'slot9' && Number.isInteger(weaponTier)
+      ? getWeaponStats(weaponTier)
+      : { damage, knockback: knockback ?? 6 };
+    this.#applyPlayerHit(mob, hostPlayer, stats, dir, { attackerName: attackerName || '队友', attackerId, attackerProfileKey });
   }
 
   attackWithCompanion(mob, ownerActor, localPlayer, damage = 15) {
@@ -579,7 +590,8 @@ export class MobManager {
       state: m.state,
       swinging: m.swingTimer > 0,
       // 飞翼炸弹怪引信进度（其他怪恒为 0）：供非房主客户端显示闪烁预警
-      fuse: Number((m.fuseTimer ?? 0).toFixed(2))
+      fuse: Number((m.fuseTimer ?? 0).toFixed(2)),
+      ...(m.weaponBurn ? { weaponBurn: { ...m.weaponBurn } } : {})
     }));
   }
 
@@ -731,6 +743,8 @@ export class MobManager {
         spawnProjectile: this.spawnProjectile,
         spawnVolley: this.spawnVolley,
         spawnParticles: this.spawnParticles,
+        onWeaponBurnKilled: (mob, { attackerName, attackerId, attackerProfileKey }) =>
+          this.#handleMobKilled(mob, player, attackerName, attackerId, attackerProfileKey),
         getTargets: () => this.#getActiveTargets(player),
         onHitTarget: (target, damage, knockDir, knockbackForce, sourceName) =>
           this.#routeMonsterHit(player, target, damage, knockDir, knockbackForce, sourceName)
@@ -754,7 +768,7 @@ export class MobManager {
     } else {
       for (let i = this.mobs.length - 1; i >= 0; i--) {
         const mob = this.mobs[i];
-        mob.updateRemote(dt);
+        mob.updateRemote(dt, this.spawnParticles);
         if (mob.readyToRemove) {
           this.mobGroup.remove(mob);
           mob.dispose();

@@ -1,9 +1,22 @@
 import { CRAFTING_RECIPES, RESOURCE_NAMES } from './blocks';
+import { WEAPON_TIERS } from './weaponTiers.js';
+
+const tierNames = ['普通', '一阶', '二阶', '三阶'];
+const tierEffects = ['基础攻击', '提高攻击力', '命中时向后顶飞', '命中附火 4 秒，每秒扣 5 点生命'];
+const failureText = {
+  insufficient_materials: '煤炭或铁矿石不足。',
+  save_failed: '升阶保存失败，请重试。',
+  not_ready: '联机存档同步完成后再升阶。',
+  disconnected: '重连后再升阶。',
+  timeout: '确认超时，请重试。'
+};
 
 /**
  * 制作工作台 & 西游神兵强化台 UI 控制器
  */
 export class ForgeUI {
+  #isUpgrading = false;
+
   constructor(player, mpClient) {
     this.player = player;
     this.mpClient = mpClient;
@@ -12,6 +25,7 @@ export class ForgeUI {
     this.btnClose = document.getElementById('btn-forge-close');
     this.btnOpen = document.getElementById('btn-forge-open');
     this.btnAwaken = document.getElementById('btn-forge-awaken');
+    this.upgradeResult = document.getElementById('forge-upgrade-result');
 
     this.resCoal = document.getElementById('res-coal');
     this.resIron = document.getElementById('res-iron');
@@ -26,6 +40,7 @@ export class ForgeUI {
     this.weaponName = document.getElementById('forge-weapon-name');
     this.statDamage = document.getElementById('forge-stat-damage');
     this.statNextDamage = document.getElementById('forge-stat-next-damage');
+    this.statArrow = document.getElementById('forge-stat-arrow');
     this.statDesc = document.getElementById('forge-stat-desc');
 
     this.costCoalText = document.getElementById('cost-coal-text');
@@ -74,12 +89,12 @@ export class ForgeUI {
 
     this.btnAwaken?.addEventListener('click', (e) => {
       e.preventDefault();
-      this.#doAwaken();
+      void this.#upgradeWeapon();
     });
 
     this.craftGrid?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-craft-key]');
-      if (!btn || btn.disabled) return;
+      if (!btn || btn.disabled || this.#isUpgrading || this.mpClient.isWeaponUpgradePending?.()) return;
       e.preventDefault();
       const key = btn.getAttribute('data-craft-key');
       if (this.player.craftTool?.(key)) {
@@ -89,6 +104,12 @@ export class ForgeUI {
 
     this.player.toggleForgeModal = () => this.toggle();
     this.player.addInventoryListener?.((inv) => this.updateInventoryHUD(inv));
+    document.addEventListener('keydown', (event) => {
+      if (!this.isOpen() || event.defaultPrevented || event.repeat ||
+          (event.code !== 'Escape' && event.code !== 'KeyC')) return;
+      event.preventDefault();
+      this.close();
+    });
   }
 
   isOpen() {
@@ -96,18 +117,18 @@ export class ForgeUI {
   }
 
   open() {
-    if (!this.modal) return;
-    if (this.player.controls?.isLocked) {
-      this.player.controls.unlock();
-    }
+    if (!this.modal || this.player.isDead || this.player.interactionModalOpen) return;
 
+    this.player.setInteractionModalOpen(true);
+    if (this.upgradeResult && !this.#isUpgrading) this.upgradeResult.textContent = '';
     this.refreshModalContent();
     this.modal.classList.remove('forge-modal-hidden');
   }
 
   close() {
-    if (!this.modal) return;
+    if (!this.isOpen()) return;
     this.modal.classList.add('forge-modal-hidden');
+    this.player.setInteractionModalOpen(false);
   }
 
   toggle() {
@@ -131,7 +152,8 @@ export class ForgeUI {
     const html = CRAFTING_RECIPES.map((recipe) => {
       const owned = inv[recipe.key] ?? 0;
       const costs = Object.entries(recipe.cost);
-      const canCraft = costs.every(([k, req]) => (inv[k] ?? 0) >= req);
+      const canCraft = !this.#isUpgrading && !this.mpClient.isWeaponUpgradePending?.() &&
+        costs.every(([k, req]) => (inv[k] ?? 0) >= req);
 
       const costHtml = costs
         .map(([k, req]) => {
@@ -151,7 +173,7 @@ export class ForgeUI {
           <div class="craft-desc">${recipe.desc}</div>
           <div class="craft-cost-row">${costHtml}</div>
           <button type="button" class="craft-btn" data-craft-key="${recipe.key}" ${canCraft ? '' : 'disabled'}>
-            ${canCraft ? `🔨 制作 ${recipe.name} ×${recipe.outputCount}` : '材料不足'}
+            ${canCraft ? `🔨 制作 ${recipe.name} ×${recipe.outputCount}` : this.#isUpgrading ? '升阶确认中' : '材料不足'}
           </button>
         </div>
       `;
@@ -177,54 +199,71 @@ export class ForgeUI {
     }
 
     const baseName = isWukong ? '如意金箍棒' : isBajie ? '九齿钉耙' : '铁剑';
+    const tier = this.player.weaponTier;
+    const current = WEAPON_TIERS[tier];
+    const next = WEAPON_TIERS[tier + 1];
     if (this.weaponName) {
-      this.weaponName.textContent = this.player.isWeaponAwakened
-        ? `✨ 觉醒·${baseName} (已强化)`
-        : baseName;
+      this.weaponName.textContent = `${baseName} · ${tierNames[tier]}`;
     }
 
-    if (this.statDamage) this.statDamage.textContent = '30';
+    const increasesDamage = Boolean(next && next.damage !== current.damage);
+    if (this.statDamage) this.statDamage.textContent = String(current.damage);
+    if (this.statArrow) this.statArrow.hidden = !increasesDamage;
+    if (this.statNextDamage) {
+      this.statNextDamage.hidden = !increasesDamage;
+      this.statNextDamage.textContent = increasesDamage ? String(next.damage) : '';
+    }
+    if (this.statDesc) {
+      const currentEffects = [tier >= 2 ? tierEffects[2] : '', tier === 3 ? tierEffects[3] : ''].filter(Boolean);
+      const active = currentEffects.length > 0 ? currentEffects.join(' · ') : '直接伤害';
+      this.statDesc.textContent = next ? `${active}。升到${tierNames[tier + 1]}后${tierEffects[tier + 1]}。` : active;
+    }
 
-    const coal = this.player.inventory.coal ?? 0;
-    const iron = this.player.inventory.iron ?? 0;
+    const coal = inv.coal ?? 0;
+    const iron = inv.iron ?? 0;
+    const cost = next?.cost ?? 0;
+    const costs = this.costCoalItem?.closest('.forge-cost-box');
+    if (costs) costs.hidden = !next;
+    if (this.costCoalText) this.costCoalText.textContent = `${coal} / ${cost}`;
+    if (this.costIronText) this.costIronText.textContent = `${iron} / ${cost}`;
+    this.costCoalItem?.classList.toggle('cost-lacking', coal < cost);
+    this.costIronItem?.classList.toggle('cost-lacking', iron < cost);
 
-    if (this.costCoalText) this.costCoalText.textContent = `${coal} / 6`;
-    if (this.costIronText) this.costIronText.textContent = `${iron} / 6`;
-
-    this.costCoalItem?.classList.toggle('cost-lacking', coal < 6);
-    this.costIronItem?.classList.toggle('cost-lacking', iron < 6);
-
-    if (this.player.isWeaponAwakened) {
-      if (this.btnAwaken) {
-        this.btnAwaken.disabled = true;
-        this.btnAwaken.textContent = '✨ 神兵已觉醒至最高境界';
-      }
-      if (this.statNextDamage) {
-        this.statNextDamage.textContent = '52 (当前生效中)';
-      }
-    } else {
-      const canAfford = coal >= 6 && iron >= 6;
-      if (this.btnAwaken) {
-        this.btnAwaken.disabled = !canAfford;
-        this.btnAwaken.textContent = canAfford
-          ? '✨ 立即觉醒神兵 (消耗 6煤 + 6铁)'
-          : '材料不足 (需 6 煤炭 + 6 铁矿)';
-      }
-      if (this.statNextDamage) {
-        this.statNextDamage.textContent = '52 (+50% 觉醒)';
-      }
+    if (this.btnAwaken) {
+      const canAfford = coal >= cost && iron >= cost;
+      const pending = this.#isUpgrading || this.mpClient.isWeaponUpgradePending?.();
+      this.btnAwaken.disabled = !next || !canAfford || Boolean(pending);
+      if (pending) this.btnAwaken.textContent = '正在确认升阶…';
+      else if (!next) this.btnAwaken.textContent = '已升至三阶';
+      else if (!canAfford) this.btnAwaken.textContent = '材料不足';
+      else this.btnAwaken.textContent = `升到${tierNames[tier + 1]} · 煤炭 ${cost} + 铁矿石 ${cost}`;
     }
   }
 
-  #doAwaken() {
-    const success = this.player.awakenWeapon();
-    if (success) {
+  async #upgradeWeapon() {
+    if (this.#isUpgrading || this.btnAwaken.disabled) return;
+    const targetTier = this.player.weaponTier + 1;
+    this.#isUpgrading = true;
+    if (this.upgradeResult) this.upgradeResult.textContent = '';
+    this.refreshModalContent();
+    let result;
+    try {
+      if (this.mpClient.connected) {
+        result = await this.mpClient.requestWeaponUpgrade(targetTier);
+      } else if (this.mpClient.hasSharedWorld) {
+        result = { ok: false, reason: 'disconnected' };
+      } else {
+        result = { ok: this.player.applyWeaponUpgrade(targetTier, WEAPON_TIERS[targetTier].cost) };
+      }
+    } catch {
+      result = { ok: false, reason: 'save_failed' };
+    } finally {
+      this.#isUpgrading = false;
       this.refreshModalContent();
-      // 同步给联机队友
-      this.mpClient?.sendWeaponAwakened?.();
-      setTimeout(() => {
-        this.close();
-      }, 700);
+    }
+    if (this.upgradeResult) {
+      this.upgradeResult.textContent = result.ok ? `已升到${tierNames[targetTier]}。`
+        : failureText[result.reason] ?? '升阶未完成，请重试。';
     }
   }
 }

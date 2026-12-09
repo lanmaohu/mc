@@ -6,6 +6,8 @@ import { MOB_TYPES } from '../mobs/mobRegistry.js';
 import { buildCastleLayout, isCastleSite } from '../castleBuilder.js';
 import { BLOCK_EDIT_BATCH_SIZE, blockEditKey, isBlockBatchId, isBlockEdit } from '../multiplayer/blockEdits.js';
 import { WeatherSchedule, pickLightningSpot } from '../weatherSchedule.js';
+import { INVENTORY_KEYS, normalizeHotbar, PLACEABLE_ITEM_KEYS } from '../inventoryModel.js';
+import { readWeaponTier, WEAPON_TIERS } from '../weaponTiers.js';
 import {
   expireFeiyuMode,
   FEIYU_GUARD_RANGE,
@@ -49,19 +51,7 @@ const FEIYU_RETRY_DELAY_MS = 1000;
 const PURCHASE_RECEIPT_LIMIT = 64;
 const RECENT_MOB_EVENT_LIMIT = 4096;
 const FALLBACK_COLORS = [0x10b981, 0xf59e0b, 0x8b5cf6, 0x06b6d4];
-const INVENTORY_KEYS = [
-  'coal',
-  'iron',
-  'dirt',
-  'tree',
-  'stone',
-  'sand',
-  'ladder',
-  'torch',
-  'door',
-  'tnt',
-  'castleKey'
-];
+const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow'];
 
 function pickColorForName(name, fallbackIndex = 0) {
   const upper = String(name ?? '').trim().toUpperCase();
@@ -159,6 +149,7 @@ function sanitizeProfileData(raw, fallbackName = '') {
 
   const rawUpdated = Number(raw?.updatedAt);
   const updatedAt = Number.isFinite(rawUpdated) && rawUpdated > 0 ? rawUpdated : Date.now();
+  const weaponTier = readWeaponTier(raw);
 
   return {
     name: cleanName,
@@ -166,7 +157,9 @@ function sanitizeProfileData(raw, fallbackName = '') {
     castleRewardId: typeof raw?.castleRewardId === 'string' && raw.castleRewardId.length <= 64 ? raw.castleRewardId : null,
     offlineCastleRewardId: typeof raw?.offlineCastleRewardId === 'string' &&
       raw.offlineCastleRewardId.length <= 64 ? raw.offlineCastleRewardId : null,
-    isWeaponAwakened: Boolean(raw?.isWeaponAwakened),
+    weaponTier,
+    isWeaponAwakened: weaponTier > 0,
+    hotbar: normalizeHotbar(raw?.hotbar),
     health,
     activeSlot,
     position,
@@ -215,7 +208,16 @@ function loadRoomFromDisk(saveDir, roomKey) {
       if (profileKey !== normalizeProfileKey(profileKey) || typeof session?.tokenHash !== 'string' ||
           !/^[0-9a-f]{64}$/.test(session.tokenHash) ||
           !Number.isSafeInteger(session.savedSequence) || session.savedSequence < 0) continue;
-      profileSaveSessions.set(profileKey, { profileKey, tokenHash: session.tokenHash, savedSequence: session.savedSequence });
+      const { tokenHash, savedSequence, weaponUpgradeReceipt } = session;
+      const loaded = { profileKey, tokenHash, savedSequence };
+      if (isRequestId(weaponUpgradeReceipt?.requestId) &&
+          Number.isSafeInteger(weaponUpgradeReceipt.saveSequence) &&
+          weaponUpgradeReceipt.saveSequence > 0 && weaponUpgradeReceipt.saveSequence <= savedSequence &&
+          Number.isInteger(weaponUpgradeReceipt.weaponTier) &&
+          weaponUpgradeReceipt.weaponTier > 0 && weaponUpgradeReceipt.weaponTier < WEAPON_TIERS.length) {
+        loaded.weaponUpgradeReceipt = weaponUpgradeReceipt;
+      }
+      profileSaveSessions.set(profileKey, loaded);
     }
     if (Array.isArray(raw?.blocks)) {
       for (const item of raw.blocks) {
@@ -431,10 +433,25 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     (!player.usesSaveSessions || (payload.saveSession === player.saveSessionToken &&
       Number.isSafeInteger(payload.saveSequence)));
 
+  const readProfileForSave = (room, profileKey, payload, name) => {
+    const previous = room.profiles.get(profileKey);
+    const inventory = { ...payload.inventory };
+    for (const key of NEW_INVENTORY_KEYS) {
+      if (previous && !Object.hasOwn(inventory, key)) inventory[key] = previous.inventory[key];
+    }
+    const legacyAwakened = !Object.hasOwn(payload, 'weaponTier') && payload.isWeaponAwakened === true;
+    const weaponTier = previous
+      ? Math.max(readWeaponTier(previous), Number(legacyAwakened))
+      : readWeaponTier(payload);
+    const progress = sanitizeProfileData({
+      ...payload, name, inventory, weaponTier, hotbar: payload.hotbar ?? previous?.hotbar
+    }, name);
+    return reconcileSavedCastleInventory(room, profileKey, progress, payload);
+  };
+
   const applyProfileSave = (room, profileKey, session, payload, fallbackName) => {
     if (!acceptsSaveSequence(session, payload.saveSequence)) return null;
-    const progress = sanitizeProfileData({ ...payload, name: fallbackName }, fallbackName);
-    const sanitized = reconcileSavedCastleInventory(room, profileKey, progress, payload);
+    const sanitized = readProfileForSave(room, profileKey, payload, fallbackName);
     room.profiles.set(profileKey, sanitized);
     if (payload.saveSequence !== undefined) session.savedSequence = payload.saveSequence;
     return sanitized;
@@ -707,7 +724,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     maxHp: p.maxHp,
     isDead: p.isDead,
     swingSeq: p.swingSeq,
-    weaponAwakened: Boolean(p.weaponAwakened)
+    heldItemKey: p.heldItemKey,
+    weaponTier: p.weaponTier ?? 0,
+    weaponAwakened: (p.weaponTier ?? 0) > 0
   });
 
   const createRoomHandlers = (room) => {
@@ -926,7 +945,11 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
       player.name = name;
       player.color = pickColorForName(name, player.seq);
-      player.weaponAwakened = Boolean(room.profiles.get(profileKey)?.isWeaponAwakened);
+      const profile = room.profiles.get(profileKey);
+      player.weaponTier = readWeaponTier(profile);
+      player.slot = profile?.activeSlot ?? 0;
+      const heldItem = profile?.hotbar[player.slot - 1];
+      player.heldItemKey = heldItem && profile.inventory[heldItem] > 0 ? heldItem : null;
       player.saveSession = session;
       player.saveSessionToken = token;
       for (const other of [...room.players.values()]) {
@@ -999,7 +1022,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (Number.isFinite(msg.z)) player.z = msg.z;
           if (Number.isFinite(msg.yaw)) player.yaw = msg.yaw;
           if (Number.isFinite(msg.pitch)) player.pitch = msg.pitch;
-          if (Number.isFinite(msg.slot)) player.slot = msg.slot;
+          if (Number.isInteger(msg.slot) && msg.slot >= 0 && msg.slot <= 9) {
+            player.slot = msg.slot;
+            player.heldItemKey = Object.hasOwn(msg, 'heldItemKey')
+              ? (PLACEABLE_ITEM_KEYS.includes(msg.heldItemKey) && msg.slot > 0 && msg.slot < 9 ? msg.heldItemKey : null)
+              : undefined;
+          }
           if (Number.isFinite(msg.hp)) player.hp = msg.hp;
           if (Number.isFinite(msg.maxHp)) player.maxHp = msg.maxHp;
           if (typeof msg.isDead === 'boolean') player.isDead = msg.isDead;
@@ -1009,8 +1037,6 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             Math.abs(player.z) <= Number.MAX_SAFE_INTEGER - 3;
           player.weatherUpdatedAt = performance.now();
           if (Number.isFinite(msg.swingSeq)) player.swingSeq = msg.swingSeq;
-          if (typeof msg.weaponAwakened === 'boolean') player.weaponAwakened = msg.weaponAwakened;
-
           broadcast({ type: 'player_state', player: serializePlayer(player) }, player.id);
           break;
         }
@@ -1018,20 +1044,81 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         case 'weapon_awakened': {
           const profileKey = normalizeProfileKey(msg.name || player.name);
           if (!ownsProfile(room, player, profileKey)) break;
-          player.weaponAwakened = true;
           const prev = room.profiles.get(profileKey);
           const next = sanitizeProfileData(
             {
               ...(prev || {}),
               name: msg.name || player.name,
-              isWeaponAwakened: true,
+              weaponTier: Math.max(1, readWeaponTier(prev)),
               updatedAt: Date.now()
             },
             msg.name || player.name
           );
           room.profiles.set(profileKey, next);
+          player.weaponTier = next.weaponTier;
           scheduleRoomSave(room, 600);
-          broadcast({ type: 'weapon_awakened', name: msg.name || player.name }, player.id);
+          broadcast({ type: 'weapon_awakened', name: player.name, weaponTier: next.weaponTier }, player.id);
+          break;
+        }
+
+        case 'weapon_upgrade': {
+          const { requestId, targetTier, saveSession, saveSequence } = msg;
+          if (!isRequestId(requestId)) break;
+          const profileKey = normalizeProfileKey(player.name);
+          const respond = (result) => sendJson(player.socket, {
+            type: 'weapon_upgrade_result', requestId, profileName: player.name, ...result
+          });
+          const session = player.saveSession;
+          if (!ownsProfile(room, player, profileKey) || profileKey !== normalizeProfileKey(msg.name) ||
+              !saveSession || saveSession !== player.saveSessionToken || !Number.isSafeInteger(saveSequence)) {
+            respond({ ok: false, reason: 'not_ready' });
+            break;
+          }
+          const previous = room.profiles.get(profileKey);
+          const tier = readWeaponTier(previous);
+          const receipt = session.weaponUpgradeReceipt;
+          const cost = WEAPON_TIERS[targetTier]?.cost;
+          if (receipt?.requestId === requestId) {
+            if (receipt.saveSequence === saveSequence && receipt.weaponTier === targetTier && tier >= targetTier) {
+              respond({ ok: true, weaponTier: targetTier, cost, savedAt: room.savedAt });
+            } else {
+              respond({ ok: false, reason: 'stale' });
+            }
+            break;
+          }
+          if (!acceptsSaveSequence(session, saveSequence)) {
+            respond({ ok: false, reason: 'stale' });
+            break;
+          }
+          if (targetTier !== tier + 1 || !cost) {
+            respond({ ok: false, reason: 'invalid_tier' });
+            break;
+          }
+          const saved = readProfileForSave(room, profileKey, msg, player.name);
+          if (saved.inventory.coal < cost || saved.inventory.iron < cost) {
+            respond({ ok: false, reason: 'insufficient_materials' });
+            break;
+          }
+          saved.weaponTier = targetTier;
+          saved.isWeaponAwakened = true;
+          saved.inventory.coal -= cost;
+          saved.inventory.iron -= cost;
+          const previousSequence = session.savedSequence;
+          session.savedSequence = saveSequence;
+          session.weaponUpgradeReceipt = { requestId, saveSequence, weaponTier: targetTier };
+          room.profiles.set(profileKey, saved);
+          const savedAt = saveRoom(room);
+          if (savedAt === null) {
+            if (previous) room.profiles.set(profileKey, previous);
+            else room.profiles.delete(profileKey);
+            session.savedSequence = previousSequence;
+            session.weaponUpgradeReceipt = receipt;
+            respond({ ok: false, reason: 'save_failed' });
+            break;
+          }
+          player.weaponTier = targetTier;
+          respond({ ok: true, weaponTier: targetTier, cost, savedAt });
+          broadcast({ type: 'player_state', player: serializePlayer(player) }, player.id);
           break;
         }
 
@@ -1041,9 +1128,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (!ownsProfileWrite(room, player, profileKey, msg)) break;
           const sanitized = applyProfileSave(room, profileKey, player.saveSession, msg, targetName);
           if (!sanitized) break;
-          if (sanitized.isWeaponAwakened) {
-            player.weaponAwakened = true;
-          }
+          player.weaponTier = sanitized.weaponTier;
           if (msg.manual) {
             const savedAt = saveRoom(room);
             sendJson(player.socket, {
@@ -1108,7 +1193,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const castle = createCastleState(room.castle);
           const keyReleased = releaseCastleKey(castle, profileKey);
           if (!keyReleased) room.profiles.delete(profileKey);
-          player.weaponAwakened = false;
+          player.weaponTier = 0;
+          player.saveSession.weaponUpgradeReceipt = undefined;
           const savedAt = keyReleased
             ? (commitCastle(castle, profileKey, null) ? room.savedAt : null)
             : saveRoom(room);
@@ -1387,14 +1473,25 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         }
 
         case 'mob_damage': {
-          if (room.hostId && room.players.has(room.hostId)) {
-            sendJson(room.players.get(room.hostId).socket, {
-              type: 'mob_damage',
-              ...msg,
-              attackerId: player.id,
-              attackerName: player.name
-            });
-          }
+          const host = room.players.get(room.hostId);
+          const attackerProfileKey = getActiveOwnerKey(room, player);
+          const slotNine = msg.weapon === 'slot9';
+          if (!host?.joined || !attackerProfileKey || (slotNine && player.slot !== 9)) break;
+          const { mobId, damage, knockX, knockZ, knockback } = msg;
+          const weaponTier = readWeaponTier(room.profiles.get(attackerProfileKey));
+          sendJson(host.socket, {
+            type: 'mob_damage',
+            mobId, damage, knockX, knockZ, knockback,
+            ...(slotNine ? {
+              weapon: 'slot9',
+              weaponTier,
+              damage: WEAPON_TIERS[weaponTier].damage,
+              knockback: WEAPON_TIERS[weaponTier].knockback
+            } : {}),
+            attackerId: player.id,
+            attackerName: player.name,
+            attackerProfileKey
+          });
           break;
         }
 
@@ -1414,8 +1511,13 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           } else if (!rememberEvent(room.scoredMobIds, msg.mobId)) {
             break;
           }
-          const attacker = legacy ? null : room.players.get(msg.attackerId);
-          const ownerKey = getActiveOwnerKey(room, attacker);
+          let attacker = legacy ? null : room.players.get(msg.attackerId);
+          let ownerKey = getActiveOwnerKey(room, attacker);
+          const scoredKey = msg.attackerProfileKey;
+          if (!legacy && scoredKey !== ownerKey && room.profiles.has(scoredKey)) {
+            ownerKey = scoredKey;
+            attacker = activeOwners(room).get(ownerKey);
+          }
           room.sharedScore.kills += 1;
           room.sharedScore.score += scoreValue;
           if (ownerKey) room.personalScores.set(ownerKey, (room.personalScores.get(ownerKey) ?? 0) + scoreValue);
@@ -1428,9 +1530,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             healOnKill: config.healOnKill ?? 0,
             kills: room.sharedScore.kills,
             score: room.sharedScore.score,
-            attackerName: attacker?.name ?? (legacy ? msg.attackerName : undefined)
+            attackerName: attacker?.name ?? room.profiles.get(ownerKey)?.name ?? (legacy ? msg.attackerName : undefined)
           });
-          if (ownerKey) {
+          if (ownerKey && attacker) {
             sendJson(attacker.socket, { type: 'feiyu_state', ...feiyuSnapshot(room, attacker) });
           }
           break;

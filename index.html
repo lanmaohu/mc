@@ -31,6 +31,7 @@
       <span id="mp-status">🟡 连接中...</span>
       <button type="button" id="btn-tp-teammate" title="按 T 键或点击立即传送到队友身边">📍 找队友(T)</button>
       <button type="button" class="touch-pill" id="btn-feiyu-summon">召唤肥鱼 (H)</button>
+      <button type="button" class="touch-pill" id="btn-backpack-open" aria-keyshortcuts="I Shift+1" aria-haspopup="dialog" title="按 I 或 ! 打开材料背包">! 背包</button>
       <span id="feiyu-status" hidden></span>
     </div>
 
@@ -38,6 +39,7 @@
     <div id="touch-controls">
       <div id="touch-quick-bar">
         <button type="button" class="touch-pill" id="btn-touch-forge">🔨 制作</button>
+        <button type="button" class="touch-pill" id="btn-touch-backpack" aria-haspopup="dialog">! 背包</button>
         <button type="button" class="touch-pill" id="btn-touch-cam">📷 视角</button>
         <button type="button" class="touch-pill" id="btn-touch-night">🌙 入夜</button>
         <button type="button" class="touch-pill" id="btn-touch-day">☀️ 白天</button>
@@ -115,76 +117,83 @@
     </div>
   </div>
 
-  <!-- 底部快捷栏：1-4 建筑材料，5-8 实用工具，0 铁镐，9 铁剑 -->
+  <template id="backpack-utility-icons">
+    <svg data-item-icon="ladder" viewBox="0 0 16 16" shape-rendering="crispEdges">
+      <rect x="2" y="1" width="2" height="14" fill="#8b5a2b" />
+      <rect x="12" y="1" width="2" height="14" fill="#8b5a2b" />
+      <rect x="2" y="3" width="12" height="2" fill="#b47d4c" />
+      <rect x="2" y="7" width="12" height="2" fill="#b47d4c" />
+      <rect x="2" y="11" width="12" height="2" fill="#b47d4c" />
+    </svg>
+    <svg data-item-icon="torch" viewBox="0 0 16 16" shape-rendering="crispEdges">
+      <rect x="7" y="6" width="2" height="9" fill="#7c4d2b" />
+      <rect x="6" y="3" width="4" height="4" fill="#ea580c" />
+      <rect x="6" y="2" width="4" height="3" fill="#facc15" />
+      <rect x="7" y="1" width="2" height="2" fill="#fef9c3" />
+    </svg>
+    <svg data-item-icon="door" viewBox="0 0 16 16" shape-rendering="crispEdges">
+      <rect x="3" y="1" width="10" height="14" fill="#7c4d2b" />
+      <rect x="4" y="2" width="8" height="12" fill="#9c6a3b" />
+      <rect x="5" y="3" width="2" height="3" fill="#1e293b" />
+      <rect x="9" y="3" width="2" height="3" fill="#1e293b" />
+      <rect x="3" y="4" width="1" height="2" fill="#334155" />
+      <rect x="3" y="11" width="1" height="2" fill="#334155" />
+      <rect x="10" y="9" width="2" height="2" fill="#facc15" />
+    </svg>
+    <svg data-item-icon="tnt" viewBox="0 0 16 16" shape-rendering="crispEdges">
+      <rect x="2" y="2" width="12" height="12" fill="#dc2626" />
+      <rect x="2" y="5" width="12" height="6" fill="#f8fafc" />
+      <rect x="3" y="6" width="3" height="1" fill="#0f172a" />
+      <rect x="4" y="7" width="1" height="3" fill="#0f172a" />
+      <rect x="6" y="6" width="1" height="4" fill="#0f172a" />
+      <rect x="7" y="7" width="1" height="1" fill="#0f172a" />
+      <rect x="8" y="8" width="1" height="1" fill="#0f172a" />
+      <rect x="9" y="6" width="1" height="4" fill="#0f172a" />
+      <rect x="11" y="6" width="3" height="1" fill="#0f172a" />
+      <rect x="12" y="7" width="1" height="3" fill="#0f172a" />
+    </svg>
+  </template>
+
+  <!-- 可更换的材料位、铁镐和武器 -->
   <div id="toolbar-container">
     <div id="toolbar">
-      <div class="toolbar-slot slot-empty" id="toolbar-1" title="泥土（挖土/草/雪获取）">
-        <img class="toolbar-icon" src="textures/dirt.png" alt="泥土">
+      <div class="toolbar-slot slot-empty" id="toolbar-1">
+        <span class="toolbar-item-icon" aria-hidden="true"></span>
         <span class="slot-key">1</span>
         <span class="slot-count" id="toolbar-count-1">0</span>
       </div>
-      <div class="toolbar-slot slot-empty" id="toolbar-2" title="原木（砍树获取）">
-        <img class="toolbar-icon" src="textures/tree_side.png" alt="原木">
+      <div class="toolbar-slot slot-empty" id="toolbar-2">
+        <span class="toolbar-item-icon" aria-hidden="true"></span>
         <span class="slot-key">2</span>
         <span class="slot-count" id="toolbar-count-2">0</span>
       </div>
-      <div class="toolbar-slot slot-empty" id="toolbar-3" title="石头（挖石获取）">
-        <img class="toolbar-icon" src="textures/stone.png" alt="石头">
+      <div class="toolbar-slot slot-empty" id="toolbar-3">
+        <span class="toolbar-item-icon" aria-hidden="true"></span>
         <span class="slot-key">3</span>
         <span class="slot-count" id="toolbar-count-3">0</span>
       </div>
-      <div class="toolbar-slot slot-empty" id="toolbar-4" title="沙子（挖沙获取）">
-        <img class="toolbar-icon" src="textures/sand.png" alt="沙子">
+      <div class="toolbar-slot slot-empty" id="toolbar-4">
+        <span class="toolbar-item-icon" aria-hidden="true"></span>
         <span class="slot-key">4</span>
         <span class="slot-count" id="toolbar-count-4">0</span>
       </div>
-      <div class="toolbar-slot slot-empty" id="toolbar-5" title="梯子（贴墙攀爬，工作台合成）">
-        <svg class="toolbar-icon tool-svg" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-label="梯子">
-          <rect x="2" y="1" width="2" height="14" fill="#8b5a2b" />
-          <rect x="12" y="1" width="2" height="14" fill="#8b5a2b" />
-          <rect x="2" y="3" width="12" height="2" fill="#b47d4c" />
-          <rect x="2" y="7" width="12" height="2" fill="#b47d4c" />
-          <rect x="2" y="11" width="12" height="2" fill="#b47d4c" />
-        </svg>
+      <div class="toolbar-slot slot-empty" id="toolbar-5">
+        <span class="toolbar-item-icon" aria-hidden="true"></span>
         <span class="slot-key">5</span>
         <span class="slot-count" id="toolbar-count-5">0</span>
       </div>
-      <div class="toolbar-slot slot-empty" id="toolbar-6" title="火把（夜间与地下照明，工作台合成）">
-        <svg class="toolbar-icon tool-svg" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-label="火把">
-          <rect x="7" y="6" width="2" height="9" fill="#7c4d2b" />
-          <rect x="6" y="3" width="4" height="4" fill="#ea580c" />
-          <rect x="6" y="2" width="4" height="3" fill="#facc15" />
-          <rect x="7" y="1" width="2" height="2" fill="#fef9c3" />
-        </svg>
+      <div class="toolbar-slot slot-empty" id="toolbar-6">
+        <span class="toolbar-item-icon" aria-hidden="true"></span>
         <span class="slot-key">6</span>
         <span class="slot-count" id="toolbar-count-6">0</span>
       </div>
-      <div class="toolbar-slot slot-empty" id="toolbar-7" title="木门（两格高，右键或按 E 开关挡怪）">
-        <svg class="toolbar-icon tool-svg" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-label="木门">
-          <rect x="3" y="1" width="10" height="14" fill="#7c4d2b" />
-          <rect x="4" y="2" width="8" height="12" fill="#9c6a3b" />
-          <rect x="5" y="3" width="2" height="3" fill="#1e293b" />
-          <rect x="9" y="3" width="2" height="3" fill="#1e293b" />
-          <rect x="3" y="4" width="1" height="2" fill="#334155" />
-          <rect x="3" y="11" width="1" height="2" fill="#334155" />
-          <rect x="10" y="9" width="2" height="2" fill="#facc15" />
-        </svg>
+      <div class="toolbar-slot slot-empty" id="toolbar-7">
+        <span class="toolbar-item-icon" aria-hidden="true"></span>
         <span class="slot-key">7</span>
         <span class="slot-count" id="toolbar-count-7">0</span>
       </div>
-      <div class="toolbar-slot slot-empty" id="toolbar-8" title="TNT 炸药（右键或按 E 点燃爆破）">
-        <svg class="toolbar-icon tool-svg" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-label="TNT">
-          <rect x="2" y="2" width="12" height="12" fill="#dc2626" />
-          <rect x="2" y="5" width="12" height="6" fill="#f8fafc" />
-          <rect x="3" y="6" width="3" height="1" fill="#0f172a" />
-          <rect x="4" y="7" width="1" height="3" fill="#0f172a" />
-          <rect x="6" y="6" width="1" height="4" fill="#0f172a" />
-          <rect x="7" y="7" width="1" height="1" fill="#0f172a" />
-          <rect x="8" y="8" width="1" height="1" fill="#0f172a" />
-          <rect x="9" y="6" width="1" height="4" fill="#0f172a" />
-          <rect x="11" y="6" width="3" height="1" fill="#0f172a" />
-          <rect x="12" y="7" width="1" height="3" fill="#0f172a" />
-        </svg>
+      <div class="toolbar-slot slot-empty" id="toolbar-8">
+        <span class="toolbar-item-icon" aria-hidden="true"></span>
         <span class="slot-key">8</span>
         <span class="slot-count" id="toolbar-count-8">0</span>
       </div>
@@ -351,12 +360,13 @@
         <div class="save-btn-row">
           <button type="button" class="save-btn save-btn-primary" id="btn-save-now">💾 立即存档</button>
           <button type="button" class="save-btn" id="btn-load-now">📂 读取存档</button>
+          <button type="button" class="save-btn" id="btn-pause-backpack" aria-haspopup="dialog">! 背包</button>
           <button type="button" class="save-btn save-btn-danger" id="btn-reset-save">🔄 重置角色</button>
         </div>
       </div>
       <div class="controls-grid">
         <div><span>WASD</span> 移动 &nbsp;|&nbsp; <span>SHIFT</span> 冲刺 &nbsp;|&nbsp; <span>SPACE</span> 跳跃 / 爬梯</div>
-        <div><span>1 - 4</span> 建筑材料 &nbsp;|&nbsp; <span>5 - 8</span> 梯子/火把/木门/TNT &nbsp;|&nbsp; <span>0</span> 铁镐 &nbsp;|&nbsp; <span>9</span> 神兵</div>
+        <div><span>I / !</span> 背包 &nbsp;|&nbsp; <span>1–8</span> 自选材料 &nbsp;|&nbsp; <span>0</span> 铁镐 &nbsp;|&nbsp; <span>9</span> 神兵</div>
         <div><span>C</span> 制作工作台 &nbsp;|&nbsp; <span>E / 右键</span> 开关木门 · 点燃TNT &nbsp;|&nbsp; <span>F5</span> 切换视角</div>
         <div><span>T</span> 传送队友 &nbsp;|&nbsp; <span>N / G</span> 入夜/白天 &nbsp;|&nbsp; <span>自动存档</span> 切后台或点菜单存/读档</div>
         <div><span>iPad / 手机</span> 支持左下摇杆、右上 📷视角 / ⏸️菜单 与跨设备云端同步</div>
@@ -397,7 +407,7 @@
           <span>⚪ 铁矿: <strong id="forge-res-iron">0</strong></span>
         </div>
 
-        <div class="forge-section-title">🛠️ 实用生存工具制作（快捷键 5 - 8 使用）</div>
+        <div class="forge-section-title">🛠️ 实用生存工具制作（在背包中分配快捷栏）</div>
         <div id="craft-grid" class="craft-grid"></div>
 
         <div class="forge-section-title">🔥 西游神兵觉醒强化</div>
@@ -437,10 +447,24 @@
           <button type="button" class="forge-btn-awaken" id="btn-forge-awaken">
             ✨ 立即觉醒神兵 (消耗 6煤 + 6铁)
           </button>
+          <p id="forge-upgrade-result" role="status"></p>
         </div>
       </div>
     </div>
   </div>
+
+  <dialog id="backpack-dialog" aria-labelledby="backpack-title" aria-describedby="backpack-instructions">
+    <header class="backpack-header">
+      <h2 id="backpack-title">材料背包</h2>
+      <form method="dialog"><button type="submit" class="touch-pill" autofocus>关闭</button></form>
+    </header>
+    <p id="backpack-instructions">先选材料，再点 1–8 号格。0 号铁镐、9 号武器固定。</p>
+    <div id="backpack-materials" class="backpack-materials" aria-label="可放置材料"></div>
+    <dl id="backpack-resources" class="backpack-resources" aria-label="制作材料和钥匙"></dl>
+    <h3 id="backpack-hotbar-title">快捷栏</h3>
+    <div id="backpack-hotbar" class="backpack-hotbar" aria-labelledby="backpack-hotbar-title"></div>
+    <p id="backpack-result" role="status"></p>
+  </dialog>
 
   <dialog id="feiyu-shop" aria-labelledby="feiyu-shop-title">
     <header class="feiyu-shop-header">

@@ -5,10 +5,10 @@ import { ANIMAL_RULES } from './animalDefinitions.js';
 import { addCastleRewards, reconcileCastleInventory } from './castleState.js';
 import {
   blocks,
-  TOOLBAR_BLOCK_SLOTS,
+  PLACEABLE_ITEMS,
   RESOURCE_NAMES,
   CRAFTING_RECIPES,
-  getBlockDrop,
+  getBlockDrops,
   isSolidBlockId
 } from './blocks';
 import {
@@ -19,6 +19,10 @@ import {
   createExclusiveWeapon
 } from './characterModels';
 import { createVoxelSword } from './swordModel';
+import { DEFAULT_HOTBAR, INVENTORY_KEYS, assignHotbarItem, normalizeHotbar } from './inventoryModel.js';
+import { renderHotbar } from './backpackUI.js';
+import { hasWorldEdit } from './offlineWorld.js';
+import { WEAPON_TIERS, getWeaponStats, readWeaponTier } from './weaponTiers.js';
 
 const CENTER_SCREEN = new THREE.Vector2();
 const TOOLBAR_ORDER = [1, 2, 3, 4, 5, 6, 7, 8, 0, 9];
@@ -43,20 +47,9 @@ export class Player {
   playerName = 'HB';
   swingSeq = 0;
 
-  inventory = {
-    coal: 0,
-    iron: 0,
-    dirt: 0,
-    tree: 0,
-    stone: 0,
-    sand: 0,
-    ladder: 0,
-    torch: 0,
-    door: 0,
-    tnt: 0,
-    castleKey: 0
-  };
-  isWeaponAwakened = false;
+  inventory = Object.fromEntries(INVENTORY_KEYS.map((key) => [key, 0]));
+  hotbar = [...DEFAULT_HOTBAR];
+  weaponTier = 0;
   #castleRewardId = null;
   #offlineCastleRewardId = null;
   onLadder = false;
@@ -232,6 +225,10 @@ export class Player {
 
   get isActive() {
     return (this.controls.isLocked || this.fallbackActive) && !this.isDead;
+  }
+
+  get isWeaponAwakened() {
+    return this.weaponTier > 0;
   }
 
   markTouchInteraction() {
@@ -436,9 +433,9 @@ export class Player {
         );
       }
 
-      const slotDef = TOOLBAR_BLOCK_SLOTS[this.activeSlot];
+      const slotDef = this.getSlotItem(this.activeSlot);
       this.selectionHelper.position.copy(this.selectedCoords);
-      this.selectionHelper.visible = slotDef ? (this.inventory[slotDef.key] ?? 0) > 0 : true;
+      this.selectionHelper.visible = this.activeSlot === 0 || Boolean(slotDef && this.inventory[slotDef.key] > 0);
     } else {
       this.selectedCoords = null;
       this.selectionHelper.visible = false;
@@ -537,17 +534,26 @@ export class Player {
   }
 
   updateToolbarCounts() {
-    for (const slotDef of Object.values(TOOLBAR_BLOCK_SLOTS)) {
-      const count = this.inventory[slotDef.key] ?? 0;
-      const countEl = document.getElementById(`toolbar-count-${slotDef.slot}`);
-      if (countEl) {
-        countEl.textContent = String(count);
-      }
-      const slotEl = document.getElementById(`toolbar-${slotDef.slot}`);
-      if (slotEl) {
-        slotEl.classList.toggle('slot-empty', count <= 0);
-      }
-    }
+    renderHotbar(this);
+  }
+
+  getSlotItem(slot) {
+    return PLACEABLE_ITEMS[this.hotbar[slot - 1]] ?? null;
+  }
+
+  getHeldPlacementKey() {
+    const item = this.getSlotItem(this.activeSlot);
+    return item && this.inventory[item.key] > 0 ? item.key : null;
+  }
+
+  assignHotbar(slot, key) {
+    const next = assignHotbarItem(this.hotbar, slot, key);
+    if (next.every((item, index) => item === this.hotbar[index])) return false;
+
+    this.hotbar = next;
+    this.selectSlot(this.activeSlot);
+    this.#notifyInventoryChange();
+    return true;
   }
 
   addResource(type, amount = 1) {
@@ -566,7 +572,7 @@ export class Player {
     const wasZero = this.inventory[type] === 0;
     this.inventory[type] += amount;
 
-    if (wasZero && TOOLBAR_BLOCK_SLOTS[this.activeSlot]?.key === type) {
+    if (wasZero && this.getSlotItem(this.activeSlot)?.key === type) {
       this.#updateAvatarHeldItem(this.activeSlot);
     }
 
@@ -601,13 +607,13 @@ export class Player {
     return gained;
   }
 
-  awakenWeapon() {
-    if (this.isWeaponAwakened) return false;
-    if (this.inventory.coal < 6 || this.inventory.iron < 6) return false;
+  applyWeaponUpgrade(tier, cost) {
+    if (tier !== this.weaponTier + 1 || WEAPON_TIERS[tier]?.cost !== cost ||
+        !Number.isSafeInteger(cost) || this.inventory.coal < cost || this.inventory.iron < cost) return false;
 
-    this.inventory.coal -= 6;
-    this.inventory.iron -= 6;
-    this.isWeaponAwakened = true;
+    this.inventory.coal -= cost;
+    this.inventory.iron -= cost;
+    this.weaponTier = tier;
     this.refreshSkinAndWeapons();
     this.#notifyInventoryChange();
     this.sound?.playUpgrade?.();
@@ -619,9 +625,10 @@ export class Player {
         ? '九齿钉耙'
         : '铁剑';
 
+    const effects = ['','单次攻击提升到 52 点', '命中怪物时向后顶飞', '命中怪物时附火 4 秒，每秒扣 5 点生命'];
     this.hud?.showBanner?.(
-      `✨ 觉醒·${weaponName}！`,
-      '攻击力提升 50% 达到 52 点！附带金色神光与暴击星芒！',
+      `✨ ${weaponName}升到${'一二三'[tier - 1]}阶`,
+      effects[tier],
       'info',
       4500
     );
@@ -644,14 +651,14 @@ export class Player {
       }
     }
 
+    const heldItem = this.getHeldPlacementKey();
     for (const [resKey, amount] of Object.entries(recipe.cost)) {
       this.inventory[resKey] -= amount;
     }
 
-    const wasZero = (this.inventory[recipe.key] ?? 0) === 0;
     this.inventory[recipe.key] = (this.inventory[recipe.key] ?? 0) + recipe.outputCount;
 
-    if (wasZero && TOOLBAR_BLOCK_SLOTS[this.activeSlot]?.key === recipe.key) {
+    if (this.getHeldPlacementKey() !== heldItem) {
       this.#updateAvatarHeldItem(this.activeSlot);
     }
 
@@ -720,9 +727,9 @@ export class Player {
       pick.add(handle, head);
       pick.rotation.set(Math.PI / 2.8, 0, 0);
       this.avatarJoints.handMount.add(pick);
-    } else if (TOOLBAR_BLOCK_SLOTS[slot]) {
-      const slotDef = TOOLBAR_BLOCK_SLOTS[slot];
-      if ((this.inventory[slotDef.key] ?? 0) > 0) {
+    } else {
+      const slotDef = this.getSlotItem(slot);
+      if (slotDef && this.inventory[slotDef.key] > 0) {
         const blockDef = slotDef.key === 'door' ? blocks.doorClosed : blocks[slotDef.key];
         const mat = blockDef?.material ?? blocks.stone.material;
         const cube = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
@@ -820,8 +827,9 @@ export class Player {
     this.activeSlot = slot;
     document.getElementById(`toolbar-${slot}`)?.classList.add('selected');
 
-    const slotDef = TOOLBAR_BLOCK_SLOTS[slot];
-    this.activeBlockId = slotDef ? slotDef.blockId : blocks.empty.id;
+    this.activeBlockId = this.getSlotItem(slot)?.blockId ?? blocks.empty.id;
+    this.selectedCoords = null;
+    this.selectionHelper.visible = false;
     this.#refreshEquippedTool();
     this.#updateAvatarHeldItem(slot);
     this.onSlotChange?.(slot);
@@ -957,8 +965,8 @@ export class Player {
   }
 
   onKeyDown(event) {
-    if (this.interactionModalOpen) return;
-    const nonLockKeys = ['KeyU', 'KeyC', 'KeyF', 'KeyH', 'F10', 'F1', 'F2', 'F5', 'KeyN', 'KeyG', 'KeyB', 'KeyM', 'Escape', 'Tab'];
+    if (this.interactionModalOpen || event.key === '!') return;
+    const nonLockKeys = ['KeyU', 'KeyC', 'KeyF', 'KeyH', 'KeyI', 'F10', 'F1', 'F2', 'F5', 'KeyN', 'KeyG', 'KeyB', 'KeyM', 'Escape', 'Tab'];
     if (!this.isActive && !this.isDead && !nonLockKeys.includes(event.code)) {
       this.startPlaying(true);
     }
@@ -1147,13 +1155,9 @@ export class Player {
       if (this.attackCooldown <= 0) {
         this.attackCooldown = 0.32;
         this.sound?.playSwing();
-        const damage = this.isWeaponAwakened ? 52 : 30;
-        const reach = this.isWeaponAwakened ? 4.8 : 4.5;
-        const knockback = this.isWeaponAwakened ? 13.5 : 9.5;
         const result = this.combatHandler?.({
-          damage,
-          reach,
-          knockback,
+          ...getWeaponStats(this.weaponTier),
+          weaponTier: this.weaponTier,
           awakened: this.isWeaponAwakened
         });
         if (result?.interaction) return;
@@ -1201,8 +1205,8 @@ export class Player {
           this.selectedCoords.z
         );
         if (targetBlock && targetBlock.id !== blocks.empty.id) {
-          const dropType = getBlockDrop(targetBlock.id);
-          if (dropType) {
+          const drops = getBlockDrops(targetBlock.id, { natural: !hasWorldEdit(this.world, this.selectedCoords) });
+          for (const dropType of drops) {
             this.dropManager?.spawnDrop(this.selectedCoords, dropType);
           }
 
@@ -1251,7 +1255,7 @@ export class Player {
     if (!this.isActive || this.interactionModalOpen) return;
     if (this.interactTargetBlock()) return;
 
-    const slotDef = TOOLBAR_BLOCK_SLOTS[this.activeSlot];
+    const slotDef = this.getSlotItem(this.activeSlot);
     if (!slotDef) return;
 
     const count = this.inventory[slotDef.key] ?? 0;
@@ -1259,8 +1263,7 @@ export class Player {
       const now = performance.now();
       if (now - this.#lastEmptyHintTime > 900) {
         this.#lastEmptyHintTime = now;
-        const isCraftedTool = this.activeSlot >= 5 && this.activeSlot <= 8;
-        const msg = isCraftedTool
+        const msg = slotDef.crafted
           ? `🛠️ ${slotDef.name}不足，按 C 打开制作工作台合成！`
           : `🧱 ${slotDef.name}不足，按 0 用铁镐挖掘收集！`;
         this.hud?.showToast?.(msg, 1800);
@@ -1297,9 +1300,11 @@ export class Player {
   serializeProgress() {
     return {
       inventory: { ...this.inventory },
+      hotbar: [...this.hotbar],
       castleRewardId: this.#castleRewardId,
       offlineCastleRewardId: this.#offlineCastleRewardId,
-      isWeaponAwakened: Boolean(this.isWeaponAwakened),
+      weaponTier: this.weaponTier,
+      isWeaponAwakened: this.isWeaponAwakened,
       health: Math.max(1, Math.min(this.maxHealth, Math.round(this.health))),
       activeSlot: this.activeSlot,
       position: {
@@ -1351,7 +1356,8 @@ export class Player {
         }
       }
     }
-    this.isWeaponAwakened = Boolean(data.isWeaponAwakened);
+    this.hotbar = normalizeHotbar(data.hotbar);
+    this.weaponTier = readWeaponTier(data);
     if (Number.isFinite(Number(data.health)) && Number(data.health) > 0) {
       this.health = Math.min(this.maxHealth, Math.max(1, Number(data.health)));
       this.isDead = false;
@@ -1368,9 +1374,8 @@ export class Player {
         restoredPos = true;
       }
     }
-    if (Number.isInteger(Number(data.activeSlot))) {
-      this.selectSlot(Number(data.activeSlot));
-    }
+    const activeSlot = Number(data.activeSlot);
+    this.selectSlot(TOOLBAR_ORDER.includes(activeSlot) ? activeSlot : this.activeSlot);
     this.refreshSkinAndWeapons();
     this.#notifyInventoryChange();
     return restoredPos;
@@ -1382,7 +1387,8 @@ export class Player {
     }
     this.#castleRewardId = null;
     this.#offlineCastleRewardId = null;
-    this.isWeaponAwakened = false;
+    this.hotbar = [...DEFAULT_HOTBAR];
+    this.weaponTier = 0;
     this.health = this.maxHealth;
     this.isDead = false;
     this.velocity.set(0, 0, 0);

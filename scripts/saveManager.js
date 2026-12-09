@@ -1,5 +1,7 @@
 import { blocks, isSolidBlockId } from './blocks';
+import { DEFAULT_HOTBAR, normalizeHotbar } from './inventoryModel.js';
 import { readOfflineWorld } from './offlineWorld.js';
+import { readWeaponTier } from './weaponTiers.js';
 
 const PROFILE_STORAGE_PREFIX = 'mc_save_profile_';
 const TAB_PROFILE_STORAGE_PREFIX = 'mc_tab_profile_';
@@ -93,7 +95,8 @@ export class SaveManager {
 
   #hasMeaningfulProfile(data) {
     if (!data || typeof data !== 'object') return false;
-    if (data.isWeaponAwakened) return true;
+    if (readWeaponTier(data) > 0) return true;
+    if (normalizeHotbar(data.hotbar).some((item, index) => item !== DEFAULT_HOTBAR[index])) return true;
     if (data.inventory && typeof data.inventory === 'object') {
       for (const v of Object.values(data.inventory)) {
         if (Number(v) > 0) return true;
@@ -607,8 +610,9 @@ export class SaveManager {
       name,
       updatedAt: Date.now()
     };
-    const cloudPayload = this.#prepareProfileSnapshot(payload);
     const savedLocally = this.#writeLocalProfile(name, payload);
+    if (this.mpClient.isWeaponUpgradePending(name)) return savedLocally;
+    const cloudPayload = this.#prepareProfileSnapshot(payload);
     if (this.mpClient.connected) {
       this.mpClient.sendSaveProgress({ ...cloudPayload, manual });
     }
@@ -647,6 +651,10 @@ export class SaveManager {
   }
 
   loadNow() {
+    if (this.mpClient.isWeaponUpgradePending()) {
+      this.hud?.showToast?.('正在确认武器升阶，请稍后再读取存档', 2200);
+      return;
+    }
     if (this.mpClient.connected) {
       if (!this.#profileHydrated) {
         this.hud?.showToast?.('⌛ 正在读取当前角色存档', 2200);
@@ -677,6 +685,10 @@ export class SaveManager {
   resetCurrentProfile() {
     const name = this.player.playerName;
     if (this.mpClient.isProfileSaveBlocked(name)) return;
+    if (this.mpClient.isWeaponUpgradePending(name)) {
+      this.hud?.showToast?.('正在确认武器升阶，请稍后再重置存档', 2200);
+      return;
+    }
     this.player.resetProgress();
     this.hasRestoredPosition = false;
     this.#lastSavedAt = null;
@@ -715,6 +727,7 @@ export class SaveManager {
     this.#writeLocalProfile(this.player.playerName, payload);
     this.#writeLocalWorld();
 
+    if (this.mpClient.isWeaponUpgradePending()) return;
     const cloudPayload = this.#prepareProfileSnapshot(payload);
     if (this.mpClient.connected) {
       this.mpClient.sendSaveProgress({ ...cloudPayload, manual: false });

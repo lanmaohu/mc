@@ -1,5 +1,3 @@
-import { TOOLBAR_BLOCK_SLOTS } from './blocks';
-
 /**
  * 检测当前设备是否需要启用触屏控制（包含 iPadOS Safari 伪装成 Mac UA 的情况）
  * 桌面端可通过 URL 参数 ?touch=1 预览触屏界面
@@ -31,6 +29,7 @@ export class TouchControls {
   onTeleportTeammate = null;
   onSpawnAnimals = null;
   onSpawnMob = null;
+  onOpenBackpack = null;
   onGreetFeiyu = null;
   onSummonFeiyu = null;
 
@@ -288,6 +287,9 @@ export class TouchControls {
     this.#bindTapButton(document.getElementById('btn-touch-feiyu'), () => {
       this.onSummonFeiyu?.();
     });
+    this.#bindTapButton(document.getElementById('btn-touch-backpack'), () => {
+      this.onOpenBackpack?.();
+    });
   }
 
   #updateJoystick(clientX, clientY) {
@@ -346,7 +348,7 @@ export class TouchControls {
     }
 
     if (this.btnPlace) {
-      const slotDef = TOOLBAR_BLOCK_SLOTS[slot];
+      const slotDef = this.player.getSlotItem(slot);
       const count = slotDef ? (this.player.inventory[slotDef.key] ?? 0) : 0;
       this.btnPlace.classList.toggle('dimmed', !slotDef || count <= 0);
     }
@@ -357,7 +359,7 @@ export class TouchControls {
    * @param {number} dt
    */
   update(dt) {
-    if (!this.enabled || !this.player.isActive) {
+    if (!this.enabled || !this.player.isActive || this.player.interactionModalOpen) {
       this.#holdingJump = false;
       this.#holdingAction = false;
       return;

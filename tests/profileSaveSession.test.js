@@ -242,3 +242,139 @@ test('profile name changes and reset preserve ordered saves in the current sessi
   assert.equal(beacon(beforeReset), 204);
   assert.equal(stored().BUILDER, undefined);
 });
+
+test('weapon upgrades deduct each tier once, persist through restart, and retain the migrated hotbar', (t) => {
+  const { connect, beacon, readDisk, restart } = setup(t);
+  const tab = connect('Explorer');
+  const { saveSession } = tab.getMessage('init');
+  save(tab, {
+    name: 'Explorer', saveSession, saveSequence: 1,
+    inventory: { coal: 40, iron: 40 }, isWeaponAwakened: true
+  });
+  assert.equal(readDisk().profiles.EXPLORER.weaponTier, 1);
+  assert.deepEqual(readDisk().profiles.EXPLORER.hotbar, [
+    'dirt', 'tree', 'stone', 'sand', 'ladder', 'torch', 'door', 'tnt'
+  ]);
+  const upgrade = {
+    type: 'weapon_upgrade', requestId: 'weapon-2', targetTier: 2,
+    name: 'Explorer', saveSession, saveSequence: 2,
+    hotbar: ['grass', 'tree', 'stone', 'sand', 'ladder', 'torch', 'door', 'tnt'],
+    inventory: { coal: 40, iron: 40, grass: 4, leaves: 5, snow: 6 },
+  };
+  tab.send({ ...upgrade, targetTier: 3 });
+  assert.equal(tab.getMessage('weapon_upgrade_result').reason, 'invalid_tier');
+  tab.send(upgrade);
+  assert.equal(tab.getMessage('weapon_upgrade_result').cost, 12);
+  assert.equal(readDisk().profiles.EXPLORER.inventory.coal, 28);
+  assert.equal(readDisk().profiles.EXPLORER.inventory.iron, 28);
+
+  tab.end();
+  restart();
+  const resumed = connect('Explorer', saveSession);
+  resumed.send(upgrade);
+  assert.equal(resumed.getMessage('weapon_upgrade_result').ok, true);
+  assert.equal(readDisk().profiles.EXPLORER.inventory.coal, 28);
+  resumed.send({
+    ...upgrade, requestId: 'weapon-3', targetTier: 3, saveSequence: 3,
+    inventory: { ...upgrade.inventory, coal: 28, iron: 28 }
+  });
+  assert.equal(resumed.getMessage('weapon_upgrade_result').cost, 18);
+  assert.equal(beacon({ ...upgrade, saveSequence: 2 }), 204);
+  assert.equal(readDisk().profiles.EXPLORER.inventory.coal, 10);
+  assert.equal(readDisk().profiles.EXPLORER.inventory.iron, 10);
+  save(resumed, {
+    name: 'Explorer', saveSession, saveSequence: 4,
+    inventory: { coal: 10, iron: 10 }, isWeaponAwakened: true
+  });
+  const saved = readDisk().profiles.EXPLORER;
+  assert.equal(saved.weaponTier, 3);
+  assert.deepEqual(saved.hotbar, upgrade.hotbar);
+  assert.deepEqual([saved.inventory.grass, saved.inventory.leaves, saved.inventory.snow], [4, 5, 6]);
+});
+
+test('an unsuccessful weapon upgrade leaves both materials and the tier available for retry', (t) => {
+  const { connect, readDisk, saveDir } = setup(t);
+  const tab = connect('Explorer');
+  const { saveSession } = tab.getMessage('init');
+  const inventory = { coal: 6, iron: 6 };
+  save(tab, { name: 'Explorer', saveSession, saveSequence: 1, inventory });
+  const request = {
+    type: 'weapon_upgrade', requestId: 'weapon-1', targetTier: 1,
+    name: 'Explorer', saveSession, saveSequence: 2, inventory
+  };
+  tab.send({ ...request, inventory: { coal: 6, iron: 5 } });
+  assert.equal(tab.getMessage('weapon_upgrade_result').reason, 'insufficient_materials');
+  const backup = saveDir + '-backup';
+  renameSync(saveDir, backup);
+  try {
+    writeFileSync(saveDir, '');
+    tab.send(request);
+    assert.equal(tab.getMessage('weapon_upgrade_result').reason, 'save_failed');
+  } finally {
+    rmSync(saveDir, { force: true });
+    renameSync(backup, saveDir);
+  }
+  const before = readDisk().profiles.EXPLORER;
+  assert.equal(before.weaponTier, 0);
+  assert.equal(before.inventory.coal, 6);
+  tab.send(request);
+  assert.equal(tab.getMessage('weapon_upgrade_result').ok, true);
+  const after = readDisk().profiles.EXPLORER;
+  assert.equal(after.weaponTier, 1);
+  assert.equal(after.inventory.coal, 0);
+  assert.equal(after.inventory.iron, 0);
+});
+
+test('teammates receive the actual held item and the server-certified weapon tier', (t) => {
+  const { connect } = setup(t);
+  const host = connect('Host');
+  const guest = connect('Guest');
+  const { saveSession } = guest.getMessage('init');
+  save(guest, { name: 'Guest', saveSession, saveSequence: 1, inventory: { coal: 12, iron: 12 }, isWeaponAwakened: true });
+  guest.send({ type: 'player_update', slot: 1, heldItemKey: 'grass' });
+  assert.equal(host.getMessage('player_state').player.heldItemKey, 'grass');
+  guest.send({ type: 'player_update', slot: 1, heldItemKey: 'snow' });
+  assert.equal(host.getMessage('player_state').player.heldItemKey, 'snow');
+  guest.send({ type: 'player_update', slot: 1, heldItemKey: null });
+  assert.equal(host.getMessage('player_state').player.heldItemKey, null);
+  guest.send({ type: 'mob_damage', mobId: 'mob-1', weapon: 'slot9', weaponTier: 3 });
+  assert.equal(host.getMessage('mob_damage'), undefined);
+
+  guest.send({
+    type: 'weapon_upgrade', requestId: 'weapon-2', targetTier: 2,
+    name: 'Guest', saveSession, saveSequence: 2, inventory: { coal: 12, iron: 12 }
+  });
+  guest.send({ type: 'player_update', slot: 9, heldItemKey: null, weaponTier: 3 });
+  assert.equal(host.getMessage('player_state').player.weaponTier, 2);
+  guest.send({ type: 'mob_damage', mobId: 'mob-1', weapon: 'slot9', weaponTier: 3, damage: 1, knockback: 0 });
+  const attack = host.getMessage('mob_damage');
+  assert.equal(attack.weaponTier, 2);
+  assert.equal(attack.damage, 52);
+  assert.equal(attack.knockback, 18);
+  assert.equal(attack.attackerProfileKey, 'GUEST');
+  guest.send({ type: 'mob_damage', mobId: 'mob-1', damage: 30, weaponTier: 3 });
+  assert.equal(Object.hasOwn(host.getMessage('mob_damage'), 'weaponTier'), false);
+});
+
+test('a burn kill after host handoff credits the disconnected attacker profile', (t) => {
+  const { connect } = setup(t);
+  const host = connect('Host');
+  const nextHost = connect('Witness');
+  const guest = connect('Guest');
+  const { selfId, saveSession } = guest.getMessage('init');
+  save(guest, { name: 'Guest', saveSession, saveSequence: 1, weaponTier: 3 });
+  host.send({ type: 'mobs_sync', mobs: [{
+    mobId: 'mob-1', weaponBurn: { attacker: { attackerId: selfId, attackerProfileKey: 'GUEST' } }
+  }] });
+  const burn = nextHost.getMessage('mobs_sync').mobs[0].weaponBurn;
+  guest.end();
+  host.end();
+  const kill = {
+    type: 'mob_killed', mobId: 'mob-1', typeKey: 'patrolZombie', ...burn.attacker
+  };
+  nextHost.send(kill);
+  nextHost.send(kill);
+  const returning = connect('Guest', saveSession).getMessage('init');
+  assert.equal(returning.feiyu.personalScore, 30);
+  assert.equal(returning.sharedScore.kills, 1);
+});

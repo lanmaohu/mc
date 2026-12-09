@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createToolMaterials } from './toolTextures.js';
+import { PLACEABLE_ITEM_KEYS } from './inventoryModel.js';
 
 const textureLoader = new THREE.TextureLoader();
 const toolMats = createToolMaterials();
@@ -237,17 +238,6 @@ export function isOpaqueBlockId(id) {
   return Boolean(id) && !NON_OPAQUE_IDS.has(id);
 }
 
-export const TOOLBAR_BLOCK_SLOTS = {
-  1: { slot: 1, key: 'dirt', blockId: blocks.dirt.id, name: '泥土' },
-  2: { slot: 2, key: 'tree', blockId: blocks.tree.id, name: '原木' },
-  3: { slot: 3, key: 'stone', blockId: blocks.stone.id, name: '石头' },
-  4: { slot: 4, key: 'sand', blockId: blocks.sand.id, name: '沙子' },
-  5: { slot: 5, key: 'ladder', blockId: blocks.ladder.id, name: '梯子' },
-  6: { slot: 6, key: 'torch', blockId: blocks.torch.id, name: '火把' },
-  7: { slot: 7, key: 'door', blockId: blocks.doorClosed.id, name: '木门' },
-  8: { slot: 8, key: 'tnt', blockId: blocks.tnt.id, name: 'TNT' }
-};
-
 export const CRAFTING_RECIPES = [
   { key: 'ladder', name: '梯子', icon: '🪜', outputCount: 4, cost: { tree: 2 }, desc: '贴墙摆放，靠近按 W / 空格攀爬矿洞与高墙' },
   { key: 'torch', name: '火把', icon: '🔥', outputCount: 4, cost: { tree: 1, coal: 1 }, desc: '插在地面或墙上，照亮黑夜与地下矿洞' },
@@ -266,19 +256,33 @@ export const RESOURCE_NAMES = {
   torch: '火把',
   door: '木门',
   tnt: 'TNT',
+  grass: '草方块',
+  leaves: '树叶',
+  snow: '雪块',
   apple: '仙桃',
   castleKey: '城堡钥匙'
 };
 
+const craftedItems = new Set(CRAFTING_RECIPES.map((recipe) => recipe.key));
+
+export const PLACEABLE_ITEMS = Object.fromEntries(PLACEABLE_ITEM_KEYS.map((key) => [key, {
+  key,
+  name: RESOURCE_NAMES[key],
+  blockId: blocks[key === 'door' ? 'doorClosed' : key].id,
+  crafted: craftedItems.has(key),
+}]));
+
 const BLOCK_DROP_MAP = {
   [blocks.coalOre.id]: 'coal',
   [blocks.ironOre.id]: 'iron',
-  [blocks.grass.id]: 'dirt',
-  [blocks.jungleGrass.id]: 'dirt',
+  [blocks.grass.id]: 'grass',
+  [blocks.jungleGrass.id]: 'grass',
   [blocks.dirt.id]: 'dirt',
-  [blocks.snow.id]: 'dirt',
+  [blocks.snow.id]: 'snow',
   [blocks.tree.id]: 'tree',
   [blocks.jungleTree.id]: 'tree',
+  [blocks.leaves.id]: 'leaves',
+  [blocks.jungleLeaves.id]: 'leaves',
   [blocks.stone.id]: 'stone',
   [blocks.sand.id]: 'sand',
   [blocks.ladder.id]: 'ladder',
@@ -288,17 +292,12 @@ const BLOCK_DROP_MAP = {
   [blocks.tnt.id]: 'tnt'
 };
 
-/**
- * 返回指定方块被挖掘后的掉落资源键（树叶/仙人掌有概率掉落回血仙桃）
- * @param {number} blockId
- * @returns {string | null}
- */
-export function getBlockDrop(blockId) {
-  if (blockId === blocks.leaves.id || blockId === blocks.jungleLeaves.id) {
-    return Math.random() < 0.25 ? 'apple' : null;
+export function getBlockDrops(blockId, { natural = true } = {}) {
+  const item = BLOCK_DROP_MAP[blockId];
+  const drops = item ? [item] : [];
+  if (natural && (item === 'leaves' || blockId === blocks.cactus.id)) {
+    const peachChance = item === 'leaves' ? 0.25 : 0.35;
+    if (Math.random() < peachChance) drops.push('apple');
   }
-  if (blockId === blocks.cactus.id) {
-    return Math.random() < 0.35 ? 'apple' : null;
-  }
-  return BLOCK_DROP_MAP[blockId] ?? null;
+  return drops;
 }

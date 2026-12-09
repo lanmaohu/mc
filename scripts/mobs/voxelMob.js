@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { blocks, isSolidBlockId } from '../blocks';
+import { WEAPON_TIERS } from '../weaponTiers.js';
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
 const ARROW_GEO = mergeGeometries([
@@ -11,6 +12,9 @@ const ARROW_GEO = mergeGeometries([
 ]);
 const ARROW_MAT = new THREE.MeshLambertMaterial({ color: 0xe2d5b5 });
 const ORBIT_ARROW_MAT = new THREE.MeshBasicMaterial({ color: 0xb0f7df });
+const WEAPON_FIRE = WEAPON_TIERS[3];
+const FIRE_TICK_SECONDS = 1;
+const TIMER_TOLERANCE = 1e-8;
 export const MOB_BASE_HEIGHT = 1.85;
 export const MOB_BASE_RADIUS = 0.42;
 export const ARROW_GRAVITY = 6;
@@ -59,6 +63,7 @@ export class VoxelMob extends THREE.Group {
   burnTickTimer = 0;
   sunCheckTimer = 0;
   exposedToSun = true;
+  weaponBurn = null;
   walkPhase = 0;
 
   patrolTarget = new THREE.Vector3();
@@ -77,6 +82,8 @@ export class VoxelMob extends THREE.Group {
   #orbitArrows = null;
   #orbitPhase = 0;
   #arrowPose = null;
+  #weaponFireParticleTimer = 0;
+  #flightKnockbackY = 0;
 
   /**
    * @param {object} config 来自 mobRegistry.js 的怪物配置
@@ -368,9 +375,10 @@ export class VoxelMob extends THREE.Group {
    * @param {number} amount
    * @param {THREE.Vector3} knockbackDir 单位水平方向
    * @param {number} knockbackPower
+   * @param {number} [lift] 神兵击飞的垂直速度
    * @returns {boolean} 是否在本次攻击中死亡
    */
-  takeDamage(amount, knockbackDir, knockbackPower = 6) {
+  takeDamage(amount, knockbackDir, knockbackPower = 6, lift) {
     if (this.state === 'dead') return false;
 
     this.hp = Math.max(0, this.hp - amount);
@@ -382,16 +390,61 @@ export class VoxelMob extends THREE.Group {
     if (knockbackDir && effectiveForce > 0) {
       this.knockbackVel.x += knockbackDir.x * effectiveForce;
       this.knockbackVel.z += knockbackDir.z * effectiveForce;
-      this.vy = Math.max(this.vy, 4.2 * (1 - resist * 0.6));
-      this.onGround = false;
+      const launch = (lift ?? 4.2) * (1 - resist * 0.6);
+      if (launch > 0) {
+        this.vy = Math.max(this.vy, launch);
+        if (this.config.flies && lift !== undefined) this.#flightKnockbackY = Math.max(this.#flightKnockbackY, launch);
+        this.onGround = false;
+      }
     }
 
     if (this.hp <= 0) {
       this.state = 'dead';
+      this.weaponBurn = null;
       this.deathTimer = 0.35;
       this.#hpBarSprite.visible = false;
       return true;
     }
+    return false;
+  }
+
+  igniteFromWeapon(attacker) {
+    if (this.state === 'dead') return;
+    this.weaponBurn = {
+      remaining: WEAPON_FIRE.fireDuration,
+      nextTick: this.weaponBurn?.nextTick ?? FIRE_TICK_SECONDS,
+      attacker
+    };
+  }
+
+  #showWeaponFire(dt, spawnParticles) {
+    if (!this.weaponBurn) {
+      this.#weaponFireParticleTimer = 0;
+      return;
+    }
+    this.#weaponFireParticleTimer -= dt;
+    if (this.#weaponFireParticleTimer <= 0) {
+      this.#weaponFireParticleTimer = 0.25;
+      spawnParticles?.(new THREE.Vector3(this.position.x, this.position.y + this.height * 0.65, this.position.z), 0xff7722, 3);
+    }
+  }
+
+  #advanceWeaponBurn(dt, callbacks) {
+    this.#showWeaponFire(dt, callbacks.spawnParticles);
+    const burn = this.weaponBurn;
+    if (!burn) return false;
+
+    const elapsed = Math.min(dt, burn.remaining);
+    burn.remaining -= elapsed;
+    burn.nextTick -= elapsed;
+    while (burn.nextTick <= TIMER_TOLERANCE) {
+      burn.nextTick = Math.min(FIRE_TICK_SECONDS, burn.nextTick + FIRE_TICK_SECONDS);
+      if (this.takeDamage(WEAPON_FIRE.fireDamage, null, 0)) {
+        callbacks.onWeaponBurnKilled?.(this, burn.attacker);
+        return true;
+      }
+    }
+    if (burn.remaining <= TIMER_TOLERANCE) this.weaponBurn = null;
     return false;
   }
 
@@ -619,6 +672,7 @@ export class VoxelMob extends THREE.Group {
     this.hp = 0;
     this.fuseTimer = 0;
     this.state = 'dead';
+    this.weaponBurn = null;
     this.deathTimer = 0.35;
     this.#hpBarSprite.visible = false;
   }
@@ -690,6 +744,8 @@ export class VoxelMob extends THREE.Group {
     if (this.knockbackVel.lengthSq() < 0.01) this.knockbackVel.set(0, 0, 0);
     vx += this.knockbackVel.x;
     vz += this.knockbackVel.z;
+    vy += this.#flightKnockbackY;
+    this.#flightKnockbackY *= decay;
 
     // 逐轴移动与碰撞：水平受阻时先上升越障
     const nextX = this.position.x + vx * dt;
@@ -739,6 +795,8 @@ export class VoxelMob extends THREE.Group {
     if (world.getTerrainBlockId(cx, 0, cz) == null) {
       return;
     }
+
+    if (this.#advanceWeaponBurn(dt, callbacks)) return;
 
     // 白天阳光灼烧机制：头顶有任何方块遮挡（透明方块也算）时不灼烧，每 0.4 秒复查一次遮挡
     if (!dayNight.isNight) {
@@ -983,6 +1041,13 @@ export class VoxelMob extends THREE.Group {
       this.fuseTimer = data.fuse;
     }
 
+    const burn = data.weaponBurn;
+    this.weaponBurn = burn && Number.isFinite(burn.remaining) && burn.remaining > 0 &&
+      burn.remaining <= WEAPON_FIRE.fireDuration && Number.isFinite(burn.nextTick) &&
+      burn.nextTick > 0 && burn.nextTick <= FIRE_TICK_SECONDS && burn.attacker && typeof burn.attacker === 'object'
+      ? { remaining: burn.remaining, nextTick: burn.nextTick, attacker: { ...burn.attacker } }
+      : null;
+
     if (data.state === 'dead' && this.state !== 'dead') {
       this.state = 'dead';
       this.deathTimer = 0.35;
@@ -999,7 +1064,7 @@ export class VoxelMob extends THREE.Group {
   /**
    * 非房主客户端每帧平滑插值怪物位移与动画
    */
-  updateRemote(dt) {
+  updateRemote(dt, spawnParticles) {
     this.#updateHitFlash(dt);
     this.#updateFuseVisual(dt);
 
@@ -1013,6 +1078,9 @@ export class VoxelMob extends THREE.Group {
       }
       return;
     }
+
+    // 房主切换后从最后一次同步的剩余时间继续结算。
+    this.#showWeaponFire(dt, spawnParticles);
 
     if (this.swingTimer > 0) {
       this.swingTimer = Math.max(0, this.swingTimer - dt);

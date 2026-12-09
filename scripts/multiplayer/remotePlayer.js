@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { blocks, TOOLBAR_BLOCK_SLOTS } from '../blocks';
+import { blocks } from '../blocks';
+import { DEFAULT_HOTBAR, PLACEABLE_ITEM_KEYS } from '../inventoryModel.js';
 import { createVoxelSword } from '../swordModel';
+import { readWeaponTier } from '../weaponTiers.js';
 import {
   getSkinType,
   buildWukongAvatar,
@@ -10,13 +12,6 @@ import {
 } from '../characterModels';
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
-
-function findBlockMaterial(slotId) {
-  const def = TOOLBAR_BLOCK_SLOTS[slotId];
-  if (!def) return blocks.stone.material;
-  const blockDef = def.key === 'door' ? blocks.doorClosed : blocks[def.key];
-  return blockDef?.material ?? blocks.stone.material;
-}
 
 /**
  * 联机队友 3D 方块角色模型（支持平滑插值移动、手持道具同步、挥砍动画、头顶队友铭牌与血条）
@@ -30,7 +25,8 @@ export class RemotePlayer extends THREE.Group {
   maxHp = 100;
   isDead = false;
   slot = 0;
-  isWeaponAwakened = false;
+  heldItemKey = null;
+  weaponTier = 0;
 
   targetPos = new THREE.Vector3(32, 16, 32);
   targetYaw = 0;
@@ -104,17 +100,17 @@ export class RemotePlayer extends THREE.Group {
       child.frustumCulled = false;
     });
 
-    this.#updateHeldItem(this.slot);
+    this.#updateHeldItem();
   }
 
-  #updateHeldItem(slot) {
-    this.slot = slot;
+  #updateHeldItem() {
     if (!this.handMount) return;
     this.handMount.clear();
     this.#heldMesh = null;
 
+    const slot = this.slot;
     if (slot === 9) {
-      const weapon = createExclusiveWeapon(this.skinType, this.isWeaponAwakened) || createVoxelSword();
+      const weapon = createExclusiveWeapon(this.skinType, this.weaponTier > 0) || createVoxelSword();
       const s = this.skinType === 'wukong' || this.skinType === 'bajie' ? 0.78 : 0.45;
       weapon.scale.setScalar(s);
       weapon.rotation.set(Math.PI / 3.2, 0, 0);
@@ -139,8 +135,9 @@ export class RemotePlayer extends THREE.Group {
       pick.rotation.set(Math.PI / 2.8, 0, 0);
       this.#heldMesh = pick;
       this.handMount.add(pick);
-    } else if (TOOLBAR_BLOCK_SLOTS[slot]) {
-      const cube = new THREE.Mesh(UNIT_BOX, findBlockMaterial(slot));
+    } else if (this.heldItemKey) {
+      const block = this.heldItemKey === 'door' ? blocks.doorClosed : blocks[this.heldItemKey];
+      const cube = new THREE.Mesh(UNIT_BOX, block.material);
       cube.scale.setScalar(0.32);
       cube.position.set(0, 0, 0.08);
       cube.frustumCulled = false;
@@ -268,15 +265,20 @@ export class RemotePlayer extends THREE.Group {
     if (Number.isFinite(state.pitch)) {
       this.targetPitch = state.pitch;
     }
-    if (Number.isFinite(state.slot) && state.slot !== this.slot) {
-      this.#updateHeldItem(state.slot);
-    }
-    if (typeof state.weaponAwakened === 'boolean' && state.weaponAwakened !== this.isWeaponAwakened) {
-      this.isWeaponAwakened = state.weaponAwakened;
-      if (this.slot === 9) {
-        this.#updateHeldItem(9);
-      }
-    }
+    const hasSlot = Number.isInteger(state.slot);
+    const slot = hasSlot ? state.slot : this.slot;
+    const heldItemKey = Object.hasOwn(state, 'heldItemKey')
+      ? (PLACEABLE_ITEM_KEYS.includes(state.heldItemKey) ? state.heldItemKey : null)
+      : (hasSlot ? DEFAULT_HOTBAR[slot - 1] ?? null : this.heldItemKey);
+    const weaponTier = Object.hasOwn(state, 'weaponTier') || typeof state.weaponAwakened === 'boolean'
+      ? readWeaponTier(state)
+      : this.weaponTier;
+    const weaponAppearanceChanged = slot === 9 && (weaponTier > 0) !== (this.weaponTier > 0);
+    const itemChanged = slot !== this.slot || heldItemKey !== this.heldItemKey || weaponAppearanceChanged;
+    this.slot = slot;
+    this.heldItemKey = heldItemKey;
+    this.weaponTier = weaponTier;
+    if (itemChanged) this.#updateHeldItem();
     if (Number.isFinite(state.swingSeq) && state.swingSeq !== this.#lastSwingSeq) {
       this.#lastSwingSeq = state.swingSeq;
       this.#swingTimer = 0.28;
