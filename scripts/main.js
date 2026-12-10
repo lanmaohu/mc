@@ -22,6 +22,7 @@ import { WeatherVisuals } from './weatherVisuals.js';
 import { FeiyuCompanions } from './feiyuNpc.js';
 import { FeiyuShop } from './feiyuShop.js';
 import { BackpackUI } from './backpackUI.js';
+import { FistBlocks } from './fistBlocks.js';
 
 const isTouch = isTouchDevice();
 const isCompactMobile = isTouch && Math.min(window.innerWidth, window.innerHeight) <= 768;
@@ -179,6 +180,7 @@ pauseBackpackButton.addEventListener('click', openBackpack);
 const saveManager = new SaveManager({ world, player, mpClient, dayNight, mobManager, hud });
 const feiyu = new FeiyuCompanions(scene, world);
 mpClient.feiyu = feiyu;
+mpClient.fistBlocks = new FistBlocks(scene, world, mobManager);
 mobManager.getCompanionTargets = () => feiyu.battleTargets();
 const feiyuShop = new FeiyuShop(player, feiyu, (mode) => mpClient.purchaseFeiyu(mode));
 mpClient.onFeiyuResult = (result) => {
@@ -218,7 +220,9 @@ player.setCombatHandler((weaponStats) => {
   if (player.activeSlot === 9 && !forgeUI.isOpen() && feiyu.canOpenFrom(player.camera, weaponStats.reach) && feiyuShop.open()) {
     return { interaction: true };
   }
-  return mobManager.tryPlayerAttack(player, weaponStats);
+  const hit = mobManager.tryPlayerAttack(player, weaponStats);
+  if (!hit.hit && player.activeSlot === 9 && mpClient.tryFistClaim(weaponStats.reach)) return { interaction: true };
+  return hit;
 });
 player.onSlotChange = (slot) => touchControls.updateActionButtonLabel(slot);
 player.addInventoryListener(() => touchControls.updateActionButtonLabel(player.activeSlot));
@@ -284,10 +288,10 @@ dayNight.onDawnStart = (newDay) => {
   );
 };
 
-mobManager.onMobKilled = (mob, attackerName) => {
+mobManager.onMobKilled = (mob, attackerName, fist) => {
   hud.showBanner(
     `击败 ${mob.config.name}`,
-    `${attackerName ? `击杀者: ${attackerName} · ` : ''}+${mob.config.scoreValue} 积分 · 全队恢复 ${mob.config.healOnKill} 生命值`,
+    `${attackerName ? `击杀者: ${attackerName} · ` : ''}+${mob.config.scoreValue} 积分 · ${fist ? '拳头方块击杀' : `全队恢复 ${mob.config.healOnKill} 生命值`}`,
     'good',
     1800
   );
@@ -465,6 +469,7 @@ function animate() {
 
   if (advanceSurvival) {
     updateFeiyuCompanions(dt);
+    mpClient.updateFistBlocks(dt);
     mobManager.update(dt, player, dayNight);
     dropManager.update(dt, player.position, (type) => {
       player.addResource(type, 1);
@@ -472,6 +477,7 @@ function animate() {
     toolEffects.update(dt, player);
   }
 
+  if (!advanceSurvival) mpClient.updateFistBlocks(0);
   mpClient.update(dt);
   feiyu.update(dt);
   feiyuShop.update();

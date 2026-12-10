@@ -1,4 +1,7 @@
 import { DataStore } from './dataStore.js';
+import { FIST_BLOCK_ID } from './inventoryModel.js';
+import { isFistOwner } from './fistRules.js';
+import { blockEditKey } from './multiplayer/blockEdits.js';
 
 const LEGACY_CASTLE_KEY = 'minecraft_offline_castle';
 
@@ -59,6 +62,19 @@ export function hasWorldEdit(world, edit) {
   return world.dataStore.contains(chunk.x * width, chunk.z * width, block.x, block.y, block.z);
 }
 
+export function restoreOfflineFists(world, snapshot) {
+  world.offlineFists = new Map();
+  for (const record of Array.isArray(snapshot?.fists) ? snapshot.fists : []) {
+    if (!record || !isFistOwner(record.ownerKey)) continue;
+    const { x, y, z, ownerKey } = record;
+    if (![x, y, z].every(Number.isSafeInteger) || y < 1 || y >= world.chunkSize.height ||
+        world.getTerrainBlockId(x, y, z) !== FIST_BLOCK_ID) continue;
+    const block = { x, y, z, ownerKey };
+    const key = blockEditKey(block);
+    world.offlineFists.set(key, { ...block, epoch: key });
+  }
+}
+
 export function saveOfflineWorld(world, castle, edits = []) {
   let data = world.dataStore.data;
   if (edits.length > 0) {
@@ -71,7 +87,11 @@ export function saveOfflineWorld(world, castle, edits = []) {
     }
     data = store.data;
   }
-  return writeSnapshot({ params: world.params, data, castle });
+  const fists = [...(world.offlineFists?.values() ?? [])]
+    .filter(({ x, y, z }) => world.getTerrainBlockId(x, y, z) === FIST_BLOCK_ID &&
+      !edits.some((edit) => edit.x === x && edit.y === y && edit.z === z))
+    .map(({ x, y, z, ownerKey }) => ({ x, y, z, ownerKey }));
+  return writeSnapshot({ params: world.params, data, castle, fists });
 }
 
 export function clearOfflineWorld() {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FIST_DAMAGE } from '../fistRules.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { blocks, isSolidBlockId } from '../blocks';
 import { canSpawnOnFloor, getSpawnFloorY } from '../spawnTerrain.js';
@@ -394,7 +395,7 @@ export class MobManager {
     return mob;
   }
 
-  #handleMobKilled(mob, player, attackerName, attackerId, attackerProfileKey) {
+  #handleMobKilled(mob, player, attackerName, attackerId, attackerProfileKey, fist) {
     if (mob instanceof VoxelAnimal) {
       if (this.onAnimalKilled) this.#pendingAnimalDeaths.add(mob.mobId);
       this.onAnimalKilled?.(mob);
@@ -403,7 +404,7 @@ export class MobManager {
     }
     this.kills += 1;
     this.score += mob.config.scoreValue ?? 25;
-    if (mob.config.healOnKill) {
+    if (mob.config.healOnKill && !fist) {
       player?.heal?.(mob.config.healOnKill);
     }
     this.sound?.playMobDeath();
@@ -412,8 +413,8 @@ export class MobManager {
       mob.config.visual.eyeColor ?? 0xffffff,
       14
     );
-    this.onMobKilled?.(mob, attackerName);
-    this.onHostMobKilled?.(mob, attackerName, attackerId, attackerProfileKey);
+    this.onMobKilled?.(mob, attackerName, fist);
+    this.onHostMobKilled?.(mob, attackerName, attackerId, attackerProfileKey, fist);
   }
 
   #canHitMob(mob) {
@@ -518,6 +519,16 @@ export class MobManager {
       ? getWeaponStats(weaponTier)
       : { damage, knockback: knockback ?? 6 };
     this.#applyPlayerHit(mob, hostPlayer, stats, dir, { attackerName: attackerName || '队友', attackerId, attackerProfileKey });
+  }
+
+  attackWithFist(mob, player, fist) {
+    if (!this.isHost || !this.mobs.includes(mob) || !this.#canHitMob(mob)) return false;
+    if (mob.takeDamage(FIST_DAMAGE, null, 0)) {
+      const offline = !fist.claimId;
+      if (offline) player.heal(mob.config.healOnKill ?? 0);
+      this.#handleMobKilled(mob, player, fist.ownerKey, offline ? 'local' : null, fist.ownerKey, fist);
+    }
+    return true;
   }
 
   attackWithCompanion(mob, ownerActor, localPlayer, damage = 15) {

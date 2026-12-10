@@ -1,6 +1,6 @@
 import { blocks, isSolidBlockId } from './blocks';
 import { DEFAULT_HOTBAR, normalizeHotbar } from './inventoryModel.js';
-import { readOfflineWorld } from './offlineWorld.js';
+import { readOfflineWorld, restoreOfflineFists } from './offlineWorld.js';
 import { readWeaponTier } from './weaponTiers.js';
 
 const PROFILE_STORAGE_PREFIX = 'mc_save_profile_';
@@ -207,6 +207,7 @@ export class SaveManager {
           this.world.params = snapshot.params ?? this.world.params;
           this.world.dataStore.data = snapshot.data;
           this.world.generate(false);
+          restoreOfflineFists(this.world, snapshot);
           return true;
         }
       }
@@ -489,6 +490,7 @@ export class SaveManager {
     this.mpClient.onWildlifeHeal = () => {
       if (this.#profileHydrated) this.#saveProfileForName(this.player.playerName);
     };
+    this.mpClient.onFistHeal = this.mpClient.onWildlifeHeal;
     this.mpClient.onCastleInventoryChanged = () => {
       if (this.#profileHydrated) this.#saveProfileForName(this.player.playerName);
     };

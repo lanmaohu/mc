@@ -6,7 +6,8 @@ import { MOB_TYPES } from '../mobs/mobRegistry.js';
 import { buildCastleLayout, isCastleSite } from '../castleBuilder.js';
 import { BLOCK_EDIT_BATCH_SIZE, blockEditKey, isBlockBatchId, isBlockEdit } from '../multiplayer/blockEdits.js';
 import { WeatherSchedule, pickLightningSpot } from '../weatherSchedule.js';
-import { INVENTORY_KEYS, normalizeHotbar, PLACEABLE_ITEM_KEYS } from '../inventoryModel.js';
+import { FIST_RANGE, isFistOwner } from '../fistRules.js';
+import { FIST_BLOCK_ID, INVENTORY_KEYS, normalizeHotbar, PLACEABLE_ITEM_KEYS } from '../inventoryModel.js';
 import { readWeaponTier, WEAPON_TIERS } from '../weaponTiers.js';
 import {
   expireFeiyuMode,
@@ -51,7 +52,7 @@ const FEIYU_RETRY_DELAY_MS = 1000;
 const PURCHASE_RECEIPT_LIMIT = 64;
 const RECENT_MOB_EVENT_LIMIT = 4096;
 const FALLBACK_COLORS = [0x10b981, 0xf59e0b, 0x8b5cf6, 0x06b6d4];
-const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow'];
+const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow', 'fist'];
 
 function pickColorForName(name, fallbackIndex = 0) {
   const upper = String(name ?? '').trim().toUpperCase();
@@ -221,10 +222,11 @@ function loadRoomFromDisk(saveDir, roomKey) {
     }
     if (Array.isArray(raw?.blocks)) {
       for (const item of raw.blocks) {
-        let bx, by, bz, blockId;
+        let bx, by, bz, blockId, savedFist;
         if (Array.isArray(item) && item.length >= 4) {
-          [bx, by, bz, blockId] = item;
+          [bx, by, bz, blockId, savedFist] = item;
         } else if (item && typeof item === 'object') {
+          savedFist = item.fist;
           bx = item.x;
           by = item.y;
           bz = item.z;
@@ -240,7 +242,16 @@ function loadRoomFromDisk(saveDir, roomKey) {
           Number.isFinite(bz) &&
           Number.isFinite(blockId)
         ) {
-          blockChanges.set(`${bx},${by},${bz}`, { x: bx, y: by, z: bz, blockId });
+          const block = { x: bx, y: by, z: bz, blockId };
+          if (blockId === FIST_BLOCK_ID) {
+            block.fist = {
+              epoch: crypto.randomUUID(),
+              ...(isFistOwner(savedFist?.ownerKey) ? {
+                ownerKey: savedFist.ownerKey, claimId: crypto.randomUUID()
+              } : {})
+            };
+          }
+          blockChanges.set(blockEditKey(block), block);
         }
       }
     }
@@ -340,7 +351,9 @@ function persistRoomNow(saveDir, room) {
       scoredMobIds: [...room.scoredMobIds],
       wildlife: room.wildlife,
       castle: room.castle,
-      blocks: Array.from(room.blockChanges.values()).map((b) => [b.x, b.y, b.z, b.blockId]),
+      blocks: Array.from(room.blockChanges.values(), (block) => block.fist
+        ? [block.x, block.y, block.z, block.blockId, { ownerKey: block.fist.ownerKey }]
+        : [block.x, block.y, block.z, block.blockId]),
       blockEditSequences: Object.fromEntries(room.blockEditSequences),
       profileSaveSessions: Object.fromEntries(room.profileSaveSessions),
       profiles: Object.fromEntries(room.profiles.entries())
@@ -697,6 +710,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         feiyuPurchaseReceipts: loaded.feiyuPurchaseReceipts,
         scoredMobIds: loaded.scoredMobIds,
         mobHitEvents: new Set(),
+        retiredFistClaims: new Map(),
         placementRequests: new Map(),
         wildlife: loaded.wildlife,
         castle: loaded.castle,
@@ -736,6 +750,30 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           sendJson(client.socket, payload);
         }
       }
+    };
+
+    const retireFistClaim = (key, fist) => {
+      if (!fist?.claimId) return;
+      room.retiredFistClaims.set(fist.claimId, {
+        key, ownerKey: fist.ownerKey, expires: Date.now() + 3000
+      });
+      if (room.retiredFistClaims.size > 128) {
+        room.retiredFistClaims.delete(room.retiredFistClaims.keys().next().value);
+      }
+    };
+
+    const applyBlockChange = (block, player, excludeSource) => {
+      const key = blockEditKey(block);
+      const previous = room.blockChanges.get(key);
+      if (block.blockId === FIST_BLOCK_ID) block.fist = { epoch: crypto.randomUUID() };
+      room.blockChanges.set(key, block);
+      // A new accepted edit is a fresh placement even if the outbox merged a
+      // removal and a replacement into a single entry with the original ID.
+      if (previous?.fist || block.fist) {
+        retireFistClaim(key, previous?.fist);
+        broadcast({ type: 'fist_state', block });
+      }
+      broadcast({ type: 'block_change', ...block, fromId: player.id }, excludeSource ? player.id : null);
     };
 
     const publishWildlife = () => {
@@ -1217,9 +1255,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             return;
           }
           const entry = { x: bx, y: by, z: bz, blockId };
-          room.blockChanges.set(`${bx},${by},${bz}`, entry);
+          applyBlockChange(entry, player, false);
           scheduleRoomSave(room, 2500);
-          broadcast({ type: 'block_change', ...entry, fromId: player.id });
           break;
         }
 
@@ -1236,8 +1273,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             room.blockEditSequences.set(writerId, sequence);
             room.dirty = true;
             for (const edit of edits) {
-              room.blockChanges.set(blockEditKey(edit), edit);
-              broadcast({ type: 'block_change', ...edit, fromId: player.id }, player.id);
+              applyBlockChange(edit, player, true);
             }
           } else if (room.blockAcks.length === 0) {
             acknowledgeBlockBatch(room, player.socket, batch);
@@ -1251,6 +1287,64 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             }, BLOCK_SAVE_DELAY_MS);
             room.blockSaveTimer.unref();
           }
+          break;
+        }
+
+        case 'fist_claim': {
+          const { epoch, swingSeq } = msg;
+          const ownerKey = getActiveOwnerKey(room, player);
+          const host = room.players.get(room.hostId);
+          if (!isFistOwner(ownerKey) || !host?.joined || player.slot !== 9 || player.isDead ||
+              !Number.isSafeInteger(swingSeq) || swingSeq !== player.swingSeq ||
+              swingSeq <= (player.lastFistSwing ?? 0) || !isBlockEdit({ ...msg, blockId: FIST_BLOCK_ID })) break;
+          const key = blockEditKey(msg);
+          const block = room.blockChanges.get(key);
+          const reach = WEAPON_TIERS[player.weaponTier ?? 0].reach;
+          if (!block?.fist || block.fist.epoch !== epoch ||
+              Math.hypot(player.x - block.x, player.y - block.y, player.z - block.z) > reach + 0.87 ||
+              !Number.isFinite(player.yaw) || !Number.isFinite(player.pitch)) break;
+
+          player.lastFistSwing = swingSeq;
+          const id = crypto.randomUUID();
+          player.pendingFistClaim = { id, key, epoch, ownerKey, expires: Date.now() + 3000 };
+          sendJson(host.socket, {
+            type: 'fist_claim_check', id, targetId: player.id, block, reach,
+            pose: { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch }
+          });
+          break;
+        }
+
+        case 'fist_claim_result': {
+          if (!player.joined || player.id !== room.hostId) break;
+          const target = room.players.get(msg.targetId);
+          const request = target?.pendingFistClaim;
+          if (!request || request.id !== msg.id) break;
+          target.pendingFistClaim = null;
+          const block = room.blockChanges.get(request.key);
+          if (msg.ok !== true || Date.now() > request.expires || block?.fist?.epoch !== request.epoch ||
+              getActiveOwnerKey(room, target) !== request.ownerKey) break;
+          if (block.fist.ownerKey === request.ownerKey) break;
+          const previous = block.fist;
+          block.fist = { epoch: previous.epoch, ownerKey: request.ownerKey, claimId: crypto.randomUUID() };
+          if (saveRoom(room) === null) {
+            block.fist = previous;
+            sendJson(target.socket, { type: 'fist_claim_ack', ok: false });
+            break;
+          }
+          retireFistClaim(request.key, previous);
+          broadcast({ type: 'fist_state', block });
+          sendJson(target.socket, { type: 'fist_claim_ack', ok: true, ownerKey: request.ownerKey });
+          break;
+        }
+
+        case 'fist_hit_fx': {
+          if (!player.joined || player.id !== room.hostId) break;
+          const block = room.blockChanges.get(msg.key);
+          const target = msg.target;
+          if (block?.fist?.claimId !== msg.claimId || !block?.fist?.ownerKey || !target ||
+              ![target.x, target.y, target.z].every(Number.isFinite) ||
+              Math.hypot(target.x - block.x, target.y - block.y, target.z - block.z) > FIST_RANGE) break;
+          broadcast({ type: 'fist_hit_fx', key: msg.key, claimId: msg.claimId, target }, player.id);
           break;
         }
 
@@ -1503,6 +1597,16 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             ? Object.values(MOB_TYPES).find((mob) => mob.name === msg.mobName)
             : MOB_TYPES[msg.typeKey];
           if (!config) break;
+          const fist = msg.fist;
+          let fistOwnerKey = null;
+          if (fist) {
+            if (legacy) break;
+            const current = room.blockChanges.get(fist.key)?.fist;
+            const retired = room.retiredFistClaims.get(fist.claimId);
+            if (current?.claimId && current.claimId === fist.claimId) fistOwnerKey = current.ownerKey;
+            else if (retired?.key === fist.key && retired.expires >= Date.now()) fistOwnerKey = retired.ownerKey;
+            if (!isFistOwner(fistOwnerKey)) break;
+          }
           const scoreValue = config.scoreValue ?? 25;
           // An older host sends absolute team totals and has no mob or killer ID.
           // Only the next compatible kill can advance its team score.
@@ -1518,6 +1622,13 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             ownerKey = scoredKey;
             attacker = activeOwners(room).get(ownerKey);
           }
+          if (fistOwnerKey) {
+            ownerKey = fistOwnerKey;
+            attacker = activeOwners(room).get(ownerKey);
+          }
+          const fistHeal = fistOwnerKey && attacker && !attacker.isDead && attacker.hp > 0
+            ? config.healOnKill ?? 0 : 0;
+          if (fistHeal) attacker.hp = Math.min(attacker.maxHp, attacker.hp + fistHeal);
           room.sharedScore.kills += 1;
           room.sharedScore.score += scoreValue;
           if (ownerKey) room.personalScores.set(ownerKey, (room.personalScores.get(ownerKey) ?? 0) + scoreValue);
@@ -1527,7 +1638,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             mobId: msg.mobId,
             mobName: config.name,
             scoreValue,
-            healOnKill: config.healOnKill ?? 0,
+            healOnKill: fistOwnerKey ? 0 : config.healOnKill ?? 0,
+            ...(fistOwnerKey ? { fistOwnerKey, fistHeal, fistHealedPlayerId: attacker?.id } : {}),
             kills: room.sharedScore.kills,
             score: room.sharedScore.score,
             attackerName: attacker?.name ?? room.profiles.get(ownerKey)?.name ?? (legacy ? msg.attackerName : undefined)

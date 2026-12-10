@@ -1,9 +1,11 @@
+export const FIST_BLOCK_ID = 20;
+
 export const DEFAULT_HOTBAR = Object.freeze([
   'dirt', 'tree', 'stone', 'sand', 'ladder', 'torch', 'door', 'tnt',
 ]);
 
 export const PLACEABLE_ITEM_KEYS = Object.freeze([
-  ...DEFAULT_HOTBAR, 'grass', 'leaves', 'snow',
+  ...DEFAULT_HOTBAR, 'grass', 'leaves', 'snow', 'fist',
 ]);
 
 export const INVENTORY_KEYS = Object.freeze([

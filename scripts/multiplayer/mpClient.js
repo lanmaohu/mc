@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { blocks } from '../blocks';
+import { blocks, isSolidBlockId } from '../blocks';
+import { FIST_BLOCK_ID } from '../inventoryModel.js';
+import { fistAim, isFistOwner } from '../fistRules.js';
 import { isTouchDevice } from '../touchControls';
 import {
   claimWildlifeDrop,
@@ -135,6 +137,8 @@ export class MultiplayerClient {
   #offlineFeiyuTimer = 0;
   #pendingFeiyuMotion = new Map();
   #pendingFeiyuPurchase = null;
+  #roomFists = new Map();
+  #pendingFistClaim = null;
 
   onInitReceived = null;
   onProfileData = null;
@@ -145,6 +149,7 @@ export class MultiplayerClient {
   onPlayerNameChanged = null;
   onConnectionChange = null;
   onWildlifeHeal = null;
+  onFistHeal = null;
   onCastleInventoryChanged = null;
   onBeforeOfflineCastle = null;
 
@@ -383,6 +388,7 @@ export class MultiplayerClient {
   #bindGameHooks() {
     // 1. 方块挖/放同步
     this.world.addBlockChangeListener((x, y, z, blockId, notify) => {
+      if (notify && !this.hasSharedWorld) this.world.offlineFists?.delete(blockEditKey({ x, y, z }));
       if (!notify || !this.#blockEdits.hasSharedWorld || this.#kickedDuplicate) return;
       this.#blockEdits.record({ x, y, z, blockId });
       if (this.#blockFlushScheduled) return;
@@ -417,19 +423,21 @@ export class MultiplayerClient {
       attackerName: this.player.playerName,
       attackerProfileKey: normalizeProfileKey(this.player.playerName)
     });
-    this.mobManager.onHostMobKilled = (mob, _attackerName, attackerId, attackerProfileKey) => {
+    this.mobManager.onHostMobKilled = (mob, _attackerName, attackerId, attackerProfileKey, fist) => {
       if (this.connected) {
         this.#send({
           type: 'mob_killed',
           mobId: mob.mobId,
           typeKey: mob.config.id,
           attackerId: attackerId === 'local' ? this.selfId : attackerId,
-          attackerProfileKey
+          attackerProfileKey,
+          ...(fist ? { fist: { key: fist.key, claimId: fist.claimId } } : {})
         });
       } else if (attackerId === 'local' && this.#canUseOfflineFeiyu()) {
         const state = this.#ensureOfflineFeiyu();
         const personalScore = state.personalScore + (mob.config.scoreValue ?? 25);
         const companion = readFeiyuCompanion(this.feiyu?.own) ?? state.companion;
+        if (fist) this.onFistHeal?.();
         if (!this.#commitOfflineFeiyu({ ...state, personalScore, companion })) {
           this.hud?.showToast?.('个人积分保存失败', 2200);
         }
@@ -843,6 +851,100 @@ export class MultiplayerClient {
       (this.#offlineFeiyu !== null || this.socket?.readyState !== WebSocket.CONNECTING);
   }
 
+  #readFistBlock(block) {
+    const key = blockEditKey(block);
+    if (block.blockId === FIST_BLOCK_ID && block.fist?.epoch) {
+      this.#roomFists.set(key, { x: block.x, y: block.y, z: block.z, ...block.fist });
+    } else {
+      this.#roomFists.delete(key);
+    }
+  }
+
+  #replaceRoomFists(blocks) {
+    this.#roomFists.clear();
+    for (const block of blocks) {
+      if (block.fist) this.#readFistBlock(block);
+    }
+  }
+
+  #aimedFist(reach) {
+    const pose = this.#getCameraLookAngles();
+    const hit = fistAim(this.world, {
+      x: this.player.position.x, y: this.player.position.y, z: this.player.position.z, ...pose
+    }, reach, isSolidBlockId);
+    return hit?.id === FIST_BLOCK_ID ? hit : null;
+  }
+
+  tryFistClaim(reach) {
+    const target = this.#aimedFist(reach);
+    if (!target) return false;
+    const ownerKey = normalizeProfileKey(this.player.playerName);
+    if (!isFistOwner(ownerKey)) {
+      this.hud?.showToast?.('用 HYF 的金箍棒或 HB 的九齿钉耙认主', 1800);
+      return true;
+    }
+
+    const key = blockEditKey(target);
+    if (this.connected && this.#blockEditsReady) {
+      this.#pendingFistClaim = { key, reach, ownerKey, swingSeq: this.player.swingSeq };
+      this.flushPendingBlockEdits();
+      this.#sendFistClaim();
+    } else if (this.#canUseOfflineFeiyu()) {
+      this.world.offlineFists ??= new Map();
+      const previous = this.world.offlineFists.get(key);
+      if (previous?.ownerKey === ownerKey) return true;
+      this.world.offlineFists.set(key, {
+        x: target.x, y: target.y, z: target.z, ownerKey,
+        epoch: previous?.epoch ?? this.#nextGameplayRequestId()
+      });
+      if (this.saveLocalCastleWorld()) {
+        this.hud?.showToast?.(`拳头方块已认主：${ownerKey}`, 1800);
+      } else {
+        if (previous) this.world.offlineFists.set(key, previous);
+        else this.world.offlineFists.delete(key);
+        this.hud?.showToast?.('拳头方块归属保存失败，请重试', 1800);
+      }
+    } else {
+      this.hud?.showToast?.('等待房间重新连接后再认主', 1800);
+    }
+    return true;
+  }
+
+  #sendFistClaim() {
+    const claim = this.#pendingFistClaim;
+    if (!claim || this.#blockEdits.pendingEdits().has(claim.key)) return;
+    this.#pendingFistClaim = null;
+    const entry = this.#roomFists.get(claim.key);
+    const target = this.#aimedFist(claim.reach);
+    if (!entry || !target || blockEditKey(target) !== claim.key ||
+        this.player.isDead || this.player.activeSlot !== 9 || this.player.swingSeq !== claim.swingSeq ||
+        normalizeProfileKey(this.player.playerName) !== claim.ownerKey) return;
+    this.#sendPlayerUpdate();
+    this.#send({ type: 'fist_claim', x: target.x, y: target.y, z: target.z,
+      epoch: entry.epoch, swingSeq: claim.swingSeq });
+  }
+
+  updateFistBlocks(dt) {
+    if (!this.fistBlocks) return;
+    const shared = this.hasSharedWorld;
+    const entries = shared ? this.#roomFists : this.world.offlineFists ?? new Map();
+    const pending = shared && entries.size > 0 ? this.#blockEdits.pendingEdits() : null;
+    const visible = pending?.size ? new Map([...entries].filter(([key]) => !pending.has(key))) : entries;
+    const localKey = normalizeProfileKey(this.player.playerName);
+    const online = (key) => {
+      if (!shared) return key === localKey;
+      if (!this.connected || !this.#blockEditsReady) return false;
+      return key === localKey || [...this.remotePlayersMap.values()].some(
+        (player) => normalizeProfileKey(player.name) === key);
+    };
+    const simulate = shared
+      ? this.connected && this.#blockEditsReady && this.isHost
+      : this.#canUseOfflineFeiyu();
+    this.fistBlocks.update(dt, this.player, visible, online, simulate, (key, block, target) => {
+      if (shared) this.#send({ type: 'fist_hit_fx', key, claimId: block.claimId, target });
+    });
+  }
+
   canSimulateFeiyu() {
     return this.connected ? this.#feiyuJoined && this.isHost : this.#canUseOfflineFeiyu();
   }
@@ -1166,6 +1268,7 @@ export class MultiplayerClient {
 
   resetOfflineCastle() {
     clearOfflineWorld();
+    this.world.offlineFists?.clear();
     this.#offlineCastle = false;
     this.#castleTimer = 0;
     this.mobManager.clearAllMobs?.();
@@ -1278,6 +1381,7 @@ export class MultiplayerClient {
         this.#pendingWeaponUpgrade.resolve = null;
       }
       this.#blockEditsReady = false;
+      this.#pendingFistClaim = null;
       this.#sentBlockBatches.clear();
       this.weather?.useOffline();
       this.#wildlifeJoined = false;
@@ -1472,6 +1576,7 @@ export class MultiplayerClient {
           this.mobManager.animalsAuthoritative = this.isHost;
         }
         this.#replaceRoomWorld(msg.blocks || []);
+        this.#replaceRoomFists(msg.blocks ?? []);
         this.#atomicCastleGeneration = msg.atomicCastleGeneration === true;
         this.#castleJoined = Boolean(msg.castle);
         if (this.#castleJoined) {
@@ -1598,6 +1703,7 @@ export class MultiplayerClient {
       }
 
       case 'sync_snapshot': {
+        this.#replaceRoomFists(msg.blocks ?? []);
         this.onSyncSnapshot?.({
           ...msg,
           blocks: [...(msg.blocks || []), ...this.#blockEdits.pendingEdits().values()]
@@ -1698,6 +1804,31 @@ export class MultiplayerClient {
         for (const edit of msg.edits || []) {
           if (!pending.has(blockEditKey(edit))) this.#applyBlockEdit(edit);
         }
+        this.#sendFistClaim();
+        break;
+      }
+
+      case 'fist_state': {
+        if (msg.block) this.#readFistBlock(msg.block);
+        break;
+      }
+
+      case 'fist_claim_check': {
+        if (!this.connected || !this.isHost || !this.#blockEditsReady) break;
+        const hit = fistAim(this.world, msg.pose, msg.reach, isSolidBlockId);
+        const ok = hit?.id === FIST_BLOCK_ID && blockEditKey(hit) === blockEditKey(msg.block);
+        this.#send({ type: 'fist_claim_result', id: msg.id, targetId: msg.targetId, ok });
+        break;
+      }
+
+      case 'fist_claim_ack': {
+        this.hud?.showToast?.(msg.ok ? `拳头方块已认主：${msg.ownerKey}` : '拳头方块归属保存失败，请重试', 1800);
+        break;
+      }
+
+      case 'fist_hit_fx': {
+        const block = this.#roomFists.get(msg.key);
+        if (block?.claimId === msg.claimId && block?.ownerKey) this.fistBlocks?.showPunch(block, msg.target);
         break;
       }
 
@@ -1857,6 +1988,11 @@ export class MultiplayerClient {
       case 'mob_killed': {
         if (Number.isSafeInteger(msg.kills)) this.mobManager.kills = msg.kills;
         if (Number.isSafeInteger(msg.score)) this.mobManager.score = msg.score;
+        if (msg.fistHeal && msg.fistHealedPlayerId === this.selfId &&
+            normalizeProfileKey(this.player.playerName) === msg.fistOwnerKey) {
+          this.player.heal(msg.fistHeal);
+          this.onFistHeal?.();
+        }
         if (!this.isHost) {
           if (msg.healOnKill) {
             this.player.heal(msg.healOnKill);

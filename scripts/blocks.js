@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createToolMaterials } from './toolTextures.js';
-import { PLACEABLE_ITEM_KEYS } from './inventoryModel.js';
+import { FIST_BLOCK_ID, PLACEABLE_ITEM_KEYS } from './inventoryModel.js';
 
 const textureLoader = new THREE.TextureLoader();
 const toolMats = createToolMaterials();
@@ -31,6 +31,7 @@ const textures = {
   snow: loadTexture('textures/snow.png'),
   snowSide: loadTexture('textures/snow_side.png'),
   stone: loadTexture('textures/stone.png'),
+  fist: loadTexture('textures/fist.png'),
 };
 
 export const blocks = {
@@ -204,6 +205,14 @@ export const blocks = {
     isSolid: true,
     isOpaque: true,
     material: toolMats.tnt
+  },
+  fist: {
+    id: FIST_BLOCK_ID,
+    name: 'fist',
+    visible: true,
+    isSolid: true,
+    isOpaque: true,
+    material: new THREE.MeshLambertMaterial({ map: textures.fist })
   }
 };
 
@@ -239,6 +248,7 @@ export function isOpaqueBlockId(id) {
 }
 
 export const CRAFTING_RECIPES = [
+  { key: 'fist', name: '拳头方块', icon: '✊', outputCount: 1, cost: { stone: 4, tree: 2 }, desc: '结实的拳头造型方块，可放置在快捷栏中' },
   { key: 'ladder', name: '梯子', icon: '🪜', outputCount: 4, cost: { tree: 2 }, desc: '贴墙摆放，靠近按 W / 空格攀爬矿洞与高墙' },
   { key: 'torch', name: '火把', icon: '🔥', outputCount: 4, cost: { tree: 1, coal: 1 }, desc: '插在地面或墙上，照亮黑夜与地下矿洞' },
   { key: 'door', name: '木门', icon: '🚪', outputCount: 1, cost: { tree: 3 }, desc: '自动建造 2 格高门，右键或按 E 开关，关门挡怪' },
@@ -256,6 +266,7 @@ export const RESOURCE_NAMES = {
   torch: '火把',
   door: '木门',
   tnt: 'TNT',
+  fist: '拳头方块',
   grass: '草方块',
   leaves: '树叶',
   snow: '雪块',
@@ -289,7 +300,8 @@ const BLOCK_DROP_MAP = {
   [blocks.torch.id]: 'torch',
   [blocks.doorClosed.id]: 'door',
   [blocks.doorOpen.id]: 'door',
-  [blocks.tnt.id]: 'tnt'
+  [blocks.tnt.id]: 'tnt',
+  [blocks.fist.id]: 'fist'
 };
 
 export function getBlockDrops(blockId, { natural = true } = {}) {

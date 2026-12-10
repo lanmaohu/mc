@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { Scene, Texture, TextureLoader } from 'three';
+import { MeshLambertMaterial, Scene, Texture, TextureLoader } from 'three';
 import { DataStore } from '../scripts/dataStore.js';
-import { DEFAULT_HOTBAR, INVENTORY_KEYS, assignHotbarItem, normalizeHotbar } from '../scripts/inventoryModel.js';
+import {
+  DEFAULT_HOTBAR,
+  FIST_BLOCK_ID,
+  INVENTORY_KEYS,
+  PLACEABLE_ITEM_KEYS,
+  assignHotbarItem,
+  normalizeHotbar,
+} from '../scripts/inventoryModel.js';
 
 const loadTexture = TextureLoader.prototype.load;
 TextureLoader.prototype.load = () => new Texture();
-const { blocks, getBlockDrops, PLACEABLE_ITEMS } = await import('../scripts/blocks.js');
+const { CRAFTING_RECIPES, blocks, getBlockDrops, isOpaqueBlockId, isSolidBlockId, PLACEABLE_ITEMS } =
+  await import('../scripts/blocks.js');
 const { ToolEffectsManager } = await import('../scripts/toolEffects.js');
 TextureLoader.prototype.load = loadTexture;
 
@@ -18,6 +27,41 @@ test('old profiles keep the eight original items while saved slots are validated
     'grass', null, null, null, 'leaves', 'snow', null, null,
   ]);
   assert.deepEqual(normalizeHotbar(Array(8).fill(null)), Array(8).fill(null));
+});
+
+test('fist catalog entry is a placeable opaque block with its own inventory image', () => {
+  const texture = readFileSync(new URL('../public/textures/fist.png', import.meta.url));
+  const recipe = CRAFTING_RECIPES.find(({ key }) => key === 'fist');
+
+  assert.equal(FIST_BLOCK_ID, 20);
+  assert.equal(blocks.fist.id, FIST_BLOCK_ID);
+  assert.equal(blocks.fist.material instanceof MeshLambertMaterial, true);
+  assert.equal(blocks.fist.material.map instanceof Texture, true);
+  assert.equal(isSolidBlockId(blocks.fist.id), true);
+  assert.equal(isOpaqueBlockId(blocks.fist.id), true);
+  assert.deepEqual(texture.subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  assert.equal(texture.readUInt32BE(16), 16);
+  assert.equal(texture.readUInt32BE(20), 16);
+
+  assert.ok(INVENTORY_KEYS.includes('fist'));
+  assert.ok(PLACEABLE_ITEM_KEYS.includes('fist'));
+  assert.equal(DEFAULT_HOTBAR.includes('fist'), false);
+  assert.equal(assignHotbarItem(DEFAULT_HOTBAR, 1, 'fist')[0], 'fist');
+  assert.equal(DEFAULT_HOTBAR[0], 'dirt');
+  assert.deepEqual(PLACEABLE_ITEMS.fist, {
+    key: 'fist',
+    name: '拳头方块',
+    blockId: FIST_BLOCK_ID,
+    crafted: true,
+  });
+  assert.equal(recipe.name, '拳头方块');
+  assert.equal(recipe.outputCount, 1);
+  assert.deepEqual(recipe.cost, { stone: 4, tree: 2 });
+});
+
+test('fist blocks drop their matching material from every source', () => {
+  assert.deepEqual(getBlockDrops(blocks.fist.id), ['fist']);
+  assert.deepEqual(getBlockDrops(blocks.fist.id, { natural: false }), ['fist']);
 });
 
 test('assigning an equipped item swaps slots and clearing never changes the input', () => {

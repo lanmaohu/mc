@@ -378,3 +378,92 @@ test('a burn kill after host handoff credits the disconnected attacker profile',
   assert.equal(returning.feiyu.personalScore, 30);
   assert.equal(returning.sharedScore.kills, 1);
 });
+
+test('fist ownership survives rejoin and restart, while same-cell replacement invalidates old swings', (t) => {
+  const { connect, restart, readDisk } = setup(t);
+  const host = connect('Host');
+  let hyf = connect('HYF');
+  const alias = connect('Wukong');
+  const position = { x: 42, y: 20, z: 42 };
+  const batch = { type: 'block_changes', writerId: 'f'.repeat(32), sequence: 1,
+    edits: [{ ...position, blockId: 20 }] };
+  hyf.send(batch);
+  const first = host.getMessage('fist_state').block.fist;
+  function swing(client, epoch, sequence) {
+    client.send({ type: 'player_update', x: 42, y: 20, z: 39, slot: 9, yaw: 0, pitch: 0,
+      swingSeq: sequence, hp: 40, maxHp: 100 });
+    client.send({ type: 'fist_claim', ...position, epoch, swingSeq: sequence });
+  }
+  function confirm() {
+    const check = host.getMessage('fist_claim_check');
+    host.send({ type: 'fist_claim_result', id: check.id, targetId: check.targetId, ok: true });
+  }
+  swing(alias, first.epoch, 1);
+  assert.equal(host.getMessage('fist_claim_check'), undefined);
+  alias.end();
+  swing(hyf, first.epoch, 1);
+  confirm();
+  const binding = host.getMessage('fist_state').block.fist;
+  assert.equal(binding.ownerKey, 'HYF');
+
+  hyf.send(batch); // A transport retry must not clear ownership.
+  assert.deepEqual(host.getMessage('fist_state').block.fist, binding);
+  const token = hyf.getMessage('init').saveSession;
+  hyf.end();
+  hyf = connect('HYF', token);
+  assert.deepEqual(hyf.getMessage('init').blocks.find((block) => block.blockId === 20).fist, binding);
+  const hb = connect('HB');
+  swing(hb, first.epoch, 1);
+  confirm();
+  const transferred = host.getMessage('fist_state').block.fist;
+  assert.equal(transferred.ownerKey, 'HB');
+  assert.equal(transferred.epoch, first.epoch);
+  swing(hb, first.epoch, 2);
+  confirm();
+  assert.deepEqual(host.getMessage('fist_state').block.fist, transferred);
+
+  const kill = { type: 'mob_killed', mobId: 'fist-zombie', typeKey: 'patrolZombie',
+    fist: { key: '42,20,42', claimId: transferred.claimId } };
+  host.end();
+  assert.equal(hyf.getMessage('host_change').hostId, hyf.getMessage('init').selfId);
+  hyf.send(kill);
+  hyf.send(kill);
+  const heal = hb.getMessage('mob_killed');
+  assert.equal(heal.fistHealedPlayerId, hb.getMessage('init').selfId);
+  assert.equal(heal.fistHeal, 6);
+  assert.equal(heal.healOnKill, 0);
+  assert.equal(hb.getMessage('feiyu_state').personalScore, 30);
+  assert.equal(hyf.received.filter((msg) => msg.type === 'mob_killed').length, 1);
+
+  hb.send({ type: 'player_update', hp: 0, maxHp: 100, isDead: true });
+  hyf.send({ ...kill, mobId: 'fist-while-downed' });
+  assert.equal(hb.getMessage('mob_killed').fistHeal, 0);
+  assert.equal(hb.getMessage('feiyu_state').personalScore, 60);
+
+  hb.send({ type: 'player_update', hp: 98, maxHp: 100, isDead: false });
+  hyf.send({ ...kill, mobId: 'fist-near-full-health' });
+  hb.send({ type: 'player_update' });
+  assert.equal(hyf.getMessage('player_state').player.hp, 100);
+  assert.equal(hb.getMessage('feiyu_state').personalScore, 90);
+
+  hyf.send({ type: 'mob_killed', mobId: 'normal-kill', typeKey: 'patrolZombie',
+    attackerId: hyf.getMessage('init').selfId });
+  assert.equal(hb.getMessage('mob_killed').healOnKill, 6);
+  assert.equal(hb.getMessage('mob_killed').fistOwnerKey, undefined);
+
+  hyf.send({ ...batch, sequence: 2 }); // The outbox merged remove and replace.
+  const fresh = hb.getMessage('fist_state').block.fist;
+  assert.notEqual(fresh.epoch, first.epoch);
+  assert.equal(fresh.ownerKey, undefined);
+  swing(hb, first.epoch, 3);
+  assert.equal(hyf.getMessage('fist_claim_check'), undefined);
+  swing(hb, fresh.epoch, 4);
+  const check = hyf.getMessage('fist_claim_check');
+  hyf.send({ type: 'fist_claim_result', id: check.id, targetId: check.targetId, ok: true });
+  const hbToken = hb.getMessage('init').saveSession;
+  assert.deepEqual(readDisk().blocks.find((block) => block[3] === 20).at(-1), { ownerKey: 'HB' });
+  restart();
+  const reopened = connect('HB', hbToken).getMessage('init');
+  assert.equal(reopened.blocks.find((block) => block.blockId === 20).fist.ownerKey, 'HB');
+  assert.equal(reopened.feiyu.personalScore, 90);
+});
