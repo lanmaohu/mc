@@ -15,6 +15,7 @@
 
   <!-- 屏幕中心准星与受伤红闪遮罩 -->
   <div id="crosshair">+</div>
+  <div id="fist-status-hint" hidden></div>
   <div id="feiyu-greet-hint" hidden>肥鱼 · 按 <kbd>F</kbd> 打招呼</div>
   <div id="damage-flash"></div>
 
@@ -62,6 +63,11 @@
         <button type="button" class="touch-action-btn mode-pickaxe" id="btn-touch-action">⛏️<br>挖矿</button>
       </div>
       <button type="button" class="touch-pill" id="btn-feiyu-greet" aria-label="和肥鱼打招呼" hidden>打招呼</button>
+    </div>
+
+    <div id="play-objective" hidden>
+      <span id="play-objective-text"></span>
+      <button type="button" class="touch-pill" id="btn-skip-first-night">跳过</button>
     </div>
 
     <div id="lightning-warning" hidden>
@@ -361,6 +367,7 @@
           <button type="button" class="save-btn save-btn-primary" id="btn-save-now">💾 立即存档</button>
           <button type="button" class="save-btn" id="btn-load-now">📂 读取存档</button>
           <button type="button" class="save-btn" id="btn-pause-backpack" aria-haspopup="dialog">! 背包</button>
+          <button type="button" class="save-btn" id="btn-pause-skip-first-night" hidden>跳过首晚引导</button>
           <button type="button" class="save-btn save-btn-danger" id="btn-reset-save">🔄 重置角色</button>
         </div>
       </div>

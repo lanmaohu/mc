@@ -426,6 +426,8 @@ test('fist ownership survives rejoin and restart, while same-cell replacement in
     fist: { key: '42,20,42', claimId: transferred.claimId } };
   host.end();
   assert.equal(hyf.getMessage('host_change').hostId, hyf.getMessage('init').selfId);
+  hyf.send({ type: 'player_update', isActive: true, slot: 0 });
+  hyf.send({ type: 'mob_assist_hit', mobId: kill.mobId, ownerKey: 'HYF', source: 'slot0' });
   hyf.send(kill);
   hyf.send(kill);
   const heal = hb.getMessage('mob_killed');
@@ -433,6 +435,9 @@ test('fist ownership survives rejoin and restart, while same-cell replacement in
   assert.equal(heal.fistHeal, 6);
   assert.equal(heal.healOnKill, 0);
   assert.equal(hb.getMessage('feiyu_state').personalScore, 30);
+  assert.equal(hb.getMessage('mob_assist_awarded'), undefined);
+  assert.equal(hyf.getMessage('feiyu_state').personalScore, 3);
+  assert.equal(hyf.getMessage('mob_assist_awarded').points, 3);
   assert.equal(hyf.received.filter((msg) => msg.type === 'mob_killed').length, 1);
 
   hb.send({ type: 'player_update', hp: 0, maxHp: 100, isDead: true });
@@ -466,4 +471,104 @@ test('fist ownership survives rejoin and restart, while same-cell replacement in
   const reopened = connect('HB', hbToken).getMessage('init');
   assert.equal(reopened.blocks.find((block) => block.blockId === 20).fist.ownerKey, 'HB');
   assert.equal(reopened.feiyu.personalScore, 90);
+});
+
+test('assist awards use server-confirmed active weapon hits and preserve the normal kill reward', (t) => {
+  const { connect, readDisk } = setup(t);
+  const host = connect('Host');
+  const helper = connect('Helper');
+  const watcher = connect('Watcher');
+  const mobId = 'joint-defense';
+  helper.send({ type: 'player_update', isActive: true, slot: 0 });
+  helper.send({ type: 'mob_damage', mobId, weapon: 'slot0', damage: 15, knockback: 6 });
+  assert.equal(host.getMessage('mob_damage').assistSource, 'slot0');
+  helper.send({ type: 'mob_damage', mobId, damage: 40, knockback: 12 });
+  assert.equal(host.getMessage('mob_damage').assistSource, undefined);
+
+  watcher.send({ type: 'mob_assist_hit', mobId, ownerKey: 'WATCHER', source: 'slot0' });
+  host.send({ type: 'mob_assist_hit', mobId, ownerKey: 'WATCHER', source: 'slot0' });
+  host.send({ type: 'mob_assist_hit', mobId, ownerKey: 'WATCHER', source: 'fist' });
+  host.send({ type: 'mob_assist_hit', mobId, ownerKey: 'HELPER', source: 'slot0' });
+  host.send({ type: 'mob_assist_hit', mobId, ownerKey: 'HELPER', source: 'slot0' });
+  const death = {
+    type: 'mob_killed', mobId, typeKey: 'patrolZombie', attackerId: host.getMessage('init').selfId
+  };
+  host.send(death);
+  host.send(death);
+  assert.deepEqual(readDisk().personalScores, { HOST: 30, HELPER: 3 });
+  assert.deepEqual(readDisk().sharedScore, { kills: 1, score: 30 });
+  assert.ok(readDisk().scoredMobIds.includes(mobId));
+  assert.equal(helper.getMessage('mob_killed').healOnKill, 6);
+  assert.deepEqual(helper.received.filter(({ type }) => type === 'mob_assist_awarded'), [{
+    type: 'mob_assist_awarded', mobId, points: 3
+  }]);
+  assert.equal(host.getMessage('mob_assist_awarded'), undefined);
+  assert.equal(watcher.getMessage('mob_assist_awarded'), undefined);
+});
+
+test('a confirmed burn assist survives host handoff, a disconnected helper, failure, and replay', (t) => {
+  const { connect, saveDir, readDisk, restart } = setup(t);
+  const firstHost = connect('Host');
+  const finisher = connect('Finisher');
+  const helper = connect('Fire');
+  const { saveSession: token } = helper.getMessage('init');
+  save(helper, { name: 'Fire', saveSession: token, saveSequence: 1, weaponTier: 3 });
+  const mobId = 'handoff-assist';
+  helper.end();
+  firstHost.send({ type: 'mob_assist_hit', mobId, ownerKey: 'FIRE', source: 'burn' });
+  firstHost.end();
+  const attackerId = finisher.getMessage('init').selfId;
+  assert.equal(finisher.getMessage('host_change').hostId, attackerId);
+
+  const kill = { type: 'mob_killed', mobId, typeKey: 'patrolZombie', attackerId };
+  const backup = saveDir + '-before-failure';
+  renameSync(saveDir, backup);
+  try {
+    writeFileSync(saveDir, 'blocked');
+    finisher.send(kill);
+    assert.equal(finisher.getMessage('mob_killed'), undefined);
+    assert.equal(finisher.getMessage('feiyu_state').personalScore, 0);
+  } finally {
+    rmSync(saveDir, { force: true });
+    renameSync(backup, saveDir);
+  }
+
+  finisher.send(kill);
+  finisher.send(kill);
+  assert.equal(finisher.received.filter(({ type }) => type === 'mob_killed').length, 1);
+  assert.deepEqual(readDisk().personalScores, { FINISHER: 30, FIRE: 3 });
+  assert.ok(readDisk().scoredMobIds.includes(mobId));
+  const returned = connect('Fire', token);
+  assert.equal(returned.getMessage('init').feiyu.personalScore, 3);
+
+  restart();
+  const newHost = connect('Finisher');
+  newHost.send({ ...kill, attackerId: newHost.getMessage('init').selfId });
+  assert.equal(newHost.getMessage('mob_killed'), undefined);
+  assert.equal(newHost.getMessage('init').feiyu.personalScore, 30);
+});
+
+test('a night vanguard is granted to the room host at most once per night across election and reload', (t) => {
+  const { connect, restart } = setup(t);
+  const host = connect('Host');
+  const guest = connect('Guest');
+  host.send({ type:'time_sync', timeOfDay:0.60, dayCount:2 });
+  guest.send({ type:'night_vanguard', dayCount:2 });
+  assert.equal(guest.getMessage('night_vanguard_grant'), undefined);
+  host.send({ type:'night_vanguard', dayCount:2 });
+  host.send({ type:'night_vanguard', dayCount:2 });
+  assert.equal(host.received.filter(({type}) => type === 'night_vanguard_grant').length, 1);
+
+  host.end();
+  guest.send({ type:'night_vanguard', dayCount:2 });
+  assert.equal(guest.getMessage('night_vanguard_grant'), undefined);
+  guest.end();
+  restart();
+  const resumed = connect('Guest');
+  assert.equal(resumed.getMessage('init').dayNight.vanguardDay, 2);
+  resumed.send({ type:'night_vanguard', dayCount:2 });
+  assert.equal(resumed.getMessage('night_vanguard_grant'), undefined);
+  resumed.send({ type:'time_sync', timeOfDay:0.60, dayCount:3 });
+  resumed.send({ type:'night_vanguard', dayCount:3 });
+  assert.equal(resumed.getMessage('night_vanguard_grant')?.dayCount, 3);
 });

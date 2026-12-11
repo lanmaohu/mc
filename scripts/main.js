@@ -23,6 +23,9 @@ import { FeiyuCompanions } from './feiyuNpc.js';
 import { FeiyuShop } from './feiyuShop.js';
 import { BackpackUI } from './backpackUI.js';
 import { FistBlocks } from './fistBlocks.js';
+import { FirstNightGuide } from './firstNightGuide.js';
+import { CastleGuidance } from './castleGuidance.js';
+import { nightDuskTip } from './nightPacing.js';
 
 const isTouch = isTouchDevice();
 const isCompactMobile = isTouch && Math.min(window.innerWidth, window.innerHeight) <= 768;
@@ -177,7 +180,27 @@ touchControls.onOpenBackpack = openBackpack;
 backpackButton.addEventListener('mousedown', (event) => event.stopPropagation());
 backpackButton.addEventListener('click', openBackpack);
 pauseBackpackButton.addEventListener('click', openBackpack);
+const firstNightGuide = new FirstNightGuide({ storage: window.localStorage });
+const castleGuidance = new CastleGuidance();
+const duskSeen = new Map();
+player.onProgressLoaded = () => firstNightGuide.update({ ready: false });
+player.onFullDoorPlaced = () => firstNightGuide.recordDoorPlaced();
+for (const id of ['btn-skip-first-night', 'btn-pause-skip-first-night']) {
+  const button = document.getElementById(id);
+  button.addEventListener('mousedown', (event) => event.stopPropagation());
+  button.addEventListener('touchstart', (event) => event.stopPropagation(), { passive: true });
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    firstNightGuide.skip();
+  });
+}
 const saveManager = new SaveManager({ world, player, mpClient, dayNight, mobManager, hud });
+mpClient.onNightVanguard = (day) => mobManager.spawnNightVanguard(player, day);
+mpClient.onGameplaySnapshot = () => {
+  castleGuidance.reset();
+  firstNightGuide.update({ ready: false });
+};
+mpClient.onAssistAward = (points) => hud.queueAssistAward(points);
 const feiyu = new FeiyuCompanions(scene, world);
 mpClient.feiyu = feiyu;
 mpClient.fistBlocks = new FistBlocks(scene, world, mobManager);
@@ -251,31 +274,48 @@ const modelLoader = new ModelLoader((models) => {
 });
 
 // 昼夜与击杀事件通知
-dayNight.onDuskStart = (day) => {
-  hud.showBanner(
-    `第 ${day} 天黄昏降临`,
-    '快修建掩体或按 9 切换铁剑，夜晚怪物即将来袭！',
-    'warn',
-    4000
-  );
-};
-
 dayNight.onNightStart = (day) => {
   sound.playNightFall();
-  hud.showBanner(
-    `🌙 第 ${day} 夜降临！`,
-    '亡灵巡逻兵与暗影骨弓手已出没，联手守住阵地！',
-    'danger',
-    4000
-  );
-  if (mobManager.isHost) {
-    // 房主统一刷出 3 只先头部队并同步给队友
-    for (let i = 0; i < 3; i++) {
-      mobManager.spawnRandomMobNearPlayer(player, day, 14, 22);
-    }
-    mobManager.spawnTimer = 3.5;
-  }
+  hud.showBanner(`🌙 第 ${day} 夜降临！`, nightDuskTip(day), 'danger', 4000);
 };
+
+function updatePlayHints() {
+  const shared = mpClient.hasSharedWorld;
+  const worldKey = shared ? `room:${mpClient.gameplayRoomKey}` : `offline:${window.location.host}`;
+  const profileKey = player.playerName.trim().toUpperCase().slice(0, 16);
+  const ready = saveManager.profileHydrated && (!shared || mpClient.connected);
+  const playing = ready && player.isActive && !player.interactionModalOpen;
+  const { guide, notices } = firstNightGuide.update({
+    ready, worldKey, profileKey, dayCount: dayNight.dayCount, isNight: dayNight.isNight,
+    inventory: player.inventory, weaponTier: player.weaponTier
+  });
+  for (const message of notices) hud.queueMaterialHint(message);
+
+  const castle = castleGuidance.update({ castle: mpClient.castleGuidanceState,
+    position: player.position, profileKey, ready });
+  const fist = playing && !canGreetFeiyu()
+    ? mpClient.fistBlocks.getAimHint(player.camera) : null;
+  hud.renderPlayHints({ guide, castle, fist, playing });
+
+  if (!playing || !dayNight.isDuskWarning || dayNight.isNight) return;
+  const key = 'mc-dusk:' + JSON.stringify([worldKey, profileKey]);
+  if (!duskSeen.has(key)) {
+    try {
+      duskSeen.set(key, Number(localStorage.getItem(key)) || 0);
+    } catch {
+      duskSeen.set(key, 0);
+    }
+  }
+  const day = dayNight.dayCount;
+  if (day <= duskSeen.get(key)) return;
+  duskSeen.set(key, day);
+  try {
+    localStorage.setItem(key, String(day));
+  } catch {
+    // The active tab still deduplicates the current warning.
+  }
+  hud.showDuskWarning(`第 ${day} 天黄昏降临`, nightDuskTip(day));
+}
 
 dayNight.onDawnStart = (newDay) => {
   sound.playDawn();
@@ -468,6 +508,7 @@ function animate() {
   if (weatherState.impact) sound.playThunder(sheltered);
 
   if (advanceSurvival) {
+    mpClient.tryNightVanguard();
     updateFeiyuCompanions(dt);
     mpClient.updateFistBlocks(dt);
     mobManager.update(dt, player, dayNight);
@@ -485,6 +526,7 @@ function animate() {
   const canGreet = canGreetFeiyu();
   feiyuGreetHint.toggleAttribute('hidden', !canGreet || touchControls.enabled);
   feiyuGreetButton.toggleAttribute('hidden', !canGreet || !touchControls.enabled);
+  updatePlayHints();
   hud.update(player, dayNight, mobManager);
   hud.updateWeather(weatherState);
 

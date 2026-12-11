@@ -104,6 +104,9 @@ export class MultiplayerClient {
   #reconnectTimer = null;
   #blockEdits;
   #blockEditsReady = false;
+  #requestedVanguardDay = 0;
+  #offlineVanguardDay = 0;
+  #gameplayRoomKey = 'default';
   #blockFlushScheduled = false;
   #sentBlockBatches = new Set();
   #forwardVec = new THREE.Vector3();
@@ -150,8 +153,11 @@ export class MultiplayerClient {
   onConnectionChange = null;
   onWildlifeHeal = null;
   onFistHeal = null;
+  onAssistAward = null;
   onCastleInventoryChanged = null;
   onBeforeOfflineCastle = null;
+  onNightVanguard = null;
+  onGameplaySnapshot = null;
 
   constructor(scene, world, player, dayNight, mobManager, hud, weather = null) {
     this.scene = scene;
@@ -414,7 +420,7 @@ export class MultiplayerClient {
 
     // 3. 怪物管理器联机回调
     this.mobManager.onClientHitMob = (hitInfo) => {
-      if (hitInfo.weapon === 'slot9') this.#sendPlayerUpdate();
+      if (hitInfo.weapon) this.#sendPlayerUpdate();
       this.#send({ type: 'mob_damage', ...hitInfo });
     };
 
@@ -423,6 +429,14 @@ export class MultiplayerClient {
       attackerName: this.player.playerName,
       attackerProfileKey: normalizeProfileKey(this.player.playerName)
     });
+    this.mobManager.onHostAssistHit = (mob, ownerKey, source) => {
+      if (!this.connected || !ownerKey) return;
+      if (source !== 'burn' && ownerKey === normalizeProfileKey(this.player.playerName)) {
+        this.#sendPlayerUpdate();
+      }
+      this.#send({ type: 'mob_assist_hit', mobId: mob.mobId, ownerKey, source });
+    };
+
     this.mobManager.onHostMobKilled = (mob, _attackerName, attackerId, attackerProfileKey, fist) => {
       if (this.connected) {
         this.#send({
@@ -476,6 +490,28 @@ export class MultiplayerClient {
       this.#sendPlayerUpdate();
       this.#send({ type: 'request_spawn_mob', typeKey, x, y, z });
     };
+  }
+
+  tryNightVanguard() {
+    const { dayCount, isNight } = this.dayNight;
+    if (!isNight || !this.isHost || !this.onNightVanguard) return;
+    if (this.connected && this.#blockEditsReady) {
+      if (dayCount <= this.#requestedVanguardDay) return;
+      this.#requestedVanguardDay = dayCount;
+      this.sendTimeSync('heartbeat');
+      this.#send({ type: 'night_vanguard', dayCount });
+    } else if (this.#canUseOfflineFeiyu() && dayCount > this.#offlineVanguardDay) {
+      this.#offlineVanguardDay = dayCount;
+      this.onNightVanguard(dayCount);
+    }
+  }
+
+  get gameplayRoomKey() {
+    return this.hasSharedWorld ? this.#gameplayRoomKey : null;
+  }
+
+  get castleGuidanceState() {
+    return this.#offlineCastle || (this.connected && this.#castleJoined) ? this.#castle : null;
   }
 
   sendTimeSync(action = 'sync') {
@@ -1270,6 +1306,7 @@ export class MultiplayerClient {
     clearOfflineWorld();
     this.world.offlineFists?.clear();
     this.#offlineCastle = false;
+    this.#offlineVanguardDay = 0;
     this.#castleTimer = 0;
     this.mobManager.clearAllMobs?.();
     this.#applyCastle(createCastleState());
@@ -1382,6 +1419,7 @@ export class MultiplayerClient {
       }
       this.#blockEditsReady = false;
       this.#pendingFistClaim = null;
+      this.#requestedVanguardDay = 0;
       this.#sentBlockBatches.clear();
       this.weather?.useOffline();
       this.#wildlifeJoined = false;
@@ -1563,6 +1601,10 @@ export class MultiplayerClient {
   #handleMessage(msg) {
     switch (msg.type) {
       case 'init': {
+        this.onGameplaySnapshot?.();
+        if (typeof this.socket?.url === 'string') {
+          this.#gameplayRoomKey = new URL(this.socket.url).searchParams.get('room') || 'default';
+        }
         this.#receiveSaveSession(msg.profileName, msg.saveSession, msg.saveSessionSequence);
         this.selfId = msg.selfId;
         this.hostId = msg.hostId;
@@ -1703,6 +1745,7 @@ export class MultiplayerClient {
       }
 
       case 'sync_snapshot': {
+        this.onGameplaySnapshot?.();
         this.#replaceRoomFists(msg.blocks ?? []);
         this.onSyncSnapshot?.({
           ...msg,
@@ -1829,6 +1872,13 @@ export class MultiplayerClient {
       case 'fist_hit_fx': {
         const block = this.#roomFists.get(msg.key);
         if (block?.claimId === msg.claimId && block?.ownerKey) this.fistBlocks?.showPunch(block, msg.target);
+        break;
+      }
+
+      case 'night_vanguard_grant': {
+        if (this.isHost && this.connected && this.dayNight.isNight && msg.dayCount === this.dayNight.dayCount) {
+          this.onNightVanguard?.(msg.dayCount);
+        }
         break;
       }
 
@@ -1982,6 +2032,11 @@ export class MultiplayerClient {
 
       case 'mob_damage': {
         this.mobManager.applyClientMobDamage(msg, this.player);
+        break;
+      }
+
+      case 'mob_assist_awarded': {
+        if (Number.isSafeInteger(msg.points) && msg.points > 0) this.onAssistAward?.(msg.points);
         break;
       }
 

@@ -1,9 +1,13 @@
 import * as THREE from 'three';
-import { isSolidBlockId } from './blocks.js';
+import { blocks, isSolidBlockId } from './blocks.js';
 import { FIST_BLOCK_ID } from './inventoryModel.js';
-import { FIST_INTERVAL, selectFistTarget } from './fistRules.js';
+import { FIST_INTERVAL, selectFistTarget, traceFistTerrain } from './fistRules.js';
+import { blockEditKey } from './multiplayer/blockEdits.js';
 
 const COLORS = { HYF: 0xfcc567, HB: 0x80dfff };
+const HINT_REACH = 6;
+const PUNCH_DURATION = 0.2;
+const PUNCH_FACE = new THREE.Vector3(0, 0, 1);
 
 export class FistBlocks {
   #clock = 0;
@@ -11,6 +15,12 @@ export class FistBlocks {
   #markers = new Map();
   #markerGeometry = new THREE.BoxGeometry(1.015, 0.06, 1.015);
   #materials = new Map();
+  #entries = new Map();
+  #ownerOnline = () => false;
+  #aimStart = new THREE.Vector3();
+  #aimEnd = new THREE.Vector3();
+  #punches = new Map();
+  #punchGeometry = new THREE.BoxGeometry(0.68, 0.68, 0.48);
 
   constructor(scene, world, mobs) {
     this.scene = scene;
@@ -38,15 +48,65 @@ export class FistBlocks {
     marker.name = `FistOwner:${block.ownerKey}`;
   }
 
+  getAimHint(camera) {
+    camera.getWorldPosition(this.#aimStart);
+    camera.getWorldDirection(this.#aimEnd).multiplyScalar(HINT_REACH).add(this.#aimStart);
+    const hit = traceFistTerrain(this.world, this.#aimStart, this.#aimEnd, isSolidBlockId);
+    if (hit?.id !== FIST_BLOCK_ID || this.#aimStart.distanceToSquared(hit) > HINT_REACH ** 2) return null;
+
+    const owner = this.#entries.get(blockEditKey(hit))?.ownerKey;
+    if (!owner) return '拳头方块 · 未认主';
+    if (!this.#ownerOnline(owner)) return '拳头方块 · 主人离线';
+    return selectFistTarget(this.world, hit, this.mobs.mobs, isSolidBlockId)
+      ? null
+      : '拳头方块 · 附近没有可攻击的怪物';
+  }
+
   showPunch(block, target) {
     const start = new THREE.Vector3(block.x, block.y, block.z);
     const end = new THREE.Vector3(target.x, target.y, target.z);
     for (const fraction of [0.25, 0.55, 0.85]) {
       this.mobs.spawnParticles(start.clone().lerp(end, fraction), COLORS[block.ownerKey], 3);
     }
+
+    const direction = end.sub(start);
+    if (direction.lengthSq() === 0) return;
+    direction.normalize();
+    const key = blockEditKey(block);
+    let mesh = this.#punches.get(key)?.mesh;
+    if (!mesh) {
+      mesh = new THREE.Mesh(this.#punchGeometry, blocks.fist.material);
+      mesh.name = 'FistPunch';
+      mesh.raycast = () => {};
+      this.scene.add(mesh);
+    }
+    mesh.position.copy(start);
+    mesh.scale.setScalar(0);
+    mesh.quaternion.setFromUnitVectors(PUNCH_FACE, direction);
+    const faceDistance = 0.5 / Math.max(Math.abs(direction.x), Math.abs(direction.y), Math.abs(direction.z));
+    this.#punches.set(key, { mesh, start, direction, faceDistance, elapsed: 0 });
+  }
+
+  #updatePunches(dt) {
+    for (const [key, punch] of this.#punches) {
+      const { start, mesh, direction, faceDistance } = punch;
+      punch.elapsed += dt;
+      if (punch.elapsed >= PUNCH_DURATION ||
+          this.world.getTerrainBlockId(start.x, start.y, start.z) !== FIST_BLOCK_ID) {
+        this.scene.remove(mesh);
+        this.#punches.delete(key);
+        continue;
+      }
+      const extension = Math.sin(Math.PI * punch.elapsed / PUNCH_DURATION);
+      mesh.position.copy(start).addScaledVector(direction, (faceDistance + 0.42) * extension);
+      mesh.scale.setScalar(extension);
+    }
   }
 
   update(dt, player, entries, ownerOnline, simulate, onPunch) {
+    this.#entries = entries;
+    this.#ownerOnline = ownerOnline;
+    this.#updatePunches(dt);
     this.#clock += dt;
     const shown = new Set();
     for (const [key, block] of entries) {
@@ -63,9 +123,11 @@ export class FistBlocks {
       if (!target) continue;
       this.#cooldowns.set(key, { epoch: block.epoch, until: this.#clock + FIST_INTERVAL });
       const impact = { x: target.position.x, y: target.position.y + target.height / 2, z: target.position.z };
+      const hp = target.hp;
+      this.mobs.attackWithFist(target, player, { key, ...block });
+      if (target.hp >= hp) continue;
       this.showPunch(block, impact);
       onPunch(key, block, impact);
-      this.mobs.attackWithFist(target, player, { key, ...block });
     }
     for (const [key, marker] of this.#markers) {
       if (!shown.has(key)) {

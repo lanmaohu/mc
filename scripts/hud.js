@@ -15,9 +15,14 @@ const EXPOSURE_LABELS = {
  */
 export class SurvivalHUD {
   #bannerTimeout = null;
+  #showingDusk = false;
+  #deferredBanner = null;
   #damageTimeout = null;
   #hitTimeout = null;
   #toastTimeout = null;
+  #queuedMaterialHints = [];
+  #queuedAssistPoints = 0;
+  #activePlayToast = null;
 
   constructor() {
     this.crosshair = document.getElementById('crosshair');
@@ -37,6 +42,11 @@ export class SurvivalHUD {
     this.eventBannerTitle = document.getElementById('event-banner-title');
     this.eventBannerSub = document.getElementById('event-banner-sub');
     this.toastEl = document.getElementById('hud-toast');
+    this.objective = document.getElementById('play-objective');
+    this.objectiveText = document.getElementById('play-objective-text');
+    this.skipGuide = document.getElementById('btn-skip-first-night');
+    this.pauseSkipGuide = document.getElementById('btn-pause-skip-first-night');
+    this.fistHint = document.getElementById('fist-status-hint');
 
     this.hpBarFill = document.getElementById('hp-bar-fill');
     this.hpText = document.getElementById('hp-text');
@@ -46,6 +56,46 @@ export class SurvivalHUD {
     this.deathOverlay = document.getElementById('death-overlay');
     this.deathSummary = document.getElementById('death-summary');
     this.respawnBtn = document.getElementById('respawn-btn');
+  }
+
+  renderPlayHints({ guide, castle, fist, playing }) {
+    const objective = playing ? castle?.text ?? guide?.text : null;
+    if (this.objective) this.objective.hidden = !objective;
+    if (objective && this.objectiveText && this.objectiveText.textContent !== objective) {
+      this.objectiveText.textContent = objective;
+    }
+    if (this.skipGuide) this.skipGuide.hidden = !playing || !guide || Boolean(castle);
+    if (this.pauseSkipGuide) this.pauseSkipGuide.hidden = !guide;
+    if (this.fistHint) {
+      this.fistHint.hidden = !playing || !fist;
+      if (fist && this.fistHint.textContent !== fist) this.fistHint.textContent = fist;
+    }
+  }
+
+  queueMaterialHint(text) {
+    if (text !== this.#activePlayToast?.text && !this.#queuedMaterialHints.includes(text)) {
+      this.#queuedMaterialHints.push(text);
+    }
+    this.#advancePlayToast();
+  }
+
+  queueAssistAward(points) {
+    this.#queuedAssistPoints += points;
+    this.#advancePlayToast();
+  }
+
+  #advancePlayToast() {
+    if (this.#toastTimeout || !this.toastEl) return;
+    const text = this.#queuedMaterialHints.shift();
+    if (text) {
+      this.#activePlayToast = { text };
+      this.#displayToast(text, 4000);
+    } else if (this.#queuedAssistPoints > 0) {
+      const points = this.#queuedAssistPoints;
+      this.#queuedAssistPoints = 0;
+      this.#activePlayToast = { points };
+      this.#displayToast(`助攻 +${points} 积分`, 1800);
+    }
   }
 
   updateWeather({ phase, exposure, warningSeconds }) {
@@ -125,16 +175,33 @@ export class SurvivalHUD {
   /**
    * 在屏幕上方显示事件通知横幅（例如入夜警告、迎战提示、黎明存活奖励）
    */
+  showDuskWarning(title, subtitle) {
+    if (!this.eventBanner) return;
+    this.#showingDusk = true;
+    this.#displayBanner(title, subtitle, 'warn', 4000);
+  }
+
   showBanner(title, subtitle = '', tone = 'info', duration = 3500) {
     if (!this.eventBanner) return;
-    clearTimeout(this.#bannerTimeout);
+    if (this.#showingDusk) {
+      this.#deferredBanner = [title, subtitle, tone, duration];
+      return;
+    }
+    this.#displayBanner(title, subtitle, tone, duration);
+  }
 
+  #displayBanner(title, subtitle, tone, duration) {
+    clearTimeout(this.#bannerTimeout);
     this.eventBannerTitle.textContent = title;
     this.eventBannerSub.textContent = subtitle;
     this.eventBanner.className = `visible tone-${tone}`;
 
     this.#bannerTimeout = setTimeout(() => {
       this.eventBanner.className = '';
+      this.#showingDusk = false;
+      const pending = this.#deferredBanner;
+      this.#deferredBanner = null;
+      if (pending) this.#displayBanner(...pending);
     }, duration);
   }
 
@@ -145,11 +212,21 @@ export class SurvivalHUD {
    */
   showToast(message, duration = 1800) {
     if (!this.toastEl) return;
+    if (this.#activePlayToast?.text) this.#queuedMaterialHints.unshift(this.#activePlayToast.text);
+    if (this.#activePlayToast?.points) this.#queuedAssistPoints += this.#activePlayToast.points;
+    this.#activePlayToast = null;
+    this.#displayToast(message, duration);
+  }
+
+  #displayToast(message, duration) {
     clearTimeout(this.#toastTimeout);
     this.toastEl.textContent = message;
     this.toastEl.classList.add('visible');
     this.#toastTimeout = setTimeout(() => {
       this.toastEl.classList.remove('visible');
+      this.#toastTimeout = null;
+      this.#activePlayToast = null;
+      this.#advancePlayToast();
     }, duration);
   }
 

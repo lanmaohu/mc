@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { nightMobCap, nightThemeMob, pickNaturalNightMob } from '../nightPacing.js';
 import { FIST_DAMAGE } from '../fistRules.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { blocks, isSolidBlockId } from '../blocks';
@@ -93,6 +94,7 @@ export class MobManager {
   onAnimalKilled = null;
   onClientHitMob = null;
   onHostMobKilled = null;
+  onHostAssistHit = null;
   onHostSpawnProjectile = null;
   onHostRemoveProjectile = null;
   onHostHitRemotePlayer = null;
@@ -268,21 +270,6 @@ export class MobManager {
     this.animals.delete(animal.mobId);
   }
 
-  #pickWeightedMobConfig(dayCount) {
-    const eligible = Object.values(MOB_TYPES).filter((cfg) =>
-      dayCount >= (cfg.minNight ?? 1) && (cfg.spawnWeight ?? 1) > 0
-    );
-    if (eligible.length === 0) return MOB_TYPES.patrolZombie;
-
-    const totalWeight = eligible.reduce((sum, cfg) => sum + (cfg.spawnWeight ?? 1), 0);
-    let r = Math.random() * totalWeight;
-    for (const cfg of eligible) {
-      r -= cfg.spawnWeight ?? 1;
-      if (r <= 0) return cfg;
-    }
-    return eligible[0];
-  }
-
   #getActiveTargets(localPlayer) {
     const targets = [];
     if (localPlayer && !localPlayer.isDead) {
@@ -323,12 +310,25 @@ export class MobManager {
     return null;
   }
 
-  spawnRandomMobNearPlayer(player, dayCount = 1, minDist = 14, maxDist = 25) {
+  spawnRandomMobNearPlayer(player, dayCount = 1, minDist = 14, maxDist = 25, type = null) {
     if (!this.isHost) return null;
-    const cfg = this.#pickWeightedMobConfig(dayCount);
+    const cfg = MOB_TYPES[type ?? pickNaturalNightMob(dayCount)];
     const floorY = getSpawnFloorY(player.position.y - player.height);
     const position = this.#findNearbyMobSpawn(cfg.id, player.position, floorY, minDist, maxDist);
     return position ? this.#createMob(cfg, position) : null;
+  }
+
+  spawnNightVanguard(player, dayCount) {
+    if (!this.isHost) return;
+    this.spawnTimer = 3.5;
+    const target = this.#getActiveTargets(player).find((actor) => !actor.isCompanion);
+    if (!target) return;
+    const slots = Math.min(3, nightMobCap(dayCount, this.remotePlayers.length) - this.mobs.length);
+    for (let index = 0; index < slots; index++) {
+      const theme = index === 0 ? nightThemeMob(dayCount) : null;
+      const themedMob = theme && this.spawnRandomMobNearPlayer(target, dayCount, 14, 22, theme);
+      if (!themedMob) this.spawnRandomMobNearPlayer(target, dayCount, 14, 22);
+    }
   }
 
   canSpawnMobAt(typeKey, x, y, z) {
@@ -421,8 +421,12 @@ export class MobManager {
     return mob && mob.state !== 'dead' && (!(mob instanceof VoxelAnimal) || !this.isHost || this.animalsAuthoritative);
   }
 
-  #applyPlayerHit(mob, player, stats, knockDir, attacker) {
+  #applyPlayerHit(mob, player, stats, knockDir, attacker, assistSource) {
+    const previousHealth = mob.hp;
     const killed = mob.takeDamage(stats.damage, knockDir, stats.knockback, stats.lift);
+    if (assistSource && mob instanceof VoxelMob && mob.hp < previousHealth) {
+      this.onHostAssistHit?.(mob, attacker.attackerProfileKey, assistSource);
+    }
     if (killed) {
       this.#handleMobKilled(mob, player, attacker.attackerName, attacker.attackerId, attacker.attackerProfileKey);
     } else if (stats.fireDuration > 0 && mob instanceof VoxelMob) {
@@ -479,6 +483,8 @@ export class MobManager {
       this.spawnParticles(validHit.point, 0xff4d4d, 7);
     }
 
+    const weapon = Number.isInteger(weaponStats.weaponTier) ? 'slot9'
+      : player.activeSlot === 0 ? 'slot0' : undefined;
     // 非房主客户端命中怪物时发送攻击请求给房主裁决
     if (!this.isHost) {
       mob.hitFlashTimer = 0.16;
@@ -488,20 +494,20 @@ export class MobManager {
         knockX: knockDir.x,
         knockZ: knockDir.z,
         knockback: weaponStats.knockback,
-        ...(Number.isInteger(weaponStats.weaponTier) ? { weapon: 'slot9' } : {})
+        ...(weapon ? { weapon } : {})
       });
       return { hit: true, killed: false, mob };
     }
 
     const attacker = this.getLocalAttackerIdentity?.() ?? { attackerName: player.playerName, attackerId: 'local' };
-    const killed = this.#applyPlayerHit(mob, player, weaponStats, knockDir, attacker);
+    const killed = this.#applyPlayerHit(mob, player, weaponStats, knockDir, attacker, weapon);
     return { hit: true, killed, mob };
   }
 
   /**
    * 房主收到队友客户端发来的打怪请求后应用伤害
    */
-  applyClientMobDamage({ mobId, damage, knockX, knockZ, knockback, weapon, weaponTier,
+  applyClientMobDamage({ mobId, damage, knockX, knockZ, knockback, weapon, weaponTier, assistSource,
     attackerName, attackerId, attackerProfileKey }, hostPlayer) {
     if (!this.isHost) return;
     const mob = this.animals.get(mobId) ?? this.mobs.find((m) => m.mobId === mobId);
@@ -518,7 +524,8 @@ export class MobManager {
     const stats = weapon === 'slot9' && Number.isInteger(weaponTier)
       ? getWeaponStats(weaponTier)
       : { damage, knockback: knockback ?? 6 };
-    this.#applyPlayerHit(mob, hostPlayer, stats, dir, { attackerName: attackerName || '队友', attackerId, attackerProfileKey });
+    this.#applyPlayerHit(mob, hostPlayer, stats, dir,
+      { attackerName: attackerName || '队友', attackerId, attackerProfileKey }, assistSource);
   }
 
   attackWithFist(mob, player, fist) {
@@ -740,7 +747,7 @@ export class MobManager {
       const targets = this.#getActiveTargets(player).filter((target) => !target.isCompanion);
       // 夜晚自动按波次上限在任意存活玩家周围刷怪
       if (dayNight.isNight && targets.length > 0) {
-        const cap = Math.min(18, 5 + dayNight.dayCount * 2 + this.remotePlayers.length * 2);
+        const cap = nightMobCap(dayNight.dayCount, this.remotePlayers.length);
         const interval = Math.max(2.0, 4.5 - dayNight.dayCount * 0.3);
         this.spawnTimer -= dt;
         if (this.spawnTimer <= 0 && this.mobs.length < cap) {
@@ -754,6 +761,8 @@ export class MobManager {
         spawnProjectile: this.spawnProjectile,
         spawnVolley: this.spawnVolley,
         spawnParticles: this.spawnParticles,
+        onWeaponBurnHit: (mob, { attackerProfileKey }) =>
+          this.onHostAssistHit?.(mob, attackerProfileKey, 'burn'),
         onWeaponBurnKilled: (mob, { attackerName, attackerId, attackerProfileKey }) =>
           this.#handleMobKilled(mob, player, attackerName, attackerId, attackerProfileKey),
         getTargets: () => this.#getActiveTargets(player),

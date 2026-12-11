@@ -70,6 +70,10 @@ export class SaveManager {
   #resetConfirming = false;
   #lastButtonTouchTime = 0;
 
+  get profileHydrated() {
+    return this.#profileHydrated;
+  }
+
   constructor({ world, player, mpClient, dayNight, mobManager, hud }) {
     this.world = world;
     this.player = player;

@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
+import { reserveNightVanguard } from '../nightPacing.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
+import { AssistLedger } from '../assistScore.js';
 import { MOB_TYPES } from '../mobs/mobRegistry.js';
 import { buildCastleLayout, isCastleSite } from '../castleBuilder.js';
 import { BLOCK_EDIT_BATCH_SIZE, blockEditKey, isBlockBatchId, isBlockEdit } from '../multiplayer/blockEdits.js';
@@ -268,6 +270,9 @@ function loadRoomFromDisk(saveDir, roomKey) {
       const dc = Number(raw.dayNight.dayCount);
       if (Number.isFinite(tod) && Number.isFinite(dc)) {
         dayNight = { timeOfDay: tod, dayCount: Math.max(1, Math.floor(dc)) };
+        if (Number.isSafeInteger(raw.dayNight.vanguardDay) && raw.dayNight.vanguardDay > 0) {
+          dayNight.vanguardDay = raw.dayNight.vanguardDay;
+        }
       }
     }
 
@@ -327,7 +332,19 @@ function loadRoomFromDisk(saveDir, roomKey) {
   };
 }
 
-function persistRoomNow(saveDir, room) {
+function addMobScores(scores, { mobId, scoreValue, ownerKey, assists }) {
+  if (mobId !== undefined) rememberEvent(scores.scoredMobIds, mobId);
+  scores.sharedScore.kills += 1;
+  scores.sharedScore.score += scoreValue;
+  if (ownerKey) {
+    scores.personalScores.set(ownerKey, (scores.personalScores.get(ownerKey) ?? 0) + scoreValue);
+  }
+  for (const { ownerKey: assistantKey, points } of assists) {
+    scores.personalScores.set(assistantKey, (scores.personalScores.get(assistantKey) ?? 0) + points);
+  }
+}
+
+function persistRoomNow(saveDir, room, scores = room) {
   if (!room) return null;
   if (room.saveTimer) {
     clearTimeout(room.saveTimer);
@@ -344,11 +361,11 @@ function persistRoomNow(saveDir, room) {
       version: 1,
       savedAt,
       dayNight: room.dayNight,
-      sharedScore: room.sharedScore,
-      personalScores: Object.fromEntries(room.personalScores),
+      sharedScore: scores.sharedScore,
+      personalScores: Object.fromEntries(scores.personalScores),
       feiyuCompanions: Object.fromEntries(room.feiyuCompanions),
       feiyuPurchaseReceipts: Object.fromEntries(room.feiyuPurchaseReceipts),
-      scoredMobIds: [...room.scoredMobIds],
+      scoredMobIds: [...scores.scoredMobIds],
       wildlife: room.wildlife,
       castle: room.castle,
       blocks: Array.from(room.blockChanges.values(), (block) => block.fist
@@ -485,10 +502,22 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   };
 
   const saveRoom = (room) => {
-    const savedAt = persistRoomNow(saveDir, room);
+    const settlements = [...room.pendingMobSettlements.values()];
+    const scores = settlements.length ? {
+      sharedScore: { ...room.sharedScore },
+      personalScores: new Map(room.personalScores),
+      scoredMobIds: new Set(room.scoredMobIds)
+    } : room;
+    for (const { kill } of settlements) addMobScores(scores, kill);
+    const savedAt = persistRoomNow(saveDir, room, scores);
     if (savedAt === null) {
       scheduleRoomSave(room, 10000);
     } else {
+      if (settlements.length) {
+        Object.assign(room, scores);
+        room.pendingMobSettlements.clear();
+        for (const { announce } of settlements) announce();
+      }
       clearTimeout(room.blockSaveTimer);
       room.blockSaveTimer = null;
       for (const { socket, batch } of room.blockAcks.splice(0)) {
@@ -709,6 +738,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         feiyuCompanions: loaded.feiyuCompanions,
         feiyuPurchaseReceipts: loaded.feiyuPurchaseReceipts,
         scoredMobIds: loaded.scoredMobIds,
+        recentAssistHits: new AssistLedger(),
+        pendingMobSettlements: new Map(),
         mobHitEvents: new Set(),
         retiredFistClaims: new Map(),
         placementRequests: new Map(),
@@ -749,6 +780,32 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         if (pid !== excludeId) {
           sendJson(client.socket, payload);
         }
+      }
+    };
+
+    const announceMobKill = ({ mobId, config, scoreValue, ownerKey, fistOwnerKey, attackerId, attackerName, assists }) => {
+      const owners = activeOwners(room);
+      const attacker = owners.get(ownerKey);
+      const fistHeal = fistOwnerKey && attacker && attacker.id === attackerId && !attacker.isDead && attacker.hp > 0
+        ? config.healOnKill ?? 0 : 0;
+      if (fistHeal) attacker.hp = Math.min(attacker.maxHp, attacker.hp + fistHeal);
+      broadcast({
+        type: 'mob_killed',
+        mobId,
+        mobName: config.name,
+        scoreValue,
+        healOnKill: fistOwnerKey ? 0 : config.healOnKill ?? 0,
+        ...(fistOwnerKey ? { fistOwnerKey, fistHeal, fistHealedPlayerId: attacker?.id } : {}),
+        kills: room.sharedScore.kills,
+        score: room.sharedScore.score,
+        attackerName
+      });
+      if (attacker) sendJson(attacker.socket, { type: 'feiyu_state', ...feiyuSnapshot(room, attacker) });
+      for (const { ownerKey: assistantKey, points } of assists) {
+        const assistant = owners.get(assistantKey);
+        if (!assistant) continue;
+        sendJson(assistant.socket, { type: 'feiyu_state', ...feiyuSnapshot(room, assistant) });
+        sendJson(assistant.socket, { type: 'mob_assist_awarded', mobId, points });
       }
     };
 
@@ -1348,6 +1405,13 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           break;
         }
 
+        case 'night_vanguard': {
+          if (!player.joined || player.id !== room.hostId || !reserveNightVanguard(room.dayNight, msg.dayCount)) break;
+          scheduleRoomSave(room);
+          sendJson(player.socket, { type: 'night_vanguard_grant', dayCount: msg.dayCount });
+          break;
+        }
+
         case 'time_sync': {
           const prevDay = room.dayNight.dayCount;
           if (Number.isFinite(msg.timeOfDay)) room.dayNight.timeOfDay = msg.timeOfDay;
@@ -1572,10 +1636,13 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const slotNine = msg.weapon === 'slot9';
           if (!host?.joined || !attackerProfileKey || (slotNine && player.slot !== 9)) break;
           const { mobId, damage, knockX, knockZ, knockback } = msg;
+          const slotZero = msg.weapon === 'slot0' && player.slot === 0;
+          const assistSource = player.isActive && !player.isDead && (slotNine || slotZero)
+            ? msg.weapon : undefined;
           const weaponTier = readWeaponTier(room.profiles.get(attackerProfileKey));
           sendJson(host.socket, {
             type: 'mob_damage',
-            mobId, damage, knockX, knockZ, knockback,
+            mobId, damage, knockX, knockZ, knockback, assistSource,
             ...(slotNine ? {
               weapon: 'slot9',
               weaponTier,
@@ -1589,6 +1656,18 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           break;
         }
 
+        case 'mob_assist_hit': {
+          if (!player.joined || player.id !== room.hostId || !isScoredMobId(msg.mobId) ||
+              room.scoredMobIds.has(msg.mobId) || room.pendingMobSettlements.has(msg.mobId)) break;
+          const { ownerKey, source } = msg;
+          const hitter = activeOwners(room).get(ownerKey);
+          const valid = source === 'burn'
+            ? room.profiles.has(ownerKey)
+            : (source === 'slot0' || source === 'slot9') && hitter?.isActive && !hitter.isDead;
+          if (valid) room.recentAssistHits.record(msg.mobId, ownerKey, performance.now());
+          break;
+        }
+
         case 'mob_killed': {
           if (!player.joined || player.id !== room.hostId) break;
           const legacy = msg.mobId === undefined && msg.typeKey === undefined;
@@ -1597,6 +1676,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             ? Object.values(MOB_TYPES).find((mob) => mob.name === msg.mobName)
             : MOB_TYPES[msg.typeKey];
           if (!config) break;
+          if (!legacy && room.pendingMobSettlements.has(msg.mobId)) {
+            saveRoom(room);
+            break;
+          }
           const fist = msg.fist;
           let fistOwnerKey = null;
           if (fist) {
@@ -1612,7 +1695,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           // Only the next compatible kill can advance its team score.
           if (legacy) {
             if (msg.kills !== room.sharedScore.kills + 1 || msg.score !== room.sharedScore.score + scoreValue) break;
-          } else if (!rememberEvent(room.scoredMobIds, msg.mobId)) {
+          } else if (room.scoredMobIds.has(msg.mobId)) {
             break;
           }
           let attacker = legacy ? null : room.players.get(msg.attackerId);
@@ -1626,26 +1709,25 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             ownerKey = fistOwnerKey;
             attacker = activeOwners(room).get(ownerKey);
           }
-          const fistHeal = fistOwnerKey && attacker && !attacker.isDead && attacker.hp > 0
-            ? config.healOnKill ?? 0 : 0;
-          if (fistHeal) attacker.hp = Math.min(attacker.maxHp, attacker.hp + fistHeal);
-          room.sharedScore.kills += 1;
-          room.sharedScore.score += scoreValue;
-          if (ownerKey) room.personalScores.set(ownerKey, (room.personalScores.get(ownerKey) ?? 0) + scoreValue);
-          scheduleRoomSave(room, 500);
-          broadcast({
-            type: 'mob_killed',
-            mobId: msg.mobId,
-            mobName: config.name,
+          const assists = legacy ? [] : room.recentAssistHits.settle(msg.mobId, ownerKey, scoreValue, performance.now());
+          const kill = {
+            mobId: legacy ? undefined : msg.mobId,
+            config,
             scoreValue,
-            healOnKill: fistOwnerKey ? 0 : config.healOnKill ?? 0,
-            ...(fistOwnerKey ? { fistOwnerKey, fistHeal, fistHealedPlayerId: attacker?.id } : {}),
-            kills: room.sharedScore.kills,
-            score: room.sharedScore.score,
-            attackerName: attacker?.name ?? room.profiles.get(ownerKey)?.name ?? (legacy ? msg.attackerName : undefined)
-          });
-          if (ownerKey && attacker) {
-            sendJson(attacker.socket, { type: 'feiyu_state', ...feiyuSnapshot(room, attacker) });
+            ownerKey,
+            fistOwnerKey,
+            attackerId: attacker?.id,
+            attackerName: attacker?.name ?? room.profiles.get(ownerKey)?.name ?? (legacy ? msg.attackerName : undefined),
+            assists
+          };
+          if (!legacy && (assists.length || room.pendingMobSettlements.size)) {
+            // Keep the original split and finisher if persistence must retry.
+            room.pendingMobSettlements.set(msg.mobId, { kill, announce: () => announceMobKill(kill) });
+            saveRoom(room);
+          } else {
+            addMobScores(room, kill);
+            scheduleRoomSave(room, 500);
+            announceMobKill(kill);
           }
           break;
         }

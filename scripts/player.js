@@ -58,6 +58,8 @@ export class Player {
   // 城堡宝箱交互钩子：(x, y, z) => boolean，由联机层注入；命中宝箱坐标时消费本次交互/挖掘
   onChestInteract = null;
   onInventoryChange = null;
+  onProgressLoaded = null;
+  onFullDoorPlaced = null;
   #inventoryListeners = [];
   #lastEmptyHintTime = 0;
   #interactRaycaster = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(), 0, 4.2);
@@ -1285,6 +1287,7 @@ export class Player {
       const aboveCoords = { x, y: y + 1, z };
       if (above && above.id === blocks.empty.id && !this.#wouldBlockOverlapPlayer(aboveCoords)) {
         this.world.addBlock(x, y + 1, z, blocks.doorClosed.id);
+        this.onFullDoorPlaced?.();
       }
     }
 
@@ -1343,6 +1346,7 @@ export class Player {
 
   restoreProgress(data, options = {}) {
     if (!data || typeof data !== 'object') return false;
+    this.onProgressLoaded?.();
     for (const key of Object.keys(this.inventory)) {
       this.inventory[key] = 0;
     }
@@ -1382,6 +1386,7 @@ export class Player {
   }
 
   resetProgress() {
+    this.onProgressLoaded?.();
     for (const key of Object.keys(this.inventory)) {
       this.inventory[key] = 0;
     }

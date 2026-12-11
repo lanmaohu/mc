@@ -199,3 +199,26 @@ test('a guest shows tier three fire and a promoted guest credits the original hi
   assert.deepEqual(kills, [[mob.mobId, '房主', 'old-socket', 'old-profile']]);
   assert.equal(successor.score, 30);
 });
+
+test('the host records landed pickaxe and weapon burn contributions, with no zero damage or follower credit', async (t) => {
+  const MobManager = await loadMobManager(t);
+  const { manager, player } = createWeaponFixture(MobManager);
+  const mob = manager.spawnMobAtPosition('castleKing', new Vector3(6, 5.5, 9));
+  const observed = [];
+  manager.onHostAssistHit = (target, key, source) => observed.push([target.mobId, key, source]);
+  const pickaxe = { mobId: mob.mobId, attackerProfileKey: 'PICK', assistSource: 'slot0' };
+  manager.applyClientMobDamage({ ...pickaxe, damage: 0 }, player);
+  manager.applyClientMobDamage({ ...pickaxe, damage: 15 }, player);
+  manager.attackWithCompanion(mob, { id: 'COMPANION' }, player);
+  manager.attackWithFist(mob, player, { ownerKey: 'FIST', claimId: 'claim' });
+  manager.applyClientMobDamage({
+    mobId: mob.mobId, attackerProfileKey: 'FIRE', weapon: 'slot9', weaponTier: 3, assistSource: 'slot9'
+  }, player);
+  manager.update(1, player, night);
+
+  assert.deepEqual(observed, [
+    [mob.mobId, 'PICK', 'slot0'],
+    [mob.mobId, 'FIRE', 'slot9'],
+    [mob.mobId, 'FIRE', 'burn']
+  ]);
+});

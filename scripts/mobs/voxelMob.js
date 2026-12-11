@@ -439,7 +439,10 @@ export class VoxelMob extends THREE.Group {
     burn.nextTick -= elapsed;
     while (burn.nextTick <= TIMER_TOLERANCE) {
       burn.nextTick = Math.min(FIRE_TICK_SECONDS, burn.nextTick + FIRE_TICK_SECONDS);
-      if (this.takeDamage(WEAPON_FIRE.fireDamage, null, 0)) {
+      const previousHealth = this.hp;
+      const killed = this.takeDamage(WEAPON_FIRE.fireDamage, null, 0);
+      if (this.hp < previousHealth) callbacks.onWeaponBurnHit?.(this, burn.attacker);
+      if (killed) {
         callbacks.onWeaponBurnKilled?.(this, burn.attacker);
         return true;
       }
