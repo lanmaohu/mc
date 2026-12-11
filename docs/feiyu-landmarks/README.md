@@ -10,7 +10,7 @@
 
 ## 发布和回退
 
-1. 通过应用既有发布入口，确认目标是默认联机房间，以及服务正在使用的绝对存档路径。用正式版本执行只读检查 `node scripts/server/feiyuLandmarkPreflight.js --save-dir /absolute/save/directory`。出现冲突时保留报告中的坐标，并停在发布前。
+1. 通过应用既有发布入口，确认目标是默认联机房间，以及服务正在使用的绝对存档路径。用正式版本执行只读检查 `node scripts/server/feiyuLandmarkPreflight.js --save-dir /absolute/save/directory`。报告按方位列出需要清除的天然方块和地基补块的具体坐标。出现冲突时保留报告中的坐标，并停在发布前。
 2. 在维护窗口停止该房间的所有存档写入者并确认旧服务已完成最后一次落盘。备份当前服务版本和存档，核对备份可读取。在停写状态对实际存档重跑预检。
 3. 运行已验收版本。一次性部署可用启动开关 `MC_INSTALL_FEIYU_LANDMARKS=1` 搭配明确的 `MC_SAVE_DIR`，或在服务停止时由运维从同版本调用服务端 `installFeiyuLandmarks(saveDir)`。两条入口均复用同一个冲突检查和原子保存函数，只选择一条。确认 `feiyuLandmarksVersion` 随新增方块一起落盘，再让联机玩家进入。
 4. 连到公开域名的默认房间，用两个浏览器各核对四座位置和朝向，重新连接后再核对。把截图和已发布提交作为线上验收依据。

@@ -185,6 +185,18 @@ test('the generated manifest keeps all four 19-level silhouettes on exact cardin
     [x, y, z, blockId].every(Number.isSafeInteger) && y >= 0 && y <= 31
   ));
 
+  const preflight = preflightFeiyuLandmarks(plan, { version: 1, blocks: [] });
+  const terrainEdits = Object.values(preflight.terrain);
+  const reportedClear = terrainEdits.flatMap(({ clear }) => clear).map(blockEditKey).sort();
+  const plannedClear = plan.blocks.filter(({ blockId }) => blockId === 0).map(blockEditKey).sort();
+  assert.equal(preflight.status, 'ready');
+  assert.equal(reportedClear.length, 151);
+  assert.deepEqual(reportedClear, plannedClear);
+  assert.deepEqual(
+    Object.values(preflight.terrain).map(({ clear, fill }) => [clear.length, fill.length]),
+    [[29, 398], [0, 665], [102, 0], [20, 256]]
+  );
+
   const canonicalBlueprint = blueprint.map(localCellKey).sort();
   const probe = { x: 2, y: 3, z: -4 };
   const exactRotations = [

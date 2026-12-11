@@ -25,6 +25,7 @@ function validatePlan(plan) {
 
   const affected = new Map();
   const foundations = new Map();
+  const terrain = Object.fromEntries(plan.sites.map(site => [site.direction, { clear: [], fill: [] }]));
   for (const edit of plan.blocks) {
     if (!isWorldPoint(edit) || !LANDMARK_MATERIALS.has(edit.blockId)) {
       throw new Error('Feiyu landmark plan contains an invalid block.');
@@ -35,7 +36,13 @@ function validatePlan(plan) {
     affected.set(key, { x, y, z });
 
     const site = plan.sites.find(site => Math.abs(x - site.x) <= 11 && Math.abs(z - site.z) <= 11);
-    if (site && edit.blockId !== 0 && y <= site.y) {
+    if (!site) throw new Error(`Feiyu landmark plan contains a block outside all four sites at ${key}.`);
+    if (edit.blockId === 0) {
+      terrain[site.direction].clear.push({ x, y, z });
+    } else if (y < site.y) {
+      terrain[site.direction].fill.push({ x, y, z, blockId: edit.blockId });
+    }
+    if (edit.blockId !== 0 && y <= site.y) {
       const column = `${x},${z}`;
       const previous = foundations.get(column);
       foundations.set(column, {
@@ -58,7 +65,7 @@ function validatePlan(plan) {
       affected.set(blockEditKey(bearingBlock), bearingBlock);
     }
   }
-  return affected;
+  return { affected, terrain };
 }
 
 function savedBlockKeys(room) {
@@ -94,13 +101,14 @@ function castleBounds(savedCastle) {
 }
 
 export function preflightFeiyuLandmarks(plan, savedRoom) {
-  const affected = validatePlan(plan);
+  const { affected, terrain } = validatePlan(plan);
   const savedKeys = savedBlockKeys(savedRoom);
   const summary = {
     version: plan.version,
     sites: plan.sites,
     blockCount: plan.blocks.length,
     clearanceCount: plan.clearance.length,
+    terrain,
     conflicts: []
   };
 
