@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import { reserveNightVanguard } from '../nightPacing.js';
 import fs from 'node:fs';
 import path from 'node:path';
+import { installFeiyuLandmarks } from './feiyuLandmarkInstall.js';
+import { writeRoomSaveAtomic } from './roomSaveFile.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { AssistLedger } from '../assistScore.js';
 import { MOB_TYPES } from '../mobs/mobRegistry.js';
@@ -193,6 +195,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   let wildlife = createWildlifeState();
   let castle = createCastleState();
   let savedAt = null;
+  let feiyuLandmarksVersion;
 
   try {
     if (!fs.existsSync(filePath)) {
@@ -202,6 +205,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
       };
     }
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (typeof raw?.feiyuLandmarksVersion === 'string') feiyuLandmarksVersion = raw.feiyuLandmarksVersion;
     wildlife = createWildlifeState(raw?.wildlife);
     castle = createCastleState(raw?.castle);
     for (const [writerId, sequence] of Object.entries(raw?.blockEditSequences ?? {})) {
@@ -328,7 +332,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   }
   return {
     blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
-    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt
+    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion
   };
 }
 
@@ -351,15 +355,14 @@ function persistRoomNow(saveDir, room, scores = room) {
     room.saveTimer = null;
   }
 
-  let tmpPath = null;
   try {
     fs.mkdirSync(saveDir, { recursive: true });
     const filePath = roomSavePath(saveDir, room.key);
-    tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
     const savedAt = Date.now();
     const payload = {
       version: 1,
       savedAt,
+      feiyuLandmarksVersion: room.feiyuLandmarksVersion,
       dayNight: room.dayNight,
       sharedScore: scores.sharedScore,
       personalScores: Object.fromEntries(scores.personalScores),
@@ -375,20 +378,12 @@ function persistRoomNow(saveDir, room, scores = room) {
       profileSaveSessions: Object.fromEntries(room.profileSaveSessions),
       profiles: Object.fromEntries(room.profiles.entries())
     };
-    fs.writeFileSync(tmpPath, JSON.stringify(payload), 'utf8');
-    fs.renameSync(tmpPath, filePath);
+    writeRoomSaveAtomic(filePath, payload);
     room.savedAt = savedAt;
     room.dirty = false;
     return savedAt;
   } catch (err) {
     room.dirty = true;
-    if (tmpPath) {
-      try {
-        fs.rmSync(tmpPath, { force: true });
-      } catch {
-        // A failed write may also prevent cleaning up its temporary file.
-      }
-    }
     console.error(`[MP-SAVE] 写入房间存档失败 (${room.key}):`, err.message);
     return null;
   }
@@ -441,13 +436,18 @@ function weatherSnapshot(weather) {
 /**
  * 挂载零依赖 WebSocket 多人联机与云端持久化存档服务于给定的 HTTP Server
  * @param {import('node:http').Server} httpServer
- * @param {{ saveDir?: string }} [options]
+ * @param {{ saveDir?: string, installFeiyuLandmarks?: boolean }} [options]
  */
 export function attachMultiplayerWebSocket(httpServer, options = {}) {
   if (!httpServer) return null;
 
   const saveDir =
     options.saveDir || process.env.MC_SAVE_DIR || path.resolve(process.cwd(), 'saves');
+  // The operator enables this during a maintenance window before this process accepts room edits.
+  if (options.installFeiyuLandmarks === true) {
+    const { status, version, blockCount } = installFeiyuLandmarks(saveDir);
+    console.log(`[FEIYU-LANDMARKS] ${version}: ${status} (${blockCount} block edits)`);
+  }
   const rooms = new Map();
   let nextPlayerSeq = 1;
 
@@ -726,6 +726,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         key: cleanKey,
         players: new Map(),
         blockChanges: loaded.blockChanges,
+        feiyuLandmarksVersion: loaded.feiyuLandmarksVersion,
         blockEditSequences: loaded.blockEditSequences,
         blockSaveTimer: null,
         blockAcks: [],

@@ -7,6 +7,10 @@ import { attachMultiplayerWebSocket } from './scripts/server/mpServerPlugin.js';
 const APP_DIR = fs.realpathSync(path.dirname(fileURLToPath(import.meta.url)));
 const STATIC_DIRS = [path.join(APP_DIR, 'dist'), path.join(APP_DIR, 'public')];
 const PORT = Number(process.env.PORT || 80);
+const installFeiyuLandmarks = process.env.MC_INSTALL_FEIYU_LANDMARKS === '1';
+if (installFeiyuLandmarks && !path.isAbsolute(process.env.MC_SAVE_DIR ?? '')) {
+  throw new Error('MC_SAVE_DIR must be the absolute active save directory to install Feiyu landmarks.');
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -101,7 +105,7 @@ const server = http.createServer((req, res) => {
 });
 
 // 挂载 WebSocket 多人联机与云端存档服务
-mpService = attachMultiplayerWebSocket(server);
+mpService = attachMultiplayerWebSocket(server, { installFeiyuLandmarks });
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`=======================================================`);
