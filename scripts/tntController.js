@@ -1,6 +1,8 @@
 import {
-  igniteTntState, prepareTntDetonation, readTntState, TNT_DROP_REACH
+  igniteTntState, prepareTntDetonation, readTntState, settleOfflineTntPickup,
+  stageOfflineTntPickup, TNT_DROP_REACH
 } from './tntState.js';
+import { getOfflineWorldScope } from './offlineWorld.js';
 import { blockEditKey } from './multiplayer/blockEdits.js';
 
 const ownerKey = name => String(name ?? '').trim().toUpperCase().slice(0, 16) || 'PLAYER';
@@ -22,6 +24,8 @@ export class TntController {
   constructor({ world, player, mpClient, toolEffects, dropManager, hud, saveManager }) {
     Object.assign(this, { world, player, mpClient, toolEffects, dropManager, hud, saveManager });
     toolEffects.onTntIgnition = cell => this.ignite(cell);
+    this.saveManager.onOfflineTntProfileHydrated = () => this.#retryPendingOffline();
+    if (this.saveManager.profileHydrated) this.#retryPendingOffline();
   }
 
   #newId() {
@@ -181,7 +185,50 @@ export class TntController {
     return drops.find(drop => Math.hypot(x - drop.x, y - 0.95 - drop.y, z - drop.z) <= TNT_DROP_REACH);
   }
 
+  #retryPendingOffline() {
+    if (!this.saveManager.profileHydrated || this.#usesRoom() || !this.mpClient.canUseOfflineTnt()) return;
+    const state = this.world.offlineTnt ?? EMPTY_TNT;
+    this.#settlePendingOfflinePickups(state, Date.now(), true);
+  }
+
+  #settleOfflinePickup(claim) {
+    const state = this.world.offlineTnt ?? EMPTY_TNT;
+    const pending = state.pendingPickups.find(item =>
+      item.dropId === claim.dropId && item.owner === claim.owner && item.world === claim.world);
+    if (!pending) return true;
+    if (!this.saveManager.commitOfflineTntPickup?.(pending)) return false;
+    const settled = settleOfflineTntPickup(state, pending);
+    return Boolean(settled && this.#commitOffline(settled));
+  }
+
+  #settlePendingOfflinePickups(state, now, force = false) {
+    const owner = ownerKey(this.player.playerName);
+    const world = getOfflineWorldScope();
+    const pending = [...(state.pendingPickups ?? [])];
+    for (const claim of pending) {
+      if (claim.owner !== owner || claim.world !== world) continue;
+      const retryKey = `offline-pickup:${claim.world}:${claim.owner}:${claim.dropId}`;
+      if (!force && !this.#allowRetry(retryKey, now)) continue;
+      if (!this.#settleOfflinePickup(claim)) break;
+    }
+    return this.world.offlineTnt ?? state;
+  }
+
+  #stageOfflinePickup(state, drop, now) {
+    const queued = stageOfflineTntPickup(
+      state,
+      drop,
+      ownerKey(this.player.playerName),
+      getOfflineWorldScope(),
+      now
+    );
+    if (!queued) return false;
+    if (queued.changed && !this.#commitOffline(queued.state)) return false;
+    return this.#settleOfflinePickup(queued.claim);
+  }
+
   #updateOffline(state, drops, now) {
+    state = this.#settlePendingOfflinePickups(state, now);
     const fuse = state.fuses.find(item => item.dueAt <= now);
     if (fuse && this.#allowRetry(fuse.id, now)) {
       const { cells, loot } = this.toolEffects.planTntExplosion(fuse);
@@ -199,11 +246,13 @@ export class TntController {
       }
       return;
     }
-    const drop = this.#findNearbyDrop(drops);
-    if (drop && this.#allowRetry(drop.id, now) &&
-        this.#commitOffline({ ...state, drops: state.drops.filter(item => item.id !== drop.id) })) {
-      this.player.addResource(drop.type, 1);
-      this.saveManager.saveNow(false);
+    // Finish the held claim before recording another pickup for the same owner.
+    if (state.pendingPickups?.some(item =>
+      item.owner === ownerKey(this.player.playerName) && item.world === getOfflineWorldScope())) return;
+    const drop = this.#findNearbyDrop(drops)?.id;
+    const unclaimed = state.drops.find(item => item.id === drop);
+    if (unclaimed && this.#allowRetry(unclaimed.id, now)) {
+      this.#stageOfflinePickup(state, unclaimed, now);
     }
   }
 }

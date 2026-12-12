@@ -57,13 +57,13 @@ function setup(t) {
   });
 
   return {
-    connect(name, saveSession, room = 'default') {
+    connect(name, saveSession, room = 'default', durableDoorDrops = false) {
       const socket = new LocalWebSocket();
       server.emit('upgrade', {
         url: '/mp-ws?room=' + room,
         headers: { 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' }
       }, socket, Buffer.alloc(0));
-      socket.send({ type: 'join', name, profileSaveSessions: true, roomDoorActions: true, retrySafeSaveSessions: true, saveSession });
+      socket.send({ type: 'join', name, profileSaveSessions: true, roomDoorActions: true, durableDoorDrops, retrySafeSaveSessions: true, saveSession });
       return socket;
     },
     readDisk(room = 'default') {
@@ -181,4 +181,89 @@ test('offline placement commits both block cells and matching tags in the same w
   restoreOfflineDoors(restored, snapshot);
   assert.deepEqual(edits.map(e => restored.getTerrainBlockId(e.x,e.y,e.z)), [17,17]);
   assert.deepEqual([...restored.doorBases.values()].map(e => e.doorBase), [21,21]);
+});
+
+test('a mined door remains claimable by its miner after a lost reply, handoff and restart', t => {
+  const fixture = setup(t);
+  const miner = fixture.connect('Miner', undefined, 'durable', true);
+  const mate = fixture.connect('Mate', undefined, 'durable', true);
+  miner.send({ type: 'player_update', x:32, y:22.25, z:32, isActive: true });
+  for (let y = 21; y <= 24; y++) miner.send({ type:'block_change', x:32, y, z:35, blockId:17 });
+  action(miner, 'mine', 'break', 22, 0, 1);
+  assert.equal(miner.getMessage('door_result').durableDrop, true);
+  assert.deepEqual(fixture.readDisk('durable').blocks.map(block => block[3]), [0,0,17,17]);
+  const drop = miner.getMessage('door_drops').drops[0];
+  assert.equal(drop.y, 20.72);
+  assert.equal(fixture.readDisk('durable').doorDrops[0].id, drop.id);
+  assert.deepEqual(mate.getMessage('init').doorDrops.drops, []);
+  action(miner, 'mine', 'break', 22, 0, 1);
+  assert.equal(miner.getMessage('door_result').ok, true);
+  action(miner, 'mine-again', 'break', 22, 0, 2);
+  assert.equal(miner.getMessage('door_result').ok, false);
+  assert.deepEqual(fixture.readDisk('durable').doorDrops.map(item => item.id), [drop.id]);
+
+  const token = miner.getMessage('init').saveSession;
+  miner.end();
+  assert.equal(mate.getMessage('host_change').hostId, mate.getMessage('init').selfId);
+  mate.end();
+  fixture.restart();
+  const returned = fixture.connect('Miner', token, 'durable', true);
+  assert.equal(returned.getMessage('init').doorDrops.drops[0].id, drop.id);
+  assert.equal(returned.getMessage('init').doorReceipt.durableDrop, true);
+  returned.send({ type: 'player_update', x:32, y:22.25, z:33, isActive: true });
+  const request = {
+    type: 'door_drop_pickup', id: drop.id, saveSession: token, saveSequence: 2,
+    doorCollected: 0, inventory: { door: 0 }
+  };
+  returned.send(request);
+  returned.send({ ...request, saveSequence: 3 });
+  assert.equal(returned.getMessage('door_drops').collected, 1);
+  assert.deepEqual(fixture.readDisk('durable').doorDrops, []);
+  returned.send({ ...request, type:'save_progress', name:'Miner', saveSequence:4, manual:true });
+  assert.equal(fixture.readDisk('durable').profiles.MINER.inventory.door, 1);
+  assert.equal(fixture.readDisk('durable').profiles.MINER.doorCollected, 1);
+  returned.end();
+  fixture.restart();
+  const secondReturn = fixture.connect('Miner', token, 'durable', true);
+  const recovered = secondReturn.getMessage('init');
+  assert.equal(recovered.savedProfile.inventory.door, 1);
+  assert.deepEqual(recovered.doorDrops.drops, []);
+  secondReturn.send({ type: 'player_update', x:32, y:22.25, z:33, isActive: true });
+  secondReturn.send({ ...request, saveSequence: 5 });
+  assert.equal(secondReturn.getMessage('door_drops').collected, 1);
+  assert.equal(fixture.readDisk('durable').profiles.MINER.inventory.door, 1);
+});
+
+test('failed door break and pickup do not consume either the door or its saved drop', t => {
+  const fixture = setup(t);
+  const miner = fixture.connect('Miner', undefined, 'retry', true);
+  miner.send({ type: 'player_update', x:32, y:22.25, z:33, isActive: true });
+  action(miner, 'place', 'place', 21, 1, 1);
+  confirm(miner, true);
+  const held = fixture.saveDir + '.held';
+  function withoutStorage(fn) {
+    renameSync(fixture.saveDir, held);
+    writeFileSync(fixture.saveDir, '');
+    try { fn(); }
+    finally {
+      rmSync(fixture.saveDir, { force: true });
+      renameSync(held, fixture.saveDir);
+    }
+  }
+  withoutStorage(() => action(miner, 'break', 'break', 21, 0, 2));
+  assert.equal(miner.getMessage('door_result').reason, 'save_failed');
+  assert.deepEqual(fixture.readDisk('retry').blocks.map(block => block[3]), [17,17]);
+  assert.deepEqual(fixture.readDisk('retry').doorDrops, []);
+  action(miner, 'break', 'break', 21, 0, 2);
+  const drop = miner.getMessage('door_drops').drops[0];
+  const request = {
+    type: 'door_drop_pickup', id: drop.id, saveSession: miner.getMessage('init').saveSession,
+    saveSequence: 3, doorCollected: 0, inventory: { door: 0 }
+  };
+  withoutStorage(() => miner.send(request));
+  assert.equal(miner.getMessage('door_drops').drops[0].id, drop.id);
+  assert.equal(fixture.readDisk('retry').profiles.MINER.inventory.door, 0);
+  miner.send(request);
+  assert.equal(fixture.readDisk('retry').profiles.MINER.inventory.door, 1);
+  assert.deepEqual(fixture.readDisk('retry').doorDrops, []);
 });

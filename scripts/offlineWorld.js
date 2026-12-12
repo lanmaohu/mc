@@ -6,7 +6,12 @@ import { blockEditKey } from './multiplayer/blockEdits.js';
 
 const LEGACY_CASTLE_KEY = 'minecraft_offline_castle';
 
-const storageKey = () => `mc_offline_world_${window.location.host || 'local'}`;
+export function getOfflineWorldScope() {
+  const host = globalThis.window?.location?.host;
+  return typeof host === 'string' && host ? host : 'local';
+}
+
+const storageKey = () => `mc_offline_world_${getOfflineWorldScope()}`;
 
 function readJson(key) {
   try {

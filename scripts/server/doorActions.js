@@ -1,4 +1,7 @@
-import { getDoorCells, getDoorPlacement, isDoorBlock } from '../doorRules.js';
+import { randomUUID } from 'node:crypto';
+import {
+  getDoorCells, getDoorPlacement, isDoorBlock, isWithinDoorDropReach, ROOM_DOOR_DROP_MS
+} from '../doorRules.js';
 import { blockEditKey } from '../multiplayer/blockEdits.js';
 
 const HEIGHT = 32;
@@ -16,6 +19,19 @@ export function readDoorBase(block, meta) {
     (block.y === base || block.y === base + 1) ? base : undefined;
 }
 
+export function readDoorDrops(value, now = Date.now()) {
+  if (!Array.isArray(value)) return [];
+  const ids = new Set();
+  return value.filter(drop => {
+    if (typeof drop?.id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(drop.id) || ids.has(drop.id) ||
+        typeof drop.owner !== 'string' || drop.owner.length < 1 || drop.owner.length > 16 ||
+        !Number.isSafeInteger(drop.x) || !Number.isFinite(drop.y) || drop.y < 0 || drop.y >= HEIGHT ||
+        !Number.isSafeInteger(drop.z) || !Number.isSafeInteger(drop.expiresAt) || drop.expiresAt <= now) return false;
+    ids.add(drop.id);
+    return true;
+  });
+}
+
 export function readDoorReceipt(receipt, savedSequence) {
   if (!receipt || typeof receipt.requestId !== 'string' || !ACTIONS.has(receipt.action) ||
       !Number.isSafeInteger(receipt.saveSequence) || receipt.saveSequence < 1 ||
@@ -24,6 +40,7 @@ export function readDoorReceipt(receipt, savedSequence) {
     requestId: receipt.requestId,
     saveSequence: receipt.saveSequence,
     action: receipt.action,
+    ...(receipt.action === 'break' && receipt.durableDrop === true ? { durableDrop: true } : {}),
     ...(receipt.action === 'toggle' ? { open: receipt.open === true } : {})
   };
 }
@@ -35,7 +52,7 @@ function overlapsPlayer(player, { x, y, z }) {
   return player.y > y - 0.5 && player.y - 1.75 < y + 0.5 && dx * dx + dz * dz < 0.25;
 }
 
-export function createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile }) {
+export function createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile, ownsProfileWrite }) {
   const requests = room.doorRequests ??= new Map();
   const readCell = (x, y, z) => room.blockChanges.get(blockEditKey({ x, y, z }));
   const getBlockId = (x, y, z) => readCell(x, y, z)?.blockId ?? 0;
@@ -44,6 +61,20 @@ export function createDoorActions({ room, sendJson, saveRoom, readProfileForSave
 
   function result(player, requestId, data) {
     sendJson(player.socket, { type: 'door_result', requestId, ...data });
+  }
+
+  function snapshot(player) {
+    const owner = player.saveSession?.profileKey;
+    const serverNow = Date.now();
+    return {
+      name: player.name, serverNow,
+      collected: room.profiles.get(owner)?.doorCollected ?? 0,
+      drops: room.doorDrops.filter(drop => drop.owner === owner && drop.expiresAt > serverNow)
+    };
+  }
+
+  function publishDrops(player) {
+    sendJson(player.socket, { type: 'door_drops', ...snapshot(player) });
   }
 
   function finish(player, message, cells, open) {
@@ -68,6 +99,15 @@ export function createDoorActions({ room, sendJson, saveRoom, readProfileForSave
     const previousReceipt = session.doorReceipt;
     const receipt = { requestId: message.requestId, saveSequence: message.saveSequence, action: message.action };
     if (message.action === 'toggle') receipt.open = open;
+    const previousDrops = room.doorDrops;
+    if (message.action === 'break' && player.durableDoorDrops) {
+      const { x, y, z } = cells[0];
+      const now = Date.now();
+      receipt.durableDrop = true;
+      room.doorDrops = [...readDoorDrops(previousDrops, now), {
+        id: randomUUID(), owner: profileKey, x, y: y - 0.28, z, expiresAt: now + ROOM_DOOR_DROP_MS
+      }];
+    }
     const previousCells = cells.map(block => [blockEditKey(block), readCell(block.x, block.y, block.z)]);
     if (placing) progress.inventory.door--;
     room.profiles.set(profileKey, progress);
@@ -80,6 +120,7 @@ export function createDoorActions({ room, sendJson, saveRoom, readProfileForSave
       else room.profiles.delete(profileKey);
       session.savedSequence = previousSequence;
       session.doorReceipt = previousReceipt;
+      room.doorDrops = previousDrops;
       for (const [key, block] of previousCells) {
         if (block) room.blockChanges.set(key, block);
         else room.blockChanges.delete(key);
@@ -91,10 +132,42 @@ export function createDoorActions({ room, sendJson, saveRoom, readProfileForSave
       if (client.roomDoorActions) sendJson(client.socket, { type: 'door_blocks', edits: cells });
       else for (const block of cells) sendJson(client.socket, { type: 'block_change', ...block });
     }
+    if (receipt.durableDrop) publishDrops(player);
     result(player, receipt.requestId, { ok: true, ...receipt, savedAt });
   }
 
   return {
+    snapshot,
+    pickup(player, message) {
+      const session = player.saveSession;
+      const owner = session?.profileKey;
+      if (!player.durableDoorDrops || !ownsProfileWrite(room, player, owner, message) ||
+          !player.isActive || player.isDead) return;
+
+      const now = Date.now();
+      const previousDrops = room.doorDrops;
+      const drop = previousDrops.find(item => item.id === message.id && item.owner === owner && item.expiresAt > now);
+      if (!drop || !isWithinDoorDropReach(player, drop) || session.savedSequence >= message.saveSequence) {
+        publishDrops(player);
+        return;
+      }
+
+      const previousProfile = room.profiles.get(owner);
+      const previousSequence = session.savedSequence;
+      const progress = readProfileForSave(room, owner, message, player.name);
+      progress.inventory.door++;
+      progress.doorCollected++;
+      room.profiles.set(owner, progress);
+      room.doorDrops = previousDrops.filter(item => item !== drop && item.expiresAt > now);
+      session.savedSequence = message.saveSequence;
+      if (saveRoom(room) === null) {
+        if (previousProfile) room.profiles.set(owner, previousProfile);
+        else room.profiles.delete(owner);
+        room.doorDrops = previousDrops;
+        session.savedSequence = previousSequence;
+      }
+      publishDrops(player);
+    },
     request(player, message) {
       const { action, doorPosition: position, requestId, saveSequence, saveSession } = message;
       const session = player.saveSession;

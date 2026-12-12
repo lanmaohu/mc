@@ -22,6 +22,7 @@ export class DropManager {
   drops = [];
   #wildlifeDrops = new Map();
   #tntDrops = new Map();
+  #doorDrops = new Map();
   #wildlifePickupCooldown = 0;
   #castleKeyDrop = null;
   #castleKeyPickupCooldown = 0;
@@ -116,23 +117,40 @@ export class DropManager {
   }
 
   applyTntDrops(drops) {
+    this.#applySavedDrops(this.#tntDrops, drops);
+  }
+
+  applyDoorDrops(drops) {
+    this.#applySavedDrops(this.#doorDrops, drops, 'door');
+  }
+
+  #applySavedDrops(items, drops, type) {
     const seen = new Set(drops.map(drop => drop.id));
-    for (const [id, item] of this.#tntDrops) {
+    for (const [id, item] of items) {
       if (!seen.has(id)) {
         this.group.remove(item.group);
-        this.#tntDrops.delete(id);
+        items.delete(id);
       }
     }
     for (const drop of drops) {
-      if (this.#tntDrops.has(drop.id)) continue;
-      this.spawnDrop(drop, drop.type);
+      if (items.has(drop.id)) continue;
+      this.spawnDrop(drop, type ?? drop.type);
       const item = this.drops.pop();
-      this.#tntDrops.set(drop.id, { ...item, y: drop.y });
+      item.group.position.set(drop.x, drop.y, drop.z);
+      items.set(drop.id, { ...item, y: drop.y });
     }
   }
 
   animateTntDrops(dt) {
-    for (const item of this.#tntDrops.values()) {
+    this.#animateSavedDrops(this.#tntDrops, dt);
+  }
+
+  animateDoorDrops(dt) {
+    this.#animateSavedDrops(this.#doorDrops, dt);
+  }
+
+  #animateSavedDrops(items, dt) {
+    for (const item of items.values()) {
       item.bobPhase += dt * 3.5;
       item.group.position.y = item.y + Math.sin(item.bobPhase) * 0.06;
       item.group.rotation.y += dt * 2.2;
@@ -343,6 +361,8 @@ export class DropManager {
     }
     this.drops = [];
     this.applyCastleKeyDrop(null);
+    this.applyDoorDrops([]);
+    this.applyTntDrops([]);
     this.coalMat.dispose();
     this.ironMat.dispose();
     this.keyMat.dispose();

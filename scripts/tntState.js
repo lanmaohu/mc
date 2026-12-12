@@ -16,6 +16,26 @@ function isTntId(value) {
   return typeof value === 'string' && /^[a-zA-Z0-9:_-]{1,80}$/.test(value);
 }
 
+function isTntWorld(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 160;
+}
+
+function pickupKey(value) {
+  return `${value.world}\u0000${value.owner}\u0000${value.dropId}`;
+}
+
+function readTntPickup(value) {
+  if (!isTntId(value?.dropId) || !validOwner(value.owner) || !isTntWorld(value.world) ||
+      !itemTypes.includes(value.type) || !Number.isSafeInteger(value.stagedAt)) return null;
+  return {
+    dropId: value.dropId,
+    owner: value.owner,
+    world: value.world,
+    type: value.type,
+    stagedAt: value.stagedAt
+  };
+}
+
 export function isTntCoordinate(cell) {
   return [cell?.x, cell?.y, cell?.z].every(Number.isSafeInteger) && cell.y > 0 && cell.y < TNT_WORLD_HEIGHT;
 }
@@ -36,7 +56,14 @@ export function readTntState(raw) {
     const hits = readTntDamage(value.hits);
     return hits.length ? [{ fuse: value.fuse, hits, hostId: value.hostId }] : [];
   }).slice(0, 1) : [];
-  return { fuses, drops, ignitions, effects };
+  const seenPickups = new Set();
+  const pendingPickups = Array.isArray(raw?.pendingPickups) ? raw.pendingPickups.flatMap(value => {
+    const pickup = readTntPickup(value);
+    if (!pickup || seenPickups.has(pickupKey(pickup))) return [];
+    seenPickups.add(pickupKey(pickup));
+    return [pickup];
+  }).slice(-receiptLimit) : [];
+  return { fuses, drops, ignitions, effects, pendingPickups };
 }
 
 function validOwner(value) {
@@ -114,6 +141,82 @@ export function reconcileTntCollected(profile, collected) {
   }
   profile.tntCollected = collected;
   return profile;
+}
+
+export function readOfflineTntReceipts(raw) {
+  const seen = new Set();
+  return Array.isArray(raw) ? raw.flatMap(value => {
+    const receipt = readTntPickup(value);
+    if (!receipt || seen.has(pickupKey(receipt))) return [];
+    seen.add(pickupKey(receipt));
+    return [receipt];
+  }).slice(-receiptLimit) : [];
+}
+
+function makeOfflineTntPickupClaim(drop, owner, world, now) {
+  const claim = readTntPickup({
+    dropId: drop?.id,
+    owner,
+    world,
+    type: drop?.type,
+    stagedAt: now
+  });
+  if (!claim || drop.owner !== owner) return null;
+  return claim;
+}
+
+export function stageOfflineTntPickup(state, drop, owner, world, now) {
+  const claim = makeOfflineTntPickupClaim(drop, owner, world, now);
+  if (!claim || !Array.isArray(state?.drops) || !state.drops.some(item => item.id === drop.id)) return null;
+  const pendingPickups = readTntState(state).pendingPickups;
+  if (pendingPickups.some(item => pickupKey(item) === pickupKey(claim))) {
+    return { state, claim, changed: false };
+  }
+  if (pendingPickups.length >= receiptLimit) return null;
+  return {
+    state: { ...state, pendingPickups: [...pendingPickups, claim] },
+    claim,
+    changed: true
+  };
+}
+
+export function settleOfflineTntPickup(state, claim) {
+  const pickup = readTntPickup(claim);
+  if (!pickup) return null;
+  const key = pickupKey(pickup);
+  return {
+    ...state,
+    drops: (state?.drops ?? []).filter(item => item.id !== pickup.dropId),
+    pendingPickups: readTntState(state).pendingPickups.filter(item => pickupKey(item) !== key)
+  };
+}
+
+
+export function applyOfflineTntPickup(progress, claim, maxHealth = 100) {
+  const pickup = readTntPickup(claim);
+  if (!pickup || !progress || typeof progress !== 'object') return null;
+  const receipts = readOfflineTntReceipts(progress.offlineTntReceipts);
+  if (receipts.some(receipt => pickupKey(receipt) === pickupKey(pickup))) {
+    return { progress, receipt: pickup, applied: false };
+  }
+
+  const next = {
+    ...progress,
+    inventory: progress.inventory && typeof progress.inventory === 'object'
+      ? { ...progress.inventory }
+      : {},
+    offlineTntReceipts: [...receipts, pickup].slice(-receiptLimit)
+  };
+  if (pickup.type === 'apple') {
+    const cap = Math.max(1, Number(maxHealth) || 100);
+    const health = Number(progress.health);
+    next.health = Math.min(cap, (Number.isFinite(health) ? health : cap) + 20);
+  } else {
+    if (!Object.hasOwn(next.inventory, pickup.type)) return null;
+    const count = Number(next.inventory[pickup.type]);
+    next.inventory[pickup.type] = Number.isFinite(count) && count > 0 ? Math.floor(count) + 1 : 1;
+  }
+  return { progress: next, receipt: pickup, applied: true };
 }
 
 export function readTntDamage(raw) {

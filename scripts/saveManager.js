@@ -1,7 +1,9 @@
 import { blocks, isSolidBlockId } from './blocks';
 import { DEFAULT_HOTBAR, normalizeHotbar } from './inventoryModel.js';
-import { readOfflineWorld, restoreOfflineDoors, restoreOfflineFists } from './offlineWorld.js';
-import { readTntState } from './tntState.js';
+import {
+  getOfflineWorldScope, readOfflineWorld, restoreOfflineDoors, restoreOfflineFists
+} from './offlineWorld.js';
+import { applyOfflineTntPickup, readTntState } from './tntState.js';
 import { readWeaponTier } from './weaponTiers.js';
 
 const PROFILE_STORAGE_PREFIX = 'mc_save_profile_';
@@ -57,6 +59,7 @@ function formatTimeLabel(ts) {
  */
 export class SaveManager {
   hasRestoredPosition = false;
+  onOfflineTntProfileHydrated = null;
 
   #profileHydrated = false;
   #profileChangePending = false;
@@ -70,6 +73,7 @@ export class SaveManager {
   #resetConfirmTimer = null;
   #resetConfirming = false;
   #lastButtonTouchTime = 0;
+  #stagingOfflineTntPickup = false;
 
   get profileHydrated() {
     return this.#profileHydrated;
@@ -147,7 +151,9 @@ export class SaveManager {
     try {
       const data = JSON.parse(sessionStorage.getItem(TAB_PROFILE_STORAGE_PREFIX + normalizeProfileKey(name)));
       if (data?.saveSession === saveSession && belongsToProfile(data.name, name) &&
-          Number.isSafeInteger(data.saveSequence) && data.saveSequence > 0) return data;
+          Number.isSafeInteger(data.saveSequence) && data.saveSequence > 0) {
+        return { ...data, offlineTntReceipts: this.#readLocalProfile(name)?.offlineTntReceipts ?? data.offlineTntReceipts };
+      }
     } catch {
       // Older saves and browsers without session storage still use the local profile.
     }
@@ -255,6 +261,7 @@ export class SaveManager {
         const restoredWorld = this.#restoreLocalWorld();
         this.#profileHydrated = true;
         this.ensureSafePosition();
+        this.onOfflineTntProfileHydrated?.();
         this.#updateStatusText();
         if (restoredWorld) {
           this.hud?.showToast?.('📱 离线模式：已恢复本设备存档', 2000);
@@ -266,6 +273,28 @@ export class SaveManager {
   #bindWorldProxy() {
     this.world.customSaveHandler = () => this.saveNow(true);
     this.world.customLoadHandler = () => this.loadNow();
+  }
+
+  #restoreCloudProgress(profile, options) {
+    const localReceipts = this.#readLocalProfile(this.player.playerName)?.offlineTntReceipts;
+    return this.player.restoreProgress({
+      ...profile,
+      pickupRoom: this.mpClient.gameplayRoomKey ?? null,
+      offlineTntReceipts: localReceipts
+    }, options);
+  }
+
+  #reconcileRoomPickups(profile) {
+    const room = this.mpClient.gameplayRoomKey;
+    if (room && this.player.pickupRoom !== room) {
+      this.player.pickupRoom = room;
+      this.player.wildlifeHealing = 0;
+      this.player.doorCollected = 0;
+    }
+    if (profile) {
+      this.player.applyWildlifeHealing?.(profile.wildlifeHealing);
+      this.player.applyDoorCollected?.(profile.doorCollected);
+    }
   }
 
   #bindMultiplayerHooks() {
@@ -282,6 +311,7 @@ export class SaveManager {
       // 同一页面重连续用当前进度。换设备时先恢复云端角色，再允许本机写入。
       if (this.#profileHydrated && (resumed || !cloudProfile)) {
         if (cloudProfile) this.player.applyCastleInventory?.(cloudProfile);
+        this.#reconcileRoomPickups(cloudProfile);
         this.#lastCloudSavedAt = savedTimestamp(msg.worldSavedAt) ?? this.#lastCloudSavedAt;
         this.#saveProfileForName(this.player.playerName, false);
         this.#profileChangePending = false;
@@ -308,7 +338,7 @@ export class SaveManager {
       let restoredPos = false;
       if (cloudProfile && preferCloud) {
         this.#clearTabProfile(name);
-        restoredPos = this.player.restoreProgress(cloudProfile, { restorePosition: canRestorePosition });
+        restoredPos = this.#restoreCloudProgress(cloudProfile, { restorePosition: canRestorePosition });
         const savedPayload = {
           ...this.player.serializeProgress(),
           name: this.player.playerName,
@@ -318,6 +348,7 @@ export class SaveManager {
       } else if (localProfile) {
         restoredPos = this.player.restoreProgress(localProfile, { restorePosition: canRestorePosition });
         if (cloudProfile) this.player.applyCastleInventory?.(cloudProfile);
+        this.#reconcileRoomPickups(cloudProfile);
         if (hasLocalProgress || hasResumableLocalProgress) {
           this.#saveProfileForName(name, false);
         }
@@ -370,6 +401,7 @@ export class SaveManager {
         this.#profileHydrated = true;
         this.#profileChangePending = false;
         this.ensureSafePosition();
+        this.onOfflineTntProfileHydrated?.();
         this.#updateStatusText();
       }
     };
@@ -386,7 +418,7 @@ export class SaveManager {
 
       if (cloudProfile && (msg.saveSession || cloudTs >= localTs || !hasLocalProgress)) {
         this.#clearTabProfile(msg.name);
-        this.player.restoreProgress(cloudProfile, { restorePosition: true });
+        this.#restoreCloudProgress(cloudProfile, { restorePosition: true });
         this.#writeLocalProfile(msg.name, {
           ...this.player.serializeProgress(),
           name: msg.name,
@@ -396,6 +428,7 @@ export class SaveManager {
         this.hud?.showToast?.(`☁️ 已加载 ${msg.name} 云端存档`, 2000);
       } else if (localProfile) {
         this.player.restoreProgress(localProfile, { restorePosition: true });
+        this.#reconcileRoomPickups(null);
         this.#lastSavedAt = savedTimestamp(localTs);
         if (hasLocalProgress) {
           this.mpClient.sendSaveProgress({
@@ -463,7 +496,7 @@ export class SaveManager {
 
       if (msg.savedProfile) {
         this.#clearTabProfile(this.player.playerName);
-        this.player.restoreProgress(msg.savedProfile, { restorePosition: true });
+        this.#restoreCloudProgress(msg.savedProfile, { restorePosition: true });
         this.#writeLocalProfile(this.player.playerName, {
           ...this.player.serializeProgress(),
           name: this.player.playerName,
@@ -511,6 +544,7 @@ export class SaveManager {
     // 1. 背包或觉醒状态变更后防抖自动存档
     this.player.addInventoryListener(() => {
       if (!this.#profileHydrated) return;
+      if (this.#stagingOfflineTntPickup) return;
       clearTimeout(this.#invSaveTimer);
       this.#invSaveTimer = setTimeout(() => {
         this.saveNow(false);
@@ -629,6 +663,37 @@ export class SaveManager {
     return savedLocally;
   }
 
+  commitOfflineTntPickup(claim) {
+    if (!this.#profileHydrated || this.mpClient.isProfileSaveBlocked(this.player.playerName)) return false;
+    const name = this.player.playerName;
+    if (claim?.owner !== normalizeProfileKey(name) || claim?.world !== getOfflineWorldScope() ||
+        this.player.isDead) return false;
+
+    const result = applyOfflineTntPickup(
+      this.player.serializeProgress(),
+      claim,
+      this.player.maxHealth
+    );
+    if (!result) return false;
+    if (!result.applied) return true;
+
+    const payload = {
+      ...result.progress,
+      name,
+      updatedAt: Date.now()
+    };
+    if (!this.#writeLocalProfile(name, payload)) return false;
+
+    this.#stagingOfflineTntPickup = true;
+    try {
+      this.player.offlineTntReceipts = result.progress.offlineTntReceipts;
+      this.player.addResource(result.receipt.type, 1);
+    } finally {
+      this.#stagingOfflineTntPickup = false;
+    }
+    return true;
+  }
+
   saveNow(manual = true) {
     if (this.mpClient.isProfileSaveBlocked(this.player.playerName)) {
       if (manual) this.hud?.showToast?.('这个角色已在另一处登录', 2200);
@@ -687,6 +752,7 @@ export class SaveManager {
     }
     this.#profileHydrated = true;
     this.ensureSafePosition();
+    this.onOfflineTntProfileHydrated?.();
     this.#updateStatusText();
 
     if (restoredWorld || localProfile) {

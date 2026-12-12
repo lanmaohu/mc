@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getDoorPlacement, isDoorBlock } from '../doorRules.js';
+import { getDoorPlacement, isDoorBlock, isWithinDoorDropReach } from '../doorRules.js';
 import { blocks, isSolidBlockId } from '../blocks';
 import { FIST_BLOCK_ID } from '../inventoryModel.js';
 import { fistAim, isFistOwner } from '../fistRules.js';
@@ -111,6 +111,8 @@ export class MultiplayerClient {
   #requestedVanguardDay = 0;
   #offlineVanguardDay = 0;
   #gameplayRoomKey = 'default';
+  #doorDrops = [];
+  #nextDoorPickupAt = 0;
   #blockFlushScheduled = false;
   #sentBlockBatches = new Set();
   #forwardVec = new THREE.Vector3();
@@ -291,6 +293,7 @@ export class MultiplayerClient {
       slot: this.player.activeSlot,
       heldItemKey: this.player.getHeldPlacementKey?.(),
       hp: this.player.health,
+      wildlifeHealing: this.player.wildlifeHealing ?? 0,
       maxHp: this.player.maxHealth,
       isDead: this.player.isDead,
       isActive: this.player.isActive,
@@ -368,6 +371,7 @@ export class MultiplayerClient {
     if (sendUpdate && changed) {
       this.onPlayerNameWillChange?.(prevName, name);
       this.#readyProfileKey = null;
+      this.#clearDoorDrops();
     }
 
     this.player.playerName = name;
@@ -846,10 +850,16 @@ export class MultiplayerClient {
 
   #requestWildlifePickup(id) {
     if (this.#wildlifeJoined) {
-      if (this.#wildlifePickupPending !== null) return;
-      this.#wildlifePickupPending = id;
+      const name = this.player.playerName;
+      const now = Date.now();
+      if (this.#readyProfileKey !== normalizeProfileKey(name) || this.isDoorActionPending() ||
+          this.isWeaponUpgradePending() || this.#wildlifePickupPending?.expiresAt > now) return;
+      this.#wildlifePickupPending = { id, expiresAt: now + 2500 };
       this.#sendPlayerUpdate();
-      this.#send({ type: 'wildlife_pickup', id });
+      this.#send({
+        type: 'wildlife_pickup', id,
+        ...this.prepareProfileSave({ ...this.player.serializeProgress(), name, updatedAt: Date.now() })
+      });
     } else if (this.#offlineWildlife && !this.connected) {
       const { position, health, maxHealth, isDead, isActive } = this.player;
       const drop = claimWildlifeDrop(this.#wildlife, id, {
@@ -1256,6 +1266,46 @@ export class MultiplayerClient {
     return this.#displacedProfile === normalizeProfileKey(name);
   }
 
+  #clearDoorDrops() {
+    this.#doorDrops = [];
+    this.#nextDoorPickupAt = 0;
+    this.player.dropManager?.applyDoorDrops?.([]);
+  }
+
+  #receiveDoorDrops(snapshot) {
+    if (!snapshot || !Array.isArray(snapshot.drops) ||
+        normalizeProfileKey(snapshot.name) !== this.#readyProfileKey ||
+        normalizeProfileKey(snapshot.name) !== normalizeProfileKey(this.player.playerName)) return;
+    const now = Date.now();
+    this.#doorDrops = snapshot.drops.map(drop => ({
+      ...drop, expiresAt: drop.expiresAt - snapshot.serverNow + now
+    })).filter(drop => drop.expiresAt > now);
+    this.player.dropManager?.applyDoorDrops?.(this.#doorDrops);
+    if (this.player.applyDoorCollected?.(snapshot.collected)) this.player.sound?.playPickup?.();
+  }
+
+  #updateDoorDrops(dt) {
+    if (!this.#doorDrops.length) return;
+    const now = Date.now();
+    if (this.#doorDrops.some(drop => drop.expiresAt <= now)) {
+      this.#doorDrops = this.#doorDrops.filter(drop => drop.expiresAt > now);
+      this.player.dropManager?.applyDoorDrops?.(this.#doorDrops);
+    }
+    this.player.dropManager?.animateDoorDrops?.(dt);
+    const name = this.player.playerName;
+    if (!this.connected || !this.player.isActive || this.player.isDead ||
+        normalizeProfileKey(name) !== this.#readyProfileKey ||
+        this.isWeaponUpgradePending() || this.isDoorActionPending() || now < this.#nextDoorPickupAt) return;
+    const drop = this.#doorDrops.find(item => isWithinDoorDropReach(this.player.position, item));
+    if (!drop) return;
+    this.#nextDoorPickupAt = now + 500;
+    this.#sendPlayerUpdate();
+    this.#send({
+      type: 'door_drop_pickup', id: drop.id,
+      ...this.prepareProfileSave({ ...this.player.serializeProgress(), name, updatedAt: now })
+    });
+  }
+
   isDoorActionPending(name = this.player.playerName) {
     return this.#pendingDoorAction?.profileKey === normalizeProfileKey(name);
   }
@@ -1303,7 +1353,7 @@ export class MultiplayerClient {
     if (pending.profileKey !== normalizeProfileKey(this.player.playerName)) return;
     if (result?.ok === true) {
       const { action, doorPosition: position } = pending.payload;
-      this.player.completeDoorAction(action, position, result.open);
+      this.player.completeDoorAction(action, position, result.open, result.durableDrop);
     } else {
       this.player.showDoorFailure();
     }
@@ -1508,6 +1558,7 @@ export class MultiplayerClient {
         profileSaveSessions: true,
         atomicCastleGeneration: true,
         roomDoorActions: true,
+        durableDoorDrops: true,
         retrySafeSaveSessions: true,
         saveSession: this.getProfileSaveSessionToken(this.player.playerName),
         x: Number(this.player.position.x.toFixed(3)),
@@ -1546,6 +1597,7 @@ export class MultiplayerClient {
       }
       this.#blockEditsReady = false;
       this.#pendingFistClaim = null;
+      this.#clearDoorDrops();
       this.tntController?.onDisconnect();
       this.#requestedVanguardDay = 0;
       this.#sentBlockBatches.clear();
@@ -1794,6 +1846,7 @@ export class MultiplayerClient {
         this.#restorePendingWeaponUpgrade(msg.profileName, msg.savedProfile);
         this.#restoreDoorAction(msg);
         const initRes = this.onInitReceived?.(msg, { isReconnect });
+        this.#receiveDoorDrops(msg.doorDrops);
         this.tntController?.receiveSnapshot(msg.tnt);
         this.#applyWildlife(msg.wildlife, true);
 
@@ -1887,6 +1940,7 @@ export class MultiplayerClient {
         this.#receiveSaveSession(msg.name, msg.saveSession, msg.saveSessionSequence);
         this.#restorePendingWeaponUpgrade(msg.name, msg.profile);
         this.onProfileData?.(msg);
+        this.#receiveDoorDrops(msg.doorDrops);
         this.tntController?.receiveSnapshot(msg.tnt);
         this.#applyFeiyuSnapshot(msg.feiyu);
         break;
@@ -1898,6 +1952,7 @@ export class MultiplayerClient {
         const edits = [...(msg.blocks || []), ...this.#blockEdits.pendingEdits().values()];
         this.#replaceDoorBases(edits);
         this.onSyncSnapshot?.({ ...msg, blocks: edits });
+        this.#receiveDoorDrops(msg.doorDrops);
         this.#applyWildlife(msg.wildlife, true);
         this.#applyCastle(msg.castle);
         this.#applyFeiyuSnapshot(msg.feiyu);
@@ -2030,6 +2085,11 @@ export class MultiplayerClient {
 
       case 'door_blocks': {
         for (const edit of msg.edits ?? []) this.#applyBlockEdit(edit);
+        break;
+      }
+
+      case 'door_drops': {
+        this.#receiveDoorDrops(msg);
         break;
       }
 
@@ -2208,15 +2268,24 @@ export class MultiplayerClient {
       }
 
       case 'wildlife_heal': {
-        if (this.#wildlifeJoined && this.#wildlifePickupPending === msg.id) {
-          this.#wildlifePickupPending = null;
+        if (!this.#wildlifeJoined) break;
+        const pending = this.#wildlifePickupPending?.id === msg.id;
+        if (pending) this.#wildlifePickupPending = null;
+        if (typeof msg.wildlifeHealing === 'number' &&
+            normalizeProfileKey(msg.name) === this.#readyProfileKey) {
+          if (this.player.applyWildlifeHealing(msg.wildlifeHealing, msg.typeKey) > 0) this.onWildlifeHeal?.();
+        } else if (pending && msg.wildlifeHealing === undefined) {
           this.#collectWildlifeFood(msg.typeKey);
         }
         break;
       }
 
       case 'wildlife_pickup_rejected': {
-        if (this.#wildlifePickupPending === msg.id) this.#wildlifePickupPending = null;
+        if (this.#wildlifePickupPending?.id === msg.id) {
+          this.#wildlifePickupPending = null;
+          if (normalizeProfileKey(msg.name) === this.#readyProfileKey &&
+              this.player.applyWildlifeHealing(msg.wildlifeHealing) > 0) this.onWildlifeHeal?.();
+        }
         break;
       }
 
@@ -2432,6 +2501,7 @@ export class MultiplayerClient {
     this.#updateTeammateMarkers();
     this.#updateStatusBadge();
     this.#updateWildlife(dt);
+    this.#updateDoorDrops(dt);
     this.#updateCastle(dt);
     this.#updateOfflineFeiyu(dt);
 

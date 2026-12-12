@@ -35,6 +35,11 @@ function countNaturalAnimals(animals) {
   return counts;
 }
 
+// The profile records how much room food healing its health value already includes.
+export function readWildlifeHealing(value) {
+  return Number.isSafeInteger(value) && value > 0 ? value : 0;
+}
+
 export function createWildlifeState(saved, now = Date.now()) {
   const refillDay = Number.isSafeInteger(saved?.refillDay) && saved.refillDay > 0 ? saved.refillDay : 0;
   const remaining = Object.fromEntries(species.map((typeKey) => [typeKey, 0]));

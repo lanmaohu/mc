@@ -25,6 +25,7 @@ import { getDoorCells, getDoorPlacement, isDoorBlock } from './doorRules.js';
 import { blockEditKey } from './multiplayer/blockEdits.js';
 import { hasWorldEdit } from './offlineWorld.js';
 import { WEAPON_TIERS, getWeaponStats, readWeaponTier } from './weaponTiers.js';
+import { readOfflineTntReceipts } from './tntState.js';
 
 const CENTER_SCREEN = new THREE.Vector2();
 const TOOLBAR_ORDER = [1, 2, 3, 4, 5, 6, 7, 8, 0, 9];
@@ -54,6 +55,7 @@ export class Player {
   weaponTier = 0;
   #castleRewardId = null;
   #offlineCastleRewardId = null;
+  offlineTntReceipts = [];
   onLadder = false;
   dropManager = null;
   toolEffects = null;
@@ -598,11 +600,22 @@ export class Player {
     return true;
   }
 
-  collectAnimalFood(typeKey) {
-    if (!Object.hasOwn(ANIMAL_RULES, typeKey)) return 0;
-    const { foodName, heal } = ANIMAL_RULES[typeKey];
+  applyWildlifeHealing(value, typeKey) {
+    const observed = this.wildlifeHealing ?? 0;
+    if (!Number.isSafeInteger(value) || value <= observed) return 0;
+    this.wildlifeHealing = value;
+    const amount = value - observed;
+    if (typeKey) return this.collectAnimalFood(typeKey, amount);
     const before = this.health;
-    this.heal(heal);
+    this.heal(amount);
+    return this.health - before;
+  }
+
+  collectAnimalFood(typeKey, amount = ANIMAL_RULES[typeKey]?.heal) {
+    if (!Object.hasOwn(ANIMAL_RULES, typeKey)) return 0;
+    const { foodName } = ANIMAL_RULES[typeKey];
+    const before = this.health;
+    this.heal(amount);
     const gained = this.health - before;
     if (gained > 0) {
       this.sound?.playPickup?.();
@@ -1304,7 +1317,7 @@ export class Player {
     this.hud?.showToast?.('木门操作失败，请检查两格的空间后重试。', 2000);
   }
 
-  completeDoorAction(action, position, open) {
+  completeDoorAction(action, position, open, durableDrop = false) {
     if (action === 'place') {
       this.inventory.door = Math.max(0, this.inventory.door - 1);
       this.#updateAvatarHeldItem(this.activeSlot);
@@ -1312,7 +1325,7 @@ export class Player {
       this.onFullDoorPlaced?.();
       this.sound?.playBlockPlace();
     } else if (action === 'break') {
-      this.dropManager?.spawnDrop(position, 'door');
+      if (!durableDrop) this.dropManager?.spawnDrop(position, 'door');
       this.sound?.playBlockBreak();
       this.#triggerToolSwing();
     } else {
@@ -1322,6 +1335,14 @@ export class Player {
         1500
       );
     }
+  }
+
+  applyDoorCollected(value) {
+    const previous = this.doorCollected ?? 0;
+    if (!Number.isSafeInteger(value) || value <= previous) return false;
+    this.doorCollected = value;
+    this.addResource('door', value - previous);
+    return true;
   }
 
   applyTntCollected(collected) {
@@ -1341,6 +1362,10 @@ export class Player {
       castleRewardId: this.#castleRewardId,
       offlineCastleRewardId: this.#offlineCastleRewardId,
       tntCollected: { ...this.tntCollected },
+      wildlifeHealing: this.wildlifeHealing ?? 0,
+      doorCollected: this.doorCollected ?? 0,
+      pickupRoom: this.pickupRoom ?? null,
+      offlineTntReceipts: readOfflineTntReceipts(this.offlineTntReceipts),
       weaponTier: this.weaponTier,
       isWeaponAwakened: this.isWeaponAwakened,
       health: Math.max(1, Math.min(this.maxHealth, Math.round(this.health))),
@@ -1388,6 +1413,11 @@ export class Player {
     this.#castleRewardId = data.castleRewardId ?? null;
     this.#offlineCastleRewardId = data.offlineCastleRewardId ?? null;
     this.tntCollected = { ...data.tntCollected };
+    this.pickupRoom = data.pickupRoom ?? null;
+    this.doorCollected = Number.isSafeInteger(data.doorCollected) && data.doorCollected > 0 ? data.doorCollected : 0;
+    this.wildlifeHealing = Number.isSafeInteger(data.wildlifeHealing) && data.wildlifeHealing > 0
+      ? data.wildlifeHealing : 0;
+    this.offlineTntReceipts = readOfflineTntReceipts(data.offlineTntReceipts);
     if (data.inventory && typeof data.inventory === 'object') {
       for (const key of Object.keys(this.inventory)) {
         const val = Number(data.inventory[key]);
@@ -1429,6 +1459,10 @@ export class Player {
     this.#castleRewardId = null;
     this.#offlineCastleRewardId = null;
     this.tntCollected = {};
+    this.wildlifeHealing = 0;
+    this.doorCollected = 0;
+    this.pickupRoom = null;
+    this.offlineTntReceipts = [];
     this.hotbar = [...DEFAULT_HOTBAR];
     this.weaponTier = 0;
     this.health = this.maxHealth;

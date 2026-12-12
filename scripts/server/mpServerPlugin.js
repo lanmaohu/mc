@@ -3,7 +3,8 @@ import { reserveNightVanguard } from '../nightPacing.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { installFeiyuLandmarks } from './feiyuLandmarkInstall.js';
-import { createDoorActions, readDoorBase, readDoorReceipt } from './doorActions.js';
+import { createDoorActions, readDoorBase, readDoorDrops, readDoorReceipt } from './doorActions.js';
+import { readDoorCollected } from '../doorRules.js';
 import { writeRoomSaveAtomic } from './roomSaveFile.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { AssistLedger } from '../assistScore.js';
@@ -34,6 +35,7 @@ import {
   killWildlifeAnimal,
   moveWildlife,
   pruneWildlifeDrops,
+  readWildlifeHealing,
   refillWildlife,
   spawnWildlifeNow
 } from '../wildlifeState.js';
@@ -167,6 +169,8 @@ function sanitizeProfileData(raw, fallbackName = '') {
     name: cleanName,
     inventory,
     tntCollected: readTntCollected(raw?.tntCollected),
+    wildlifeHealing: readWildlifeHealing(raw?.wildlifeHealing),
+    doorCollected: readDoorCollected(raw?.doorCollected),
     castleRewardId: typeof raw?.castleRewardId === 'string' && raw.castleRewardId.length <= 64 ? raw.castleRewardId : null,
     offlineCastleRewardId: typeof raw?.offlineCastleRewardId === 'string' &&
       raw.offlineCastleRewardId.length <= 64 ? raw.offlineCastleRewardId : null,
@@ -203,6 +207,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   let wildlife = createWildlifeState();
   let castle = createCastleState();
   let tnt = readTntState();
+  let doorDrops = [];
   let savedAt = null;
   let feiyuLandmarksVersion;
   let castleGuardDirty = false;
@@ -211,7 +216,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
     if (!fs.existsSync(filePath)) {
       return {
         blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
-        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt
+        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops
       };
     }
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
@@ -220,6 +225,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
     castle = createCastleState(raw?.castle);
     castleGuardDirty = castle.generated && !Array.isArray(raw?.castle?.guardHealth);
     tnt = readTntState(raw?.tnt);
+    doorDrops = readDoorDrops(raw?.doorDrops);
     for (const [writerId, sequence] of Object.entries(raw?.blockEditSequences ?? {})) {
       if (isBlockBatchId({ writerId, sequence })) blockEditSequences.set(writerId, sequence);
     }
@@ -347,7 +353,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   }
   return {
     blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
-    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt
+    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops
   };
 }
 
@@ -387,6 +393,7 @@ function persistRoomNow(saveDir, room, scores = room) {
       wildlife: room.wildlife,
       castle: room.castle,
       tnt: room.tnt,
+      doorDrops: readDoorDrops(room.doorDrops),
       blocks: Array.from(room.blockChanges.values(), (block) => block.fist
         ? [block.x, block.y, block.z, block.blockId, { ownerKey: block.fist.ownerKey }]
         : block.doorBase !== undefined
@@ -494,6 +501,16 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const progress = sanitizeProfileData({
       ...payload, name, inventory, weaponTier, hotbar: payload.hotbar ?? previous?.hotbar
     }, name);
+    const healing = previous?.wildlifeHealing ?? 0;
+    if (Object.hasOwn(payload, 'wildlifeHealing')) {
+      progress.health = Math.min(100, progress.health + Math.max(0, healing - progress.wildlifeHealing));
+    }
+    progress.wildlifeHealing = healing;
+    const doors = previous?.doorCollected ?? 0;
+    if (Object.hasOwn(payload, 'doorCollected')) {
+      progress.inventory.door += Math.max(0, doors - progress.doorCollected);
+    }
+    progress.doorCollected = doors;
     return reconcileTntCollected(
       reconcileSavedCastleInventory(room, profileKey, progress, payload),
       previous?.tntCollected ?? {}
@@ -775,6 +792,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         castle: loaded.castle,
         castleGuardDirty: loaded.castleGuardDirty,
         tnt: loaded.tnt,
+        doorDrops: loaded.doorDrops,
         savedAt: loaded.savedAt,
         dirty: false,
         saveTimer: null,
@@ -814,7 +832,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
     };
 
-    const doors = createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile });
+    const doors = createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile, ownsProfileWrite });
 
     const announceMobKill = ({ mobId, config, scoreValue, ownerKey, fistOwnerKey, attackerId, attackerName, assists, serverResolved = false }) => {
       const owners = activeOwners(room);
@@ -1237,6 +1255,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (!claim) break;
           player.atomicCastleGeneration = msg.atomicCastleGeneration === true;
           player.roomDoorActions = msg.roomDoorActions === true;
+          player.durableDoorDrops = player.usesSaveSessions && msg.durableDoorDrops === true;
           if (Number.isFinite(msg.x)) player.x = msg.x;
           if (Number.isFinite(msg.y)) player.y = msg.y;
           if (Number.isFinite(msg.z)) player.z = msg.z;
@@ -1258,6 +1277,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             saveSessionSequence: claim.session.savedSequence,
             saveSessionResumed: claim.resumed,
             doorReceipt: claim.session.doorReceipt,
+            doorDrops: player.durableDoorDrops ? doors.snapshot(player) : undefined,
             players: Array.from(room.players.values())
               .filter((p) => p.id !== player.id && p.joined)
               .map(serializePlayer),
@@ -1294,8 +1314,13 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
               ? (PLACEABLE_ITEM_KEYS.includes(msg.heldItemKey) && msg.slot > 0 && msg.slot < 9 ? msg.heldItemKey : null)
               : undefined;
           }
-          if (Number.isFinite(msg.hp)) player.hp = msg.hp;
           if (Number.isFinite(msg.maxHp)) player.maxHp = msg.maxHp;
+          if (Number.isFinite(msg.hp)) {
+            const healing = room.profiles.get(player.saveSession?.profileKey)?.wildlifeHealing ?? 0;
+            const pendingHealing = Object.hasOwn(msg, 'wildlifeHealing')
+              ? Math.max(0, healing - readWildlifeHealing(msg.wildlifeHealing)) : 0;
+            player.hp = Math.min(player.maxHp, msg.hp + pendingHealing);
+          }
           if (typeof msg.isDead === 'boolean') player.isDead = msg.isDead;
           if (typeof msg.isActive === 'boolean') player.isActive = msg.isActive;
           player.weatherActive = player.isActive && msg.weatherActive !== false &&
@@ -1421,6 +1446,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             type: 'profile_data',
             name: cleanName,
             profile,
+            doorDrops: player.durableDoorDrops ? doors.snapshot(player) : undefined,
             tnt: tntSnapshot(player),
             saveSession: claim.token,
             saveSessionSequence: claim.session.savedSequence,
@@ -1438,6 +1464,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           sendJson(player.socket, {
             type: 'sync_snapshot',
             profileName: cleanName,
+            doorDrops: player.durableDoorDrops ? doors.snapshot(player) : undefined,
             blocks: Array.from(room.blockChanges.values()),
             savedProfile,
             dayNight: room.dayNight,
@@ -1549,6 +1576,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
         case 'door_action':
           doors.request(player, msg);
+          break;
+
+        case 'door_drop_pickup':
+          doors.pickup(player, msg);
           break;
 
         case 'door_place_result':
@@ -1729,16 +1760,53 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         }
 
         case 'wildlife_pickup': {
-          if (!player.joined || room.players.get(player.id) !== player || typeof msg.id !== 'string') break;
-          const drop = player.isActive && claimWildlifeDrop(room.wildlife, msg.id, player);
+          const session = player.saveSession;
+          const profileKey = session?.profileKey;
+          if (!ownsProfile(room, player, profileKey) || typeof msg.id !== 'string') break;
+          const previous = room.profiles.get(profileKey);
+          const reject = () => sendJson(player.socket, {
+            type: 'wildlife_pickup_rejected', id: msg.id, name: player.name,
+            wildlifeHealing: previous?.wildlifeHealing ?? 0
+          });
+          const withProfile = msg.saveSequence !== undefined;
+          if (withProfile && (!ownsProfileWrite(room, player, profileKey, msg) ||
+              !acceptsSaveSequence(session, msg.saveSequence))) {
+            reject();
+            break;
+          }
+          const previousWildlife = room.wildlife;
+          const nextWildlife = { ...previousWildlife, drops: [...previousWildlife.drops] };
+          const drop = player.isActive && claimWildlifeDrop(nextWildlife, msg.id, player);
           if (!drop) {
-            sendJson(player.socket, { type: 'wildlife_pickup_rejected', id: msg.id });
+            reject();
             break;
           }
 
-          player.hp = Math.min(player.maxHp, player.hp + ANIMAL_RULES[drop.typeKey].heal);
-          publishWildlife();
-          sendJson(player.socket, { type: 'wildlife_heal', id: drop.id, typeKey: drop.typeKey });
+          const nextHp = Math.min(player.maxHp, player.hp + ANIMAL_RULES[drop.typeKey].heal);
+          const gained = Math.round(nextHp) - Math.round(player.hp);
+          const progress = withProfile
+            ? readProfileForSave(room, profileKey, msg, player.name)
+            : sanitizeProfileData(previous, player.name);
+          progress.health = Math.max(1, Math.min(100, Math.round(nextHp)));
+          progress.wildlifeHealing = (previous?.wildlifeHealing ?? 0) + gained;
+          const previousSequence = session.savedSequence;
+          if (withProfile) session.savedSequence = msg.saveSequence;
+          room.profiles.set(profileKey, progress);
+          room.wildlife = nextWildlife;
+          if (saveRoom(room) === null) {
+            session.savedSequence = previousSequence;
+            if (previous) room.profiles.set(profileKey, previous);
+            else room.profiles.delete(profileKey);
+            room.wildlife = previousWildlife;
+            reject();
+            break;
+          }
+          player.hp = nextHp;
+          broadcast({ type: 'wildlife_state', wildlife: room.wildlife });
+          sendJson(player.socket, {
+            type: 'wildlife_heal', id: drop.id, name: player.name, typeKey: drop.typeKey,
+            wildlifeHealing: progress.wildlifeHealing
+          });
           break;
         }
 

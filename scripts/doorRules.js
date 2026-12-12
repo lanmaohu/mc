@@ -1,5 +1,14 @@
 const DOOR_CLOSED = 17;
 const DOOR_OPEN = 18;
+export const ROOM_DOOR_DROP_MS = 180000;
+
+export function isWithinDoorDropReach(position, drop) {
+  return Math.hypot(position.x - drop.x, position.y - 0.95 - drop.y, position.z - drop.z) < 3.2;
+}
+
+export function readDoorCollected(value) {
+  return Number.isSafeInteger(value) && value > 0 ? value : 0;
+}
 
 function isSafeCoordinate(value) {
   return Number.isSafeInteger(value);
