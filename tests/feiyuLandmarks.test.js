@@ -31,10 +31,17 @@ const plan = JSON.parse(
 );
 
 const EXPECTED_SITES = [
-  { direction: 'north', x: 32, z: -18, facing: '+Z', front: { x: 0, z: 8 } },
-  { direction: 'south', x: 32, z: 82, facing: '-Z', front: { x: 0, z: -8 } },
-  { direction: 'east', x: 82, z: 32, facing: '-X', front: { x: -8, z: 0 } },
-  { direction: 'west', x: -18, z: 32, facing: '+X', front: { x: 8, z: 0 } }
+  { direction: 'north', x: 32, z: -37, y: 13, facing: '+Z', front: { x: 0, z: 8 } },
+  { direction: 'south', x: 32, z: 101, y: 13, facing: '-Z', front: { x: 0, z: -8 } },
+  { direction: 'east', x: 101, z: 32, y: 13, facing: '-X', front: { x: -8, z: 0 } },
+  { direction: 'west', x: -37, z: 32, y: 11, facing: '+X', front: { x: 8, z: 0 } }
+];
+
+const EXPECTED_TERRAIN = [
+  { direction: 'north', clear: 81, fill: 494 },
+  { direction: 'south', clear: 67, fill: 67 },
+  { direction: 'east', clear: 103, fill: 0 },
+  { direction: 'west', clear: 111, fill: 130 }
 ];
 
 function editKey(entry) {
@@ -46,6 +53,15 @@ function editKey(entry) {
 
 function localCellKey({ x, y, z, blockId }) {
   return `${x},${y},${z}:${blockId}`;
+}
+
+function columnKey({ x, z }) {
+  return `${x},${z}`;
+}
+
+function parseColumnKey(key) {
+  const [x, z] = key.split(',').map(Number);
+  return { x, z };
 }
 
 function localizeCell(cell, site) {
@@ -166,7 +182,7 @@ class LocalFixtureClient extends EventEmitter {
   destroy() { this.close(); }
 }
 
-test('the generated manifest keeps all four 19-level silhouettes on exact cardinal rotations', () => {
+test('the generated manifest keeps all four 69-cell sites supported on exact cardinal rotations', () => {
   assert.equal(blueprint.length, 1826);
   assert.deepEqual([...new Set(blueprint.map(({ y }) => y))].sort((a, b) => a - b),
     Array.from({ length: 19 }, (_, y) => y));
@@ -175,9 +191,10 @@ test('the generated manifest keeps all four 19-level silhouettes on exact cardin
     EXPECTED_SITES.map(({ direction, x, z, facing }) => ({ direction, x, z, facing }))
   );
   assert.deepEqual(
-    plan.sites.map(({ direction, x, z, facing }) => ({ direction, x, z, facing })),
-    EXPECTED_SITES.map(({ direction, x, z, facing }) => ({ direction, x, z, facing }))
+    plan.sites.map(({ direction, x, z, y, facing }) => ({ direction, x, z, y, facing })),
+    EXPECTED_SITES.map(({ direction, x, z, y, facing }) => ({ direction, x, z, y, facing }))
   );
+  assert.ok(EXPECTED_SITES.every(({ x, z }) => Math.abs(x - 32) + Math.abs(z - 32) === 69));
 
   const manifestByKey = new Map(plan.blocks.map((cell) => [blockEditKey(cell), cell]));
   assert.equal(manifestByKey.size, plan.blocks.length);
@@ -189,21 +206,29 @@ test('the generated manifest keeps all four 19-level silhouettes on exact cardin
   const terrainEdits = Object.values(preflight.terrain);
   const reportedClear = terrainEdits.flatMap(({ clear }) => clear).map(blockEditKey).sort();
   const plannedClear = plan.blocks.filter(({ blockId }) => blockId === 0).map(blockEditKey).sort();
+  const reportedFill = terrainEdits.flatMap(({ fill }) => fill);
   assert.equal(preflight.status, 'ready');
-  assert.equal(reportedClear.length, 151);
+  assert.equal(plan.blocks.length - reportedClear.length - reportedFill.length, 7304);
+  assert.equal(reportedFill.length, 691);
+  assert.equal(reportedClear.length, 362);
+  assert.equal(plan.clearance.length, 7466);
+  assert.equal(new Set(plan.clearance.map(blockEditKey)).size, plan.clearance.length);
   assert.deepEqual(reportedClear, plannedClear);
   assert.deepEqual(
-    Object.values(preflight.terrain).map(({ clear, fill }) => [clear.length, fill.length]),
-    [[29, 398], [0, 665], [102, 0], [20, 256]]
+    Object.entries(preflight.terrain).map(([direction, { clear, fill }]) =>
+      ({ direction, clear: clear.length, fill: fill.length })),
+    EXPECTED_TERRAIN
   );
 
   const canonicalBlueprint = blueprint.map(localCellKey).sort();
+  const reportedClearKeys = new Set(reportedClear);
+  const guardedAirKeys = new Set(plan.clearance.map(blockEditKey));
   const probe = { x: 2, y: 3, z: -4 };
   const exactRotations = [
-    { direction: 'north', expected: { x: 34, y: 15, z: -14 } },
-    { direction: 'south', expected: { x: 30, y: 15, z: 78 } },
-    { direction: 'east', expected: { x: 78, y: 16, z: 34 } },
-    { direction: 'west', expected: { x: -14, y: 16, z: 30 } }
+    { direction: 'north', expected: { x: 34, y: 16, z: -33 } },
+    { direction: 'south', expected: { x: 30, y: 16, z: 97 } },
+    { direction: 'east', expected: { x: 97, y: 16, z: 34 } },
+    { direction: 'west', expected: { x: -33, y: 14, z: 30 } }
   ];
 
   for (let index = 0; index < plan.sites.length; index++) {
@@ -232,6 +257,50 @@ test('the generated manifest keeps all four 19-level silhouettes on exact cardin
       return localCellKey(localizeCell(actual, site));
     }).sort();
     assert.deepEqual(localized, canonicalBlueprint);
+
+    const foundation = blueprint.filter(({ y }) => y === 0)
+      .map((cell) => rotateFeiyuCell(cell, site));
+    const foundationColumns = new Set(foundation.map(columnKey));
+    const fillsByColumn = new Map();
+    for (const fill of preflight.terrain[site.direction].fill) {
+      const key = columnKey(fill);
+      assert.equal(fill.blockId, 3, `Unexpected ${site.direction} foundation material at ${key}`);
+      assert.ok(foundationColumns.has(key), `Unsupported ${site.direction} fill at ${key}`);
+      const levels = fillsByColumn.get(key) ?? [];
+      levels.push(fill.y);
+      fillsByColumn.set(key, levels);
+    }
+    for (const [key, levels] of fillsByColumn) {
+      levels.sort((a, b) => a - b);
+      assert.deepEqual(
+        levels,
+        Array.from({ length: levels.at(-1) - levels[0] + 1 }, (_, offset) =>
+          levels[0] + offset
+        ),
+        `Gapped ${site.direction} foundation at ${key}`
+      );
+      assert.equal(levels.at(-1), site.y - 1, `${site.direction} fill at ${key} misses pedestal`);
+      const naturalSupport = blockEditKey({ ...site, ...parseColumnKey(key), y: levels[0] - 1 });
+      assert.equal(reportedClearKeys.has(naturalSupport), false);
+      assert.equal(guardedAirKeys.has(naturalSupport), false);
+      assert.equal(manifestByKey.has(naturalSupport), false);
+    }
+    for (const pedestal of foundation) {
+      const actual = manifestByKey.get(blockEditKey({ ...pedestal, y: site.y }));
+      assert.ok(actual && actual.blockId !== 0, `Missing ${site.direction} pedestal at ${columnKey(pedestal)}`);
+      const bearing = blockEditKey({ ...pedestal, y: site.y - 1 });
+      if (fillsByColumn.has(columnKey(pedestal))) {
+        assert.ok(manifestByKey.get(bearing)?.blockId === 3,
+          `Missing ${site.direction} foundation support at ${columnKey(pedestal)}`);
+      } else {
+        assert.equal(reportedClearKeys.has(bearing), false,
+          `${site.direction} pedestal at ${columnKey(pedestal)} has no natural support`);
+        assert.equal(guardedAirKeys.has(bearing), false,
+          `${site.direction} pedestal at ${columnKey(pedestal)} has no natural support`);
+        assert.equal(manifestByKey.has(bearing), false,
+          `${site.direction} pedestal at ${columnKey(pedestal)} has an edited bearing cell`);
+      }
+    }
   }
 });
 

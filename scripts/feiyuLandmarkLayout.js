@@ -1,7 +1,7 @@
 import { CASTLE_SPAWN } from './castleBuilder.js';
 
 export const FEIYU_LANDMARK_VERSION = 'feiyu-landmarks-v1';
-const DISTANCE = 50;
+const DISTANCE = 69;
 const WORLD_TOP = 31;
 const STATUE_TOP = 18;
 const FRONT_Z = -8;
