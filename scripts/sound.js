@@ -1,3 +1,11 @@
+const RAIN_PROFILES = {
+  rain: { volume: 0.10, cutoff: 1600 },
+  storm: { volume: 0.27, cutoff: 2300 }
+};
+const SHELTERED_RAIN_VOLUME = 0.25;
+const SHELTERED_RAIN_CUTOFF = 680;
+const RAIN_FADE_OUT_MS = 150;
+
 /**
  * 游戏内置音效合成器（基于浏览器 Web Audio API）
  * 不需要外部 MP3/WAV 文件即可实时播放挥剑、命中、受伤、方块和昼夜切换音效。
@@ -72,11 +80,23 @@ export class SoundFX {
     if (ctx?.state !== 'running') return;
     if (!this.#rain) this.#startRain(ctx);
 
-    const volume = (phase === 'storm' ? 0.27 : 0.18) * (sheltered ? 0.25 : 1);
-    if (this.#rain.volume === volume) return;
-    this.#rain.volume = volume;
-    this.#rain.gain.gain.setTargetAtTime(volume, ctx.currentTime, 0.15);
-    this.#rain.filter.frequency.setTargetAtTime(sheltered ? 680 : 2300, ctx.currentTime, 0.15);
+    const rain = this.#rain;
+    if (rain.stopTimer !== null) {
+      clearTimeout(rain.stopTimer);
+      rain.stopTimer = null;
+    }
+
+    const profile = RAIN_PROFILES[phase];
+    const volume = profile.volume * (sheltered ? SHELTERED_RAIN_VOLUME : 1);
+    const cutoff = sheltered ? SHELTERED_RAIN_CUTOFF : profile.cutoff;
+    if (rain.volume !== volume) {
+      rain.volume = volume;
+      rain.gain.gain.setTargetAtTime(volume, ctx.currentTime, 0.15);
+    }
+    if (rain.cutoff !== cutoff) {
+      rain.cutoff = cutoff;
+      rain.filter.frequency.setTargetAtTime(cutoff, ctx.currentTime, 0.15);
+    }
   }
 
   #startRain(ctx) {
@@ -102,16 +122,20 @@ export class SoundFX {
       gain.disconnect();
     };
     source.start();
-    this.#rain = { source, filter, gain, volume: 0 };
+    this.#rain = { source, filter, gain, volume: 0, cutoff: null, stopTimer: null };
   }
 
   #stopRain() {
-    if (!this.#rain) return;
-    const { source, gain } = this.#rain;
-    const now = this.#ctx.currentTime;
-    gain.gain.setTargetAtTime(0, now, 0.03);
-    source.stop(now + 0.15);
-    this.#rain = null;
+    const rain = this.#rain;
+    if (!rain || rain.stopTimer !== null) return;
+
+    rain.volume = 0;
+    rain.gain.gain.setTargetAtTime(0, this.#ctx.currentTime, 0.03);
+    // Reuse the fading loop if rain resumes before it has gone quiet.
+    rain.stopTimer = setTimeout(() => {
+      this.#rain = null;
+      rain.source.stop();
+    }, RAIN_FADE_OUT_MS);
   }
 
   playThunder(sheltered = false) {
