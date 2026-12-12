@@ -4,6 +4,7 @@ import {
   getOfflineWorldScope, readOfflineWorld, restoreOfflineDoors, restoreOfflineFists
 } from './offlineWorld.js';
 import { applyOfflineTntPickup, readTntState } from './tntState.js';
+import { readPollutionLedger, readPollutionState } from './pollutionState.js';
 import { readWeaponTier } from './weaponTiers.js';
 
 const PROFILE_STORAGE_PREFIX = 'mc_save_profile_';
@@ -152,7 +153,12 @@ export class SaveManager {
       const data = JSON.parse(sessionStorage.getItem(TAB_PROFILE_STORAGE_PREFIX + normalizeProfileKey(name)));
       if (data?.saveSession === saveSession && belongsToProfile(data.name, name) &&
           Number.isSafeInteger(data.saveSequence) && data.saveSequence > 0) {
-        return { ...data, offlineTntReceipts: this.#readLocalProfile(name)?.offlineTntReceipts ?? data.offlineTntReceipts };
+        const local = this.#readLocalProfile(name);
+        return {
+          ...data,
+          offlineTntReceipts: local?.offlineTntReceipts ?? data.offlineTntReceipts,
+          offlinePollutionReceipts: local?.offlinePollutionReceipts ?? data.offlinePollutionReceipts
+        };
       }
     } catch {
       // Older saves and browsers without session storage still use the local profile.
@@ -221,6 +227,7 @@ export class SaveManager {
           restoreOfflineFists(this.world, snapshot);
           restoreOfflineDoors(this.world, snapshot);
           this.world.offlineTnt = readTntState(snapshot.tnt);
+          this.world.offlinePollution = readPollutionState(snapshot.pollution);
           return true;
         }
       }
@@ -276,11 +283,12 @@ export class SaveManager {
   }
 
   #restoreCloudProgress(profile, options) {
-    const localReceipts = this.#readLocalProfile(this.player.playerName)?.offlineTntReceipts;
+    const local = this.#readLocalProfile(this.player.playerName);
     return this.player.restoreProgress({
       ...profile,
       pickupRoom: this.mpClient.gameplayRoomKey ?? null,
-      offlineTntReceipts: localReceipts
+      offlineTntReceipts: local?.offlineTntReceipts,
+      offlinePollutionReceipts: local?.offlinePollutionReceipts
     }, options);
   }
 
@@ -290,10 +298,12 @@ export class SaveManager {
       this.player.pickupRoom = room;
       this.player.wildlifeHealing = 0;
       this.player.doorCollected = 0;
+      this.player.pollutionLedger = readPollutionLedger();
     }
     if (profile) {
       this.player.applyWildlifeHealing?.(profile.wildlifeHealing);
       this.player.applyDoorCollected?.(profile.doorCollected);
+      this.player.applyPollutionLedger?.(profile.pollutionLedger);
     }
   }
 
@@ -655,12 +665,34 @@ export class SaveManager {
       updatedAt: Date.now()
     };
     const savedLocally = this.#writeLocalProfile(name, payload);
-    if (this.mpClient.isWeaponUpgradePending(name) || this.mpClient.isDoorActionPending?.(name)) return savedLocally;
+    if (this.mpClient.isWeaponUpgradePending(name) || this.mpClient.isDoorActionPending?.(name) ||
+        this.mpClient.pollutionController?.actionPending) return savedLocally;
     const cloudPayload = this.#prepareProfileSnapshot(payload);
     if (this.mpClient.connected) {
       this.mpClient.sendSaveProgress({ ...cloudPayload, manual });
     }
     return savedLocally;
+  }
+
+  stageOfflinePollution() {
+    const name = this.player.playerName;
+    if (!this.#profileHydrated || this.mpClient.isProfileSaveBlocked(name)) return false;
+    return this.#writeLocalProfile(name, { ...this.player.serializeProgress(), name, updatedAt: Date.now() });
+  }
+
+  commitOfflinePollution(transaction) {
+    const name = this.player.playerName;
+    if (!this.#profileHydrated || this.mpClient.isProfileSaveBlocked(name) ||
+        normalizeProfileKey(name) !== transaction.owner) return null;
+    const progress = this.player.serializeProgress();
+    const receipts = progress.offlinePollutionReceipts ?? [];
+    if (receipts.includes(transaction.id)) return false;
+    progress.inventory.pollution = Math.max(0, (progress.inventory.pollution ?? 0) + transaction.delta);
+    progress.offlinePollutionReceipts = [...receipts, transaction.id].slice(-64);
+    if (!this.#writeLocalProfile(name, { ...progress, name, updatedAt: Date.now() })) return null;
+    this.player.offlinePollutionReceipts = progress.offlinePollutionReceipts;
+    this.player.changePollutionInventory(transaction.delta);
+    return true;
   }
 
   commitOfflineTntPickup(claim) {

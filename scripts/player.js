@@ -26,6 +26,7 @@ import { blockEditKey } from './multiplayer/blockEdits.js';
 import { hasWorldEdit } from './offlineWorld.js';
 import { WEAPON_TIERS, getWeaponStats, readWeaponTier } from './weaponTiers.js';
 import { readOfflineTntReceipts } from './tntState.js';
+import { readPollutionLedger, pollutionLedgerDelta, isPollutionRequestId } from './pollutionState.js';
 
 const CENTER_SCREEN = new THREE.Vector2();
 const TOOLBAR_ORDER = [1, 2, 3, 4, 5, 6, 7, 8, 0, 9];
@@ -1204,6 +1205,10 @@ export class Player {
           this.#actOnDoor('break', this.selectedCoords);
           return;
         }
+        if (targetBlock?.id === blocks.pollution.id) {
+          this.#actOnPollution('break', this.selectedCoords);
+          return;
+        }
         if (targetBlock && targetBlock.id !== blocks.empty.id) {
           const drops = getBlockDrops(targetBlock.id, { natural: !hasWorldEdit(this.world, this.selectedCoords) });
           for (const dropType of drops) {
@@ -1264,6 +1269,10 @@ export class Player {
     const existing = this.world.getBlock(x, y, z);
     if (!existing || existing.id !== blocks.empty.id) return;
     if (isSolidBlockId(slotDef.blockId) && this.#wouldBlockOverlapPlayer(this.selectedCoords)) return;
+    if (slotDef.key === 'pollution') {
+      this.#actOnPollution('place', this.selectedCoords);
+      return;
+    }
 
     this.world.addBlock(x, y, z, slotDef.blockId);
 
@@ -1274,6 +1283,16 @@ export class Player {
     }
     this.#notifyInventoryChange();
     this.sound?.playBlockPlace();
+  }
+
+  #actOnPollution(action, { x, y, z }) {
+    this.onPollutionAction?.(action, { x, y, z });
+  }
+
+  changePollutionInventory(amount) {
+    this.inventory.pollution = Math.max(0, this.inventory.pollution + amount);
+    this.#updateAvatarHeldItem(this.activeSlot);
+    this.#notifyInventoryChange();
   }
 
   #actOnDoor(action, { x, y, z }) {
@@ -1345,6 +1364,18 @@ export class Player {
     return true;
   }
 
+  applyPollutionLedger(value) {
+    if (!value) return;
+    const incoming = readPollutionLedger(value);
+    const current = readPollutionLedger(this.pollutionLedger);
+    const delta = pollutionLedgerDelta(incoming, current);
+    this.pollutionLedger = {
+      placed: Math.max(incoming.placed, current.placed),
+      mined: Math.max(incoming.mined, current.mined)
+    };
+    if (delta) this.changePollutionInventory(delta);
+  }
+
   applyTntCollected(collected) {
     this.tntCollected ??= {};
     for (const [type, count] of Object.entries(collected ?? {})) {
@@ -1364,6 +1395,8 @@ export class Player {
       tntCollected: { ...this.tntCollected },
       wildlifeHealing: this.wildlifeHealing ?? 0,
       doorCollected: this.doorCollected ?? 0,
+      pollutionLedger: readPollutionLedger(this.pollutionLedger),
+      offlinePollutionReceipts: this.offlinePollutionReceipts ?? [],
       pickupRoom: this.pickupRoom ?? null,
       offlineTntReceipts: readOfflineTntReceipts(this.offlineTntReceipts),
       weaponTier: this.weaponTier,
@@ -1414,6 +1447,9 @@ export class Player {
     this.#offlineCastleRewardId = data.offlineCastleRewardId ?? null;
     this.tntCollected = { ...data.tntCollected };
     this.pickupRoom = data.pickupRoom ?? null;
+    this.pollutionLedger = readPollutionLedger(data.pollutionLedger);
+    this.offlinePollutionReceipts = Array.isArray(data.offlinePollutionReceipts)
+      ? data.offlinePollutionReceipts.filter(isPollutionRequestId).slice(-64) : [];
     this.doorCollected = Number.isSafeInteger(data.doorCollected) && data.doorCollected > 0 ? data.doorCollected : 0;
     this.wildlifeHealing = Number.isSafeInteger(data.wildlifeHealing) && data.wildlifeHealing > 0
       ? data.wildlifeHealing : 0;
@@ -1462,6 +1498,8 @@ export class Player {
     this.wildlifeHealing = 0;
     this.doorCollected = 0;
     this.pickupRoom = null;
+    this.pollutionLedger = readPollutionLedger();
+    this.offlinePollutionReceipts = [];
     this.offlineTntReceipts = [];
     this.hotbar = [...DEFAULT_HOTBAR];
     this.weaponTier = 0;

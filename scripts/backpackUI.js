@@ -10,6 +10,7 @@ const textureFiles = {
   leaves: 'leaves.png',
   snow: 'snow_side.png',
   fist: 'fist.png',
+  pollution: 'pollution.png',
 };
 
 function createItemIcon(key, className) {

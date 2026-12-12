@@ -6,6 +6,8 @@ import { installFeiyuLandmarks } from './feiyuLandmarkInstall.js';
 import { createDoorActions, readDoorBase, readDoorDrops, readDoorReceipt } from './doorActions.js';
 import { readDoorCollected } from '../doorRules.js';
 import { writeRoomSaveAtomic } from './roomSaveFile.js';
+import { createRoomPollution } from './pollutionActions.js';
+import { pollutionLedgerDelta, readPollutionLedger, readPollutionState, isPollutionRequestId } from '../pollutionState.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { AssistLedger } from '../assistScore.js';
 import { MOB_TYPES } from '../mobs/mobRegistry.js';
@@ -65,7 +67,7 @@ const FEIYU_RETRY_DELAY_MS = 1000;
 const PURCHASE_RECEIPT_LIMIT = 64;
 const RECENT_MOB_EVENT_LIMIT = 4096;
 const FALLBACK_COLORS = [0x10b981, 0xf59e0b, 0x8b5cf6, 0x06b6d4];
-const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow', 'fist'];
+const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow', 'fist', 'pollution'];
 
 function pickColorForName(name, fallbackIndex = 0) {
   const upper = String(name ?? '').trim().toUpperCase();
@@ -171,6 +173,7 @@ function sanitizeProfileData(raw, fallbackName = '') {
     tntCollected: readTntCollected(raw?.tntCollected),
     wildlifeHealing: readWildlifeHealing(raw?.wildlifeHealing),
     doorCollected: readDoorCollected(raw?.doorCollected),
+    pollutionLedger: readPollutionLedger(raw?.pollutionLedger),
     castleRewardId: typeof raw?.castleRewardId === 'string' && raw.castleRewardId.length <= 64 ? raw.castleRewardId : null,
     offlineCastleRewardId: typeof raw?.offlineCastleRewardId === 'string' &&
       raw.offlineCastleRewardId.length <= 64 ? raw.offlineCastleRewardId : null,
@@ -208,6 +211,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   let castle = createCastleState();
   let tnt = readTntState();
   let doorDrops = [];
+  let pollution = readPollutionState();
   let savedAt = null;
   let feiyuLandmarksVersion;
   let castleGuardDirty = false;
@@ -216,7 +220,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
     if (!fs.existsSync(filePath)) {
       return {
         blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
-        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops
+        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops, pollution
       };
     }
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
@@ -226,6 +230,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
     castleGuardDirty = castle.generated && !Array.isArray(raw?.castle?.guardHealth);
     tnt = readTntState(raw?.tnt);
     doorDrops = readDoorDrops(raw?.doorDrops);
+    pollution = readPollutionState(raw?.pollution);
     for (const [writerId, sequence] of Object.entries(raw?.blockEditSequences ?? {})) {
       if (isBlockBatchId({ writerId, sequence })) blockEditSequences.set(writerId, sequence);
     }
@@ -243,6 +248,9 @@ function loadRoomFromDisk(saveDir, roomKey) {
         loaded.weaponUpgradeReceipt = weaponUpgradeReceipt;
       }
       loaded.doorReceipt = readDoorReceipt(session.doorReceipt, savedSequence);
+      const receipt = session.pollutionReceipt;
+      if (isPollutionRequestId(receipt?.id) && Number.isSafeInteger(receipt.sequence) &&
+          receipt.sequence > 0 && receipt.sequence <= savedSequence) loaded.pollutionReceipt = receipt;
       profileSaveSessions.set(profileKey, loaded);
     }
     if (Array.isArray(raw?.blocks)) {
@@ -353,7 +361,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   }
   return {
     blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
-    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops
+    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops, pollution
   };
 }
 
@@ -394,6 +402,7 @@ function persistRoomNow(saveDir, room, scores = room) {
       castle: room.castle,
       tnt: room.tnt,
       doorDrops: readDoorDrops(room.doorDrops),
+      pollution: room.pollution,
       blocks: Array.from(room.blockChanges.values(), (block) => block.fist
         ? [block.x, block.y, block.z, block.blockId, { ownerKey: block.fist.ownerKey }]
         : block.doorBase !== undefined
@@ -511,6 +520,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       progress.inventory.door += Math.max(0, doors - progress.doorCollected);
     }
     progress.doorCollected = doors;
+    const pollutionLedger = readPollutionLedger(previous?.pollutionLedger);
+    if (payload.pollutionLedger) {
+      progress.inventory.pollution = Math.max(0, progress.inventory.pollution +
+        pollutionLedgerDelta(pollutionLedger, progress.pollutionLedger));
+    }
+    progress.pollutionLedger = pollutionLedger;
     return reconcileTntCollected(
       reconcileSavedCastleInventory(room, profileKey, progress, payload),
       previous?.tntCollected ?? {}
@@ -793,6 +808,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         castleGuardDirty: loaded.castleGuardDirty,
         tnt: loaded.tnt,
         doorDrops: loaded.doorDrops,
+        pollution: loaded.pollution,
         savedAt: loaded.savedAt,
         dirty: false,
         saveTimer: null,
@@ -833,6 +849,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     };
 
     const doors = createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile, ownsProfileWrite });
+    const pollution = createRoomPollution({ room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave });
+    const pollutionSnapshot = () => ({ jobs: room.pollution.jobs, serverNow: Date.now() });
 
     const announceMobKill = ({ mobId, config, scoreValue, ownerKey, fistOwnerKey, attackerId, attackerName, assists, serverResolved = false }) => {
       const owners = activeOwners(room);
@@ -1154,6 +1172,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       if (!player) return;
       room.players.delete(id);
       doors.remove(id);
+      pollution.remove(id);
       for (const [key, request] of room.placementRequests) {
         if (request.targetId === id) room.placementRequests.delete(key);
       }
@@ -1277,6 +1296,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             saveSessionSequence: claim.session.savedSequence,
             saveSessionResumed: claim.resumed,
             doorReceipt: claim.session.doorReceipt,
+            pollutionReceipt: claim.session.pollutionReceipt,
+            pollution: pollutionSnapshot(),
             doorDrops: player.durableDoorDrops ? doors.snapshot(player) : undefined,
             players: Array.from(room.players.values())
               .filter((p) => p.id !== player.id && p.joined)
@@ -1464,6 +1485,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           sendJson(player.socket, {
             type: 'sync_snapshot',
             profileName: cleanName,
+            pollution: pollutionSnapshot(),
             doorDrops: player.durableDoorDrops ? doors.snapshot(player) : undefined,
             blocks: Array.from(room.blockChanges.values()),
             savedProfile,
@@ -1490,6 +1512,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (!keyReleased) room.profiles.delete(profileKey);
           player.weaponTier = 0;
           player.saveSession.weaponUpgradeReceipt = undefined;
+          player.saveSession.pollutionReceipt = undefined;
           const savedAt = keyReleased
             ? (commitCastle(castle, profileKey, null) ? room.savedAt : null)
             : saveRoom(room);
@@ -1573,6 +1596,18 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           }
           break;
         }
+
+        case 'pollution_action':
+          pollution.request(player, msg);
+          break;
+
+        case 'pollution_place_result':
+          pollution.confirm(player, msg);
+          break;
+
+        case 'pollution_step':
+          pollution.step(player, msg);
+          break;
 
         case 'door_action':
           doors.request(player, msg);

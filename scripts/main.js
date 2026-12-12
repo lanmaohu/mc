@@ -15,6 +15,7 @@ import { TouchControls, isTouchDevice } from './touchControls';
 import { MultiplayerClient } from './multiplayer/mpClient';
 import { DropManager } from './dropManager';
 import { TntController } from './tntController.js';
+import { PollutionController } from './pollutionController.js';
 import { ToolEffectsManager } from './toolEffects';
 import { ForgeUI } from './forgeUI';
 import { SaveManager } from './saveManager';
@@ -198,6 +199,8 @@ for (const id of ['btn-skip-first-night', 'btn-pause-skip-first-night']) {
 const saveManager = new SaveManager({ world, player, mpClient, dayNight, mobManager, hud });
 const tnt = new TntController({ world, player, mpClient, toolEffects, dropManager, hud, saveManager });
 mpClient.tntController = tnt;
+const pollution = new PollutionController({ world, player, mpClient, saveManager, hud });
+mpClient.pollutionController = pollution;
 mpClient.onNightVanguard = (day) => mobManager.spawnNightVanguard(player, day);
 mpClient.onGameplaySnapshot = () => {
   castleGuidance.reset();
@@ -524,6 +527,7 @@ function animate() {
   if (!advanceSurvival) mpClient.updateFistBlocks(0);
   mpClient.update(dt);
   tnt.update(dt);
+  pollution.update();
   feiyu.update(dt);
   feiyuShop.update();
   feiyuSummonButton.toggleAttribute('disabled', !player.isActive);

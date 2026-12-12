@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getDoorPlacement, isDoorBlock, isWithinDoorDropReach } from '../doorRules.js';
+import { isPollutionPosition } from '../pollutionRules.js';
 import { blocks, isSolidBlockId } from '../blocks';
 import { FIST_BLOCK_ID } from '../inventoryModel.js';
 import { fistAim, isFistOwner } from '../fistRules.js';
@@ -852,7 +853,8 @@ export class MultiplayerClient {
     if (this.#wildlifeJoined) {
       const name = this.player.playerName;
       const now = Date.now();
-      if (this.#readyProfileKey !== normalizeProfileKey(name) || this.isDoorActionPending() ||
+      if (this.#readyProfileKey !== normalizeProfileKey(name) || this.pollutionController?.actionPending ||
+          this.isDoorActionPending() ||
           this.isWeaponUpgradePending() || this.#wildlifePickupPending?.expiresAt > now) return;
       this.#wildlifePickupPending = { id, expiresAt: now + 2500 };
       this.#sendPlayerUpdate();
@@ -1295,7 +1297,8 @@ export class MultiplayerClient {
     const name = this.player.playerName;
     if (!this.connected || !this.player.isActive || this.player.isDead ||
         normalizeProfileKey(name) !== this.#readyProfileKey ||
-        this.isWeaponUpgradePending() || this.isDoorActionPending() || now < this.#nextDoorPickupAt) return;
+        this.isWeaponUpgradePending() || this.isDoorActionPending() || this.pollutionController?.actionPending ||
+        now < this.#nextDoorPickupAt) return;
     const drop = this.#doorDrops.find(item => isWithinDoorDropReach(this.player.position, item));
     if (!drop) return;
     this.#nextDoorPickupAt = now + 500;
@@ -1316,7 +1319,8 @@ export class MultiplayerClient {
     const profileKey = normalizeProfileKey(name);
     if (this.#pendingDoorAction) return true;
     if (!this.connected || !this.#blockEditsReady || this.#readyProfileKey !== profileKey ||
-        this.#saveSession?.profileKey !== profileKey || this.isWeaponUpgradePending()) {
+        this.#saveSession?.profileKey !== profileKey || this.isWeaponUpgradePending() ||
+        this.pollutionController?.actionPending) {
       this.player.showDoorFailure();
       return true;
     }
@@ -1377,7 +1381,8 @@ export class MultiplayerClient {
     const name = this.player.playerName;
     const profileKey = normalizeProfileKey(name);
     if (!this.connected || this.#readyProfileKey !== profileKey ||
-        this.#saveSession?.profileKey !== profileKey || this.#pendingWeaponUpgrade || this.#pendingDoorAction) {
+        this.#saveSession?.profileKey !== profileKey || this.#pendingWeaponUpgrade || this.#pendingDoorAction ||
+        this.pollutionController?.actionPending) {
       return Promise.resolve({ ok: false, reason: 'not_ready' });
     }
     if (targetTier !== this.player.weaponTier + 1 || !WEAPON_TIERS[targetTier]) {
@@ -1448,7 +1453,8 @@ export class MultiplayerClient {
 
   sendSaveProgress(payload) {
     const name = payload.name ?? this.player.playerName;
-    if (this.#readyProfileKey !== normalizeProfileKey(name) || this.isWeaponUpgradePending(name) || this.isDoorActionPending(name)) return;
+    if (this.#readyProfileKey !== normalizeProfileKey(name) || this.isWeaponUpgradePending(name) ||
+        this.isDoorActionPending(name) || this.pollutionController?.actionPending) return;
     this.#send({
       type: 'save_progress',
       ...(payload.saveSession ? payload : this.prepareProfileSave(payload))
@@ -1460,6 +1466,7 @@ export class MultiplayerClient {
     this.world.offlineFists?.clear();
     this.world.doorBases?.clear();
     this.world.offlineTnt = undefined;
+    this.world.offlinePollution = undefined;
     this.#offlineCastle = false;
     this.#offlineGuardSavePending = false;
     this.#offlineVanguardDay = 0;
@@ -1480,6 +1487,16 @@ export class MultiplayerClient {
 
   canUseOfflineTnt() {
     return this.#canUseOfflineFeiyu();
+  }
+
+  isPollutionProfileReady() {
+    const key = normalizeProfileKey(this.player.playerName);
+    return this.connected && this.#blockEditsReady && this.#readyProfileKey === key &&
+      this.#saveSession?.profileKey === key;
+  }
+
+  sendPollutionAction(message, sendPosition = false) {
+    this.sendTntAction(message, sendPosition);
   }
 
   sendTntAction(message, sendPosition = false) {
@@ -1846,6 +1863,8 @@ export class MultiplayerClient {
         this.#restorePendingWeaponUpgrade(msg.profileName, msg.savedProfile);
         this.#restoreDoorAction(msg);
         const initRes = this.onInitReceived?.(msg, { isReconnect });
+        this.pollutionController?.onInit(msg);
+        this.pollutionController?.receiveSnapshot(msg.pollution);
         this.#receiveDoorDrops(msg.doorDrops);
         this.tntController?.receiveSnapshot(msg.tnt);
         this.#applyWildlife(msg.wildlife, true);
@@ -1952,6 +1971,7 @@ export class MultiplayerClient {
         const edits = [...(msg.blocks || []), ...this.#blockEdits.pendingEdits().values()];
         this.#replaceDoorBases(edits);
         this.onSyncSnapshot?.({ ...msg, blocks: edits });
+        this.pollutionController?.receiveSnapshot(msg.pollution);
         this.#receiveDoorDrops(msg.doorDrops);
         this.#applyWildlife(msg.wildlife, true);
         this.#applyCastle(msg.castle);
@@ -2071,6 +2091,26 @@ export class MultiplayerClient {
           if (!pending.has(blockEditKey(edit))) this.#applyBlockEdit(edit);
         }
         this.#sendFistClaim();
+        break;
+      }
+
+      case 'pollution_state': {
+        this.pollutionController?.receiveSnapshot(msg);
+        break;
+      }
+
+      case 'pollution_result': {
+        this.pollutionController?.receiveResult(msg);
+        break;
+      }
+
+      case 'pollution_place_check': {
+        if (!this.isHost || !this.#blockEditsReady || !isPollutionPosition(msg.position)) break;
+        const { x, y, z } = msg.position;
+        this.#send({
+          type: 'pollution_place_result', targetId: msg.targetId, requestId: msg.requestId,
+          blockId: this.world.getTerrainBlockId(x, y, z)
+        });
         break;
       }
 
