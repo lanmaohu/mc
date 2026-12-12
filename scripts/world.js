@@ -6,6 +6,7 @@ import { blocks } from './blocks';
 const TERRAIN_CACHE_LIMIT = 24;
 
 export class World extends THREE.Group {
+  doorBases = new Map();
 
   /**
    * Whether or not we want to load the chunks asynchronously
@@ -424,6 +425,7 @@ export class World extends THREE.Group {
    * @param {boolean} notify
    */
   addBlock(x, y, z, blockId, notify = true) {
+    this.doorBases.delete(`${x},${y},${z}`);
     const coords = this.worldToChunkCoords(x, y, z);
     const chunkWorldX = coords.chunk.x * this.chunkSize.width;
     const chunkWorldZ = coords.chunk.z * this.chunkSize.width;
@@ -463,6 +465,7 @@ export class World extends THREE.Group {
    * @param {boolean} notify
    */
   removeBlock(x, y, z, notify = true) {
+    this.doorBases.delete(`${x},${y},${z}`);
     const coords = this.worldToChunkCoords(x, y, z);
 
     // Don't allow removing the first layer of blocks

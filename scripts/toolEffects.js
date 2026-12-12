@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { blocks, getBlockDrops } from './blocks.js';
+import { blocks, getBlockDrops, isSolidBlockId } from './blocks.js';
 import { hasWorldEdit } from './offlineWorld.js';
+import { getTntBlastCells, TNT_DAMAGE_RADIUS, TNT_MAX_DAMAGE } from './tntState.js';
+import { blockEditKey } from './multiplayer/blockEdits.js';
 
 const TNT_BOX = new THREE.BoxGeometry(1, 1, 1);
 const TNT_FLASH_BOX = new THREE.BoxGeometry(1.02, 1.02, 1.02);
@@ -52,46 +54,60 @@ export class ToolEffectsManager {
     }
   }
 
-  igniteTNT(x, y, z, fuseSeconds = 2.5, triggerPlayer = null) {
-    if (this.activeTNTs.some((t) => t.x === x && t.y === y && t.z === z)) {
+  igniteTNT(x, y, z) {
+    if (this.world.getTerrainBlockId(x, y, z) !== blocks.tnt.id) return false;
+    return this.onTntIgnition?.({ x, y, z }) ?? false;
+  }
+
+  syncTntFuses(fuses) {
+    const ids = new Set(fuses.map(fuse => fuse.id));
+    this.activeTNTs = this.activeTNTs.filter(visual => {
+      if (ids.has(visual.id)) return true;
+      this.group.remove(visual.mesh);
+      visual.flashMat.dispose();
       return false;
+    });
+    for (const fuse of fuses) {
+      if (this.activeTNTs.some(visual => visual.id === fuse.id)) continue;
+      this.#showTntFuse(fuse);
     }
+  }
 
-    const block = this.world.getBlock(x, y, z);
-    if (!block || block.id !== blocks.tnt.id) return false;
-
-    this.world.removeBlock(x, y, z);
-    this.sound?.playFuse?.();
-
+  #showTntFuse(fuse) {
     const root = new THREE.Group();
-    root.position.set(x, y, z);
+    root.position.set(fuse.x, fuse.y, fuse.z);
 
     const tntMesh = new THREE.Mesh(TNT_BOX, blocks.tnt.material);
     tntMesh.castShadow = true;
     root.add(tntMesh);
-
-    const flashMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0
-    });
-    const flashMesh = new THREE.Mesh(TNT_FLASH_BOX, flashMat);
-    root.add(flashMesh);
+    const flashMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 });
+    root.add(new THREE.Mesh(TNT_FLASH_BOX, flashMat));
 
     this.group.add(root);
-    this.activeTNTs.push({
-      x,
-      y,
-      z,
-      mesh: root,
-      flashMat,
-      fuse: fuseSeconds,
-      maxFuse: fuseSeconds,
-      sparkTimer: 0,
-      triggerPlayer
-    });
+    this.activeTNTs.push({ ...fuse, mesh: root, flashMat, sparkTimer: 0 });
+    if (fuse.dueAt > Date.now()) this.sound?.playFuse?.();
+  }
 
-    return true;
+  planTntExplosion(fuse) {
+    const cells = getTntBlastCells(fuse).map(cell => ({
+      ...cell, blockId: this.world.getTerrainBlockId(cell.x, cell.y, cell.z)
+    }));
+    const blastArea = new Set(cells.map(blockEditKey));
+    const loot = [];
+    for (const { x, y, z, blockId } of cells) {
+      if (!blockId || blockId === blocks.cloud.id || blockId === blocks.tnt.id) continue;
+      const drops = getBlockDrops(blockId, { natural: !hasWorldEdit(this.world, { x, y, z }) });
+      if (drops.length === 0) continue;
+      let floor = y - 1;
+      while (floor > 0 && (blastArea.has(blockEditKey({ x, y: floor, z })) ||
+          !isSolidBlockId(this.world.getTerrainBlockId(x, floor, z)))) floor -= 1;
+      for (const type of drops) {
+        if (type === 'coal' || type === 'iron' || Math.random() < 0.35) {
+          loot.push({ x, y: floor + 0.72, z, fromY: y, type });
+        }
+      }
+    }
+    return { cells, loot };
   }
 
   #spawnParticle(geometry, pos, velocity, color, life, gravity = 12) {
@@ -108,77 +124,46 @@ export class ToolEffectsManager {
     });
   }
 
-  #detonateTNT(tnt, localPlayer) {
-    this.sound?.playExplosion?.();
-    const center = new THREE.Vector3(tnt.x, tnt.y, tnt.z);
+  planTntDamage(fuse) {
+    return this.mobManager?.planExplosionDamage(fuse, TNT_DAMAGE_RADIUS, TNT_MAX_DAMAGE) ?? [];
+  }
 
-    // 1. 爆炸火花与烟尘粒子
-    const colors = [0xf97316, 0xfde047, 0xdc2626, 0x475569];
-    for (let i = 0; i < 26; i++) {
-      const color = colors[i % colors.length];
-      const vel = new THREE.Vector3(
-        (Math.random() - 0.5) * 14,
-        3 + Math.random() * 9,
-        (Math.random() - 0.5) * 14
-      );
-      this.#spawnParticle(SPARK_BOX, center, vel, color, 0.45 + Math.random() * 0.35, 14);
-    }
+  applyTntDamage({ fuse, hits }, player, { recovering, attacker }) {
+    return this.mobManager?.applyPlannedExplosion(fuse, hits, player, attacker, {
+      effectId: fuse.id, recovering
+    }) ?? [];
+  }
 
-    // 2. 破坏半径 2.55 内的方块（保护 y <= 0 基岩，支持相邻 TNT 连锁引爆）
-    const r = 2;
-    for (let dx = -r; dx <= r; dx++) {
-      for (let dy = -r; dy <= r; dy++) {
-        for (let dz = -r; dz <= r; dz++) {
-          if (dx * dx + dy * dy + dz * dz > 6.5) continue;
-          const bx = tnt.x + dx;
-          const by = tnt.y + dy;
-          const bz = tnt.z + dz;
-          if (by <= 0 || by >= this.world.chunkSize.height) continue;
-
-          const block = this.world.getBlock(bx, by, bz);
-          if (!block || block.id === blocks.empty.id || block.id === blocks.cloud.id) continue;
-
-          if (block.id === blocks.tnt.id) {
-            this.igniteTNT(bx, by, bz, 0.35, tnt.triggerPlayer);
-            continue;
-          }
-
-          const position = { x: bx, y: by, z: bz };
-          const drops = getBlockDrops(block.id, { natural: !hasWorldEdit(this.world, position) });
-          this.world.removeBlock(bx, by, bz);
-
-          for (const dropType of drops) {
-            const isOre = dropType === 'coal' || dropType === 'iron';
-            if (isOre || Math.random() < 0.35) {
-              this.dropManager?.spawnDrop(position, dropType);
-            }
-          }
-        }
+  showTntExplosion(fuse, localPlayer, { damageMobs, damageSelf, attacker } = {}) {
+    const center = new THREE.Vector3(fuse.x, fuse.y, fuse.z);
+    if (localPlayer.position.distanceToSquared(center) <= 65 ** 2) {
+      this.sound?.playExplosion?.();
+      const colors = [0xf97316, 0xfde047, 0xdc2626, 0x475569];
+      for (let i = 0; i < 26; i += 1) {
+        const color = colors[i % colors.length];
+        const vel = new THREE.Vector3(
+          (Math.random() - 0.5) * 14,
+          3 + Math.random() * 9,
+          (Math.random() - 0.5) * 14
+        );
+        this.#spawnParticle(SPARK_BOX, center, vel, color, 0.45 + Math.random() * 0.35, 14);
       }
     }
 
-    // 3. 范围伤害怪物
-    this.mobManager?.applyExplosionDamage?.(center, 5.5, 65, localPlayer);
-
-    // 4. 伤害靠近爆炸中心的玩家并击退
-    if (localPlayer && !localPlayer.isDead) {
-      const playerCenter = new THREE.Vector3(
-        localPlayer.position.x,
-        localPlayer.position.y - localPlayer.height * 0.5,
-        localPlayer.position.z
-      );
-      const diff = playerCenter.clone().sub(center);
-      const dist = diff.length();
-      if (dist < 4.0) {
-        const dmg = Math.round(22 * (1 - dist / 4.0));
-        if (dmg > 0) {
-          const knockDir = new THREE.Vector3(diff.x, 0, diff.z);
-          if (knockDir.lengthSq() < 0.001) knockDir.set(1, 0, 0);
-          knockDir.normalize();
-          localPlayer.takeDamage(dmg, knockDir, 10, 'TNT 爆炸');
-        }
-      }
+    if (damageMobs) {
+      this.mobManager?.applyExplosionDamage?.(center, TNT_DAMAGE_RADIUS, TNT_MAX_DAMAGE, localPlayer, attacker);
     }
+
+    if (!damageSelf || localPlayer.isDead) return;
+    const diff = localPlayer.position.clone();
+    diff.y -= localPlayer.height * 0.5;
+    diff.sub(center);
+    const dist = diff.length();
+    if (dist >= 4) return;
+    const damage = Math.round(22 * (1 - dist / 4));
+    const knockDir = new THREE.Vector3(diff.x, 0, diff.z);
+    if (knockDir.lengthSq() < 0.001) knockDir.set(1, 0, 0);
+    if (damage > 0) localPlayer.takeDamage(damage, knockDir.normalize(), 10, 'TNT 爆炸');
   }
 
   update(dt, localPlayer) {
@@ -241,37 +226,25 @@ export class ToolEffectsManager {
       }
     }
 
-    // 2. 更新引燃中的 TNT
-    for (let i = this.activeTNTs.length - 1; i >= 0; i--) {
-      const tnt = this.activeTNTs[i];
-      tnt.fuse -= dt;
-
-      const elapsed = tnt.maxFuse - tnt.fuse;
+    // 引信由房间或单机存档计时。这里仅渲染已经确认的引信。
+    for (const tnt of this.activeTNTs) {
+      const elapsed = Math.min(tnt.duration, Math.max(0, tnt.duration + Date.now() - tnt.dueAt)) / 1000;
       const blink = Math.sin(elapsed * (10 + elapsed * 7)) > 0;
       tnt.flashMat.opacity = blink ? 0.68 : 0;
-
-      const pulse = 1 + Math.max(0, 1 - tnt.fuse / tnt.maxFuse) * 0.12 * Math.abs(Math.sin(elapsed * 16));
+      const pulse = 1 + (elapsed * 1000 / tnt.duration) * 0.12 * Math.abs(Math.sin(elapsed * 16));
       tnt.mesh.scale.setScalar(pulse);
 
       tnt.sparkTimer -= dt;
-      if (tnt.sparkTimer <= 0) {
-        tnt.sparkTimer = 0.09;
-        this.#spawnParticle(
-          EMBER_BOX,
-          new THREE.Vector3(tnt.x, tnt.y + 0.58, tnt.z),
-          new THREE.Vector3((Math.random() - 0.5) * 1.4, 2.2 + Math.random(), (Math.random() - 0.5) * 1.4),
-          0xfef08a,
-          0.3,
-          6
-        );
-      }
-
-      if (tnt.fuse <= 0) {
-        this.group.remove(tnt.mesh);
-        tnt.flashMat.dispose();
-        this.activeTNTs.splice(i, 1);
-        this.#detonateTNT(tnt, localPlayer);
-      }
+      if (tnt.sparkTimer > 0) continue;
+      tnt.sparkTimer = 0.09;
+      this.#spawnParticle(
+        EMBER_BOX,
+        new THREE.Vector3(tnt.x, tnt.y + 0.58, tnt.z),
+        new THREE.Vector3((Math.random() - 0.5) * 1.4, 2.2 + Math.random(), (Math.random() - 0.5) * 1.4),
+        0xfef08a,
+        0.3,
+        6
+      );
     }
 
     // 3. 更新粒子生命周期

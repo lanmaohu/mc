@@ -29,6 +29,9 @@ export const CASTLE_HALF = 3; // 占地 7×7，中心到边 3 格
 export const CASTLE_GUARD_TRIGGER_RADIUS = 40;
 export const CASTLE_KING_GUARD_SLOT = 6;
 export const CASTLE_GUARD_SLOTS = Object.freeze(Array.from({ length: CASTLE_KING_GUARD_SLOT + 1 }, (_, slot) => slot));
+export const CASTLE_GUARD_TYPES = Object.freeze([
+  'patrolZombie', 'patrolZombie', 'boneArcher', 'patrolZombie', 'boneArcher', 'patrolZombie', 'castleKing'
+]);
 
 export function isCastleSite(site) {
   if (!site || ![site.x, site.z, site.baseY].every(Number.isSafeInteger)) return false;
@@ -108,14 +111,14 @@ export function findCastleSite(terrain, rng = Math.random, { minSurfaceY = 6, ma
 function getCastleGuardPosts({ x, z, baseY }) {
   const floorY = baseY + 1;
   return [
-    { typeKey: 'patrolZombie', x: x - 1, y: floorY + 0.5, z: z + 1 },
-    { typeKey: 'patrolZombie', x: x + 2, y: floorY + 0.5, z: z - 1 },
-    { typeKey: 'boneArcher', x: x + 2, y: floorY + 4.5, z: z + 2 },
-    { typeKey: 'patrolZombie', x: x - 2, y: floorY + 4.5, z: z - 2 },
-    { typeKey: 'boneArcher', x: x - 2, y: floorY + 8.5, z: z - 1 },
-    { typeKey: 'patrolZombie', x: x + 2, y: floorY + 8.5, z: z - 1 },
-    { typeKey: 'castleKing', x, y: floorY + 8.5, z: z + 1 }
-  ];
+    { x: x - 1, y: floorY + 0.5, z: z + 1 },
+    { x: x + 2, y: floorY + 0.5, z: z - 1 },
+    { x: x + 2, y: floorY + 4.5, z: z + 2 },
+    { x: x - 2, y: floorY + 4.5, z: z - 2 },
+    { x: x - 2, y: floorY + 8.5, z: z - 1 },
+    { x: x + 2, y: floorY + 8.5, z: z - 1 },
+    { x, y: floorY + 8.5, z: z + 1 }
+  ].map((post, slot) => ({ ...post, typeKey: CASTLE_GUARD_TYPES[slot] }));
 }
 
 /**

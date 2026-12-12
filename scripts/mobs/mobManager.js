@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { nightMobCap, nightThemeMob, pickNaturalNightMob } from '../nightPacing.js';
 import { FIST_DAMAGE } from '../fistRules.js';
+import { CASTLE_GUARD_ID_PREFIX } from '../castleState.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { blocks, isSolidBlockId } from '../blocks';
 import { canSpawnOnFloor, getSpawnFloorY } from '../spawnTerrain.js';
@@ -94,6 +95,7 @@ export class MobManager {
   onAnimalKilled = null;
   onClientHitMob = null;
   onHostMobKilled = null;
+  onCastleGuardHealthChanged = null;
   onHostAssistHit = null;
   onHostSpawnProjectile = null;
   onHostRemoveProjectile = null;
@@ -342,9 +344,18 @@ export class MobManager {
    * @param {string} typeKey
    * @param {THREE.Vector3} pos 脚底坐标（楼层方块 y + 0.5）
    */
-  spawnMobAtPosition(typeKey, pos) {
-    if (!this.isHost || !this.canSpawnMobAt(typeKey, pos.x, pos.y, pos.z)) return null;
-    return this.#createMob(MOB_TYPES[typeKey], pos.clone());
+  spawnMobAtPosition(typeKey, pos, { id = null, health } = {}) {
+    if (!this.isHost || (id !== null && this.mobs.some((mob) => mob.mobId === id)) ||
+        !this.canSpawnMobAt(typeKey, pos.x, pos.y, pos.z)) return null;
+    return this.#createMob(MOB_TYPES[typeKey], pos.clone(), id, health);
+  }
+
+  restoreCastleGuard(mob, health) {
+    if (health > 0) {
+      mob.restoreHealth(health);
+    } else {
+      mob.takeDamage(mob.hp, null, 0);
+    }
   }
 
   spawnMobAtCoords(typeKey, x, y, z) {
@@ -382,9 +393,12 @@ export class MobManager {
     return null;
   }
 
-  #createMob(config, spawnPos, forcedId = null) {
+  #createMob(config, spawnPos, forcedId = null, health) {
     const mobId = forcedId ?? `mob_${this.#mobIdNamespace}_${this.#nextMobId++}`;
-    const mob = new VoxelMob(config, spawnPos, mobId);
+    const mob = new VoxelMob(config, spawnPos, mobId, health);
+    if (typeof mobId === 'string' && mobId.startsWith(CASTLE_GUARD_ID_PREFIX)) {
+      mob.onHealthChanged = () => this.onCastleGuardHealthChanged?.(mob, mob.hp);
+    }
     this.mobs.push(mob);
     this.mobGroup.add(mob);
     this.spawnParticles(
@@ -556,44 +570,56 @@ export class MobManager {
    * @param {number} maxDamage
    * @param {import('../player').Player} player
    */
-  applyExplosionDamage(center, radius, maxDamage, player) {
-    const targets = [...this.mobs, ...this.animals.values()];
-    for (let i = targets.length - 1; i >= 0; i--) {
-      const mob = targets[i];
+  planExplosionDamage(center, radius, maxDamage) {
+    const hits = [];
+    for (const mob of [...this.mobs, ...this.animals.values()]) {
       if (!this.#canHitMob(mob)) continue;
       const dx = mob.position.x - center.x;
-      const dy = (mob.position.y + mob.height * 0.5) - center.y;
+      const dy = mob.position.y + mob.height * 0.5 - center.y;
       const dz = mob.position.z - center.z;
       const dist = Math.hypot(dx, dy, dz);
       if (dist > radius) continue;
-
       const damage = Math.max(15, Math.round(maxDamage * (1 - dist / (radius + 0.8))));
-      const knockDir = new THREE.Vector3(dx, 0, dz);
+      hits.push({ id: mob.mobId, hp: mob.hp, damage });
+    }
+    return hits;
+  }
+
+  applyExplosionDamage(center, radius, maxDamage, player, attacker = this.getLocalAttackerIdentity?.()) {
+    this.applyPlannedExplosion(center, this.planExplosionDamage(center, radius, maxDamage), player, attacker);
+  }
+
+  applyPlannedExplosion(center, hits, player, attacker, { effectId, recovering = false } = {}) {
+    const applied = [];
+    for (const hit of hits) {
+      const mob = this.animals.get(hit.id) ?? this.mobs.find(item => item.mobId === hit.id);
+      if (!mob) continue;
+      applied.push(hit.id);
+      if (!this.#canHitMob(mob) || (effectId && mob.lastTntEffect === effectId)) continue;
+      if (effectId) mob.lastTntEffect = effectId;
+
+      // A replacement host can adopt health from the just-confirmed hit.
+      const damage = recovering ? Math.min(hit.damage, mob.hp - Math.max(0, hit.hp - hit.damage)) : hit.damage;
+      if (damage <= 0) continue;
+      const knockDir = new THREE.Vector3(mob.position.x - center.x, 0, mob.position.z - center.z);
       if (knockDir.lengthSq() < 0.001) knockDir.set(1, 0, 0);
       knockDir.normalize();
-
-      this.spawnParticles(
-        new THREE.Vector3(mob.position.x, mob.position.y + 1, mob.position.z),
-        0xff6b35,
-        10
-      );
+      this.spawnParticles(mob.position.clone().add(new THREE.Vector3(0, 1, 0)), 0xff6b35, 10);
 
       if (!this.isHost) {
         mob.hitFlashTimer = 0.2;
         this.onClientHitMob?.({
-          mobId: mob.mobId,
-          damage,
-          knockX: knockDir.x,
-          knockZ: knockDir.z,
-          knockback: 12
+          mobId: mob.mobId, damage, knockX: knockDir.x, knockZ: knockDir.z, knockback: 12
         });
-      } else {
-        const killed = mob.takeDamage(damage, knockDir, 12);
-        if (killed) {
-          this.#handleMobKilled(mob, player, player?.playerName, 'local');
-        }
+        continue;
+      }
+
+      if (mob.takeDamage(damage, knockDir, 12)) {
+        this.#handleMobKilled(mob, player, attacker?.attackerName ?? player?.playerName,
+          attacker ? attacker.attackerId : 'local', attacker?.attackerProfileKey);
       }
     }
+    return applied;
   }
 
   serializeMobs() {
@@ -765,6 +791,9 @@ export class MobManager {
           this.onHostAssistHit?.(mob, attackerProfileKey, 'burn'),
         onWeaponBurnKilled: (mob, { attackerName, attackerId, attackerProfileKey }) =>
           this.#handleMobKilled(mob, player, attackerName, attackerId, attackerProfileKey),
+        onAmbientDeath: (mob) => {
+          if (mob.onHealthChanged) this.onCastleGuardHealthChanged?.(mob, 0);
+        },
         getTargets: () => this.#getActiveTargets(player),
         onHitTarget: (target, damage, knockDir, knockbackForce, sourceName) =>
           this.#routeMonsterHit(player, target, damage, knockDir, knockbackForce, sourceName)

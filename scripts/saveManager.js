@@ -1,6 +1,7 @@
 import { blocks, isSolidBlockId } from './blocks';
 import { DEFAULT_HOTBAR, normalizeHotbar } from './inventoryModel.js';
-import { readOfflineWorld, restoreOfflineFists } from './offlineWorld.js';
+import { readOfflineWorld, restoreOfflineDoors, restoreOfflineFists } from './offlineWorld.js';
+import { readTntState } from './tntState.js';
 import { readWeaponTier } from './weaponTiers.js';
 
 const PROFILE_STORAGE_PREFIX = 'mc_save_profile_';
@@ -212,6 +213,8 @@ export class SaveManager {
           this.world.dataStore.data = snapshot.data;
           this.world.generate(false);
           restoreOfflineFists(this.world, snapshot);
+          restoreOfflineDoors(this.world, snapshot);
+          this.world.offlineTnt = readTntState(snapshot.tnt);
           return true;
         }
       }
@@ -504,6 +507,7 @@ export class SaveManager {
   }
 
   #bindAutoSaveTriggers() {
+    this.player.onOfflineDoorCommitted = () => this.saveNow(false);
     // 1. 背包或觉醒状态变更后防抖自动存档
     this.player.addInventoryListener(() => {
       if (!this.#profileHydrated) return;
@@ -617,7 +621,7 @@ export class SaveManager {
       updatedAt: Date.now()
     };
     const savedLocally = this.#writeLocalProfile(name, payload);
-    if (this.mpClient.isWeaponUpgradePending(name)) return savedLocally;
+    if (this.mpClient.isWeaponUpgradePending(name) || this.mpClient.isDoorActionPending?.(name)) return savedLocally;
     const cloudPayload = this.#prepareProfileSnapshot(payload);
     if (this.mpClient.connected) {
       this.mpClient.sendSaveProgress({ ...cloudPayload, manual });
@@ -657,6 +661,10 @@ export class SaveManager {
   }
 
   loadNow() {
+    if (this.mpClient.isDoorActionPending?.()) {
+      this.hud?.showToast?.('正在确认木门操作，请稍后再读取存档', 2200);
+      return;
+    }
     if (this.mpClient.isWeaponUpgradePending()) {
       this.hud?.showToast?.('正在确认武器升阶，请稍后再读取存档', 2200);
       return;
@@ -691,6 +699,10 @@ export class SaveManager {
   resetCurrentProfile() {
     const name = this.player.playerName;
     if (this.mpClient.isProfileSaveBlocked(name)) return;
+    if (this.mpClient.isDoorActionPending?.(name)) {
+      this.hud?.showToast?.('正在确认木门操作，请稍后再重置存档', 2200);
+      return;
+    }
     if (this.mpClient.isWeaponUpgradePending(name)) {
       this.hud?.showToast?.('正在确认武器升阶，请稍后再重置存档', 2200);
       return;
@@ -733,7 +745,7 @@ export class SaveManager {
     this.#writeLocalProfile(this.player.playerName, payload);
     this.#writeLocalWorld();
 
-    if (this.mpClient.isWeaponUpgradePending()) return;
+    if (this.mpClient.isWeaponUpgradePending() || this.mpClient.isDoorActionPending?.()) return;
     const cloudPayload = this.#prepareProfileSnapshot(payload);
     if (this.mpClient.connected) {
       this.mpClient.sendSaveProgress({ ...cloudPayload, manual: false });

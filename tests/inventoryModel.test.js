@@ -107,25 +107,15 @@ test('TNT can drop leaves from both sources, and only natural leaves can also dr
   const dataStore = new DataStore();
   dataStore.set(0, 0, 9, 5, 8, blocks.leaves.id);
   const terrain = new Map([
-    ['7,5,8', blocks.leaves], ['8,5,8', blocks.tnt], ['9,5,8', blocks.leaves],
+    ['7,5,8', blocks.leaves.id], ['9,5,8', blocks.leaves.id],
   ]);
   const world = {
     dataStore,
     chunkSize: { width: 16, height: 32 },
     worldToChunkCoords: (x, y, z) => ({ chunk: { x: 0, z: 0 }, block: { x, y, z } }),
-    getBlock: (x, y, z) => terrain.get(`${x},${y},${z}`),
-    removeBlock(x, y, z) {
-      terrain.delete(`${x},${y},${z}`);
-      dataStore.set(0, 0, x, y, z, blocks.empty.id);
-    },
+    getTerrainBlockId: (x, y, z) => terrain.get(`${x},${y},${z}`) ?? blocks.empty.id,
   };
-  const drops = [];
-  const effects = new ToolEffectsManager(new Scene(), world, null, null, {
-    spawnDrop: ({ x }, type) => drops.push([x, type]),
-  });
-
-  assert.equal(effects.igniteTNT(8, 5, 8, 0.1), true);
-  effects.update(0.2);
-  assert.deepEqual(drops, [[7, 'leaves'], [7, 'apple'], [9, 'leaves']]);
-  assert.equal(terrain.size, 0);
+  const effects = new ToolEffectsManager(new Scene(), world, null, null, null);
+  const { loot } = effects.planTntExplosion({ x: 8, y: 5, z: 8 });
+  assert.deepEqual(loot.map(({ x, type }) => [x, type]), [[7, 'leaves'], [7, 'apple'], [9, 'leaves']]);
 });
