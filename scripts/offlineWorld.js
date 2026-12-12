@@ -1,4 +1,5 @@
 import { DataStore } from './dataStore.js';
+import { isDoorBlock } from './doorRules.js';
 import { FIST_BLOCK_ID } from './inventoryModel.js';
 import { isFistOwner } from './fistRules.js';
 import { blockEditKey } from './multiplayer/blockEdits.js';
@@ -75,6 +76,18 @@ export function restoreOfflineFists(world, snapshot) {
   }
 }
 
+export function restoreOfflineDoors(world, snapshot) {
+  world.doorBases ??= new Map();
+  world.doorBases.clear();
+  for (const record of Array.isArray(snapshot?.doors) ? snapshot.doors : []) {
+    if (!record || ![record.x, record.y, record.z, record.doorBase].every(Number.isSafeInteger) ||
+        record.y < 1 || record.y >= world.chunkSize.height || record.doorBase < 1 ||
+        (record.doorBase !== record.y && record.doorBase !== record.y - 1) ||
+        !isDoorBlock(world.getTerrainBlockId(record.x, record.y, record.z))) continue;
+    world.doorBases.set(blockEditKey(record), record);
+  }
+}
+
 export function saveOfflineWorld(world, castle, edits = []) {
   let data = world.dataStore.data;
   if (edits.length > 0) {
@@ -83,7 +96,7 @@ export function saveOfflineWorld(world, castle, edits = []) {
     const width = world.chunkSize.width;
     for (const edit of edits) {
       const { chunk, block } = world.worldToChunkCoords(edit.x, edit.y, edit.z);
-      store.set(chunk.x * width, chunk.z * width, block.x, block.y, block.z, edit.id);
+      store.set(chunk.x * width, chunk.z * width, block.x, block.y, block.z, edit.id ?? edit.blockId);
     }
     data = store.data;
   }
@@ -91,7 +104,14 @@ export function saveOfflineWorld(world, castle, edits = []) {
     .filter(({ x, y, z }) => world.getTerrainBlockId(x, y, z) === FIST_BLOCK_ID &&
       !edits.some((edit) => edit.x === x && edit.y === y && edit.z === z))
     .map(({ x, y, z, ownerKey }) => ({ x, y, z, ownerKey }));
-  return writeSnapshot({ params: world.params, data, castle, fists });
+  const doorBases = new Map(world.doorBases ?? []);
+  for (const edit of edits) {
+    const key = blockEditKey(edit);
+    if (Number.isSafeInteger(edit.doorBase)) doorBases.set(key, edit);
+    else doorBases.delete(key);
+  }
+  const doors = [...doorBases.values()].map(({ x, y, z, doorBase }) => ({ x, y, z, doorBase }));
+  return writeSnapshot({ params: world.params, data, castle, fists, doors, tnt: world.offlineTnt });
 }
 
 export function clearOfflineWorld() {

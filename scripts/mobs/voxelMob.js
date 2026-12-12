@@ -90,11 +90,11 @@ export class VoxelMob extends THREE.Group {
    * @param {THREE.Vector3} spawnPos
    * @param {string | null} mobId 联机同步唯一标识
    */
-  constructor(config, spawnPos, mobId = null) {
+  constructor(config, spawnPos, mobId = null, health = config.maxHealth) {
     super();
     this.config = config;
     this.mobId = mobId;
-    this.hp = config.maxHealth;
+    this.hp = health;
 
     const scale = config.visual?.scale ?? 1.0;
     this.mobScale = scale;
@@ -381,6 +381,7 @@ export class VoxelMob extends THREE.Group {
   takeDamage(amount, knockbackDir, knockbackPower = 6, lift) {
     if (this.state === 'dead') return false;
 
+    const previousHealth = this.hp;
     this.hp = Math.max(0, this.hp - amount);
     this.hitFlashTimer = 0.16;
     this.#redrawHealthBar();
@@ -405,7 +406,14 @@ export class VoxelMob extends THREE.Group {
       this.#hpBarSprite.visible = false;
       return true;
     }
+    if (Math.ceil(this.hp) !== Math.ceil(previousHealth)) this.onHealthChanged?.(this);
     return false;
+  }
+
+  restoreHealth(health) {
+    if (health <= 0 || health >= this.hp) return;
+    this.hp = health;
+    this.#redrawHealthBar();
   }
 
   igniteFromWeapon(attacker) {
@@ -819,6 +827,7 @@ export class VoxelMob extends THREE.Group {
           );
         }
         if (this.takeDamage(12 * dt, null, 0)) {
+          callbacks.onAmbientDeath?.(this);
           callbacks.spawnParticles?.(
             new THREE.Vector3(this.position.x, this.position.y + 1, this.position.z),
             0xffaa33,

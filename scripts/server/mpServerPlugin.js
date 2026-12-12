@@ -3,15 +3,20 @@ import { reserveNightVanguard } from '../nightPacing.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { installFeiyuLandmarks } from './feiyuLandmarkInstall.js';
+import { createDoorActions, readDoorBase, readDoorReceipt } from './doorActions.js';
 import { writeRoomSaveAtomic } from './roomSaveFile.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { AssistLedger } from '../assistScore.js';
 import { MOB_TYPES } from '../mobs/mobRegistry.js';
-import { buildCastleLayout, isCastleSite } from '../castleBuilder.js';
+import { buildCastleLayout, CASTLE_GUARD_TYPES, isCastleSite } from '../castleBuilder.js';
 import { BLOCK_EDIT_BATCH_SIZE, blockEditKey, isBlockBatchId, isBlockEdit } from '../multiplayer/blockEdits.js';
 import { WeatherSchedule, pickLightningSpot } from '../weatherSchedule.js';
 import { FIST_RANGE, isFistOwner } from '../fistRules.js';
 import { FIST_BLOCK_ID, INVENTORY_KEYS, normalizeHotbar, PLACEABLE_ITEM_KEYS } from '../inventoryModel.js';
+import {
+  igniteTntState, isTntCoordinate, prepareTntDetonation, readTntCollected,
+  readTntState, readTntDamage, reconcileTntCollected, TNT_BLOCK_ID, TNT_DROP_REACH
+} from '../tntState.js';
 import { readWeaponTier, WEAPON_TIERS } from '../weaponTiers.js';
 import {
   expireFeiyuMode,
@@ -36,12 +41,14 @@ import {
   addCastleRewards,
   claimCastleKey,
   createCastleState,
+  getCastleGuardSlot,
   markCastleGenerated,
   markCastleGuardsSpawned,
   markCastleKingDead,
   reconcileCastleInventory,
   recoverCastleKey,
   releaseCastleKey,
+  setCastleGuardHealth,
   tryOpenCastleChest
 } from '../castleState.js';
 
@@ -159,6 +166,7 @@ function sanitizeProfileData(raw, fallbackName = '') {
   return {
     name: cleanName,
     inventory,
+    tntCollected: readTntCollected(raw?.tntCollected),
     castleRewardId: typeof raw?.castleRewardId === 'string' && raw.castleRewardId.length <= 64 ? raw.castleRewardId : null,
     offlineCastleRewardId: typeof raw?.offlineCastleRewardId === 'string' &&
       raw.offlineCastleRewardId.length <= 64 ? raw.offlineCastleRewardId : null,
@@ -194,20 +202,24 @@ function loadRoomFromDisk(saveDir, roomKey) {
   let sharedScore = { kills: 0, score: 0 };
   let wildlife = createWildlifeState();
   let castle = createCastleState();
+  let tnt = readTntState();
   let savedAt = null;
   let feiyuLandmarksVersion;
+  let castleGuardDirty = false;
 
   try {
     if (!fs.existsSync(filePath)) {
       return {
         blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
-        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt
+        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt
       };
     }
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     if (typeof raw?.feiyuLandmarksVersion === 'string') feiyuLandmarksVersion = raw.feiyuLandmarksVersion;
     wildlife = createWildlifeState(raw?.wildlife);
     castle = createCastleState(raw?.castle);
+    castleGuardDirty = castle.generated && !Array.isArray(raw?.castle?.guardHealth);
+    tnt = readTntState(raw?.tnt);
     for (const [writerId, sequence] of Object.entries(raw?.blockEditSequences ?? {})) {
       if (isBlockBatchId({ writerId, sequence })) blockEditSequences.set(writerId, sequence);
     }
@@ -224,6 +236,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
           weaponUpgradeReceipt.weaponTier > 0 && weaponUpgradeReceipt.weaponTier < WEAPON_TIERS.length) {
         loaded.weaponUpgradeReceipt = weaponUpgradeReceipt;
       }
+      loaded.doorReceipt = readDoorReceipt(session.doorReceipt, savedSequence);
       profileSaveSessions.set(profileKey, loaded);
     }
     if (Array.isArray(raw?.blocks)) {
@@ -257,6 +270,8 @@ function loadRoomFromDisk(saveDir, roomKey) {
               } : {})
             };
           }
+          const doorBase = readDoorBase(block, savedFist ?? item);
+          if (doorBase !== undefined) block.doorBase = doorBase;
           blockChanges.set(blockEditKey(block), block);
         }
       }
@@ -332,7 +347,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   }
   return {
     blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
-    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion
+    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt
   };
 }
 
@@ -371,9 +386,12 @@ function persistRoomNow(saveDir, room, scores = room) {
       scoredMobIds: [...scores.scoredMobIds],
       wildlife: room.wildlife,
       castle: room.castle,
+      tnt: room.tnt,
       blocks: Array.from(room.blockChanges.values(), (block) => block.fist
         ? [block.x, block.y, block.z, block.blockId, { ownerKey: block.fist.ownerKey }]
-        : [block.x, block.y, block.z, block.blockId]),
+        : block.doorBase !== undefined
+          ? [block.x, block.y, block.z, block.blockId, { doorBase: block.doorBase }]
+          : [block.x, block.y, block.z, block.blockId]),
       blockEditSequences: Object.fromEntries(room.blockEditSequences),
       profileSaveSessions: Object.fromEntries(room.profileSaveSessions),
       profiles: Object.fromEntries(room.profiles.entries())
@@ -476,7 +494,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const progress = sanitizeProfileData({
       ...payload, name, inventory, weaponTier, hotbar: payload.hotbar ?? previous?.hotbar
     }, name);
-    return reconcileSavedCastleInventory(room, profileKey, progress, payload);
+    return reconcileTntCollected(
+      reconcileSavedCastleInventory(room, profileKey, progress, payload),
+      previous?.tntCollected ?? {}
+    );
   };
 
   const applyProfileSave = (room, profileKey, session, payload, fallbackName) => {
@@ -501,8 +522,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     }
   };
 
-  const saveRoom = (room) => {
-    const settlements = [...room.pendingMobSettlements.values()];
+  const saveRoom = (room, additionalSettlements = []) => {
+    const settlements = [...room.pendingMobSettlements.values(), ...additionalSettlements];
     const scores = settlements.length ? {
       sharedScore: { ...room.sharedScore },
       personalScores: new Map(room.personalScores),
@@ -517,6 +538,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         Object.assign(room, scores);
         room.pendingMobSettlements.clear();
         for (const { announce } of settlements) announce();
+      }
+      if (room.castleGuardDirty) {
+        room.castleGuardDirty = false;
+        for (const player of room.players.values()) {
+          if (player.joined) sendJson(player.socket, { type: 'castle_state', castle: room.castle });
+        }
       }
       clearTimeout(room.blockSaveTimer);
       room.blockSaveTimer = null;
@@ -746,12 +773,15 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         placementRequests: new Map(),
         wildlife: loaded.wildlife,
         castle: loaded.castle,
+        castleGuardDirty: loaded.castleGuardDirty,
+        tnt: loaded.tnt,
         savedAt: loaded.savedAt,
         dirty: false,
         saveTimer: null,
         hostId: null
       };
       rooms.set(cleanKey, room);
+      if (room.castleGuardDirty) scheduleRoomSave(room);
     }
     return room;
   };
@@ -784,7 +814,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
     };
 
-    const announceMobKill = ({ mobId, config, scoreValue, ownerKey, fistOwnerKey, attackerId, attackerName, assists }) => {
+    const doors = createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile });
+
+    const announceMobKill = ({ mobId, config, scoreValue, ownerKey, fistOwnerKey, attackerId, attackerName, assists, serverResolved = false }) => {
       const owners = activeOwners(room);
       const attacker = owners.get(ownerKey);
       const fistHeal = fistOwnerKey && attacker && attacker.id === attackerId && !attacker.isDead && attacker.hp > 0
@@ -795,6 +827,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         mobId,
         mobName: config.name,
         scoreValue,
+        ...(serverResolved ? { serverResolved } : {}),
         healOnKill: fistOwnerKey ? 0 : config.healOnKill ?? 0,
         ...(fistOwnerKey ? { fistOwnerKey, fistHeal, fistHealedPlayerId: attacker?.id } : {}),
         kills: room.sharedScore.kills,
@@ -832,6 +865,139 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         broadcast({ type: 'fist_state', block });
       }
       broadcast({ type: 'block_change', ...block, fromId: player.id }, excludeSource ? player.id : null);
+    };
+
+    const tntSnapshot = (player) => {
+      const owner = player.saveSession?.profileKey;
+      return {
+        serverNow: Date.now(),
+        fuses: room.tnt.fuses,
+        effects: room.tnt.effects,
+        drops: room.tnt.drops.filter(drop => drop.owner === owner && drop.expiresAt > Date.now()),
+        collected: room.profiles.get(owner)?.tntCollected ?? {}
+      };
+    };
+
+    const publishTnt = () => {
+      for (const player of room.players.values()) {
+        if (player.joined) sendJson(player.socket, { type: 'tnt_state', tnt: tntSnapshot(player) });
+      }
+    };
+
+    const commitTnt = (next, edits = [], guardUpdate) => {
+      const previousTnt = room.tnt;
+      const previousCastle = room.castle;
+      const previousGuardDirty = room.castleGuardDirty;
+      if (guardUpdate) {
+        room.castle = guardUpdate.castle;
+        room.castleGuardDirty = true;
+      }
+      const previousEdits = new Map();
+      for (const edit of edits) {
+        const key = blockEditKey(edit);
+        previousEdits.set(key, room.blockChanges.get(key));
+        room.blockChanges.set(key, edit);
+      }
+      room.tnt = next;
+      if (saveRoom(room, guardUpdate?.settlements) === null) {
+        room.tnt = previousTnt;
+        room.castle = previousCastle;
+        room.castleGuardDirty = previousGuardDirty;
+        for (const [key, previous] of previousEdits) {
+          if (previous) room.blockChanges.set(key, previous);
+          else room.blockChanges.delete(key);
+        }
+        return false;
+      }
+      for (const [key, previous] of previousEdits) {
+        if (!previous?.fist) continue;
+        retireFistClaim(key, previous.fist);
+        broadcast({ type: 'fist_state', block: room.blockChanges.get(key) });
+      }
+      if (edits.length) broadcast({ type: 'tnt_blocks', edits });
+      publishTnt();
+      return true;
+    };
+
+    const igniteRoomTnt = (player, { requestId, cell }) => {
+      const owner = getActiveOwnerKey(room, player);
+      if (!owner || !player.isActive || player.isDead || !isRequestId(requestId)) return;
+      const result = (ok) => sendJson(player.socket, { type: 'tnt_ignite_result', requestId, ok });
+      const id = requestId;
+      if (room.tnt.ignitions.some(record => record.id === id && record.owner === owner)) return result(true);
+      if (!isTntCoordinate(cell) || Math.hypot(player.x - cell.x, player.y - cell.y, player.z - cell.z) > 5.1 ||
+          room.blockChanges.get(blockEditKey(cell))?.blockId !== TNT_BLOCK_ID) return result(false);
+      const next = igniteTntState(room.tnt, id, cell, owner, Date.now());
+      if (!next) return result(false);
+      const hadProfile = room.profiles.has(owner);
+      if (!hadProfile) room.profiles.set(owner, sanitizeProfileData(null, player.name));
+      const ok = commitTnt(next, [{ x: cell.x, y: cell.y, z: cell.z, blockId: 0 }]);
+      if (!ok && !hadProfile) room.profiles.delete(owner);
+      result(ok);
+    };
+
+    const stageTntGuardDamage = (fuse, hits) => {
+      const castle = createCastleState(room.castle);
+      const settlements = [];
+      const liveHits = [];
+      let changed = false;
+      for (const hit of hits) {
+        const slot = getCastleGuardSlot(castle, hit.id);
+        if (slot === null) {
+          liveHits.push(hit);
+          continue;
+        }
+        const remaining = Math.max(0, Math.min(castle.guardHealth[slot], hit.hp) - hit.damage);
+        if (!setCastleGuardHealth(castle, slot, remaining)) continue;
+        changed = true;
+        if (remaining > 0 || room.scoredMobIds.has(hit.id) || room.pendingMobSettlements.has(hit.id)) continue;
+        const config = MOB_TYPES[CASTLE_GUARD_TYPES[slot]];
+        const scoreValue = config.scoreValue ?? 25;
+        const attacker = activeOwners(room).get(fuse.owner);
+        const now = performance.now();
+        const kill = {
+          mobId: hit.id, ownerKey: fuse.owner, config, scoreValue, serverResolved: true,
+          attackerId: attacker?.id, attackerName: attacker?.name ?? room.profiles.get(fuse.owner)?.name ?? fuse.owner,
+          assists: room.recentAssistHits.preview(hit.id, fuse.owner, scoreValue, now)
+        };
+        settlements.push({ kill, announce: () => {
+          room.recentAssistHits.settle(hit.id, fuse.owner, scoreValue, now);
+          announceMobKill(kill);
+        } });
+      }
+      return { liveHits, guardUpdate: changed ? { castle, settlements } : undefined };
+    };
+
+    const detonateRoomTnt = (player, { id, cells, loot, hits }) => {
+      if (!player.joined || player.id !== room.hostId || room.tnt.effects.length) return;
+      const fuse = room.tnt.fuses.find(candidate => candidate.id === id);
+      if (!fuse) return;
+      const blast = prepareTntDetonation(room.tnt, fuse, cells, loot, crypto.randomUUID, Date.now());
+      if (!blast || cells.some(cell => {
+        const edit = room.blockChanges.get(blockEditKey(cell));
+        return edit && edit.blockId !== cell.blockId;
+      })) return;
+      const { liveHits, guardUpdate } = stageTntGuardDamage(fuse, readTntDamage(hits));
+      if (liveHits.length) blast.state.effects = [{ fuse, hits: liveHits, hostId: player.id }];
+      if (commitTnt(blast.state, blast.edits, guardUpdate)) {
+        broadcast({ type: 'tnt_exploded', fuse, hostId: player.id, ownerId: activeOwners(room).get(fuse.owner)?.id });
+      }
+    };
+
+    const pickUpTntDrop = (player, id) => {
+      const owner = getActiveOwnerKey(room, player);
+      if (!owner || !player.isActive || player.isDead) return;
+      const drop = room.tnt.drops.find(item => item.id === id && item.owner === owner && item.expiresAt > Date.now());
+      if (!drop || Math.hypot(player.x - drop.x, player.y - 0.95 - drop.y, player.z - drop.z) > TNT_DROP_REACH) return;
+
+      const previous = room.profiles.get(owner);
+      const profile = sanitizeProfileData(previous, player.name);
+      const collected = { ...profile.tntCollected, [drop.type]: (profile.tntCollected[drop.type] ?? 0) + 1 };
+      room.profiles.set(owner, reconcileTntCollected(profile, collected));
+      if (!commitTnt({ ...room.tnt, drops: room.tnt.drops.filter(item => item !== drop) })) {
+        if (previous) room.profiles.set(owner, previous);
+        else room.profiles.delete(owner);
+      }
     };
 
     const publishWildlife = () => {
@@ -969,6 +1135,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       const player = room.players.get(id);
       if (!player) return;
       room.players.delete(id);
+      doors.remove(id);
       for (const [key, request] of room.placementRequests) {
         if (request.targetId === id) room.placementRequests.delete(key);
       }
@@ -1069,6 +1236,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const claim = claimProfile(player, cleanName, msg.saveSession);
           if (!claim) break;
           player.atomicCastleGeneration = msg.atomicCastleGeneration === true;
+          player.roomDoorActions = msg.roomDoorActions === true;
           if (Number.isFinite(msg.x)) player.x = msg.x;
           if (Number.isFinite(msg.y)) player.y = msg.y;
           if (Number.isFinite(msg.z)) player.z = msg.z;
@@ -1089,6 +1257,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             saveSession: claim.token,
             saveSessionSequence: claim.session.savedSequence,
             saveSessionResumed: claim.resumed,
+            doorReceipt: claim.session.doorReceipt,
             players: Array.from(room.players.values())
               .filter((p) => p.id !== player.id && p.joined)
               .map(serializePlayer),
@@ -1099,6 +1268,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             feiyu: feiyuSnapshot(room, player),
             wildlife: room.wildlife,
             castle: room.castle,
+            tnt: tntSnapshot(player),
             atomicCastleGeneration: true,
             worldPersisted: true,
             worldSavedAt: room.savedAt || null,
@@ -1251,6 +1421,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             type: 'profile_data',
             name: cleanName,
             profile,
+            tnt: tntSnapshot(player),
             saveSession: claim.token,
             saveSessionSequence: claim.session.savedSequence,
             worldSavedAt: room.savedAt || null
@@ -1275,6 +1446,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             feiyu: feiyuSnapshot(room, player),
             wildlife: room.wildlife,
             castle: room.castle,
+            tnt: tntSnapshot(player),
             worldSavedAt: room.savedAt || null
           });
           break;
@@ -1300,6 +1472,33 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             ok: savedAt !== null,
             savedAt
           });
+          break;
+        }
+
+        case 'tnt_ignite': {
+          igniteRoomTnt(player, msg);
+          break;
+        }
+
+        case 'tnt_detonate': {
+          detonateRoomTnt(player, msg);
+          break;
+        }
+
+        case 'tnt_damage_ack': {
+          if (!player.joined || player.id !== room.hostId || room.tnt.effects[0]?.fuse.id !== msg.id ||
+              !Array.isArray(msg.ids) || msg.ids.length > 128) break;
+          const effect = room.tnt.effects[0];
+          const done = new Set(msg.ids);
+          const hits = effect.hits.filter(hit => !done.has(hit.id));
+          if (hits.length < effect.hits.length) {
+            commitTnt({ ...room.tnt, effects: hits.length ? [{ ...effect, hits }] : [] });
+          }
+          break;
+        }
+
+        case 'tnt_pickup': {
+          pickUpTntDrop(player, msg.id);
           break;
         }
 
@@ -1347,6 +1546,14 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           }
           break;
         }
+
+        case 'door_action':
+          doors.request(player, msg);
+          break;
+
+        case 'door_place_result':
+          doors.confirm(player, msg);
+          break;
 
         case 'fist_claim': {
           const { epoch, swingSeq } = msg;
@@ -1552,7 +1759,25 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
         case 'castle_guards_spawned': {
           if (!player.joined || player.id !== room.hostId) break;
-          if (markCastleGuardsSpawned(room.castle, msg.slots)) publishCastle();
+          if (markCastleGuardsSpawned(room.castle, msg.slots)) {
+            room.castleGuardDirty = true;
+            saveRoom(room);
+          }
+          break;
+        }
+
+        case 'castle_guard_health': {
+          if (!player.joined || player.id !== room.hostId) break;
+          const slot = getCastleGuardSlot(room.castle, msg.mobId);
+          if (slot === null) break;
+          if (!setCastleGuardHealth(room.castle, slot, msg.hp)) break;
+          if (msg.hp === 0) {
+            room.castleGuardDirty = true;
+            saveRoom(room);
+          } else if (!room.castleGuardDirty) {
+            room.castleGuardDirty = true;
+            scheduleRoomSave(room, BLOCK_SAVE_DELAY_MS);
+          }
           break;
         }
 
@@ -1681,6 +1906,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             saveRoom(room);
             break;
           }
+          const guardSlot = getCastleGuardSlot(room.castle, msg.mobId);
+          if (guardSlot !== null && (CASTLE_GUARD_TYPES[guardSlot] !== msg.typeKey ||
+              !(room.castle.guardHealth[guardSlot] > 0))) break;
           const fist = msg.fist;
           let fistOwnerKey = null;
           if (fist) {
@@ -1721,8 +1949,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             attackerName: attacker?.name ?? room.profiles.get(ownerKey)?.name ?? (legacy ? msg.attackerName : undefined),
             assists
           };
-          if (!legacy && (assists.length || room.pendingMobSettlements.size)) {
-            // Keep the original split and finisher if persistence must retry.
+          if (!legacy && (guardSlot !== null || assists.length || room.pendingMobSettlements.size)) {
+            // Keep the guard defeat and the original finisher in the same durable settlement.
+            if (guardSlot !== null) {
+              setCastleGuardHealth(room.castle, guardSlot, 0);
+              room.castleGuardDirty = true;
+            }
             room.pendingMobSettlements.set(msg.mobId, { kill, announce: () => announceMobKill(kill) });
             saveRoom(room);
           } else {

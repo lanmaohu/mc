@@ -21,8 +21,13 @@ export class AssistLedger {
   }
 
   settle(mobId, finisher, baseScore, now) {
-    const players = this.#hits.get(mobId)?.players;
+    const points = this.preview(mobId, finisher, baseScore, now);
     this.#hits.delete(mobId);
+    return points;
+  }
+
+  preview(mobId, finisher, baseScore, now) {
+    const players = this.#hits.get(mobId)?.players;
     if (!players || !finisher) return [];
     const eligible = [...players].filter(([ownerKey, timestamp]) =>
       ownerKey !== finisher && now - timestamp <= ASSIST_WINDOW_MS

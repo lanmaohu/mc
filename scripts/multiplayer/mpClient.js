@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getDoorPlacement, isDoorBlock } from '../doorRules.js';
 import { blocks, isSolidBlockId } from '../blocks';
 import { FIST_BLOCK_ID } from '../inventoryModel.js';
 import { fistAim, isFistOwner } from '../fistRules.js';
@@ -17,12 +18,15 @@ import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { findForwardAnimalSpawn } from '../animalSpawn.js';
 import { readWeaponTier, WEAPON_TIERS } from '../weaponTiers.js';
 import {
+  castleGuardId,
   claimCastleKey,
   createCastleState,
+  getCastleGuardSlot,
   markCastleGenerated,
   markCastleGuardsSpawned,
   markCastleKingDead,
   recoverCastleKey,
+  setCastleGuardHealth,
   tryOpenCastleChest
 } from '../castleState.js';
 import {
@@ -118,6 +122,7 @@ export class MultiplayerClient {
   #hasInitializedOnce = false;
   #kickedDuplicate = false;
   #saveSession = null;
+  #pendingDoorAction = null;
   #readyProfileKey = null;
   #pendingWeaponUpgrade = null;
   #displacedProfile = null;
@@ -133,6 +138,7 @@ export class MultiplayerClient {
   #offlineCastle = false;
   #atomicCastleGeneration = false;
   #castleTimer = 0;
+  #offlineGuardSavePending = false;
   #gameplayRequestSequence = 0;
   #gameplayRequestNamespace;
   #feiyuJoined = false;
@@ -392,6 +398,8 @@ export class MultiplayerClient {
   }
 
   #bindGameHooks() {
+    this.player.onRoomDoorAction = (action, position) => this.#requestDoorAction(action, position);
+    this.player.saveOfflineDoorAction = edits => this.#saveOfflineCastle(this.#castle, edits);
     // 1. 方块挖/放同步
     this.world.addBlockChangeListener((x, y, z, blockId, notify) => {
       if (notify && !this.hasSharedWorld) this.world.offlineFists?.delete(blockEditKey({ x, y, z }));
@@ -437,7 +445,9 @@ export class MultiplayerClient {
       this.#send({ type: 'mob_assist_hit', mobId: mob.mobId, ownerKey, source });
     };
 
+    this.mobManager.onCastleGuardHealthChanged = (mob, hp) => this.#recordCastleGuardHealth(mob, hp);
     this.mobManager.onHostMobKilled = (mob, _attackerName, attackerId, attackerProfileKey, fist) => {
+      this.#recordCastleGuardHealth(mob, 0, true);
       if (this.connected) {
         this.#send({
           type: 'mob_killed',
@@ -562,14 +572,34 @@ export class MultiplayerClient {
   #applyCastle(castle) {
     if (!castle) return;
     this.#castle = createCastleState(castle);
+    for (const mob of this.mobManager.mobs ?? []) {
+      const slot = getCastleGuardSlot(this.#castle, mob.mobId);
+      const health = this.#castle.guardHealth[slot];
+      if (Number.isFinite(health) && mob.state !== 'dead') {
+        this.mobManager.restoreCastleGuard(mob, health);
+      }
+    }
     this.player.dropManager?.applyCastleKeyDrop(this.#castle.keyDrop);
+  }
+
+  #recordCastleGuardHealth(mob, hp, scoredDeath = false) {
+    const slot = getCastleGuardSlot(this.#castle, mob.mobId);
+    if (slot === null) return;
+    if (this.#offlineCastle && !this.connected) {
+      if (!setCastleGuardHealth(this.#castle, slot, hp)) return;
+      this.#offlineGuardSavePending = hp > 0 || !this.#saveOfflineCastle();
+    } else if (this.#castleJoined && this.isHost && this.connected && !scoredDeath) {
+      this.#send({ type: 'castle_guard_health', mobId: mob.mobId, hp: Math.ceil(hp) });
+    }
   }
 
   #beginOfflineCastle() {
     this.onBeforeOfflineCastle?.();
     this.#offlineCastle = true;
     const snapshot = readOfflineWorld();
-    const castle = createCastleState(snapshot ? snapshot.castle : readLegacyOfflineCastle());
+    const savedCastle = snapshot ? snapshot.castle : readLegacyOfflineCastle();
+    const castle = createCastleState(savedCastle);
+    const guardMigrationPending = castle.generated && !Array.isArray(savedCastle?.guardHealth);
     const legacyHolder = this.player.inventory.castleKey > 0 ? normalizeProfileKey(this.player.playerName) : null;
     const recoveredKey = recoverCastleKey(castle, legacyHolder);
     // 旧存档可能只写入了生成标记。已被玩家拆掉的石砖仍会有方块改动记录。
@@ -580,7 +610,7 @@ export class MultiplayerClient {
         placeCastle(this.world, layout, false);
       }
     }
-    if (recoveredKey) this.#saveOfflineCastle(castle);
+    if (recoveredKey || guardMigrationPending) this.#offlineGuardSavePending = !this.#saveOfflineCastle(castle);
     this.#applyCastle(castle);
   }
 
@@ -720,12 +750,15 @@ export class MultiplayerClient {
       this.player.dropManager?.updateCastleKeyDrop(dt, this.player, () => this.#pickupCastleKey());
     }
     const authority = offline || (this.#castleJoined && this.isHost);
-    if (!authority || !this.player.isActive) return;
+    if (!authority || (!this.player.isActive && !this.remotePlayersMap.size)) return;
 
     this.#castleTimer -= dt;
     if (this.#castleTimer > 0) return;
     this.#castleTimer = 1.0;
-    if (offline) this.#syncOfflineCastleInventory();
+    if (offline) {
+      this.#syncOfflineCastleInventory();
+      if (this.#offlineGuardSavePending) this.#offlineGuardSavePending = !this.#saveOfflineCastle();
+    }
 
     if (!this.#castle.generated) {
       const terrain = {
@@ -767,9 +800,11 @@ export class MultiplayerClient {
 
     const livingMobs = this.mobManager.mobs.filter((mob) => mob.state !== 'dead');
     const needsKing = !this.#castle.kingDead && !livingMobs.some((mob) => mob.config.id === 'castleKing');
-    const slots = CASTLE_GUARD_SLOTS.filter((slot) =>
-      slot === CASTLE_KING_GUARD_SLOT ? needsKing : !this.#castle.guardSlots.includes(slot)
-    );
+    const slots = CASTLE_GUARD_SLOTS.filter((slot) => {
+      if (slot === CASTLE_KING_GUARD_SLOT) return needsKing;
+      return this.#castle.guardHealth[slot] !== 0 &&
+        !livingMobs.some((mob) => mob.mobId === castleGuardId(this.#castle, slot));
+    });
     if (slots.length === 0) return;
 
     const positions = [
@@ -788,12 +823,17 @@ export class MultiplayerClient {
     );
     const spawned = [];
     for (const { slot, typeKey, x, y, z } of posts) {
-      if (this.mobManager.spawnMobAtPosition(typeKey, new THREE.Vector3(x, y, z))) spawned.push(slot);
+      const guard = slot === CASTLE_KING_GUARD_SLOT ? undefined : {
+        id: castleGuardId(this.#castle, slot),
+        health: this.#castle.guardHealth[slot] ?? undefined
+      };
+      if (this.mobManager.spawnMobAtPosition(typeKey, new THREE.Vector3(x, y, z), guard)) spawned.push(slot);
     }
-    if (!markCastleGuardsSpawned(this.#castle, spawned)) return;
-    if (offline) {
-      this.#saveOfflineCastle();
-    } else {
+    if (!spawned.length) return;
+    const changed = markCastleGuardsSpawned(this.#castle, spawned);
+    if (offline && changed) {
+      this.#offlineGuardSavePending = !this.#saveOfflineCastle();
+    } else if (!offline) {
       this.#send({ type: 'castle_guards_spawned', slots: spawned });
     }
     this.hud?.showBanner(
@@ -1216,6 +1256,69 @@ export class MultiplayerClient {
     return this.#displacedProfile === normalizeProfileKey(name);
   }
 
+  isDoorActionPending(name = this.player.playerName) {
+    return this.#pendingDoorAction?.profileKey === normalizeProfileKey(name);
+  }
+
+  #requestDoorAction(action, position) {
+    if (!this.hasSharedWorld && !this.connected) return false;
+    const name = this.player.playerName;
+    const profileKey = normalizeProfileKey(name);
+    if (this.#pendingDoorAction) return true;
+    if (!this.connected || !this.#blockEditsReady || this.#readyProfileKey !== profileKey ||
+        this.#saveSession?.profileKey !== profileKey || this.isWeaponUpgradePending()) {
+      this.player.showDoorFailure();
+      return true;
+    }
+    this.#sendPlayerUpdate();
+    this.flushPendingBlockEdits();
+    const payload = {
+      type: 'door_action',
+      requestId: this.#nextGameplayRequestId(),
+      action,
+      doorPosition: position,
+      ...this.prepareProfileSave({ ...this.player.serializeProgress(), name, updatedAt: Date.now() })
+    };
+    const socket = this.socket;
+    const pending = { payload, profileKey, timer: null };
+    this.#pendingDoorAction = pending;
+    const send = retry => {
+      if (this.#pendingDoorAction !== pending || socket !== this.socket || !this.connected) return;
+      this.#send(payload);
+      pending.timer = setTimeout(() => {
+        if (this.#pendingDoorAction !== pending || socket !== this.socket) return;
+        if (retry) socket.close();
+        else send(true);
+      }, 2500);
+    };
+    send(false);
+    return true;
+  }
+
+  #finishDoorAction(result) {
+    const pending = this.#pendingDoorAction;
+    if (!pending) return;
+    this.#pendingDoorAction = null;
+    clearTimeout(pending.timer);
+    if (pending.profileKey !== normalizeProfileKey(this.player.playerName)) return;
+    if (result?.ok === true) {
+      const { action, doorPosition: position } = pending.payload;
+      this.player.completeDoorAction(action, position, result.open);
+    } else {
+      this.player.showDoorFailure();
+    }
+  }
+
+  #restoreDoorAction(msg) {
+    const pending = this.#pendingDoorAction;
+    if (!pending) return;
+    const { doorReceipt } = msg;
+    const same = msg.saveSessionResumed && pending.profileKey === normalizeProfileKey(msg.profileName) &&
+      doorReceipt?.requestId === pending.payload.requestId &&
+      doorReceipt.saveSequence === pending.payload.saveSequence;
+    this.#finishDoorAction(same ? { ...doorReceipt, ok: true } : null);
+  }
+
   isWeaponUpgradePending(name = this.player.playerName) {
     return this.#pendingWeaponUpgrade?.profileKey === normalizeProfileKey(name);
   }
@@ -1224,7 +1327,7 @@ export class MultiplayerClient {
     const name = this.player.playerName;
     const profileKey = normalizeProfileKey(name);
     if (!this.connected || this.#readyProfileKey !== profileKey ||
-        this.#saveSession?.profileKey !== profileKey || this.#pendingWeaponUpgrade) {
+        this.#saveSession?.profileKey !== profileKey || this.#pendingWeaponUpgrade || this.#pendingDoorAction) {
       return Promise.resolve({ ok: false, reason: 'not_ready' });
     }
     if (targetTier !== this.player.weaponTier + 1 || !WEAPON_TIERS[targetTier]) {
@@ -1295,7 +1398,7 @@ export class MultiplayerClient {
 
   sendSaveProgress(payload) {
     const name = payload.name ?? this.player.playerName;
-    if (this.#readyProfileKey !== normalizeProfileKey(name) || this.isWeaponUpgradePending(name)) return;
+    if (this.#readyProfileKey !== normalizeProfileKey(name) || this.isWeaponUpgradePending(name) || this.isDoorActionPending(name)) return;
     this.#send({
       type: 'save_progress',
       ...(payload.saveSession ? payload : this.prepareProfileSave(payload))
@@ -1305,7 +1408,10 @@ export class MultiplayerClient {
   resetOfflineCastle() {
     clearOfflineWorld();
     this.world.offlineFists?.clear();
+    this.world.doorBases?.clear();
+    this.world.offlineTnt = undefined;
     this.#offlineCastle = false;
+    this.#offlineGuardSavePending = false;
     this.#offlineVanguardDay = 0;
     this.#castleTimer = 0;
     this.mobManager.clearAllMobs?.();
@@ -1316,10 +1422,30 @@ export class MultiplayerClient {
     return this.#blockEdits.hasSharedWorld;
   }
 
-  saveLocalCastleWorld() {
+  saveLocalCastleWorld(edits) {
     const snapshot = readOfflineWorld();
     const castle = this.#offlineCastle ? this.#castle : snapshot ? snapshot.castle : readLegacyOfflineCastle();
-    return this.#saveOfflineCastle(castle);
+    return this.#saveOfflineCastle(castle, edits);
+  }
+
+  canUseOfflineTnt() {
+    return this.#canUseOfflineFeiyu();
+  }
+
+  sendTntAction(message, sendPosition = false) {
+    if (!this.connected || !this.#blockEditsReady) return;
+    if (sendPosition) {
+      this.flushPendingBlockEdits();
+      this.#sendPlayerUpdate();
+    }
+    this.#send(message);
+  }
+
+  applyTntEdits(edits) {
+    const pending = this.#blockEdits.pendingEdits();
+    for (const edit of edits) {
+      if (!pending.has(blockEditKey(edit))) this.#applyBlockEdit(edit);
+    }
   }
 
   requestProfile(name) {
@@ -1381,6 +1507,7 @@ export class MultiplayerClient {
         name: this.player.playerName,
         profileSaveSessions: true,
         atomicCastleGeneration: true,
+        roomDoorActions: true,
         retrySafeSaveSessions: true,
         saveSession: this.getProfileSaveSessionToken(this.player.playerName),
         x: Number(this.player.position.x.toFixed(3)),
@@ -1419,6 +1546,7 @@ export class MultiplayerClient {
       }
       this.#blockEditsReady = false;
       this.#pendingFistClaim = null;
+      this.tntController?.onDisconnect();
       this.#requestedVanguardDay = 0;
       this.#sentBlockBatches.clear();
       this.weather?.useOffline();
@@ -1496,12 +1624,26 @@ export class MultiplayerClient {
     this.#blockEdits.detachWorld();
   }
 
-  #applyBlockEdit({ x, y, z, blockId }) {
+  #rememberDoorBase(edit) {
+    const bases = this.world.doorBases;
+    if (!bases) return;
+    const key = blockEditKey(edit);
+    if (isDoorBlock(edit.blockId) && Number.isSafeInteger(edit.doorBase)) bases.set(key, edit);
+    else bases.delete(key);
+  }
+
+  #replaceDoorBases(edits) {
+    this.world.doorBases?.clear();
+    for (const edit of edits ?? []) this.#rememberDoorBase(edit);
+  }
+
+  #applyBlockEdit({ x, y, z, blockId, doorBase }) {
     if (blockId === blocks.empty.id) {
       this.world.removeBlock(x, y, z, false);
     } else {
       this.world.addBlock(x, y, z, blockId, false);
     }
+    this.#rememberDoorBase({ x, y, z, blockId, doorBase });
   }
 
   #replaceRoomWorld(blocks) {
@@ -1515,7 +1657,9 @@ export class MultiplayerClient {
     }
     this.world.dataStore.clear();
     const width = this.world.chunkSize.width;
-    for (const edit of [...blocks, ...this.#blockEdits.pendingEdits().values()]) {
+    const edits = [...blocks, ...this.#blockEdits.pendingEdits().values()];
+    this.#replaceDoorBases(edits);
+    for (const edit of edits) {
       const { chunk, block } = this.world.worldToChunkCoords(edit.x, edit.y, edit.z);
       this.world.dataStore.set(chunk.x * width, chunk.z * width, block.x, block.y, block.z, edit.blockId);
     }
@@ -1648,7 +1792,9 @@ export class MultiplayerClient {
         this.#hasInitializedOnce = true;
 
         this.#restorePendingWeaponUpgrade(msg.profileName, msg.savedProfile);
+        this.#restoreDoorAction(msg);
         const initRes = this.onInitReceived?.(msg, { isReconnect });
+        this.tntController?.receiveSnapshot(msg.tnt);
         this.#applyWildlife(msg.wildlife, true);
 
         this.#clearRemotePlayers();
@@ -1680,6 +1826,7 @@ export class MultiplayerClient {
         this.#displacedProfile = profileKey;
         this.#readyProfileKey = null;
         this.#finishWeaponUpgrade({ ok: false, reason: 'not_ready' });
+        this.#finishDoorAction(null);
         if (this.#saveSession?.profileKey === profileKey) this.#saveSession = null;
         try {
           sessionStorage.removeItem(PROFILE_SESSION_PREFIX + profileKey);
@@ -1740,6 +1887,7 @@ export class MultiplayerClient {
         this.#receiveSaveSession(msg.name, msg.saveSession, msg.saveSessionSequence);
         this.#restorePendingWeaponUpgrade(msg.name, msg.profile);
         this.onProfileData?.(msg);
+        this.tntController?.receiveSnapshot(msg.tnt);
         this.#applyFeiyuSnapshot(msg.feiyu);
         break;
       }
@@ -1747,13 +1895,13 @@ export class MultiplayerClient {
       case 'sync_snapshot': {
         this.onGameplaySnapshot?.();
         this.#replaceRoomFists(msg.blocks ?? []);
-        this.onSyncSnapshot?.({
-          ...msg,
-          blocks: [...(msg.blocks || []), ...this.#blockEdits.pendingEdits().values()]
-        });
+        const edits = [...(msg.blocks || []), ...this.#blockEdits.pendingEdits().values()];
+        this.#replaceDoorBases(edits);
+        this.onSyncSnapshot?.({ ...msg, blocks: edits });
         this.#applyWildlife(msg.wildlife, true);
         this.#applyCastle(msg.castle);
         this.#applyFeiyuSnapshot(msg.feiyu);
+        this.tntController?.receiveSnapshot(msg.tnt);
         const weather = readWeatherSnapshot(msg.weather);
         if (weather) this.weather?.syncRoom(weather);
         break;
@@ -1840,6 +1988,26 @@ export class MultiplayerClient {
         break;
       }
 
+      case 'tnt_state': {
+        this.tntController?.receiveSnapshot(msg.tnt);
+        break;
+      }
+
+      case 'tnt_blocks': {
+        this.applyTntEdits(msg.edits ?? []);
+        break;
+      }
+
+      case 'tnt_exploded': {
+        this.tntController?.receiveExplosion(msg);
+        break;
+      }
+
+      case 'tnt_ignite_result': {
+        this.tntController?.receiveIgnition(msg);
+        break;
+      }
+
       case 'block_changes_ack': {
         if (!this.#blockEdits.acknowledge(msg)) break;
         this.#sentBlockBatches.delete(blockBatchKey(msg));
@@ -1848,6 +2016,28 @@ export class MultiplayerClient {
           if (!pending.has(blockEditKey(edit))) this.#applyBlockEdit(edit);
         }
         this.#sendFistClaim();
+        break;
+      }
+
+      case 'door_place_check': {
+        if (!this.isHost || !this.#blockEditsReady) break;
+        const ok = Boolean(getDoorPlacement(
+          this.world.getTerrainBlockId.bind(this.world), msg.position, this.world.chunkSize.height
+        ));
+        this.#send({ type: 'door_place_result', requestId: msg.requestId, targetId: msg.targetId, ok });
+        break;
+      }
+
+      case 'door_blocks': {
+        for (const edit of msg.edits ?? []) this.#applyBlockEdit(edit);
+        break;
+      }
+
+      case 'door_result': {
+        if (this.#pendingDoorAction?.payload.requestId === msg.requestId) {
+          this.#finishDoorAction(msg);
+          if (msg.ok) this.onSaveAck?.(msg);
+        }
         break;
       }
 
@@ -2048,7 +2238,7 @@ export class MultiplayerClient {
           this.player.heal(msg.fistHeal);
           this.onFistHeal?.();
         }
-        if (!this.isHost) {
+        if (!this.isHost || msg.serverResolved === true) {
           if (msg.healOnKill) {
             this.player.heal(msg.healOnKill);
           }

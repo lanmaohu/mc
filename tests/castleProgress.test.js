@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { buildCastleLayout } from '../scripts/castleBuilder.js';
-import { createCastleState } from '../scripts/castleState.js';
+import { castleGuardId, createCastleState } from '../scripts/castleState.js';
 import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
 
 const castleSite = { generated: true, x: 10, z: 20, baseY: 10, chest: { x: 10, y: 20, z: 20 } };
@@ -232,4 +232,85 @@ test('offline castle reward receipt survives local castle serialization', () => 
   assert.deepEqual(state.offlineReward, saved.offlineReward);
   assert.equal(state.keyHolder, null);
   assert.equal(state.keyDrop, null);
+});
+
+test('a castle guard preserves confirmed damage through a host change and respawned room', (t) => {
+  const fixture = createRoomFixture(t, castleSite);
+  const room = fixture.restart();
+  const host = room.join('Host');
+  const guest = room.join('Guest');
+  host.send('castle_guards_spawned', { slots: [0, 1, 2] });
+  const id = castleGuardId(castleSite, 0);
+  const defeated = castleGuardId(castleSite, 1);
+  const ambient = castleGuardId(castleSite, 2);
+
+  guest.send('castle_guard_health', { mobId: id, hp: 1 });
+  assert.equal(fixture.read().castle.guardHealth[0], 60);
+  host.send('castle_guard_health', { mobId: id, hp: 43.2 });
+  host.send('castle_guard_health', { mobId: id, hp: 59 });
+  host.send('castle_guard_health', { mobId: ambient, hp: 0 });
+
+  assert.equal(fixture.read().castle.guardHealth[0], 44);
+  assert.equal(fixture.read().castle.guardHealth[2], 0);
+  assert.equal(fixture.read().sharedScore.kills, 0);
+
+  const kill = { mobId: defeated, typeKey: 'patrolZombie', attackerId: guest.last('init').selfId };
+  host.send('mob_killed', kill);
+  host.close();
+  assert.equal(guest.last('host_change').castle.guardHealth[0], 44);
+  assert.equal(guest.last('host_change').castle.guardHealth[1], 0);
+  guest.send('castle_guards_spawned', { slots: [0, 1, 2] });
+  guest.send('mob_killed', kill);
+
+  const resumed = fixture.restart().join('Guest');
+  assert.deepEqual(resumed.last('init').castle.guardHealth, [44, 0, 0, null, null, null]);
+  assert.equal(resumed.last('init').sharedScore.kills, 1);
+});
+
+test('guard defeat and its score retry together when a room save fails', (t) => {
+  const fixture = createRoomFixture(t, castleSite);
+  const room = fixture.restart();
+  const host = room.join('Host');
+  const guest = room.join('Guest');
+  host.send('castle_guards_spawned', { slots: [0] });
+
+  const kill = {
+    mobId: castleGuardId(castleSite, 0), typeKey: 'patrolZombie', attackerId: guest.last('init').selfId
+  };
+  const backup = join(fixture.dir, 'original-saves');
+  renameSync(fixture.saveDir, backup);
+  writeFileSync(fixture.saveDir, 'block writes when the guard is defeated');
+  try {
+    host.send('mob_killed', kill);
+    assert.equal(guest.last('mob_killed'), undefined);
+    assert.equal(guest.last('castle_state').castle.guardHealth[0], 60);
+  } finally {
+    rmSync(fixture.saveDir);
+    renameSync(backup, fixture.saveDir);
+  }
+
+  host.close();
+  guest.send('mob_killed', kill);
+  guest.send('mob_killed', kill);
+  assert.equal(fixture.read().castle.guardHealth[0], 0);
+  assert.equal(fixture.read().sharedScore.kills, 1);
+  assert.equal(guest.messages.filter(({ type }) => type === 'mob_killed').length, 1);
+});
+
+test('legacy ordinary guard posts migrate once without reopening old castle progress', (t) => {
+  const legacy = { ...castleSite, guardSlots: [0, 2] };
+  const fixture = createRoomFixture(t, legacy);
+  const host = fixture.restart().join('Host');
+  assert.deepEqual(host.last('init').castle.guardHealth, [60, null, 45, null, null, null]);
+  host.send('castle_guard_health', { mobId: castleGuardId(castleSite, 0), hp: 0 });
+  const rejoined = fixture.restart().join('Host');
+  assert.deepEqual(rejoined.last('init').castle.guardHealth, [0, null, 45, null, null, null]);
+
+  const completed = createCastleState({ ...legacy, kingDead: true, chestOpened: true });
+  assert.equal(completed.chestOpened, true);
+  assert.deepEqual(completed.guardHealth, [0, 0, 0, 0, 0, 0]);
+  const held = createCastleState({ ...legacy, kingDead: true, keyHolder: 'GUEST' });
+  assert.equal(held.keyHolder, 'GUEST');
+  assert.deepEqual(held.guardHealth, completed.guardHealth);
+  assert.deepEqual(createCastleState({ ...legacy, kingDead: true }).guardHealth, completed.guardHealth);
 });

@@ -21,6 +21,7 @@ const FOOD_PICKUP_RETRY_SECONDS = 0.3;
 export class DropManager {
   drops = [];
   #wildlifeDrops = new Map();
+  #tntDrops = new Map();
   #wildlifePickupCooldown = 0;
   #castleKeyDrop = null;
   #castleKeyPickupCooldown = 0;
@@ -112,6 +113,30 @@ export class DropManager {
       groundY: pos.y,
       life: 180
     });
+  }
+
+  applyTntDrops(drops) {
+    const seen = new Set(drops.map(drop => drop.id));
+    for (const [id, item] of this.#tntDrops) {
+      if (!seen.has(id)) {
+        this.group.remove(item.group);
+        this.#tntDrops.delete(id);
+      }
+    }
+    for (const drop of drops) {
+      if (this.#tntDrops.has(drop.id)) continue;
+      this.spawnDrop(drop, drop.type);
+      const item = this.drops.pop();
+      this.#tntDrops.set(drop.id, { ...item, y: drop.y });
+    }
+  }
+
+  animateTntDrops(dt) {
+    for (const item of this.#tntDrops.values()) {
+      item.bobPhase += dt * 3.5;
+      item.group.position.y = item.y + Math.sin(item.bobPhase) * 0.06;
+      item.group.rotation.y += dt * 2.2;
+    }
   }
 
   applyCastleKeyDrop(position) {

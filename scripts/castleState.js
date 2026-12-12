@@ -8,7 +8,31 @@
  *      →（王怪被击杀）钥匙掉落 →（持钥匙点宝箱）宝箱已开启（只能开一次）
  */
 
-import { CASTLE_GUARD_SLOTS } from './castleBuilder.js';
+import { CASTLE_GUARD_SLOTS, CASTLE_GUARD_TYPES, CASTLE_KING_GUARD_SLOT } from './castleBuilder.js';
+import { MOB_TYPES } from './mobs/mobRegistry.js';
+
+export const CASTLE_GUARD_ID_PREFIX = 'castle_guard_';
+const ordinarySlots = CASTLE_GUARD_SLOTS.slice(0, CASTLE_KING_GUARD_SLOT);
+const maxGuardHealth = (slot) => MOB_TYPES[CASTLE_GUARD_TYPES[slot]].maxHealth;
+
+export function castleGuardId(state, slot) {
+  return CASTLE_GUARD_ID_PREFIX + [state.x, state.z, state.baseY, slot].join('_');
+}
+
+export function getCastleGuardSlot(state, mobId) {
+  if (!state?.generated || typeof mobId !== 'string' || !mobId.startsWith(CASTLE_GUARD_ID_PREFIX)) return null;
+  return ordinarySlots.find((slot) => castleGuardId(state, slot) === mobId) ?? null;
+}
+
+export function setCastleGuardHealth(state, slot, health) {
+  if (!state?.generated || !ordinarySlots.includes(slot) || !Number.isFinite(health) || health < 0) return false;
+  const previous = state.guardHealth?.[slot];
+  if (!Number.isFinite(previous)) return false;
+  const next = Math.ceil(health);
+  if (next >= previous) return false;
+  state.guardHealth[slot] = next;
+  return true;
+}
 
 /** 钥匙在玩家背包中的资源键（blocks.js RESOURCE_NAMES 与 player.inventory 同步） */
 export const CASTLE_KEY_RESOURCE = 'castleKey';
@@ -61,6 +85,18 @@ export function createCastleState(saved) {
   } else if (info && Array.isArray(saved.guardSlots)) {
     guardSlots = CASTLE_GUARD_SLOTS.filter((slot) => saved.guardSlots.includes(slot));
   }
+  // null is an unused post, zero is a confirmed defeat, and positive values restore remaining HP.
+  const guardHealth = ordinarySlots.map((slot) => {
+    if (!info) return null;
+    if (Array.isArray(saved.guardHealth)) {
+      const health = saved.guardHealth[slot];
+      return typeof health === 'number' && Number.isFinite(health) && health >= 0
+        ? Math.min(maxGuardHealth(slot), Math.ceil(health))
+        : null;
+    }
+    if (kingDead || chestOpened) return 0;
+    return guardSlots.includes(slot) ? maxGuardHealth(slot) : null;
+  });
   return {
     generated: Boolean(info),
     x: info?.x ?? null,
@@ -69,6 +105,7 @@ export function createCastleState(saved) {
     chest: info?.chest ?? null,
     guardsSpawned: guardSlots.length === CASTLE_GUARD_SLOTS.length,
     guardSlots,
+    guardHealth,
     kingDead,
     chestOpened,
     keyDrop,
@@ -94,10 +131,16 @@ export function markCastleGenerated(state, info) {
 }
 
 export function markCastleGuardsSpawned(state, slots = CASTLE_GUARD_SLOTS) {
-  if (!state?.generated || state.guardsSpawned || !Array.isArray(slots)) return false;
+  if (!state?.generated || !Array.isArray(slots)) return false;
   const previous = state.guardSlots ?? [];
   const next = CASTLE_GUARD_SLOTS.filter((slot) => previous.includes(slot) || slots.includes(slot));
-  if (next.length === previous.length) return false;
+  let changed = next.length !== previous.length;
+  for (const slot of ordinarySlots) {
+    if (!slots.includes(slot) || state.guardHealth[slot] !== null) continue;
+    state.guardHealth[slot] = maxGuardHealth(slot);
+    changed = true;
+  }
+  if (!changed) return false;
   state.guardSlots = next;
   state.guardsSpawned = next.length === CASTLE_GUARD_SLOTS.length;
   return true;

@@ -21,6 +21,8 @@ import {
 import { createVoxelSword } from './swordModel';
 import { DEFAULT_HOTBAR, INVENTORY_KEYS, assignHotbarItem, normalizeHotbar } from './inventoryModel.js';
 import { renderHotbar } from './backpackUI.js';
+import { getDoorCells, getDoorPlacement, isDoorBlock } from './doorRules.js';
+import { blockEditKey } from './multiplayer/blockEdits.js';
 import { hasWorldEdit } from './offlineWorld.js';
 import { WEAPON_TIERS, getWeaponStats, readWeaponTier } from './weaponTiers.js';
 
@@ -561,7 +563,7 @@ export class Player {
   addResource(type, amount = 1) {
     if (type === 'apple') {
       const before = this.health;
-      this.heal(20);
+      this.heal(20 * amount);
       const gained = Math.round(this.health - before);
       this.hud?.showToast?.(
         gained > 0 ? `🍎 拾取仙桃！恢复 +${gained} 生命值` : '🍎 拾取仙桃（生命值已满）',
@@ -1112,34 +1114,13 @@ export class Player {
     // 城堡宝箱优先于一切方块自带交互（宝箱本体是铁矿石块，靠坐标识别）
     if (this.onChestInteract?.(hx, hy, hz)) return true;
 
-    if (doors && (block.id === blocks.doorClosed.id || block.id === blocks.doorOpen.id)) {
-      const prevId = block.id;
-      const nextId = prevId === blocks.doorClosed.id ? blocks.doorOpen.id : blocks.doorClosed.id;
-      this.world.addBlock(hx, hy, hz, nextId);
-
-      const above = this.world.getBlock(hx, hy + 1, hz);
-      if (above && above.id === prevId) {
-        this.world.addBlock(hx, hy + 1, hz, nextId);
-      }
-      const below = this.world.getBlock(hx, hy - 1, hz);
-      if (below && below.id === prevId) {
-        this.world.addBlock(hx, hy - 1, hz, nextId);
-      }
-
-      this.sound?.playDoorToggle?.();
-      this.hud?.showToast?.(
-        nextId === blocks.doorOpen.id ? '🚪 已打开木门' : '🚪 已关闭木门（怪物无法进入）',
-        1500
-      );
+    if (doors && isDoorBlock(block.id)) {
+      this.#actOnDoor('toggle', { x: hx, y: hy, z: hz });
       return true;
     }
 
     if (tnt && block.id === blocks.tnt.id) {
-      const ignited = this.toolEffects?.igniteTNT(hx, hy, hz, 2.5, this);
-      if (ignited) {
-        this.hud?.showToast?.('🧨 TNT 已点燃！2.5 秒后爆炸，快退后！', 2200);
-        return true;
-      }
+      return Boolean(this.toolEffects?.igniteTNT(hx, hy, hz));
     }
 
     return false;
@@ -1206,29 +1187,17 @@ export class Player {
           this.selectedCoords.y,
           this.selectedCoords.z
         );
+        if (isDoorBlock(targetBlock?.id)) {
+          this.#actOnDoor('break', this.selectedCoords);
+          return;
+        }
         if (targetBlock && targetBlock.id !== blocks.empty.id) {
           const drops = getBlockDrops(targetBlock.id, { natural: !hasWorldEdit(this.world, this.selectedCoords) });
           for (const dropType of drops) {
             this.dropManager?.spawnDrop(this.selectedCoords, dropType);
           }
 
-          const removedId = targetBlock.id;
-          this.world.removeBlock(
-            this.selectedCoords.x,
-            this.selectedCoords.y,
-            this.selectedCoords.z
-          );
-
-          // 敲碎两格高木门的一半时，同步移除另一半并只掉落 1 扇门
-          if (removedId === blocks.doorClosed.id || removedId === blocks.doorOpen.id) {
-            const { x, y, z } = this.selectedCoords;
-            for (const dy of [1, -1]) {
-              const pair = this.world.getBlock(x, y + dy, z);
-              if (pair && (pair.id === blocks.doorClosed.id || pair.id === blocks.doorOpen.id)) {
-                this.world.removeBlock(x, y + dy, z);
-              }
-            }
-          }
+          this.world.removeBlock(this.selectedCoords.x, this.selectedCoords.y, this.selectedCoords.z);
 
           this.sound?.playBlockBreak();
           this.#triggerToolSwing();
@@ -1274,22 +1243,16 @@ export class Player {
     }
 
     if (!this.selectedCoords) return;
+    if (slotDef.key === 'door') {
+      this.#actOnDoor('place', this.selectedCoords);
+      return;
+    }
     const { x, y, z } = this.selectedCoords;
     const existing = this.world.getBlock(x, y, z);
     if (!existing || existing.id !== blocks.empty.id) return;
     if (isSolidBlockId(slotDef.blockId) && this.#wouldBlockOverlapPlayer(this.selectedCoords)) return;
 
     this.world.addBlock(x, y, z, slotDef.blockId);
-
-    // 木门自动在上方加盖第二格，形成完整两格高门
-    if (slotDef.key === 'door') {
-      const above = this.world.getBlock(x, y + 1, z);
-      const aboveCoords = { x, y: y + 1, z };
-      if (above && above.id === blocks.empty.id && !this.#wouldBlockOverlapPlayer(aboveCoords)) {
-        this.world.addBlock(x, y + 1, z, blocks.doorClosed.id);
-        this.onFullDoorPlaced?.();
-      }
-    }
 
     this.inventory[slotDef.key] -= 1;
     if (this.inventory[slotDef.key] === 0) {
@@ -1300,12 +1263,84 @@ export class Player {
     this.sound?.playBlockPlace();
   }
 
+  #actOnDoor(action, { x, y, z }) {
+    const position = { x, y, z };
+    const getId = this.world.getTerrainBlockId.bind(this.world);
+    const getBase = (x, y, z) => this.world.doorBases.get(blockEditKey({ x, y, z }))?.doorBase;
+    const height = this.world.chunkSize.height;
+    const placing = action === 'place';
+    const cells = placing
+      ? getDoorPlacement(getId, position, height, cell => this.#wouldBlockOverlapPlayer(cell))
+      : getDoorCells(getId, getBase, position, height);
+    if (!cells?.length) {
+      this.showDoorFailure();
+      return;
+    }
+    if (this.onRoomDoorAction?.(action, position)) return;
+
+    const open = !placing && getId(x, y, z) === blocks.doorClosed.id;
+    const blockId = action === 'break' ? blocks.empty.id : open ? blocks.doorOpen.id : blocks.doorClosed.id;
+    const edits = cells.map(cell => ({
+      ...cell, blockId,
+      ...(blockId ? { doorBase: getBase(cell.x, cell.y, cell.z) ?? cells[0].y } : {})
+    }));
+    if (this.saveOfflineDoorAction?.(edits) === false) {
+      this.showDoorFailure();
+      return;
+    }
+    for (const edit of edits) {
+      if (edit.blockId) {
+        this.world.addBlock(edit.x, edit.y, edit.z, edit.blockId);
+        this.world.doorBases.set(blockEditKey(edit), edit);
+      } else {
+        this.world.removeBlock(edit.x, edit.y, edit.z);
+      }
+    }
+    this.completeDoorAction(action, position, open);
+    this.onOfflineDoorCommitted?.();
+  }
+
+  showDoorFailure() {
+    this.hud?.showToast?.('木门操作失败，请检查两格的空间后重试。', 2000);
+  }
+
+  completeDoorAction(action, position, open) {
+    if (action === 'place') {
+      this.inventory.door = Math.max(0, this.inventory.door - 1);
+      this.#updateAvatarHeldItem(this.activeSlot);
+      this.#notifyInventoryChange();
+      this.onFullDoorPlaced?.();
+      this.sound?.playBlockPlace();
+    } else if (action === 'break') {
+      this.dropManager?.spawnDrop(position, 'door');
+      this.sound?.playBlockBreak();
+      this.#triggerToolSwing();
+    } else {
+      this.sound?.playDoorToggle?.();
+      this.hud?.showToast?.(
+        open ? '🚪 已打开木门' : '🚪 已关闭木门（怪物无法进入）',
+        1500
+      );
+    }
+  }
+
+  applyTntCollected(collected) {
+    this.tntCollected ??= {};
+    for (const [type, count] of Object.entries(collected ?? {})) {
+      const delta = count - (this.tntCollected[type] ?? 0);
+      if (delta <= 0) continue;
+      this.tntCollected[type] = count;
+      this.addResource(type, delta);
+    }
+  }
+
   serializeProgress() {
     return {
       inventory: { ...this.inventory },
       hotbar: [...this.hotbar],
       castleRewardId: this.#castleRewardId,
       offlineCastleRewardId: this.#offlineCastleRewardId,
+      tntCollected: { ...this.tntCollected },
       weaponTier: this.weaponTier,
       isWeaponAwakened: this.isWeaponAwakened,
       health: Math.max(1, Math.min(this.maxHealth, Math.round(this.health))),
@@ -1352,6 +1387,7 @@ export class Player {
     }
     this.#castleRewardId = data.castleRewardId ?? null;
     this.#offlineCastleRewardId = data.offlineCastleRewardId ?? null;
+    this.tntCollected = { ...data.tntCollected };
     if (data.inventory && typeof data.inventory === 'object') {
       for (const key of Object.keys(this.inventory)) {
         const val = Number(data.inventory[key]);
@@ -1392,6 +1428,7 @@ export class Player {
     }
     this.#castleRewardId = null;
     this.#offlineCastleRewardId = null;
+    this.tntCollected = {};
     this.hotbar = [...DEFAULT_HOTBAR];
     this.weaponTier = 0;
     this.health = this.maxHealth;
