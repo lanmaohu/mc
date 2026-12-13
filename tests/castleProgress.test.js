@@ -245,7 +245,7 @@ test('a castle guard preserves confirmed damage through a host change and respaw
   const ambient = castleGuardId(castleSite, 2);
 
   guest.send('castle_guard_health', { mobId: id, hp: 1 });
-  assert.equal(fixture.read().castle.guardHealth[0], 60);
+  assert.equal(fixture.read().castle.guardHealth[0], 70);
   host.send('castle_guard_health', { mobId: id, hp: 43.2 });
   host.send('castle_guard_health', { mobId: id, hp: 59 });
   host.send('castle_guard_health', { mobId: ambient, hp: 0 });
@@ -283,7 +283,7 @@ test('guard defeat and its score retry together when a room save fails', (t) => 
   try {
     host.send('mob_killed', kill);
     assert.equal(guest.last('mob_killed'), undefined);
-    assert.equal(guest.last('castle_state').castle.guardHealth[0], 60);
+    assert.equal(guest.last('castle_state').castle.guardHealth[0], 70);
   } finally {
     rmSync(fixture.saveDir);
     renameSync(backup, fixture.saveDir);

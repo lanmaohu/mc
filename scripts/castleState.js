@@ -14,6 +14,7 @@ import { MOB_TYPES } from './mobs/mobRegistry.js';
 export const CASTLE_GUARD_ID_PREFIX = 'castle_guard_';
 const ordinarySlots = CASTLE_GUARD_SLOTS.slice(0, CASTLE_KING_GUARD_SLOT);
 const maxGuardHealth = (slot) => MOB_TYPES[CASTLE_GUARD_TYPES[slot]].maxHealth;
+const LEGACY_GUARD_HEALTH = { patrolZombie: 60, boneArcher: 45 };
 
 export function castleGuardId(state, slot) {
   return CASTLE_GUARD_ID_PREFIX + [state.x, state.z, state.baseY, slot].join('_');
@@ -95,7 +96,9 @@ export function createCastleState(saved) {
         : null;
     }
     if (kingDead || chestOpened) return 0;
-    return guardSlots.includes(slot) ? maxGuardHealth(slot) : null;
+    // Older saves only recorded which guards had appeared, using the pre-balance starting health.
+    return guardSlots.includes(slot)
+      ? (LEGACY_GUARD_HEALTH[CASTLE_GUARD_TYPES[slot]] ?? maxGuardHealth(slot)) : null;
   });
   return {
     generated: Boolean(info),

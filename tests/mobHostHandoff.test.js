@@ -113,7 +113,7 @@ test('legacy awakened weapons are tier one and tier two launches a monster', asy
     manager.applyClientMobDamage({
       mobId: mob.mobId, weapon: 'slot9', weaponTier, damage: 999, knockback: 999, knockX: 1
     }, player);
-    assert.equal(mob.hp, 8);
+    assert.equal(mob.hp, 18);
     assert.equal(mob.weaponBurn, null);
   }
   manager.update(0.1, player, night);
@@ -137,20 +137,20 @@ test('tier three ignites for four five-point ticks and refreshing it preserves t
   const mob = manager.spawnMobAtPosition('castleKing', new Vector3(6, 5.5, 9));
   const hit = { mobId: mob.mobId, weapon: 'slot9', weaponTier: 3 };
   manager.applyClientMobDamage(hit, player);
-  assert.equal(mob.hp, 268);
+  assert.equal(mob.hp, 308);
   manager.update(0.6, player, night);
-  assert.equal(mob.hp, 268);
+  assert.equal(mob.hp, 308);
   manager.applyClientMobDamage(hit, player);
-  assert.equal(mob.hp, 216);
+  assert.equal(mob.hp, 256);
   manager.update(0.4, player, night);
-  assert.equal(mob.hp, 211);
+  assert.equal(mob.hp, 251);
 
-  for (const hp of [206, 201, 196]) {
+  for (const hp of [246, 241, 236]) {
     manager.update(1, player, night);
     assert.equal(mob.hp, hp);
   }
   manager.update(1, player, night);
-  assert.equal(mob.hp, 196);
+  assert.equal(mob.hp, 236);
   assert.equal(mob.weaponBurn, null);
 });
 
@@ -158,7 +158,7 @@ test('a guest shows tier three fire and a promoted guest credits the original hi
   const MobManager = await loadMobManager(t);
   const { manager: original, player, scene } = createWeaponFixture(MobManager);
   const { manager: successor, scene: successorScene } = createWeaponFixture(MobManager);
-  const mob = original.spawnMobAtPosition('patrolZombie', new Vector3(0, 5.5, 0));
+  const mob = original.spawnMobAtPosition('patrolZombie', new Vector3(0, 5.5, 0), { health: 60 });
   successor.isHost = false;
   original.getLocalAttackerIdentity = () => ({
     attackerId: 'old-socket', attackerName: '房主', attackerProfileKey: 'old-profile'
@@ -221,4 +221,104 @@ test('the host records landed pickaxe and weapon burn contributions, with no zer
     [mob.mobId, 'FIRE', 'slot9'],
     [mob.mobId, 'FIRE', 'burn']
   ]);
+});
+
+function swingAt(manager, player, scene, mob, position, stats) {
+  player.position.copy(position);
+  player.camera.position.copy(position);
+  player.camera.lookAt(mob.position.clone().add(new Vector3(0, 1.25, 0)));
+  player.camera.updateMatrixWorld();
+  scene.updateMatrixWorld(true);
+  const before = mob.hp;
+  assert.equal(manager.tryPlayerAttack(player, stats).hit, true);
+  return before - mob.hp;
+}
+
+test('both shields reduce front and sixty-degree melee hits, including the pickaxe', async (t) => {
+  const MobManager = await loadMobManager(t);
+  const { manager, player, scene } = createWeaponFixture(MobManager);
+  const weapon = { ...WEAPON_TIERS[1], weaponTier: 1 };
+  for (const [type, frontDamage, pickDamage] of [['ironWarden', 39, 11], ['castleKing', 42, 12]]) {
+    for (const [degrees, expected] of [[0, frontDamage], [-60, frontDamage], [60, frontDamage],
+      [-61, 52], [61, 52], [180, 52]]) {
+      const mob = manager.spawnMobAtPosition(type, new Vector3(0, 5.5, 0));
+      const angle = degrees * Math.PI / 180;
+      const position = new Vector3(3 * Math.sin(angle), 7.25, 3 * Math.cos(angle));
+      assert.equal(swingAt(manager, player, scene, mob, position, weapon), expected, type + ' ' + degrees);
+      manager.clearAllMobs();
+    }
+    const mob = manager.spawnMobAtPosition(type, new Vector3(0, 5.5, 0));
+    player.activeSlot = 0;
+    assert.equal(swingAt(manager, player, scene, mob, new Vector3(0, 7.25, 3),
+      { damage: 15, reach: 4.5, knockback: 0 }), pickDamage);
+    manager.clearAllMobs();
+  }
+  const patrol = manager.spawnMobAtPosition('patrolZombie', new Vector3(0, 5.5, 0));
+  assert.equal(swingAt(manager, player, scene, patrol, new Vector3(0, 7.25, 3), weapon), 52);
+});
+
+test('guest hits use the latest synchronized position, and a promoted host adopts the latest shield facing', async (t) => {
+  const MobManager = await loadMobManager(t);
+  const { manager, player } = createWeaponFixture(MobManager);
+  const { manager: next } = createWeaponFixture(MobManager);
+  const mob = manager.spawnMobAtPosition('castleKing', new Vector3(0, 5.5, 0));
+  const guest = {
+    playerId: 'guest', position: new Vector3(0, 5.5, -3),
+    targetPos: new Vector3(0, 5.5, 3)
+  };
+  manager.remotePlayers = next.remotePlayers = [guest];
+  const hit = { mobId: mob.mobId, attackerId: 'guest', weapon: 'slot9', weaponTier: 1, knockZ: 1 };
+  manager.applyClientMobDamage(hit, player);
+  assert.equal(mob.hp, 318);
+  guest.targetPos.z = -3;
+  manager.applyClientMobDamage(hit, player);
+  assert.equal(mob.hp, 266);
+  guest.targetPos.z = 3;
+  manager.applyClientMobDamage({ mobId: mob.mobId, attackerId: 'guest', assistSource: 'slot0', damage: 15 }, player);
+  assert.equal(mob.hp, 254);
+
+  // Position unavailable, overlapping, or an old untyped damage message all receive full damage.
+  manager.applyClientMobDamage({ ...hit, attackerId: 'missing' }, player);
+  assert.equal(mob.hp, 202);
+  guest.targetPos.z = 0;
+  manager.applyClientMobDamage(hit, player);
+  assert.equal(mob.hp, 150);
+  guest.targetPos.z = 3;
+  manager.applyClientMobDamage({ mobId: mob.mobId, attackerId: 'guest', damage: 20 }, player);
+  assert.equal(mob.hp, 130);
+
+  next.isHost = false;
+  next.applyMobsSync(manager.serializeMobs());
+  mob.rotation.y = Math.PI;
+  next.applyMobsSync(manager.serializeMobs());
+  assert.equal(next.mobs[0].rotation.y, 0);
+  guest.targetPos.z = -3;
+  next.isHost = true;
+  next.applyClientMobDamage(hit, player);
+  assert.equal(next.mobs[0].hp, 88);
+});
+
+test('the shield reduces only the weapon hit, leaving knockback, burn and other damage intact', async (t) => {
+  const MobManager = await loadMobManager(t);
+  const { manager, player, scene } = createWeaponFixture(MobManager);
+  const king = manager.spawnMobAtPosition('castleKing', new Vector3(0, 5.5, 0));
+  const stats = { ...WEAPON_TIERS[3], weaponTier: 3 };
+  assert.equal(swingAt(manager, player, scene, king, new Vector3(0, 7.25, 3), stats), 42);
+  assert.ok(Math.abs(king.knockbackVel.z + stats.knockback * 0.2) < 1e-9);
+  assert.ok(king.vy > 0);
+  assert.equal(king.weaponBurn.remaining, 4);
+  manager.update(1, player, night);
+  assert.equal(king.hp, 313);
+
+  manager.attackWithFist(king, player, { ownerKey: 'HYF', claimId: 'claim' });
+  assert.equal(king.hp, 310);
+  manager.attackWithCompanion(king, { id: 'companion', position: player.position }, player);
+  assert.equal(king.hp, 295);
+  const center = king.position.clone().add(new Vector3(0, king.height * 0.5, 0));
+  manager.applyExplosionDamage(center, 3.5, 30, player);
+  assert.equal(king.hp, 265);
+  king.weaponBurn = null;
+  king.position.set(0, 5.5, 0);
+  manager.update(0.5, player, { isNight: false, dayCount: 1 });
+  assert.equal(king.hp, 259);
 });

@@ -147,10 +147,27 @@ test('a companion kill credits its owner through the existing kill pipeline', ()
   host.onHostMobKilled = (_mob, name, id) => { credit = { name, id }; };
   let healed = 0;
   const player = { heal: (amount) => { healed += amount; } };
-  assert.equal(host.attackWithCompanion(mob, owner, player, 60), true);
-  assert.equal(host.attackWithCompanion(mob, owner, player, 60), false);
+  assert.equal(host.attackWithCompanion(mob, owner, player, 70), true);
+  assert.equal(host.attackWithCompanion(mob, owner, player, 70), false);
   assert.deepEqual(credit, { name: owner.name, id: owner.id });
   assert.equal(host.kills, 1);
   assert.equal(host.score, 30);
   assert.equal(healed, 6);
+});
+
+test('volley arrows can miss independently, and a wall stops the arrow on the target line', () => {
+  for (const [cover, playerZ, expected] of [[false, 0, [1]], [true, 0, []], [false, 3, []]]) {
+    const host = createManager({ wall: cover });
+    const hits = [];
+    host.onMonsterHit = (_target, damage, _dir, _force, _name, meta) => {
+      assert.equal(damage, 5);
+      hits.push(meta.arrowIndex);
+    };
+    host.spawnVolley([-1.25, 0, 1.25].map((z) => ({
+      origin: new Vector3(0, 7, z), direction: new Vector3(1, 0, 0),
+      speed: 90, damage: 5, knockbackForce: 3.5, ownerName: '悬箭亡灵'
+    })));
+    host.update(0.1, makePlayer(6, playerZ), day);
+    assert.deepEqual(hits, expected);
+  }
 });

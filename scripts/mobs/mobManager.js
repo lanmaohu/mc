@@ -19,8 +19,25 @@ const ANIMAL_GROUND_IDS = new Set([blocks.grass.id, blocks.jungleGrass.id, block
 const GROUND_NEIGHBORS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const WORLD_SPAWN_X = 32;
 const WORLD_SPAWN_Z = 32;
+const FRONTAL_SHIELD_DOT = 0.5; // cos(60°)
+const SHIELD_ANGLE_TOLERANCE = 1e-12;
 const INDOOR_SPAWN_INTERVAL = 12;
 const INDOOR_TERRAIN_READS_PER_FRAME = 192;
+
+function meleeDamageAgainstShield(mob, damage, attackerPosition) {
+  const reduction = mob.config.frontalMeleeReduction;
+  if (!reduction || !attackerPosition) return damage;
+
+  const dx = attackerPosition.x - mob.position.x;
+  const dz = attackerPosition.z - mob.position.z;
+  const distance = Math.hypot(dx, dz);
+  if (!Number.isFinite(distance) || distance === 0) return damage;
+
+  const yaw = mob.rotation.y;
+  const alignment = (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / distance;
+  return alignment >= FRONTAL_SHIELD_DOT - SHIELD_ANGLE_TOLERANCE
+    ? Math.round(damage * (1 - reduction)) : damage;
+}
 
 function mobIsInsideRoom(mob, containsCell) {
   const { position: { x, y, z }, radius, height } = mob;
@@ -105,7 +122,7 @@ export class MobManager {
   spawnTimer = 1.5;
 
   // 联机状态：房主负责刷怪与 AI 计算；非房主接收同步状态
-  isHost = true;
+  #isHost = true;
   animalsAuthoritative = true;
   remotePlayers = [];
 
@@ -133,6 +150,19 @@ export class MobManager {
   #pendingAnimalDeaths = new Set();
   #indoorSpawnTimer = INDOOR_SPAWN_INTERVAL;
   #indoorAttempt = null;
+
+  get isHost() {
+    return this.#isHost;
+  }
+
+  set isHost(value) {
+    if (value && !this.#isHost) {
+      for (const mob of this.mobs) {
+        if (mob.config.frontalMeleeReduction) mob.takeSimulationAuthority();
+      }
+    }
+    this.#isHost = value;
+  }
 
   /**
    * @param {THREE.Scene} scene
@@ -528,9 +558,10 @@ export class MobManager {
     return mob && mob.state !== 'dead' && (!(mob instanceof VoxelAnimal) || !this.isHost || this.animalsAuthoritative);
   }
 
-  #applyPlayerHit(mob, player, stats, knockDir, attacker, assistSource) {
+  #applyPlayerHit(mob, player, stats, knockDir, attacker, assistSource, meleePosition) {
     const previousHealth = mob.hp;
-    const killed = mob.takeDamage(stats.damage, knockDir, stats.knockback, stats.lift);
+    const damage = meleeDamageAgainstShield(mob, stats.damage, meleePosition);
+    const killed = mob.takeDamage(damage, knockDir, stats.knockback, stats.lift);
     if (assistSource && mob instanceof VoxelMob && mob.hp < previousHealth) {
       this.onHostAssistHit?.(mob, attacker.attackerProfileKey, assistSource);
     }
@@ -607,7 +638,8 @@ export class MobManager {
     }
 
     const attacker = this.getLocalAttackerIdentity?.() ?? { attackerName: player.playerName, attackerId: 'local' };
-    const killed = this.#applyPlayerHit(mob, player, weaponStats, knockDir, attacker, weapon);
+    const killed = this.#applyPlayerHit(mob, player, weaponStats, knockDir, attacker, weapon,
+      weapon ? player.position : undefined);
     return { hit: true, killed, mob };
   }
 
@@ -631,8 +663,11 @@ export class MobManager {
     const stats = weapon === 'slot9' && Number.isInteger(weaponTier)
       ? getWeaponStats(weaponTier)
       : { damage, knockback: knockback ?? 6 };
+    const meleePosition = attackerId && (weapon === 'slot9' || assistSource === 'slot0')
+      ? this.remotePlayers.find((player) => player.playerId === attackerId)?.targetPos
+      : undefined;
     this.#applyPlayerHit(mob, hostPlayer, stats, dir,
-      { attackerName: attackerName || '队友', attackerId, attackerProfileKey }, assistSource);
+      { attackerName: attackerName || '队友', attackerId, attackerProfileKey }, assistSource, meleePosition);
   }
 
   attackWithFist(mob, player, fist) {

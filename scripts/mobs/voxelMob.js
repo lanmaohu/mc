@@ -1027,6 +1027,14 @@ export class VoxelMob extends THREE.Group {
     this.#animateBody(dt, actualHorizSpeed, this.onGround);
   }
 
+  takeSimulationAuthority() {
+    if (!this.isRemoteControlled) return;
+    // Resume from the last host snapshot instead of the interpolated render pose.
+    this.position.copy(this.#remoteTargetPos);
+    this.rotation.y = this.#remoteTargetYaw;
+    this.isRemoteControlled = false;
+  }
+
   /**
    * 同步房主传来的怪物状态（仅在非房主客户端运行）
    */
