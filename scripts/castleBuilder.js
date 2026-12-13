@@ -26,12 +26,20 @@ export const CASTLE_SPAWN = Object.freeze({ x: 32, z: 32 });
 export const CASTLE_MIN_DISTANCE = 35;
 export const CASTLE_MAX_DISTANCE = 50;
 export const CASTLE_HALF = 3; // 占地 7×7，中心到边 3 格
+const CASTLE_FOUNDATION_OFFSET = -2;
+const CASTLE_TOP_OFFSET = 14;
 export const CASTLE_GUARD_TRIGGER_RADIUS = 40;
 export const CASTLE_KING_GUARD_SLOT = 6;
 export const CASTLE_GUARD_SLOTS = Object.freeze(Array.from({ length: CASTLE_KING_GUARD_SLOT + 1 }, (_, slot) => slot));
 export const CASTLE_GUARD_TYPES = Object.freeze([
   'patrolZombie', 'patrolZombie', 'boneArcher', 'patrolZombie', 'boneArcher', 'patrolZombie', 'castleKing'
 ]);
+
+export function isWithinCastleVolume(site, { x, y, z }) {
+  return Boolean(site?.generated) && Math.abs(x - site.x) <= CASTLE_HALF + 0.5 &&
+    Math.abs(z - site.z) <= CASTLE_HALF + 0.5 &&
+    y >= site.baseY + CASTLE_FOUNDATION_OFFSET - 0.5 && y <= site.baseY + CASTLE_TOP_OFFSET + 0.5;
+}
 
 export function isCastleSite(site) {
   if (!site || ![site.x, site.z, site.baseY].every(Number.isSafeInteger)) return false;
@@ -95,7 +103,7 @@ export function findCastleSite(terrain, rng = Math.random, { minSurfaceY = 6, ma
       let touched = false;
       for (let dx = -CASTLE_HALF; dx <= CASTLE_HALF && !touched; dx++) {
         for (let dz = -CASTLE_HALF; dz <= CASTLE_HALF && !touched; dz++) {
-          for (let y = Math.max(0, baseY - 1); y <= baseY + 14 && y < terrain.chunkSize.height; y++) {
+          for (let y = Math.max(0, baseY - 1); y <= baseY + CASTLE_TOP_OFFSET && y < terrain.chunkSize.height; y++) {
             if (terrain.dataStoreContains(cx + dx, y, cz + dz)) { touched = true; break; }
           }
         }
@@ -178,7 +186,7 @@ export function buildCastleLayout(site) {
   // 地基找平：低洼柱子用石头填到 baseY
   for (let x = minX; x <= maxX; x++) {
     for (let z = minZ; z <= maxZ; z++) {
-      for (let y = baseY - 2; y <= baseY; y++) put(x, y, z, B.stone);
+      for (let y = baseY + CASTLE_FOUNDATION_OFFSET; y <= baseY; y++) put(x, y, z, B.stone);
     }
   }
 
@@ -230,7 +238,7 @@ export function buildCastleLayout(site) {
     for (let z = minZ; z <= maxZ; z++) {
       if (!isPerimeter(x, z)) continue;
       const isCorner = (x === minX || x === maxX) && (z === minZ || z === maxZ);
-      if (isCorner || (x + z) % 2 === 0) put(x, floorY + 13, z, B.stone);
+      if (isCorner || (x + z) % 2 === 0) put(x, baseY + CASTLE_TOP_OFFSET, z, B.stone);
     }
   }
 

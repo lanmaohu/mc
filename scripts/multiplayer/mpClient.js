@@ -1814,6 +1814,7 @@ export class MultiplayerClient {
   #handleMessage(msg) {
     switch (msg.type) {
       case 'init': {
+        this.mobManager.resetIndoorSpawning();
         this.onGameplaySnapshot?.();
         if (typeof this.socket?.url === 'string') {
           this.#gameplayRoomKey = new URL(this.socket.url).searchParams.get('room') || 'default';
@@ -2044,6 +2045,7 @@ export class MultiplayerClient {
       }
 
       case 'host_change': {
+        this.mobManager.resetIndoorSpawning();
         this.#applyWildlife(msg.wildlife, true);
         this.#applyCastle(msg.castle);
         this.#applyFeiyuSnapshot(msg.feiyu);
@@ -2544,6 +2546,16 @@ export class MultiplayerClient {
     this.#updateDoorDrops(dt);
     this.#updateCastle(dt);
     this.#updateOfflineFeiyu(dt);
+
+    const indoorSpawnReady = this.connected
+      ? this.isHost && this.#blockEditsReady
+      : !this.hasSharedWorld && !this.#kickedDuplicate && this.socket?.readyState !== WebSocket.CONNECTING;
+    if (indoorSpawnReady) {
+      const localPlayer = this.player.isActive ? this.player : null;
+      this.mobManager.updateIndoorSpawning(dt, localPlayer, this.dayNight.dayCount, this.castleGuidanceState);
+    } else {
+      this.mobManager.resetIndoorSpawning();
+    }
 
     if (!this.connected) return;
 

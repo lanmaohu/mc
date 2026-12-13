@@ -303,7 +303,7 @@ async function mockBrowser(t) {
       }
     };
     const dayNight = { skipToNight() {}, skipToDay() {} };
-    const mobManager = {};
+    const mobManager = { resetIndoorSpawning() {} };
     const hud = {};
     const mpClient = new MultiplayerClient({}, world, player, dayNight, mobManager, hud);
     const saveManager = new SaveManager({ world, player, mpClient, dayNight, mobManager, hud });

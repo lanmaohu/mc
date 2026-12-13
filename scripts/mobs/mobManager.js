@@ -2,10 +2,13 @@ import * as THREE from 'three';
 import { nightMobCap, nightThemeMob, pickNaturalNightMob } from '../nightPacing.js';
 import { FIST_DAMAGE } from '../fistRules.js';
 import { CASTLE_GUARD_ID_PREFIX } from '../castleState.js';
+import { isWithinCastleVolume } from '../castleBuilder.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { blocks, isSolidBlockId } from '../blocks';
-import { canSpawnOnFloor, getSpawnFloorY } from '../spawnTerrain.js';
+import { canSpawnOnFloor, getSpawnBodyBounds, getSpawnFloorY } from '../spawnTerrain.js';
 import { getWeaponStats } from '../weaponTiers.js';
+import { createIndoorSpawnSearch, INDOOR_SPAWN_MAX_DISTANCE, INDOOR_SPAWN_MAX_HEIGHT_DIFF,
+  INDOOR_SPAWN_MIN_DISTANCE } from './indoorSpawn.js';
 import { MOB_TYPES } from './mobRegistry';
 import { VoxelAnimal } from './voxelAnimal';
 import { ARROW_GRAVITY, MOB_BASE_HEIGHT, MOB_BASE_RADIUS, VoxelMob, createMobArrow, isSolidBlockAt } from './voxelMob';
@@ -16,6 +19,21 @@ const ANIMAL_GROUND_IDS = new Set([blocks.grass.id, blocks.jungleGrass.id, block
 const GROUND_NEIGHBORS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const WORLD_SPAWN_X = 32;
 const WORLD_SPAWN_Z = 32;
+const INDOOR_SPAWN_INTERVAL = 12;
+const INDOOR_TERRAIN_READS_PER_FRAME = 192;
+
+function mobIsInsideRoom(mob, containsCell) {
+  const { position: { x, y, z }, radius, height } = mob;
+  const { minX, maxX, minY, maxY, minZ, maxZ } = getSpawnBodyBounds(x, y, z, radius, height);
+  for (let bx = minX; bx <= maxX; bx++) {
+    for (let by = minY; by <= maxY; by++) {
+      for (let bz = minZ; bz <= maxZ; bz++) {
+        if (containsCell(bx, by, bz)) return true;
+      }
+    }
+  }
+  return false;
+}
 
 function traceArrowTerrain(world, from, movement) {
   const start = [from.x + 0.5, from.y + 0.5, from.z + 0.5];
@@ -113,6 +131,8 @@ export class MobManager {
   #nextVolleyId = 1;
   #raycaster = new THREE.Raycaster();
   #pendingAnimalDeaths = new Set();
+  #indoorSpawnTimer = INDOOR_SPAWN_INTERVAL;
+  #indoorAttempt = null;
 
   /**
    * @param {THREE.Scene} scene
@@ -331,6 +351,79 @@ export class MobManager {
       const themedMob = theme && this.spawnRandomMobNearPlayer(target, dayCount, 14, 22, theme);
       if (!themedMob) this.spawnRandomMobNearPlayer(target, dayCount, 14, 22);
     }
+  }
+
+  resetIndoorSpawning() {
+    this.#indoorSpawnTimer = INDOOR_SPAWN_INTERVAL;
+    this.#indoorAttempt = null;
+  }
+
+  #indoorPositionAvailable(position, radius, height, target, players, castleSite) {
+    if (!target || isWithinCastleVolume(castleSite, position) ||
+        Math.abs(target.position.y - target.height - position.y) > INDOOR_SPAWN_MAX_HEIGHT_DIFF ||
+        Math.hypot(target.position.x - position.x, target.position.z - position.z) > INDOOR_SPAWN_MAX_DISTANCE ||
+        players.some(({ position: player }) =>
+          Math.hypot(player.x - position.x, player.z - position.z) < INDOOR_SPAWN_MIN_DISTANCE)) {
+      return false;
+    }
+
+    const overlaps = (actor) => actor.state !== 'dead' &&
+      position.y < actor.position.y + actor.height && position.y + height > actor.position.y &&
+      Math.hypot(position.x - actor.position.x, position.z - actor.position.z) < radius + actor.radius;
+    return !this.mobs.some(overlaps) && !Array.from(this.animals.values()).some(overlaps);
+  }
+
+  #indoorRoomOccupied(containsCell) {
+    return this.mobs.some((mob) => mob.state !== 'dead' && mobIsInsideRoom(mob, containsCell));
+  }
+
+  updateIndoorSpawning(dt, player, dayCount, castleSite) {
+    const players = this.#getActiveTargets(player).filter((target) => !target.isCompanion);
+    if (!this.isHost || players.length === 0) {
+      this.resetIndoorSpawning();
+      return null;
+    }
+
+    const revision = this.world.terrainRevision;
+    const cap = nightMobCap(dayCount, this.remotePlayers.length);
+    if (!this.#indoorAttempt) {
+      this.#indoorSpawnTimer -= dt;
+      if (this.#indoorSpawnTimer > 0) return null;
+      this.#indoorSpawnTimer = INDOOR_SPAWN_INTERVAL;
+      if (this.mobs.length >= cap) return null;
+
+      const target = players[Math.floor(Math.random() * players.length)];
+      const center = { x: target.position.x, y: target.position.y - target.height, z: target.position.z };
+      const typeKey = pickNaturalNightMob(dayCount);
+      const scale = MOB_TYPES[typeKey].visual?.scale ?? 1;
+      const radius = MOB_BASE_RADIUS * scale;
+      const height = MOB_BASE_HEIGHT * scale;
+      const search = createIndoorSpawnSearch({
+        world: this.world, center, radius, height,
+        isCandidate: (position) =>
+          this.#indoorPositionAvailable(position, radius, height, target, players, castleSite),
+        hasLivingMob: (containsCell) => this.#indoorRoomOccupied(containsCell)
+      });
+      this.#indoorAttempt = { revision, targetId: target.id, search, typeKey, radius, height };
+    }
+
+    const { search, typeKey, targetId, radius, height, revision: started } = this.#indoorAttempt;
+    const target = players.find(({ id }) => id === targetId);
+    // All reads in a multi-frame enclosure proof must refer to the same terrain revision.
+    if (started !== revision || !target || this.mobs.length >= cap) {
+      this.#indoorAttempt = null;
+      return null;
+    }
+
+    const result = search.advance(INDOOR_TERRAIN_READS_PER_FRAME);
+    if (result.status === 'pending') return null;
+    this.#indoorAttempt = null;
+    if (result.status !== 'found' || started !== this.world.terrainRevision ||
+        !this.#indoorPositionAvailable(result.position, radius, height, target, players, castleSite) ||
+        this.#indoorRoomOccupied(result.containsCell)) return null;
+
+    const { x, y, z } = result.position;
+    return this.spawnMobAtPosition(typeKey, new THREE.Vector3(x, y, z));
   }
 
   canSpawnMobAt(typeKey, x, y, z) {
@@ -905,6 +998,7 @@ export class MobManager {
   }
 
   clearAllMobs() {
+    this.resetIndoorSpawning();
     for (const mob of this.mobs) {
       this.mobGroup.remove(mob);
       mob.dispose();

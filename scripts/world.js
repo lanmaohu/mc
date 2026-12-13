@@ -67,6 +67,7 @@ export class World extends THREE.Group {
   maxChunksPerFrame = 2;
   #chunkBuildQueue = [];
   #terrainBlockIds = new Map();
+  #terrainRevision = 0;
   #blockChangeListeners = [];
   onBlockChanged = null;
   onTorchChange = null;
@@ -89,6 +90,10 @@ export class World extends THREE.Group {
           break;
       }
     });
+  }
+
+  get terrainRevision() {
+    return this.#terrainRevision;
   }
 
   addBlockChangeListener(fn) {
@@ -136,6 +141,7 @@ export class World extends THREE.Group {
    * Regenerate the world data model and the meshes
    */
   generate(clearCache = false) {
+    this.#terrainRevision++;
     if (clearCache) {
       this.dataStore.clear();
     }
@@ -425,6 +431,7 @@ export class World extends THREE.Group {
    * @param {boolean} notify
    */
   addBlock(x, y, z, blockId, notify = true) {
+    this.#terrainRevision++;
     this.doorBases.delete(`${x},${y},${z}`);
     const coords = this.worldToChunkCoords(x, y, z);
     const chunkWorldX = coords.chunk.x * this.chunkSize.width;
@@ -470,6 +477,7 @@ export class World extends THREE.Group {
 
     // Don't allow removing the first layer of blocks
     if (coords.block.y === 0) return;
+    this.#terrainRevision++;
 
     const chunkWorldX = coords.chunk.x * this.chunkSize.width;
     const chunkWorldZ = coords.chunk.z * this.chunkSize.width;

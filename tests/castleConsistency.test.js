@@ -125,6 +125,10 @@ async function createBrowserFixture(t) {
     const mobManager = {
       mobs: [],
       applyAnimalSnapshot() {},
+      indoorSteps: [],
+      indoorResets: 0,
+      updateIndoorSpawning(_dt, player) { this.indoorSteps.push(player); },
+      resetIndoorSpawning() { this.indoorResets++; },
       canSpawnMobAt: () => false,
       clearAllMobs() { this.mobs = []; }
     };
@@ -200,4 +204,26 @@ test('legacy orphaned castle marker is repaired without rebuilding deliberately 
   changed.client.socket.close();
   changed.client.update(1.1);
   assert.equal(changed.world.getBlock(chest.x, chest.y, chest.z).id, 0);
+});
+
+test('indoor spawning waits for room init and stays paused during a shared disconnect', async (t) => {
+  const openGame = await createBrowserFixture(t);
+  const { client, mobManager, player } = openGame();
+  client.socket.open();
+  client.update(0.1);
+  assert.deepEqual(mobManager.indoorSteps, []);
+
+  client.socket.receive(SHARED_WORLD);
+  client.update(0.1);
+  assert.deepEqual(mobManager.indoorSteps, [player]);
+
+  player.isActive = false;
+  client.update(0.1);
+  assert.deepEqual(mobManager.indoorSteps, [player, null]);
+
+  const previousResets = mobManager.indoorResets;
+  client.socket.close();
+  client.update(0.1);
+  assert.deepEqual(mobManager.indoorSteps, [player, null]);
+  assert.ok(mobManager.indoorResets > previousResets);
 });
