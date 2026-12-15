@@ -116,7 +116,11 @@ export function saveOfflineWorld(world, castle, edits = []) {
     else doorBases.delete(key);
   }
   const doors = [...doorBases.values()].map(({ x, y, z, doorBase }) => ({ x, y, z, doorBase }));
-  return writeSnapshot({ params: world.params, data, castle, fists, doors, tnt: world.offlineTnt, pollution: world.offlinePollution });
+  const largeCastle = world.offlineLargeCastle === undefined ? readOfflineWorld()?.largeCastle : world.offlineLargeCastle;
+  return writeSnapshot({
+    params: world.params, data, castle, largeCastle,
+    fists, doors, tnt: world.offlineTnt, pollution: world.offlinePollution
+  });
 }
 
 export function clearOfflineWorld() {

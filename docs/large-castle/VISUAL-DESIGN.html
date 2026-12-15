@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>大石城堡 · 设计预览</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#f3eadb;--muted:#c1bbad;--line:#555957;--accent:#efb975;--purple:#e8b6ff}
+body{margin:0;background:#181e1e;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{width:min(1060px,100% - 40px);margin:45px auto 36px}
+header{border-top:3px solid var(--accent);padding:21px 0 25px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(32px,5vw,55px);line-height:1.1;letter-spacing:.04em}h2{font-size:21px}h3{font-size:16px}p{color:var(--muted)}
+header p{margin-top:11px}
+.panels{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+.panel{background:#222a28;border:1px solid var(--line);padding:18px}
+.panel h2{margin-bottom:12px}
+figure{margin:0}
+.plan{position:relative;aspect-ratio:1;border:1px solid #61675b;overflow:hidden;background-color:#354337;background-image:linear-gradient(#79897829 1px,transparent 1px),linear-gradient(90deg,#79897829 1px,transparent 1px);background-size:4% 4%}
+.wall{position:absolute;inset:11%;border:clamp(5px,1vw,11px) solid #9a9688;background:#414638;box-shadow:0 0 0 2px #464642,inset 0 0 0 2px #65685b}
+.path{position:absolute;background:#938773;border:1px solid #685e4f}
+.path.vertical{top:41%;bottom:0;left:46%;width:8%}.path.horizontal{top:53%;left:22%;width:56%;height:7%}
+.room{position:absolute;display:grid;place-items:center;background:#343736;border:5px solid #c1b6a2;box-shadow:0 0 0 2px #686558}
+.tower{width:20%;height:20%}.nw{top:11%;left:11%}.ne{top:11%;right:11%}.sw{bottom:11%;left:11%}.se{bottom:11%;right:11%}
+.hall{top:24%;left:36%;width:28%;height:25%}
+.room::after{content:"";position:absolute;background:#938773}
+.sw::after,.nw::after{right:-5px;top:40%;width:9px;height:20%}
+.ne::after,.se::after{left:-5px;top:40%;width:9px;height:20%}
+.hall::after{bottom:-5px;left:36%;width:28%;height:9px}
+.point{display:grid;place-items:center;width:33px;height:33px;border:2px solid #d99efb;background:#402e51;color:white;font-weight:750;box-shadow:inset 0 0 0 3px #695078}
+.yard,.gate,.north{position:absolute;color:#fff8e4;text-shadow:0 1px 3px #141415;font-size:clamp(12px,2vw,15px);font-weight:700}
+.north{top:2%;right:5%}.yard{top:62%;left:50%;transform:translateX(-50%);white-space:nowrap;background:#393a30;padding:1px 5px}.gate{bottom:3%;left:50%;transform:translateX(-50%);white-space:nowrap;background:#393a30;padding:1px 5px}
+figcaption{font-size:14px;color:var(--muted);margin-top:12px}
+figcaption strong{color:var(--purple)}
+.stack{display:grid;gap:24px}
+.elevation{position:relative;height:165px;background:linear-gradient(#56697a,#334843 80%,#57704d 81%);overflow:hidden}
+.stone{background-color:#858479;background-image:repeating-linear-gradient(0deg,transparent 0 9px,#616157 9px 10px),repeating-linear-gradient(90deg,transparent 0 13px,#6f6e62 13px 14px);border:2px solid #514e47}
+.front{position:absolute;left:9%;right:9%;bottom:18%;height:35%}
+.tall{position:absolute;bottom:18%;width:20%;height:60%}.left{left:9%}.right{right:9%}
+.battlements{position:absolute;top:-11px;left:-2px;right:-2px;height:12px;background:repeating-linear-gradient(90deg,#a49f90 0 10px,transparent 10px 17px)}
+.window{position:absolute;left:43%;top:28%;width:14%;height:25%;background:#33332f}
+.opening{position:absolute;bottom:18%;left:43%;width:14%;height:28%;background:#3d342c;border:4px solid #afa48d;border-bottom:0}
+.floor{position:absolute;bottom:8%;left:41%;width:18%;height:10%;background:#aea080}
+.sample{display:flex;align-items:center;gap:10px;padding-top:13px}.sample .point{width:37px;height:37px;flex:none}
+.steps{display:grid;gap:10px;list-style:none;padding:0;margin:0}
+.steps li{display:grid;grid-template-columns:5.7em 1fr;align-items:baseline;gap:12px;padding-bottom:7px;border-bottom:1px solid #4d524e}
+.steps li:last-child{border:0;padding-bottom:0}.steps strong{color:var(--accent)}
+.note{margin-top:14px;font-size:14px}
+@media(max-width:720px){main{margin-top:24px}.panels{grid-template-columns:1fr;gap:16px}.stack{gap:16px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>大石城堡</h1>
+<p>45 × 45 格 · 南门入城，穿过庭院探索五处怪兽方块</p>
+</header>
+<div class="panels">
+<section class="panel">
+<h2>城堡平面</h2>
+<figure>
+<div class="plan" role="img" aria-label="城堡俯视图。南门直通庭院，四角各有一座塔楼，北侧是内厅。五个怪兽方块放在四角塔楼底层和内厅。">
+<div class="wall"></div><div class="path vertical"></div><div class="path horizontal"></div>
+<div class="room tower sw"><span class="point">1</span></div>
+<div class="room tower nw"><span class="point">2</span></div>
+<div class="room hall"><span class="point">3</span></div>
+<div class="room tower ne"><span class="point">4</span></div>
+<div class="room tower se"><span class="point">5</span></div>
+<span class="north">↑ 北</span><span class="yard">露天庭院</span><span class="gate">南门</span>
+</div>
+<figcaption><strong>紫色方块</strong>标出刷怪位置。四座塔楼从庭院进入，北侧内厅沿主路可达。</figcaption>
+</figure>
+</section>
+<div class="stack">
+<section class="panel">
+<h2>南门外观</h2>
+<div class="elevation" role="img" aria-label="石城堡南立面示意，两座带雉堞的高塔夹住城墙和宽入口。">
+<div class="stone front"><div class="battlements"></div></div>
+<div class="stone tall left"><div class="battlements"></div><div class="window"></div></div>
+<div class="stone tall right"><div class="battlements"></div><div class="window"></div></div>
+<div class="opening"></div><div class="floor"></div>
+</div>
+<div class="sample"><span class="point" aria-hidden="true">✦</span><div><h3>怪兽方块</h3><p>深石框内嵌紫色像素图案</p></div></div>
+</section>
+<section class="panel">
+<h2>进城后的刷怪节奏</h2>
+<ol class="steps">
+<li><strong>进入城堡</strong><span>开始计时</span></li>
+<li><strong>5 秒</strong><span>方块 1 附近出现第一只怪兽</span></li>
+<li><strong>再等 5 秒</strong><span>轮到下一个可用方块</span></li>
+<li><strong>累计 25 只</strong><span>所有方块停止刷怪</span></li>
+</ol>
+<p class="note">出口堵塞时跳过该点。玩家全部离开后暂停。</p>
+</section>
+</div>
+</div>
+</main>
+</body>
+</html>

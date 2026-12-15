@@ -413,6 +413,25 @@ export class World extends THREE.Group {
     ));
   }
 
+  // Apply the saved edit batch immediately and rebuild only affected visible chunks.
+  applyStructureEdits(edits) {
+    const width = this.chunkSize.width;
+    const affected = new Map();
+    for (const edit of edits) {
+      const { chunk, block } = this.worldToChunkCoords(edit.x, edit.y, edit.z);
+      this.dataStore.set(chunk.x * width, chunk.z * width, block.x, block.y, block.z, edit.id ?? edit.blockId);
+      affected.set(`${chunk.x},${chunk.z}`, chunk);
+    }
+    this.#terrainRevision++;
+    for (const { x, z } of affected.values()) {
+      const chunk = this.getChunk(x, z);
+      if (!chunk?.loaded) continue;
+      chunk.disposeInstances();
+      this.remove(chunk);
+      this.generateChunk(x, z);
+    }
+  }
+
   disposeChunks() {
     this.traverse((chunk) => {
       if (chunk.disposeInstances) {

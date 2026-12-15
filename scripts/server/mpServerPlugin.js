@@ -3,6 +3,9 @@ import { reserveNightVanguard } from '../nightPacing.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { installFeiyuLandmarks } from './feiyuLandmarkInstall.js';
+import { createRoomLargeCastle, readLargeCastle, visibleLargeCastleBlock } from './largeCastleRoom.js';
+import { LARGE_CASTLE_SPAWNER_ID } from '../largeCastleLayout.js';
+import { LARGE_CASTLE_SPAWN_LIMIT } from '../largeCastleSpawn.js';
 import { createDoorActions, readDoorBase, readDoorDrops, readDoorReceipt } from './doorActions.js';
 import { readDoorCollected } from '../doorRules.js';
 import { writeRoomSaveAtomic } from './roomSaveFile.js';
@@ -209,6 +212,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   let sharedScore = { kills: 0, score: 0 };
   let wildlife = createWildlifeState();
   let castle = createCastleState();
+  let largeCastle = null;
   let tnt = readTntState();
   let doorDrops = [];
   let pollution = readPollutionState();
@@ -220,13 +224,14 @@ function loadRoomFromDisk(saveDir, roomKey) {
     if (!fs.existsSync(filePath)) {
       return {
         blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
-        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops, pollution
+        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops, pollution, largeCastle
       };
     }
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     if (typeof raw?.feiyuLandmarksVersion === 'string') feiyuLandmarksVersion = raw.feiyuLandmarksVersion;
     wildlife = createWildlifeState(raw?.wildlife);
     castle = createCastleState(raw?.castle);
+    largeCastle = readLargeCastle(raw?.largeCastle);
     castleGuardDirty = castle.generated && !Array.isArray(raw?.castle?.guardHealth);
     tnt = readTntState(raw?.tnt);
     doorDrops = readDoorDrops(raw?.doorDrops);
@@ -361,7 +366,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   }
   return {
     blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
-    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops, pollution
+    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops, pollution, largeCastle
   };
 }
 
@@ -400,6 +405,7 @@ function persistRoomNow(saveDir, room, scores = room) {
       scoredMobIds: [...scores.scoredMobIds],
       wildlife: room.wildlife,
       castle: room.castle,
+      largeCastle: room.largeCastle,
       tnt: room.tnt,
       doorDrops: readDoorDrops(room.doorDrops),
       pollution: room.pollution,
@@ -805,6 +811,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         placementRequests: new Map(),
         wildlife: loaded.wildlife,
         castle: loaded.castle,
+        largeCastle: loaded.largeCastle,
+        largeCastleNextSearch: 0,
         castleGuardDirty: loaded.castleGuardDirty,
         tnt: loaded.tnt,
         doorDrops: loaded.doorDrops,
@@ -848,6 +856,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
     };
 
+    const largeCastle = room.largeCastleRuntime ??= createRoomLargeCastle({
+      room, sendJson, saveRoom, now: options.largeCastleNow ?? (() => performance.now())
+    });
     const doors = createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile, ownsProfileWrite });
     const pollution = createRoomPollution({ room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave });
     const pollutionSnapshot = () => ({ jobs: room.pollution.jobs, serverNow: Date.now() });
@@ -892,6 +903,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const applyBlockChange = (block, player, excludeSource) => {
       const key = blockEditKey(block);
       const previous = room.blockChanges.get(key);
+      if (block.blockId === LARGE_CASTLE_SPAWNER_ID) {
+        if (!excludeSource && previous) sendJson(player.socket, { type: 'block_change', ...previous });
+        return;
+      }
       if (block.blockId === FIST_BLOCK_ID) block.fist = { epoch: crypto.randomUUID() };
       room.blockChanges.set(key, block);
       // A new accepted edit is a fresh placement even if the outbox merged a
@@ -1184,11 +1199,13 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       if (room.hostId === id) {
         const next = room.players.keys().next();
         room.hostId = next.done ? null : next.value;
+        largeCastle.resetClock();
         if (room.hostId) {
           broadcast({ type: 'host_change', hostId: room.hostId, wildlife: room.wildlife, castle: room.castle });
         }
       }
 
+      largeCastle.refreshPresence();
       if (player.joined) publishFeiyu(room);
 
       console.log(`[MP-LEAVE] ${player.name}(${player.ip || '?'}) -> ${formatRoomSummary(room)}`);
@@ -1273,6 +1290,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const claim = claimProfile(player, cleanName, msg.saveSession);
           if (!claim) break;
           player.atomicCastleGeneration = msg.atomicCastleGeneration === true;
+          player.largeCastleSupported = msg.largeCastleSupported === true;
           player.roomDoorActions = msg.roomDoorActions === true;
           player.durableDoorDrops = player.usesSaveSessions && msg.durableDoorDrops === true;
           if (Number.isFinite(msg.x)) player.x = msg.x;
@@ -1302,7 +1320,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             players: Array.from(room.players.values())
               .filter((p) => p.id !== player.id && p.joined)
               .map(serializePlayer),
-            blocks: Array.from(room.blockChanges.values()),
+            blocks: Array.from(room.blockChanges.values(), block => visibleLargeCastleBlock(block, player.largeCastleSupported)),
+            largeCastleSite: player.largeCastleSupported ? room.largeCastle?.site ?? null : undefined,
+            largeCastleExhausted: player.largeCastleSupported
+              ? room.largeCastle?.progress.count === LARGE_CASTLE_SPAWN_LIMIT : undefined,
             dayNight: room.dayNight,
             weather: weatherSnapshot(room.weather),
             sharedScore: room.sharedScore,
@@ -1348,6 +1369,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             Math.abs(player.x) <= Number.MAX_SAFE_INTEGER - 3 &&
             Math.abs(player.z) <= Number.MAX_SAFE_INTEGER - 3;
           player.weatherUpdatedAt = performance.now();
+          if (room.largeCastle) largeCastle.refreshPresence();
           if (Number.isFinite(msg.swingSeq)) player.swingSeq = msg.swingSeq;
           broadcast({ type: 'player_state', player: serializePlayer(player) }, player.id);
           break;
@@ -1842,6 +1864,21 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             type: 'wildlife_heal', id: drop.id, name: player.name, typeKey: drop.typeKey,
             wildlifeHealing: progress.wildlifeHealing
           });
+          break;
+        }
+
+        case 'large_castle_generate': {
+          largeCastle.generate(player);
+          break;
+        }
+
+        case 'large_castle_probe': {
+          largeCastle.probe(player, msg.positions);
+          break;
+        }
+
+        case 'large_castle_spawn_result': {
+          largeCastle.finish(player, msg.token, msg.spawned);
           break;
         }
 

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createToolMaterials } from './toolTextures.js';
 import { FIST_BLOCK_ID, PLACEABLE_ITEM_KEYS } from './inventoryModel.js';
 import { POLLUTION_BLOCK_ID } from './pollutionRules.js';
+import { LARGE_CASTLE_SPAWNER_ID } from './largeCastleLayout.js';
 
 const textureLoader = new THREE.TextureLoader();
 const toolMats = createToolMaterials();
@@ -11,6 +12,25 @@ function loadTexture(path) {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.magFilter = THREE.NearestFilter;
   texture.minFilter = THREE.NearestFilter;
+  return texture;
+}
+
+function createSpawnerTexture() {
+  const pattern = [
+    '########', '#......#', '#..xx..#', '#.xyyx.#',
+    '#.y..y.#', '#..yy..#', '#......#', '########'
+  ];
+  const colors = {
+    '#': [55, 51, 61, 255], '.': [86, 65, 108, 255],
+    x: [175, 108, 228, 255], y: [233, 180, 255, 255]
+  };
+  const texture = new THREE.DataTexture(
+    new Uint8Array(pattern.flatMap(row => [...row].flatMap(pixel => colors[pixel]))), 8, 8
+  );
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.NearestFilter;
+  texture.needsUpdate = true;
   return texture;
 }
 
@@ -215,6 +235,16 @@ export const blocks = {
     isSolid: true,
     isOpaque: true,
     material: new THREE.MeshLambertMaterial({ map: textures.fist })
+  },
+  castleSpawner: {
+    id: LARGE_CASTLE_SPAWNER_ID,
+    name: 'castle_spawner',
+    visible: true,
+    isSolid: true,
+    isOpaque: true,
+    material: new THREE.MeshLambertMaterial({
+      map: createSpawnerTexture(), emissive: 0x632a88, emissiveIntensity: 0.28
+    })
   },
   pollution: {
     id: POLLUTION_BLOCK_ID,

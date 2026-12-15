@@ -1,0 +1,152 @@
+import { randomUUID } from 'node:crypto';
+import {
+  buildLargeCastleLayout, findLargeCastleSite, isInsideLargeCastle,
+  isLargeCastleExitOpen, isLargeCastleSite, LARGE_CASTLE_SPAWNER_ID
+} from '../largeCastleLayout.js';
+import {
+  createLargeCastleSpawnState, findLargeCastleSpawn, LARGE_CASTLE_SPAWN_INTERVAL_SECONDS,
+  LARGE_CASTLE_SPAWN_LIMIT, largeCastleMobId, recordLargeCastleSpawn
+} from '../largeCastleSpawn.js';
+import { blockEditKey } from '../multiplayer/blockEdits.js';
+import { createLargeCastleTerrainReader } from '../largeCastleTerrain.js';
+
+const INTERVAL_MS = LARGE_CASTLE_SPAWN_INTERVAL_SECONDS * 1000;
+const RETRY_MS = 250;
+const WALKABLE_IDS = new Set([0, 9, 15, 16, 18]);
+const samePosition = (left, right) =>
+  left != null && right != null && left.x === right.x && left.y === right.y && left.z === right.z;
+
+export function readLargeCastle(raw) {
+  if (!isLargeCastleSite(raw?.site)) return null;
+  const { x, z, baseY } = raw.site;
+  const site = { x, z, baseY };
+  const progress = createLargeCastleSpawnState(raw.progress);
+  const candidate = raw.pending;
+  let pending = null;
+  if (typeof candidate?.token === 'string' && /^[\da-f-]{36}$/.test(candidate.token) &&
+      recordLargeCastleSpawn(progress, candidate)) {
+    const spawner = buildLargeCastleLayout(site).spawners[candidate.slot];
+    const position = spawner?.positions.find(point => samePosition(point, candidate.position));
+    if (position) pending = { token: candidate.token, slot: candidate.slot, sequence: candidate.sequence, position };
+  }
+  return { site, progress, pending };
+}
+
+export function visibleLargeCastleBlock(block, supported) {
+  return !supported && block.blockId === LARGE_CASTLE_SPAWNER_ID ? { ...block, blockId: 3 } : block;
+}
+
+export function createRoomLargeCastle({ room, sendJson, saveRoom, now }) {
+  let nextAt = null;
+  let layout = room.largeCastle ? buildLargeCastleLayout(room.largeCastle.site) : null;
+
+  function isHost(player) {
+    return player.joined && player.id === room.hostId && player.largeCastleSupported;
+  }
+
+  function refreshPresence() {
+    const site = room.largeCastle?.site;
+    const inside = site && [...room.players.values()].some(player =>
+      player.joined && player.isActive && !player.isDead && isInsideLargeCastle(site, player));
+    nextAt = inside ? nextAt ?? now() + INTERVAL_MS : null;
+  }
+
+  function resetClock() {
+    nextAt = null;
+    refreshPresence();
+  }
+
+  function save(state, blocks) {
+    const previousState = room.largeCastle;
+    const previousBlocks = room.blockChanges;
+    room.largeCastle = state;
+    if (blocks) {
+      room.blockChanges = new Map(previousBlocks);
+      for (const block of blocks) room.blockChanges.set(blockEditKey(block), block);
+    }
+    if (saveRoom(room) !== null) return true;
+    room.largeCastle = previousState;
+    room.blockChanges = previousBlocks;
+    return false;
+  }
+
+  function generate(player) {
+    if (!isHost(player) || !player.isActive || room.largeCastle || now() < room.largeCastleNextSearch) return;
+    room.largeCastleNextSearch = now() + 10000;
+    const edits = [...room.blockChanges.values()];
+    const protectedSites = [...room.players.values()].filter(member => member.joined)
+      .map(member => ({ x: member.x, z: member.z, radius: 1 }));
+    const site = findLargeCastleSite({
+      seed: 0,
+      getTerrainBlockId: createLargeCastleTerrainReader(),
+      waterY: 4,
+      protectedSites,
+      hasEditsInBounds: bounds => edits.some(({ x, y, z }) =>
+        x >= bounds.minX && x <= bounds.maxX && y >= bounds.minY && y <= bounds.maxY &&
+        z >= bounds.minZ && z <= bounds.maxZ)
+    });
+    if (!site) return;
+    const candidate = buildLargeCastleLayout(site);
+    const blocks = candidate.blocks.map(({ id, ...edit }) => ({ ...edit, blockId: id }));
+    if (!save({ site, progress: createLargeCastleSpawnState(), pending: null }, blocks)) return;
+    layout = candidate;
+    for (const client of room.players.values()) {
+      if (!client.joined) continue;
+      if (client.largeCastleSupported) {
+        sendJson(client.socket, { type: 'large_castle_generated', site, blocks });
+      } else if (client.atomicCastleGeneration) {
+        sendJson(client.socket, {
+          type: 'castle_state', castle: room.castle,
+          blocks: blocks.map(block => visibleLargeCastleBlock(block, false))
+        });
+      }
+    }
+    resetClock();
+  }
+
+  const readBlock = (x, y, z) => room.blockChanges.get(blockEditKey({ x, y, z }))?.blockId;
+  const usable = spawner => readBlock(spawner.x, spawner.y, spawner.z) === LARGE_CASTLE_SPAWNER_ID &&
+    isLargeCastleExitOpen(spawner, readBlock);
+  function hasSpawnSpace({ x, y, z }) {
+    const floorY = Math.floor(y);
+    const floor = readBlock(x, floorY, z);
+    return floor != null && !WALKABLE_IDS.has(floor) &&
+      WALKABLE_IDS.has(readBlock(x, floorY + 1, z)) && WALKABLE_IDS.has(readBlock(x, floorY + 2, z));
+  }
+
+  function probe(player, positions) {
+    if (!isHost(player) || !layout || !Array.isArray(positions) ||
+        positions.length !== layout.spawners.length || room.largeCastle.progress.count >= LARGE_CASTLE_SPAWN_LIMIT) return;
+    refreshPresence();
+    const time = now();
+    if (nextAt === null || time < nextAt) return;
+    let { pending } = room.largeCastle;
+    if (pending) {
+      nextAt = time + RETRY_MS;
+    } else {
+      nextAt = time + INTERVAL_MS;
+      const attempt = findLargeCastleSpawn(room.largeCastle.progress, layout.spawners, (spawner, slot) =>
+        usable(spawner) ? spawner.positions.find(point => samePosition(point, positions[slot]) && hasSpawnSpace(point)) : null);
+      if (!attempt) return;
+      pending = { ...attempt, token: randomUUID() };
+      if (!save({ ...room.largeCastle, pending })) return;
+      nextAt = time + RETRY_MS;
+    }
+    sendJson(player.socket, { type: 'large_castle_spawn', ...pending, mobId: largeCastleMobId(pending.sequence) });
+  }
+
+  function finish(player, token, spawned) {
+    const castle = room.largeCastle;
+    if (!isHost(player) || !castle?.pending || castle.pending.token !== token || typeof spawned !== 'boolean') return;
+    const progress = spawned ? recordLargeCastleSpawn(castle.progress, castle.pending) : castle.progress;
+    if (!progress || !save({ ...castle, progress, pending: null })) return;
+    nextAt = nextAt === null ? null : now() + INTERVAL_MS;
+    if (progress.count === LARGE_CASTLE_SPAWN_LIMIT) {
+      for (const client of room.players.values()) {
+        if (client.joined && client.largeCastleSupported) sendJson(client.socket, { type: 'large_castle_exhausted' });
+      }
+    }
+  }
+
+  return { generate, probe, finish, refreshPresence, resetClock };
+}

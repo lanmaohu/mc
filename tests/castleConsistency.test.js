@@ -110,6 +110,9 @@ async function createBrowserFixture(t) {
         for (const listener of listenerList) listener(x, y, z, id, notify);
       },
       removeBlock(x, y, z, notify = true) { this.addBlock(x, y, z, 0, notify); },
+      applyStructureEdits(edits) {
+        for (const { x, y, z, id, blockId } of edits) dataStore.set(0, 0, x, y, z, id ?? blockId);
+      },
       getTerrainBlockId(x, y, z) { return dataStore.get(0, 0, x, y, z) ?? (y <= 10 ? 3 : 0); },
       getBlock(x, y, z) { return { id: this.getTerrainBlockId(x, y, z) }; },
       generate(clear) { if (clear) dataStore.clear(); }

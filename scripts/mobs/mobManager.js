@@ -1032,6 +1032,14 @@ export class MobManager {
     }
   }
 
+  removeMob(mob) {
+    const index = this.mobs.indexOf(mob);
+    if (index < 0) return;
+    this.mobGroup.remove(mob);
+    mob.dispose();
+    this.mobs.splice(index, 1);
+  }
+
   clearAllMobs() {
     this.resetIndoorSpawning();
     for (const mob of this.mobs) {

@@ -48,6 +48,7 @@ import {
 } from '../feiyuState.js';
 import { BlockEditOutbox, blockBatchKey, blockEditKey } from './blockEdits.js';
 import { RemotePlayer } from './remotePlayer';
+import { LargeCastleClient } from './largeCastleClient.js';
 
 const OFFLINE_WILDLIFE_KEY = 'minecraft_offline_wildlife';
 const PROFILE_SESSION_PREFIX = 'mc_profile_session_';
@@ -137,6 +138,8 @@ export class MultiplayerClient {
   #wildlifeRefillTimer = 0;
   #wildlifePickupPending = null;
   #castle = createCastleState();
+  #largeCastle;
+  #largeCastleJoined = false;
   #castleJoined = false;
   #offlineCastle = false;
   #atomicCastleGeneration = false;
@@ -174,6 +177,7 @@ export class MultiplayerClient {
     this.player = player;
     this.dayNight = dayNight;
     this.mobManager = mobManager;
+    this.#largeCastle = new LargeCastleClient(world, player, mobManager);
     this.mobManager.animalsAuthoritative = false;
     this.hud = hud;
     this.weather = weather;
@@ -602,6 +606,7 @@ export class MultiplayerClient {
     this.onBeforeOfflineCastle?.();
     this.#offlineCastle = true;
     const snapshot = readOfflineWorld();
+    this.#largeCastle.restoreOffline(snapshot?.largeCastle);
     const savedCastle = snapshot ? snapshot.castle : readLegacyOfflineCastle();
     const castle = createCastleState(savedCastle);
     const guardMigrationPending = castle.generated && !Array.isArray(savedCastle?.guardHealth);
@@ -1467,6 +1472,7 @@ export class MultiplayerClient {
     this.world.doorBases?.clear();
     this.world.offlineTnt = undefined;
     this.world.offlinePollution = undefined;
+    this.#largeCastle.restoreOffline(null);
     this.#offlineCastle = false;
     this.#offlineGuardSavePending = false;
     this.#offlineVanguardDay = 0;
@@ -1574,6 +1580,7 @@ export class MultiplayerClient {
         name: this.player.playerName,
         profileSaveSessions: true,
         atomicCastleGeneration: true,
+        largeCastleSupported: true,
         roomDoorActions: true,
         durableDoorDrops: true,
         retrySafeSaveSessions: true,
@@ -1735,6 +1742,10 @@ export class MultiplayerClient {
     this.world.generate(false);
   }
 
+  #announceLargeCastle(site) {
+    this.hud?.showBanner?.('大石城堡出现了', `坐标 X ${site.x}，Z ${site.z}。从南门进入庭院。`, 'info', 5000);
+  }
+
   #announceCastleGenerated() {
     this.hud?.showBanner(
       '🏰 石城堡出现了！',
@@ -1833,6 +1844,8 @@ export class MultiplayerClient {
         }
         this.#replaceRoomWorld(msg.blocks || []);
         this.#replaceRoomFists(msg.blocks ?? []);
+        this.#largeCastleJoined = Object.hasOwn(msg, 'largeCastleSite');
+        this.#largeCastle.setRoomSite(msg.largeCastleSite, msg.largeCastleExhausted === true);
         this.#atomicCastleGeneration = msg.atomicCastleGeneration === true;
         this.#castleJoined = Boolean(msg.castle);
         if (this.#castleJoined) {
@@ -2045,6 +2058,7 @@ export class MultiplayerClient {
       }
 
       case 'host_change': {
+        this.#largeCastle.resetAuthority();
         this.mobManager.resetIndoorSpawning();
         this.#applyWildlife(msg.wildlife, true);
         this.#applyCastle(msg.castle);
@@ -2259,6 +2273,27 @@ export class MultiplayerClient {
           const moved = new Map(msg.animals.map((animal) => [animal.id, animal]));
           this.#wildlife.animals = this.#wildlife.animals.map((animal) => moved.get(animal.id) ?? animal);
           this.mobManager.applyAnimalSnapshot(this.#wildlife.animals);
+        }
+        break;
+      }
+
+      case 'large_castle_generated': {
+        if (!this.#largeCastleJoined || !Array.isArray(msg.blocks)) break;
+        const pending = this.#blockEdits.pendingEdits();
+        this.world.applyStructureEdits(msg.blocks.filter(edit => !pending.has(blockEditKey(edit))));
+        this.#largeCastle.setRoomSite(msg.site);
+        this.#announceLargeCastle(msg.site);
+        break;
+      }
+
+      case 'large_castle_exhausted': {
+        this.#largeCastle.markExhausted();
+        break;
+      }
+
+      case 'large_castle_spawn': {
+        if (this.#largeCastleJoined && this.isHost) {
+          this.#largeCastle.fulfillRoomSpawn(msg, response => this.#send(response));
         }
         break;
       }
@@ -2545,6 +2580,12 @@ export class MultiplayerClient {
     this.#updateWildlife(dt);
     this.#updateDoorDrops(dt);
     this.#updateCastle(dt);
+    if (this.connected && this.#largeCastleJoined && this.isHost && this.#blockEditsReady) {
+      this.#largeCastle.updateRoomHost(dt, message => this.#send(message));
+    } else if (this.#offlineCastle && !this.connected) {
+      this.#largeCastle.updateOffline(dt, edits => this.#saveOfflineCastle(this.#castle, edits),
+        site => this.#announceLargeCastle(site));
+    }
     this.#updateOfflineFeiyu(dt);
 
     const indoorSpawnReady = this.connected
