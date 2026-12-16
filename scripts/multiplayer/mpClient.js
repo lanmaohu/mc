@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getDoorPlacement, isDoorBlock, isWithinDoorDropReach } from '../doorRules.js';
 import { isPollutionPosition } from '../pollutionRules.js';
+import { isMonsterBlockPosition } from '../monsterBlockTransactions.js';
 import { blocks, isSolidBlockId } from '../blocks';
 import { FIST_BLOCK_ID } from '../inventoryModel.js';
 import { fistAim, isFistOwner } from '../fistRules.js';
@@ -140,6 +141,7 @@ export class MultiplayerClient {
   #castle = createCastleState();
   #largeCastle;
   #largeCastleJoined = false;
+  #monsterBlocksSupported = false;
   #castleJoined = false;
   #offlineCastle = false;
   #atomicCastleGeneration = false;
@@ -858,7 +860,7 @@ export class MultiplayerClient {
     if (this.#wildlifeJoined) {
       const name = this.player.playerName;
       const now = Date.now();
-      if (this.#readyProfileKey !== normalizeProfileKey(name) || this.pollutionController?.actionPending ||
+      if (this.#readyProfileKey !== normalizeProfileKey(name) || this.isBlockInventoryActionPending() ||
           this.isDoorActionPending() ||
           this.isWeaponUpgradePending() || this.#wildlifePickupPending?.expiresAt > now) return;
       this.#wildlifePickupPending = { id, expiresAt: now + 2500 };
@@ -1302,7 +1304,7 @@ export class MultiplayerClient {
     const name = this.player.playerName;
     if (!this.connected || !this.player.isActive || this.player.isDead ||
         normalizeProfileKey(name) !== this.#readyProfileKey ||
-        this.isWeaponUpgradePending() || this.isDoorActionPending() || this.pollutionController?.actionPending ||
+        this.isWeaponUpgradePending() || this.isDoorActionPending() || this.isBlockInventoryActionPending() ||
         now < this.#nextDoorPickupAt) return;
     const drop = this.#doorDrops.find(item => isWithinDoorDropReach(this.player.position, item));
     if (!drop) return;
@@ -1325,7 +1327,7 @@ export class MultiplayerClient {
     if (this.#pendingDoorAction) return true;
     if (!this.connected || !this.#blockEditsReady || this.#readyProfileKey !== profileKey ||
         this.#saveSession?.profileKey !== profileKey || this.isWeaponUpgradePending() ||
-        this.pollutionController?.actionPending) {
+        this.isBlockInventoryActionPending()) {
       this.player.showDoorFailure();
       return true;
     }
@@ -1387,7 +1389,7 @@ export class MultiplayerClient {
     const profileKey = normalizeProfileKey(name);
     if (!this.connected || this.#readyProfileKey !== profileKey ||
         this.#saveSession?.profileKey !== profileKey || this.#pendingWeaponUpgrade || this.#pendingDoorAction ||
-        this.pollutionController?.actionPending) {
+        this.isBlockInventoryActionPending()) {
       return Promise.resolve({ ok: false, reason: 'not_ready' });
     }
     if (targetTier !== this.player.weaponTier + 1 || !WEAPON_TIERS[targetTier]) {
@@ -1459,7 +1461,7 @@ export class MultiplayerClient {
   sendSaveProgress(payload) {
     const name = payload.name ?? this.player.playerName;
     if (this.#readyProfileKey !== normalizeProfileKey(name) || this.isWeaponUpgradePending(name) ||
-        this.isDoorActionPending(name) || this.pollutionController?.actionPending) return;
+        this.isDoorActionPending(name) || this.isBlockInventoryActionPending()) return;
     this.#send({
       type: 'save_progress',
       ...(payload.saveSession ? payload : this.prepareProfileSave(payload))
@@ -1472,6 +1474,8 @@ export class MultiplayerClient {
     this.world.doorBases?.clear();
     this.world.offlineTnt = undefined;
     this.world.offlinePollution = undefined;
+    this.world.offlineMonsterBlocks = [];
+    this.monsterBlockController?.resetSpawning();
     this.#largeCastle.restoreOffline(null);
     this.#offlineCastle = false;
     this.#offlineGuardSavePending = false;
@@ -1493,6 +1497,20 @@ export class MultiplayerClient {
 
   canUseOfflineTnt() {
     return this.#canUseOfflineFeiyu();
+  }
+
+  isBlockInventoryActionPending() {
+    return Boolean(this.pollutionController?.actionPending || this.monsterBlockController?.actionPending);
+  }
+
+  isMonsterBlockRoomReady() {
+    return this.#monsterBlocksSupported && this.isPollutionProfileReady();
+  }
+
+  canSimulateMonsterBlocks() {
+    return this.connected
+      ? this.#monsterBlocksSupported && this.isHost && this.#blockEditsReady
+      : this.#canUseOfflineFeiyu();
   }
 
   isPollutionProfileReady() {
@@ -1581,6 +1599,7 @@ export class MultiplayerClient {
         profileSaveSessions: true,
         atomicCastleGeneration: true,
         largeCastleSupported: true,
+        monsterBlocksSupported: true,
         roomDoorActions: true,
         durableDoorDrops: true,
         retrySafeSaveSessions: true,
@@ -1845,6 +1864,7 @@ export class MultiplayerClient {
         this.#replaceRoomWorld(msg.blocks || []);
         this.#replaceRoomFists(msg.blocks ?? []);
         this.#largeCastleJoined = Object.hasOwn(msg, 'largeCastleSite');
+        this.#monsterBlocksSupported = msg.monsterBlocksSupported === true;
         this.#largeCastle.setRoomSite(msg.largeCastleSite, msg.largeCastleExhausted === true);
         this.#atomicCastleGeneration = msg.atomicCastleGeneration === true;
         this.#castleJoined = Boolean(msg.castle);
@@ -1878,6 +1898,7 @@ export class MultiplayerClient {
         this.#restoreDoorAction(msg);
         const initRes = this.onInitReceived?.(msg, { isReconnect });
         this.pollutionController?.onInit(msg);
+        this.monsterBlockController?.onInit(msg);
         this.pollutionController?.receiveSnapshot(msg.pollution);
         this.#receiveDoorDrops(msg.doorDrops);
         this.tntController?.receiveSnapshot(msg.tnt);
@@ -2059,6 +2080,7 @@ export class MultiplayerClient {
 
       case 'host_change': {
         this.#largeCastle.resetAuthority();
+        this.monsterBlockController?.resetSpawning();
         this.mobManager.resetIndoorSpawning();
         this.#applyWildlife(msg.wildlife, true);
         this.#applyCastle(msg.castle);
@@ -2107,6 +2129,21 @@ export class MultiplayerClient {
           if (!pending.has(blockEditKey(edit))) this.#applyBlockEdit(edit);
         }
         this.#sendFistClaim();
+        break;
+      }
+
+      case 'monster_block_result': {
+        this.monsterBlockController?.receiveResult(msg);
+        break;
+      }
+
+      case 'monster_block_check': {
+        if (!this.isHost || !this.#blockEditsReady || !isMonsterBlockPosition(msg.position)) break;
+        const { x, y, z } = msg.position;
+        this.#send({
+          type: 'monster_block_check_result', targetId: msg.targetId, requestId: msg.requestId,
+          blockId: this.world.getTerrainBlockId(x, y, z)
+        });
         break;
       }
 

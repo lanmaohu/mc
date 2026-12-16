@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { createIronShovel } from '../shovelModel.js';
+import { IRON_SHOVEL_SLOT } from '../monsterBlockItems.js';
 import { blocks } from '../blocks';
 import { DEFAULT_HOTBAR, PLACEABLE_ITEM_KEYS } from '../inventoryModel.js';
 import { createVoxelSword } from '../swordModel';
@@ -20,6 +22,7 @@ export class RemotePlayer extends THREE.Group {
   height = 1.75;
   radius = 0.5;
   isRemote = true;
+  isActive = true;
 
   hp = 100;
   maxHp = 100;
@@ -135,6 +138,11 @@ export class RemotePlayer extends THREE.Group {
       pick.rotation.set(Math.PI / 2.8, 0, 0);
       this.#heldMesh = pick;
       this.handMount.add(pick);
+    } else if (slot === IRON_SHOVEL_SLOT) {
+      const shovel = createIronShovel();
+      shovel.rotation.x = Math.PI / 2.8;
+      this.#heldMesh = shovel;
+      this.handMount.add(shovel);
     } else if (this.heldItemKey) {
       const block = this.heldItemKey === 'door' ? blocks.doorClosed : blocks[this.heldItemKey];
       const cube = new THREE.Mesh(UNIT_BOX, block.material);
@@ -250,6 +258,7 @@ export class RemotePlayer extends THREE.Group {
     if (Number.isFinite(state.hp)) this.hp = state.hp;
     if (Number.isFinite(state.maxHp)) this.maxHp = state.maxHp;
     if (typeof state.isDead === 'boolean') this.isDead = state.isDead;
+    if (typeof state.isActive === 'boolean') this.isActive = state.isActive;
 
     if (Number.isFinite(state.x) && Number.isFinite(state.y) && Number.isFinite(state.z)) {
       this.targetPos.set(state.x, state.y - this.height, state.z);

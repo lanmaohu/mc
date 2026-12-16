@@ -5,6 +5,7 @@ import {
 } from './offlineWorld.js';
 import { applyOfflineTntPickup, readTntState } from './tntState.js';
 import { readPollutionLedger, readPollutionState } from './pollutionState.js';
+import { readMonsterBlockLedger, readOfflineMonsterBlocks } from './monsterBlockTransactions.js';
 import { readWeaponTier } from './weaponTiers.js';
 
 const PROFILE_STORAGE_PREFIX = 'mc_save_profile_';
@@ -157,7 +158,8 @@ export class SaveManager {
         return {
           ...data,
           offlineTntReceipts: local?.offlineTntReceipts ?? data.offlineTntReceipts,
-          offlinePollutionReceipts: local?.offlinePollutionReceipts ?? data.offlinePollutionReceipts
+          offlinePollutionReceipts: local?.offlinePollutionReceipts ?? data.offlinePollutionReceipts,
+          offlineMonsterBlockReceipts: local?.offlineMonsterBlockReceipts ?? data.offlineMonsterBlockReceipts
         };
       }
     } catch {
@@ -228,6 +230,7 @@ export class SaveManager {
           restoreOfflineDoors(this.world, snapshot);
           this.world.offlineTnt = readTntState(snapshot.tnt);
           this.world.offlinePollution = readPollutionState(snapshot.pollution);
+          this.world.offlineMonsterBlocks = readOfflineMonsterBlocks(snapshot.monsterBlocks);
           return true;
         }
       }
@@ -288,7 +291,8 @@ export class SaveManager {
       ...profile,
       pickupRoom: this.mpClient.gameplayRoomKey ?? null,
       offlineTntReceipts: local?.offlineTntReceipts,
-      offlinePollutionReceipts: local?.offlinePollutionReceipts
+      offlinePollutionReceipts: local?.offlinePollutionReceipts,
+      offlineMonsterBlockReceipts: local?.offlineMonsterBlockReceipts
     }, options);
   }
 
@@ -299,11 +303,13 @@ export class SaveManager {
       this.player.wildlifeHealing = 0;
       this.player.doorCollected = 0;
       this.player.pollutionLedger = readPollutionLedger();
+      this.player.monsterBlockLedger = readMonsterBlockLedger();
     }
     if (profile) {
       this.player.applyWildlifeHealing?.(profile.wildlifeHealing);
       this.player.applyDoorCollected?.(profile.doorCollected);
       this.player.applyPollutionLedger?.(profile.pollutionLedger);
+      this.player.applyMonsterBlockLedger?.(profile.monsterBlockLedger);
     }
   }
 
@@ -666,7 +672,7 @@ export class SaveManager {
     };
     const savedLocally = this.#writeLocalProfile(name, payload);
     if (this.mpClient.isWeaponUpgradePending(name) || this.mpClient.isDoorActionPending?.(name) ||
-        this.mpClient.pollutionController?.actionPending) return savedLocally;
+        this.mpClient.isBlockInventoryActionPending?.()) return savedLocally;
     const cloudPayload = this.#prepareProfileSnapshot(payload);
     if (this.mpClient.connected) {
       this.mpClient.sendSaveProgress({ ...cloudPayload, manual });
@@ -675,23 +681,37 @@ export class SaveManager {
   }
 
   stageOfflinePollution() {
+    return this.stageOfflineWorldItem();
+  }
+
+  stageOfflineWorldItem() {
     const name = this.player.playerName;
     if (!this.#profileHydrated || this.mpClient.isProfileSaveBlocked(name)) return false;
     return this.#writeLocalProfile(name, { ...this.player.serializeProgress(), name, updatedAt: Date.now() });
   }
 
   commitOfflinePollution(transaction) {
+    return this.#commitOfflineWorldItem(transaction, 'pollution', 'offlinePollutionReceipts',
+      delta => this.player.changePollutionInventory(delta));
+  }
+
+  commitOfflineMonsterBlock(transaction) {
+    return this.#commitOfflineWorldItem(transaction, 'monsterBlock', 'offlineMonsterBlockReceipts',
+      delta => this.player.changeMonsterBlockInventory(delta));
+  }
+
+  #commitOfflineWorldItem(transaction, key, receiptKey, apply) {
     const name = this.player.playerName;
     if (!this.#profileHydrated || this.mpClient.isProfileSaveBlocked(name) ||
         normalizeProfileKey(name) !== transaction.owner) return null;
     const progress = this.player.serializeProgress();
-    const receipts = progress.offlinePollutionReceipts ?? [];
+    const receipts = progress[receiptKey] ?? [];
     if (receipts.includes(transaction.id)) return false;
-    progress.inventory.pollution = Math.max(0, (progress.inventory.pollution ?? 0) + transaction.delta);
-    progress.offlinePollutionReceipts = [...receipts, transaction.id].slice(-64);
+    progress.inventory[key] = Math.max(0, (progress.inventory[key] ?? 0) + transaction.delta);
+    progress[receiptKey] = [...receipts, transaction.id].slice(-64);
     if (!this.#writeLocalProfile(name, { ...progress, name, updatedAt: Date.now() })) return null;
-    this.player.offlinePollutionReceipts = progress.offlinePollutionReceipts;
-    this.player.changePollutionInventory(transaction.delta);
+    this.player[receiptKey] = progress[receiptKey];
+    apply(transaction.delta);
     return true;
   }
 

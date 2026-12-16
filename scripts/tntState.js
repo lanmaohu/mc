@@ -10,7 +10,9 @@ export const TNT_DAMAGE_RADIUS = 5.5;
 export const TNT_MAX_DAMAGE = 65;
 const cloudId = 9;
 const receiptLimit = 256;
-const itemTypes = [...INVENTORY_KEYS.filter(key => key !== 'castleKey' && key !== 'tnt'), 'apple'];
+const itemTypes = [
+  ...INVENTORY_KEYS.filter(key => key !== 'castleKey' && key !== 'tnt' && key !== 'monsterBlock'), 'apple'
+];
 
 function isTntId(value) {
   return typeof value === 'string' && /^[a-zA-Z0-9:_-]{1,80}$/.test(value);

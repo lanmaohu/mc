@@ -30,7 +30,7 @@ export class PollutionController {
   }
 
   #actOnline(action, target) {
-    if (this.#pending || !this.mpClient.isPollutionProfileReady() ||
+    if (this.#pending || this.mpClient.monsterBlockController?.actionPending || !this.mpClient.isPollutionProfileReady() ||
         this.mpClient.isWeaponUpgradePending() || this.mpClient.isDoorActionPending()) return false;
     const name = this.player.playerName;
     const payload = {

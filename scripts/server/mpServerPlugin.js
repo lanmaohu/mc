@@ -10,6 +10,9 @@ import { createDoorActions, readDoorBase, readDoorDrops, readDoorReceipt } from 
 import { readDoorCollected } from '../doorRules.js';
 import { writeRoomSaveAtomic } from './roomSaveFile.js';
 import { createRoomPollution } from './pollutionActions.js';
+import { createMonsterBlockActions, visibleMonsterBlock } from './monsterBlockActions.js';
+import { IRON_SHOVEL_SLOT, MONSTER_BLOCK_ID } from '../monsterBlockItems.js';
+import { isMonsterBlockRequestId, readMonsterBlockLedger, monsterBlockLedgerDelta } from '../monsterBlockTransactions.js';
 import { pollutionLedgerDelta, readPollutionLedger, readPollutionState, isPollutionRequestId } from '../pollutionState.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { AssistLedger } from '../assistScore.js';
@@ -70,7 +73,7 @@ const FEIYU_RETRY_DELAY_MS = 1000;
 const PURCHASE_RECEIPT_LIMIT = 64;
 const RECENT_MOB_EVENT_LIMIT = 4096;
 const FALLBACK_COLORS = [0x10b981, 0xf59e0b, 0x8b5cf6, 0x06b6d4];
-const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow', 'fist', 'pollution'];
+const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock'];
 
 function pickColorForName(name, fallbackIndex = 0) {
   const upper = String(name ?? '').trim().toUpperCase();
@@ -144,7 +147,7 @@ function sanitizeProfileData(raw, fallbackName = '') {
   const rawHp = Number(raw?.health);
   const health = Number.isFinite(rawHp) && rawHp > 0 ? Math.min(100, Math.round(rawHp)) : 100;
   const rawSlot = Number(raw?.activeSlot);
-  const activeSlot = Number.isInteger(rawSlot) && rawSlot >= 0 && rawSlot <= 9 ? rawSlot : 0;
+  const activeSlot = Number.isInteger(rawSlot) && rawSlot >= 0 && rawSlot <= IRON_SHOVEL_SLOT ? rawSlot : 0;
 
   let position = null;
   if (raw?.position && typeof raw.position === 'object') {
@@ -177,6 +180,7 @@ function sanitizeProfileData(raw, fallbackName = '') {
     wildlifeHealing: readWildlifeHealing(raw?.wildlifeHealing),
     doorCollected: readDoorCollected(raw?.doorCollected),
     pollutionLedger: readPollutionLedger(raw?.pollutionLedger),
+    monsterBlockLedger: readMonsterBlockLedger(raw?.monsterBlockLedger),
     castleRewardId: typeof raw?.castleRewardId === 'string' && raw.castleRewardId.length <= 64 ? raw.castleRewardId : null,
     offlineCastleRewardId: typeof raw?.offlineCastleRewardId === 'string' &&
       raw.offlineCastleRewardId.length <= 64 ? raw.offlineCastleRewardId : null,
@@ -256,6 +260,11 @@ function loadRoomFromDisk(saveDir, roomKey) {
       const receipt = session.pollutionReceipt;
       if (isPollutionRequestId(receipt?.id) && Number.isSafeInteger(receipt.sequence) &&
           receipt.sequence > 0 && receipt.sequence <= savedSequence) loaded.pollutionReceipt = receipt;
+      const monsterBlockReceipt = session.monsterBlockReceipt;
+      if (isMonsterBlockRequestId(monsterBlockReceipt?.id) && Number.isSafeInteger(monsterBlockReceipt.sequence) &&
+          monsterBlockReceipt.sequence > 0 && monsterBlockReceipt.sequence <= savedSequence) {
+        loaded.monsterBlockReceipt = monsterBlockReceipt;
+      }
       profileSaveSessions.set(profileKey, loaded);
     }
     if (Array.isArray(raw?.blocks)) {
@@ -460,11 +469,13 @@ function sendJson(socket, payload) {
   }
 }
 
-function acknowledgeBlockBatch(room, socket, { writerId, sequence, edits }) {
+function acknowledgeBlockBatch(room, socket, { writerId, sequence, edits }, player) {
   const corrected = [];
   for (const edit of edits) {
     const accepted = room.blockChanges.get(blockEditKey(edit));
-    if (accepted && accepted.blockId !== edit.blockId) corrected.push(accepted);
+    if (accepted && accepted.blockId !== edit.blockId) corrected.push(visibleMonsterBlock(
+      visibleLargeCastleBlock(accepted, player?.largeCastleSupported), player?.monsterBlocksSupported
+    ));
   }
   sendJson(socket, { type: 'block_changes_ack', writerId, sequence, edits: corrected });
 }
@@ -532,6 +543,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         pollutionLedgerDelta(pollutionLedger, progress.pollutionLedger));
     }
     progress.pollutionLedger = pollutionLedger;
+    const monsterBlockLedger = readMonsterBlockLedger(previous?.monsterBlockLedger);
+    if (payload.monsterBlockLedger) {
+      progress.inventory.monsterBlock = Math.max(0, progress.inventory.monsterBlock +
+        monsterBlockLedgerDelta(monsterBlockLedger, progress.monsterBlockLedger));
+    }
+    progress.monsterBlockLedger = monsterBlockLedger;
     return reconcileTntCollected(
       reconcileSavedCastleInventory(room, profileKey, progress, payload),
       previous?.tntCollected ?? {}
@@ -585,8 +602,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
       clearTimeout(room.blockSaveTimer);
       room.blockSaveTimer = null;
-      for (const { socket, batch } of room.blockAcks.splice(0)) {
-        acknowledgeBlockBatch(room, socket, batch);
+      for (const { socket, batch, player } of room.blockAcks.splice(0)) {
+        acknowledgeBlockBatch(room, socket, batch, player);
       }
       if (room.players.size === 0 && room.key !== 'default') rooms.delete(room.key);
     }
@@ -841,6 +858,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     hp: p.hp,
     maxHp: p.maxHp,
     isDead: p.isDead,
+    isActive: p.isActive,
     swingSeq: p.swingSeq,
     heldItemKey: p.heldItemKey,
     weaponTier: p.weaponTier ?? 0,
@@ -861,6 +879,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     });
     const doors = createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile, ownsProfileWrite });
     const pollution = createRoomPollution({ room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave });
+    const monsterBlocks = createMonsterBlockActions({ room, sendJson, saveRoom, ownsProfileWrite, readProfileForSave });
     const pollutionSnapshot = () => ({ jobs: room.pollution.jobs, serverNow: Date.now() });
 
     const announceMobKill = ({ mobId, config, scoreValue, ownerKey, fistOwnerKey, attackerId, attackerName, assists, serverResolved = false }) => {
@@ -903,8 +922,14 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const applyBlockChange = (block, player, excludeSource) => {
       const key = blockEditKey(block);
       const previous = room.blockChanges.get(key);
-      if (block.blockId === LARGE_CASTLE_SPAWNER_ID) {
-        if (!excludeSource && previous) sendJson(player.socket, { type: 'block_change', ...previous });
+      if (block.blockId === LARGE_CASTLE_SPAWNER_ID || block.blockId === MONSTER_BLOCK_ID ||
+          previous?.blockId === MONSTER_BLOCK_ID ||
+          (previous?.blockId === LARGE_CASTLE_SPAWNER_ID && player.monsterBlocksSupported)) {
+        if (!excludeSource && previous) sendJson(player.socket, {
+          type: 'block_change', ...visibleMonsterBlock(
+            visibleLargeCastleBlock(previous, player.largeCastleSupported), player.monsterBlocksSupported
+          )
+        });
         return;
       }
       if (block.blockId === FIST_BLOCK_ID) block.fist = { epoch: crypto.randomUUID() };
@@ -1188,6 +1213,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       room.players.delete(id);
       doors.remove(id);
       pollution.remove(id);
+      monsterBlocks.remove(id);
       for (const [key, request] of room.placementRequests) {
         if (request.targetId === id) room.placementRequests.delete(key);
       }
@@ -1291,6 +1317,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (!claim) break;
           player.atomicCastleGeneration = msg.atomicCastleGeneration === true;
           player.largeCastleSupported = msg.largeCastleSupported === true;
+          player.monsterBlocksSupported = msg.monsterBlocksSupported === true;
           player.roomDoorActions = msg.roomDoorActions === true;
           player.durableDoorDrops = player.usesSaveSessions && msg.durableDoorDrops === true;
           if (Number.isFinite(msg.x)) player.x = msg.x;
@@ -1315,12 +1342,16 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             saveSessionResumed: claim.resumed,
             doorReceipt: claim.session.doorReceipt,
             pollutionReceipt: claim.session.pollutionReceipt,
+            monsterBlocksSupported: true,
+            monsterBlockReceipt: claim.session.monsterBlockReceipt,
             pollution: pollutionSnapshot(),
             doorDrops: player.durableDoorDrops ? doors.snapshot(player) : undefined,
             players: Array.from(room.players.values())
               .filter((p) => p.id !== player.id && p.joined)
               .map(serializePlayer),
-            blocks: Array.from(room.blockChanges.values(), block => visibleLargeCastleBlock(block, player.largeCastleSupported)),
+            blocks: Array.from(room.blockChanges.values(), block => visibleMonsterBlock(
+              visibleLargeCastleBlock(block, player.largeCastleSupported), player.monsterBlocksSupported
+            )),
             largeCastleSite: player.largeCastleSupported ? room.largeCastle?.site ?? null : undefined,
             largeCastleExhausted: player.largeCastleSupported
               ? room.largeCastle?.progress.count === LARGE_CASTLE_SPAWN_LIMIT : undefined,
@@ -1350,7 +1381,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (Number.isFinite(msg.z)) player.z = msg.z;
           if (Number.isFinite(msg.yaw)) player.yaw = msg.yaw;
           if (Number.isFinite(msg.pitch)) player.pitch = msg.pitch;
-          if (Number.isInteger(msg.slot) && msg.slot >= 0 && msg.slot <= 9) {
+          if (Number.isInteger(msg.slot) && msg.slot >= 0 && msg.slot <= IRON_SHOVEL_SLOT) {
             player.slot = msg.slot;
             player.heldItemKey = Object.hasOwn(msg, 'heldItemKey')
               ? (PLACEABLE_ITEM_KEYS.includes(msg.heldItemKey) && msg.slot > 0 && msg.slot < 9 ? msg.heldItemKey : null)
@@ -1509,7 +1540,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             profileName: cleanName,
             pollution: pollutionSnapshot(),
             doorDrops: player.durableDoorDrops ? doors.snapshot(player) : undefined,
-            blocks: Array.from(room.blockChanges.values()),
+            blocks: Array.from(room.blockChanges.values(), block => visibleMonsterBlock(
+              visibleLargeCastleBlock(block, player.largeCastleSupported), player.monsterBlocksSupported
+            )),
             savedProfile,
             dayNight: room.dayNight,
             weather: weatherSnapshot(room.weather),
@@ -1535,6 +1568,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.weaponTier = 0;
           player.saveSession.weaponUpgradeReceipt = undefined;
           player.saveSession.pollutionReceipt = undefined;
+          player.saveSession.monsterBlockReceipt = undefined;
           const savedAt = keyReleased
             ? (commitCastle(castle, profileKey, null) ? room.savedAt : null)
             : saveRoom(room);
@@ -1605,10 +1639,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
               applyBlockChange(edit, player, true);
             }
           } else if (room.blockAcks.length === 0) {
-            acknowledgeBlockBatch(room, player.socket, batch);
+            acknowledgeBlockBatch(room, player.socket, batch, player);
             break;
           }
-          room.blockAcks.push({ socket: player.socket, batch });
+          room.blockAcks.push({ socket: player.socket, batch, player });
           if (!room.blockSaveTimer) {
             room.blockSaveTimer = setTimeout(() => {
               room.blockSaveTimer = null;
@@ -1618,6 +1652,14 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           }
           break;
         }
+
+        case 'monster_block_action':
+          monsterBlocks.request(player, msg);
+          break;
+
+        case 'monster_block_check_result':
+          monsterBlocks.confirm(player, msg);
+          break;
 
         case 'pollution_action':
           pollution.request(player, msg);

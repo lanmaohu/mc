@@ -1,5 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { blockEditKey } from '../multiplayer/blockEdits.js';
+import { LARGE_CASTLE_SPAWNER_ID } from '../largeCastleLayout.js';
+import { MONSTER_BLOCK_ID } from '../monsterBlockItems.js';
 import { POLLUTION_BLOCK_ID, isPollutionPosition, pollutionReadCells } from '../pollutionRules.js';
 import { isPollutionRequestId, newPollutionJob, settlePollutionJob } from '../pollutionState.js';
 
@@ -131,7 +133,7 @@ export function createRoomPollution({ room, sendJson, broadcast, saveRoom, ownsP
       for (let index = 0; index < cells.length; index++) {
         const position = expected[index];
         const id = cells[index];
-        if (!Number.isSafeInteger(id) || id < 0 || id > POLLUTION_BLOCK_ID) return;
+        if (!Number.isSafeInteger(id) || id < 0 || id > POLLUTION_BLOCK_ID && id !== MONSTER_BLOCK_ID && id !== LARGE_CASTLE_SPAWNER_ID) return;
         const edited = blockAt(position);
         if (edited && edited.blockId !== id) return;
         view.set(blockEditKey(position), edited?.blockId ?? id);

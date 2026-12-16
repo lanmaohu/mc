@@ -1,3 +1,5 @@
+import { IRON_SHOVEL_SLOT } from './monsterBlockItems.js';
+
 /**
  * 检测当前设备是否需要启用触屏控制（包含 iPadOS Safari 伪装成 Mac UA 的情况）
  * 桌面端可通过 URL 参数 ?touch=1 预览触屏界面
@@ -339,6 +341,9 @@ export class TouchControls {
         this.btnAction.innerHTML = '⚔️<br>挥砍';
       }
       this.btnAction.classList.add('mode-sword');
+    } else if (slot === IRON_SHOVEL_SLOT) {
+      this.btnAction.textContent = '挖掘';
+      this.btnAction.classList.add('mode-pickaxe');
     } else if (slot === 0) {
       this.btnAction.innerHTML = '⛏️<br>挖矿';
       this.btnAction.classList.add('mode-pickaxe');

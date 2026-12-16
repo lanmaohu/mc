@@ -16,6 +16,7 @@ import { MultiplayerClient } from './multiplayer/mpClient';
 import { DropManager } from './dropManager';
 import { TntController } from './tntController.js';
 import { PollutionController } from './pollutionController.js';
+import { MonsterBlockController } from './monsterBlockController.js';
 import { ToolEffectsManager } from './toolEffects';
 import { ForgeUI } from './forgeUI';
 import { SaveManager } from './saveManager';
@@ -201,6 +202,8 @@ const tnt = new TntController({ world, player, mpClient, toolEffects, dropManage
 mpClient.tntController = tnt;
 const pollution = new PollutionController({ world, player, mpClient, saveManager, hud });
 mpClient.pollutionController = pollution;
+const monsterBlocks = new MonsterBlockController({ world, player, mobManager, mpClient, saveManager, hud });
+mpClient.monsterBlockController = monsterBlocks;
 mpClient.onNightVanguard = (day) => mobManager.spawnNightVanguard(player, day);
 mpClient.onGameplaySnapshot = () => {
   castleGuidance.reset();
@@ -528,6 +531,7 @@ function animate() {
   mpClient.update(dt);
   tnt.update(dt);
   pollution.update();
+  monsterBlocks.update(dt);
   feiyu.update(dt);
   feiyuShop.update();
   feiyuSummonButton.toggleAttribute('disabled', !player.isActive);

@@ -119,7 +119,8 @@ export function saveOfflineWorld(world, castle, edits = []) {
   const largeCastle = world.offlineLargeCastle === undefined ? readOfflineWorld()?.largeCastle : world.offlineLargeCastle;
   return writeSnapshot({
     params: world.params, data, castle, largeCastle,
-    fists, doors, tnt: world.offlineTnt, pollution: world.offlinePollution
+    fists, doors, tnt: world.offlineTnt, pollution: world.offlinePollution,
+    monsterBlocks: world.offlineMonsterBlocks ?? readOfflineWorld()?.monsterBlocks
   });
 }
 

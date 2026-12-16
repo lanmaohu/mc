@@ -348,26 +348,68 @@ export class World extends THREE.Group {
     const changedId = this.dataStore.get(originX, originZ, local.x, y, local.z);
     if (changedId !== undefined) return changedId;
 
-    const key = `${chunk.x},${chunk.z}`;
-    let ids = this.#terrainBlockIds.get(key);
-    if (!ids) {
-      const terrain = new WorldChunk(this.chunkSize, this.params, this.dataStore);
-      terrain.position.set(originX, 0, originZ);
-      terrain.generateTerrainData();
+    const { ids } = this.#getNaturalTerrain(chunk.x, chunk.z);
+    return ids[(local.x * height + y) * width + local.z];
+  }
 
-      ids = new Uint16Array(width * height * width);
-      let index = 0;
-      for (const slice of terrain.data) {
-        for (const row of slice) {
-          for (const block of row) ids[index++] = block.id;
+  #getNaturalTerrain(chunkX, chunkZ) {
+    const key = `${chunkX},${chunkZ}`;
+    const cached = this.#terrainBlockIds.get(key);
+    if (cached) return cached;
+
+    const { width, height } = this.chunkSize;
+    const terrain = new WorldChunk(this.chunkSize, this.params, this.dataStore);
+    terrain.position.set(chunkX * width, 0, chunkZ * width);
+    terrain.generateTerrainData();
+
+    const ids = new Uint16Array(width * height * width);
+    let index = 0;
+    for (const slice of terrain.data) {
+      for (const row of slice) {
+        for (const block of row) ids[index++] = block.id;
+      }
+    }
+    if (this.#terrainBlockIds.size >= TERRAIN_CACHE_LIMIT) {
+      this.#terrainBlockIds.delete(this.#terrainBlockIds.keys().next().value);
+    }
+    const info = { ids, naturalMonsterBlock: terrain.naturalMonsterBlock };
+    this.#terrainBlockIds.set(key, info);
+    return info;
+  }
+
+  getMonsterBlockSources(positions, radius) {
+    const { width } = this.chunkSize;
+    const nearbyChunks = new Map();
+    const sources = new Map();
+    const radiusSq = radius ** 2;
+
+    for (const player of positions) {
+      if (!Number.isFinite(player.x) || !Number.isFinite(player.z) ||
+          Math.abs(player.x) > Number.MAX_SAFE_INTEGER - radius ||
+          Math.abs(player.z) > Number.MAX_SAFE_INTEGER - radius) continue;
+      for (let x = Math.floor((player.x - radius) / width); x <= Math.floor((player.x + radius) / width); x++) {
+        for (let z = Math.floor((player.z - radius) / width); z <= Math.floor((player.z + radius) / width); z++) {
+          nearbyChunks.set(`${x},${z}`, { x, z });
         }
       }
-      if (this.#terrainBlockIds.size >= TERRAIN_CACHE_LIMIT) {
-        this.#terrainBlockIds.delete(this.#terrainBlockIds.keys().next().value);
-      }
-      this.#terrainBlockIds.set(key, ids);
     }
-    return ids[(local.x * height + y) * width + local.z];
+
+    const collect = (block) => {
+      if (block && positions.some(player => (block.x - player.x) ** 2 + (block.z - player.z) ** 2 <= radiusSq)) {
+        sources.set(`${block.x},${block.y},${block.z}`, block);
+      }
+    };
+    for (const { x, z } of nearbyChunks.values()) {
+      const rendered = this.getChunk(x, z);
+      const terrain = rendered?.loaded ? rendered : this.#getNaturalTerrain(x, z);
+      const natural = terrain.naturalMonsterBlock;
+      if (natural) {
+        const edited = this.dataStore.get(x * width, z * width, natural.x - x * width, natural.y, natural.z - z * width);
+        if (edited === undefined) collect(natural);
+      }
+      for (const placed of this.dataStore.getMonsterBlocks(x * width, z * width)) collect(placed);
+    }
+    return [...sources.values()];
   }
 
   /**

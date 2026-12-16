@@ -3,6 +3,7 @@ import { createToolMaterials } from './toolTextures.js';
 import { FIST_BLOCK_ID, PLACEABLE_ITEM_KEYS } from './inventoryModel.js';
 import { POLLUTION_BLOCK_ID } from './pollutionRules.js';
 import { LARGE_CASTLE_SPAWNER_ID } from './largeCastleLayout.js';
+import { MONSTER_BLOCK_ID } from './monsterBlockItems.js';
 
 const textureLoader = new THREE.TextureLoader();
 const toolMats = createToolMaterials();
@@ -12,25 +13,6 @@ function loadTexture(path) {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.magFilter = THREE.NearestFilter;
   texture.minFilter = THREE.NearestFilter;
-  return texture;
-}
-
-function createSpawnerTexture() {
-  const pattern = [
-    '########', '#......#', '#..xx..#', '#.xyyx.#',
-    '#.y..y.#', '#..yy..#', '#......#', '########'
-  ];
-  const colors = {
-    '#': [55, 51, 61, 255], '.': [86, 65, 108, 255],
-    x: [175, 108, 228, 255], y: [233, 180, 255, 255]
-  };
-  const texture = new THREE.DataTexture(
-    new Uint8Array(pattern.flatMap(row => [...row].flatMap(pixel => colors[pixel]))), 8, 8
-  );
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestFilter;
-  texture.needsUpdate = true;
   return texture;
 }
 
@@ -54,7 +36,12 @@ const textures = {
   stone: loadTexture('textures/stone.png'),
   fist: loadTexture('textures/fist.png'),
   pollution: loadTexture('textures/pollution.png'),
+  monsterBlock: loadTexture('textures/monster_block.png'),
 };
+
+const monsterBlockMaterial = new THREE.MeshLambertMaterial({
+  map: textures.monsterBlock, emissive: 0x632a88, emissiveIntensity: 0.28
+});
 
 export const blocks = {
   empty: {
@@ -242,9 +229,15 @@ export const blocks = {
     visible: true,
     isSolid: true,
     isOpaque: true,
-    material: new THREE.MeshLambertMaterial({
-      map: createSpawnerTexture(), emissive: 0x632a88, emissiveIntensity: 0.28
-    })
+    material: monsterBlockMaterial
+  },
+  monsterBlock: {
+    id: MONSTER_BLOCK_ID,
+    name: 'monster_block',
+    visible: true,
+    isSolid: true,
+    isOpaque: true,
+    material: monsterBlockMaterial
   },
   pollution: {
     id: POLLUTION_BLOCK_ID,
@@ -310,6 +303,7 @@ export const RESOURCE_NAMES = {
   tnt: 'TNT',
   fist: '拳头方块',
   pollution: '污染方块',
+  monsterBlock: '怪兽方块',
   grass: '草方块',
   leaves: '树叶',
   snow: '雪块',
