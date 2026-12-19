@@ -316,7 +316,7 @@ export class MultiplayerClient {
    * @returns {boolean}
    */
   teleportToTeammate(targetId = null) {
-    if (this.player.isDead) return false;
+    if (this.player.isDead || this.player.bedRest) return false;
     if (this.remotePlayersMap.size === 0) {
       this.hud.showBanner(
         '暂无在线队友可汇合',
@@ -1500,7 +1500,8 @@ export class MultiplayerClient {
   }
 
   isBlockInventoryActionPending() {
-    return Boolean(this.pollutionController?.actionPending || this.monsterBlockController?.actionPending);
+    return Boolean(this.pollutionController?.actionPending || this.monsterBlockController?.actionPending ||
+      this.bedController?.actionPending);
   }
 
   isMonsterBlockRoomReady() {
@@ -1600,6 +1601,7 @@ export class MultiplayerClient {
         atomicCastleGeneration: true,
         largeCastleSupported: true,
         monsterBlocksSupported: true,
+        bedsSupported: true,
         roomDoorActions: true,
         durableDoorDrops: true,
         retrySafeSaveSessions: true,
@@ -1896,6 +1898,7 @@ export class MultiplayerClient {
 
         this.#restorePendingWeaponUpgrade(msg.profileName, msg.savedProfile);
         this.#restoreDoorAction(msg);
+        this.bedController?.onInit(msg);
         const initRes = this.onInitReceived?.(msg, { isReconnect });
         this.pollutionController?.onInit(msg);
         this.monsterBlockController?.onInit(msg);
@@ -2006,6 +2009,7 @@ export class MultiplayerClient {
         const edits = [...(msg.blocks || []), ...this.#blockEdits.pendingEdits().values()];
         this.#replaceDoorBases(edits);
         this.onSyncSnapshot?.({ ...msg, blocks: edits });
+        this.bedController?.receiveSnapshot({ state: msg.beds });
         this.pollutionController?.receiveSnapshot(msg.pollution);
         this.#receiveDoorDrops(msg.doorDrops);
         this.#applyWildlife(msg.wildlife, true);
@@ -2129,6 +2133,28 @@ export class MultiplayerClient {
           if (!pending.has(blockEditKey(edit))) this.#applyBlockEdit(edit);
         }
         this.#sendFistClaim();
+        break;
+      }
+
+      case 'bed_state': {
+        this.bedController?.receiveSnapshot(msg);
+        break;
+      }
+
+      case 'bed_result': {
+        this.bedController?.receiveResult(msg);
+        break;
+      }
+
+      case 'bed_explosion': {
+        if (msg.center) this.bedController?.explode(msg.center);
+        break;
+      }
+
+      case 'bed_check': {
+        if (!this.isHost || !this.#blockEditsReady || !Array.isArray(msg.cells)) break;
+        const values = msg.cells.map(({ x, y, z }) => this.world.getTerrainBlockId(x, y, z) ?? 0);
+        this.#send({ type: 'bed_check_result', token: msg.token, playerId: msg.playerId, values });
         break;
       }
 

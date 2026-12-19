@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BED_BLAST_DAMAGE, BED_BLAST_RADIUS } from './bedState.js';
 import { blocks, getBlockDrops, isSolidBlockId } from './blocks.js';
 import { hasWorldEdit } from './offlineWorld.js';
 import { getTntBlastCells, TNT_DAMAGE_RADIUS, TNT_MAX_DAMAGE } from './tntState.js';
@@ -136,6 +137,18 @@ export class ToolEffectsManager {
 
   showTntExplosion(fuse, localPlayer, { damageMobs, damageSelf, attacker } = {}) {
     const center = new THREE.Vector3(fuse.x, fuse.y, fuse.z);
+    this.#showExplosion(center, localPlayer, { damageMobs, damageSelf, attacker,
+      mobRadius: TNT_DAMAGE_RADIUS, mobDamage: TNT_MAX_DAMAGE, playerRadius: 4, playerDamage: 22, source: 'TNT 爆炸' });
+  }
+
+  showBedExplosion(center, localPlayer, damageMobs) {
+    this.#showExplosion(center, localPlayer, { damageMobs, damageSelf: true,
+      mobRadius: BED_BLAST_RADIUS, mobDamage: BED_BLAST_DAMAGE, playerRadius: BED_BLAST_RADIUS,
+      playerDamage: BED_BLAST_DAMAGE, minimumDamage: 1, source: '床爆炸' });
+  }
+
+  #showExplosion(center, localPlayer, { damageMobs, damageSelf, attacker, mobRadius, mobDamage,
+    playerRadius, playerDamage, minimumDamage = 0, source }) {
     if (localPlayer.position.distanceToSquared(center) <= 65 ** 2) {
       this.sound?.playExplosion?.();
       const colors = [0xf97316, 0xfde047, 0xdc2626, 0x475569];
@@ -151,7 +164,7 @@ export class ToolEffectsManager {
     }
 
     if (damageMobs) {
-      this.mobManager?.applyExplosionDamage?.(center, TNT_DAMAGE_RADIUS, TNT_MAX_DAMAGE, localPlayer, attacker);
+      this.mobManager?.applyExplosionDamage?.(center, mobRadius, mobDamage, localPlayer, attacker);
     }
 
     if (!damageSelf || localPlayer.isDead) return;
@@ -159,11 +172,11 @@ export class ToolEffectsManager {
     diff.y -= localPlayer.height * 0.5;
     diff.sub(center);
     const dist = diff.length();
-    if (dist >= 4) return;
-    const damage = Math.round(22 * (1 - dist / 4));
+    if (dist >= playerRadius) return;
+    const damage = Math.max(minimumDamage, Math.round(playerDamage * (1 - dist / playerRadius)));
     const knockDir = new THREE.Vector3(diff.x, 0, diff.z);
     if (knockDir.lengthSq() < 0.001) knockDir.set(1, 0, 0);
-    if (damage > 0) localPlayer.takeDamage(damage, knockDir.normalize(), 10, 'TNT 爆炸');
+    if (damage > 0) localPlayer.takeDamage(damage, knockDir.normalize(), 10, source);
   }
 
   update(dt, localPlayer) {

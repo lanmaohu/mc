@@ -5,6 +5,7 @@ import {
 } from './offlineWorld.js';
 import { applyOfflineTntPickup, readTntState } from './tntState.js';
 import { readPollutionLedger, readPollutionState } from './pollutionState.js';
+import { readBedState } from './bedState.js';
 import { readMonsterBlockLedger, readOfflineMonsterBlocks } from './monsterBlockTransactions.js';
 import { readWeaponTier } from './weaponTiers.js';
 
@@ -159,6 +160,7 @@ export class SaveManager {
           ...data,
           offlineTntReceipts: local?.offlineTntReceipts ?? data.offlineTntReceipts,
           offlinePollutionReceipts: local?.offlinePollutionReceipts ?? data.offlinePollutionReceipts,
+          offlineBedReceipts: local?.offlineBedReceipts ?? data.offlineBedReceipts,
           offlineMonsterBlockReceipts: local?.offlineMonsterBlockReceipts ?? data.offlineMonsterBlockReceipts
         };
       }
@@ -231,6 +233,7 @@ export class SaveManager {
           this.world.offlineTnt = readTntState(snapshot.tnt);
           this.world.offlinePollution = readPollutionState(snapshot.pollution);
           this.world.offlineMonsterBlocks = readOfflineMonsterBlocks(snapshot.monsterBlocks);
+          this.world.offlineBeds = readBedState(snapshot.beds, { restore: true });
           return true;
         }
       }
@@ -292,6 +295,7 @@ export class SaveManager {
       pickupRoom: this.mpClient.gameplayRoomKey ?? null,
       offlineTntReceipts: local?.offlineTntReceipts,
       offlinePollutionReceipts: local?.offlinePollutionReceipts,
+      offlineBedReceipts: local?.offlineBedReceipts,
       offlineMonsterBlockReceipts: local?.offlineMonsterBlockReceipts
     }, options);
   }
@@ -693,6 +697,11 @@ export class SaveManager {
   commitOfflinePollution(transaction) {
     return this.#commitOfflineWorldItem(transaction, 'pollution', 'offlinePollutionReceipts',
       delta => this.player.changePollutionInventory(delta));
+  }
+
+  commitOfflineBed(transaction) {
+    return this.#commitOfflineWorldItem(transaction, 'bed', 'offlineBedReceipts',
+      delta => this.player.changeBedInventory(delta));
   }
 
   commitOfflineMonsterBlock(transaction) {

@@ -16,6 +16,7 @@ import { MultiplayerClient } from './multiplayer/mpClient';
 import { DropManager } from './dropManager';
 import { TntController } from './tntController.js';
 import { PollutionController } from './pollutionController.js';
+import { BedController } from './bedController.js';
 import { MonsterBlockController } from './monsterBlockController.js';
 import { ToolEffectsManager } from './toolEffects';
 import { ForgeUI } from './forgeUI';
@@ -204,6 +205,8 @@ const pollution = new PollutionController({ world, player, mpClient, saveManager
 mpClient.pollutionController = pollution;
 const monsterBlocks = new MonsterBlockController({ world, player, mobManager, mpClient, saveManager, hud });
 mpClient.monsterBlockController = monsterBlocks;
+const beds = new BedController({ world, player, mpClient, mobManager, saveManager, hud, dayNight, toolEffects, touchControls });
+mpClient.bedController = beds;
 mpClient.onNightVanguard = (day) => mobManager.spawnNightVanguard(player, day);
 mpClient.onGameplaySnapshot = () => {
   castleGuidance.reset();
@@ -347,6 +350,7 @@ mobManager.onMobKilled = (mob, attackerName, fist) => {
 };
 
 player.onDeath = (killerName) => {
+  beds.death();
   backpack.close();
   forgeUI.close();
   hud.showDeathScreen(
@@ -491,7 +495,7 @@ function animate() {
 
   if (playing) {
     touchControls.update(dt);
-    physics.update(dt, player, world);
+    if (!player.bedRest) physics.update(dt, player, world);
     player.update(world, dt);
     world.update(player);
 
@@ -532,6 +536,7 @@ function animate() {
   tnt.update(dt);
   pollution.update();
   monsterBlocks.update(dt);
+  beds.update(dt);
   feiyu.update(dt);
   feiyuShop.update();
   feiyuSummonButton.toggleAttribute('disabled', !player.isActive);

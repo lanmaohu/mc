@@ -6,6 +6,9 @@ import { installFeiyuLandmarks } from './feiyuLandmarkInstall.js';
 import { createRoomLargeCastle, readLargeCastle, visibleLargeCastleBlock } from './largeCastleRoom.js';
 import { LARGE_CASTLE_SPAWNER_ID } from '../largeCastleLayout.js';
 import { LARGE_CASTLE_SPAWN_LIMIT } from '../largeCastleSpawn.js';
+import { createBedActions } from './bedActions.js';
+import { isBedBlock } from '../bedBlocks.js';
+import { readBedState } from '../bedState.js';
 import { createDoorActions, readDoorBase, readDoorDrops, readDoorReceipt } from './doorActions.js';
 import { readDoorCollected } from '../doorRules.js';
 import { writeRoomSaveAtomic } from './roomSaveFile.js';
@@ -73,7 +76,10 @@ const FEIYU_RETRY_DELAY_MS = 1000;
 const PURCHASE_RECEIPT_LIMIT = 64;
 const RECENT_MOB_EVENT_LIMIT = 4096;
 const FALLBACK_COLORS = [0x10b981, 0xf59e0b, 0x8b5cf6, 0x06b6d4];
-const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock'];
+const visibleBed = (block, player) => isBedBlock(block.blockId) && !player?.bedsSupported
+  ? { ...block, blockId: 3 } : block;
+
+const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock', 'bed'];
 
 function pickColorForName(name, fallbackIndex = 0) {
   const upper = String(name ?? '').trim().toUpperCase();
@@ -218,6 +224,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   let castle = createCastleState();
   let largeCastle = null;
   let tnt = readTntState();
+  let beds = readBedState();
   let doorDrops = [];
   let pollution = readPollutionState();
   let savedAt = null;
@@ -228,7 +235,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
     if (!fs.existsSync(filePath)) {
       return {
         blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
-        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops, pollution, largeCastle
+        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops, pollution, largeCastle, beds
       };
     }
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
@@ -238,6 +245,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
     largeCastle = readLargeCastle(raw?.largeCastle);
     castleGuardDirty = castle.generated && !Array.isArray(raw?.castle?.guardHealth);
     tnt = readTntState(raw?.tnt);
+    beds = readBedState(raw?.beds, { restore: true });
     doorDrops = readDoorDrops(raw?.doorDrops);
     pollution = readPollutionState(raw?.pollution);
     for (const [writerId, sequence] of Object.entries(raw?.blockEditSequences ?? {})) {
@@ -249,6 +257,11 @@ function loadRoomFromDisk(saveDir, roomKey) {
           !Number.isSafeInteger(session.savedSequence) || session.savedSequence < 0) continue;
       const { tokenHash, savedSequence, weaponUpgradeReceipt } = session;
       const loaded = { profileKey, tokenHash, savedSequence };
+      const bedReceipt = session.bedReceipt;
+      if (bedReceipt && typeof bedReceipt.id === 'string' && bedReceipt.id.length <= 64 &&
+          ['place', 'break'].includes(bedReceipt.action) && Number.isSafeInteger(bedReceipt.sequence) &&
+          bedReceipt.sequence > 0 && bedReceipt.sequence <= savedSequence &&
+          Number.isSafeInteger(bedReceipt.count) && bedReceipt.count >= 0) loaded.bedReceipt = bedReceipt;
       if (isRequestId(weaponUpgradeReceipt?.requestId) &&
           Number.isSafeInteger(weaponUpgradeReceipt.saveSequence) &&
           weaponUpgradeReceipt.saveSequence > 0 && weaponUpgradeReceipt.saveSequence <= savedSequence &&
@@ -375,7 +388,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   }
   return {
     blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
-    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops, pollution, largeCastle
+    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops, pollution, largeCastle, beds
   };
 }
 
@@ -416,6 +429,7 @@ function persistRoomNow(saveDir, room, scores = room) {
       castle: room.castle,
       largeCastle: room.largeCastle,
       tnt: room.tnt,
+      beds: room.beds,
       doorDrops: readDoorDrops(room.doorDrops),
       pollution: room.pollution,
       blocks: Array.from(room.blockChanges.values(), (block) => block.fist
@@ -474,7 +488,7 @@ function acknowledgeBlockBatch(room, socket, { writerId, sequence, edits }, play
   for (const edit of edits) {
     const accepted = room.blockChanges.get(blockEditKey(edit));
     if (accepted && accepted.blockId !== edit.blockId) corrected.push(visibleMonsterBlock(
-      visibleLargeCastleBlock(accepted, player?.largeCastleSupported), player?.monsterBlocksSupported
+      visibleLargeCastleBlock(visibleBed(accepted, player), player?.largeCastleSupported), player?.monsterBlocksSupported
     ));
   }
   sendJson(socket, { type: 'block_changes_ack', writerId, sequence, edits: corrected });
@@ -752,6 +766,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
     for (const room of rooms.values()) {
       updateFeiyuTimers(room, Date.now());
+      room.bedRuntime?.tick(Date.now());
       const weather = room.weather;
       if (!weather) continue;
 
@@ -832,6 +847,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         largeCastleNextSearch: 0,
         castleGuardDirty: loaded.castleGuardDirty,
         tnt: loaded.tnt,
+        beds: loaded.beds,
         doorDrops: loaded.doorDrops,
         pollution: loaded.pollution,
         savedAt: loaded.savedAt,
@@ -869,7 +885,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const broadcast = (payload, excludeId = null) => {
       for (const [pid, client] of room.players.entries()) {
         if (pid !== excludeId) {
-          sendJson(client.socket, payload);
+          if (payload.type === 'bed_state' && !client.bedsSupported) {
+            for (const block of payload.edits ?? []) sendJson(client.socket, { type: 'block_change', ...visibleBed(block, client) });
+          } else sendJson(client.socket, payload);
         }
       }
     };
@@ -877,6 +895,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const largeCastle = room.largeCastleRuntime ??= createRoomLargeCastle({
       room, sendJson, saveRoom, now: options.largeCastleNow ?? (() => performance.now())
     });
+    const beds = room.bedRuntime ??= createBedActions({ room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave });
     const doors = createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile, ownsProfileWrite });
     const pollution = createRoomPollution({ room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave });
     const monsterBlocks = createMonsterBlockActions({ room, sendJson, saveRoom, ownsProfileWrite, readProfileForSave });
@@ -922,6 +941,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const applyBlockChange = (block, player, excludeSource) => {
       const key = blockEditKey(block);
       const previous = room.blockChanges.get(key);
+      if (isBedBlock(block.blockId) || isBedBlock(previous?.blockId)) {
+        if (previous) sendJson(player.socket, { type: 'block_change', ...visibleBed(previous, player) });
+        return;
+      }
       if (block.blockId === LARGE_CASTLE_SPAWNER_ID || block.blockId === MONSTER_BLOCK_ID ||
           previous?.blockId === MONSTER_BLOCK_ID ||
           (previous?.blockId === LARGE_CASTLE_SPAWNER_ID && player.monsterBlocksSupported)) {
@@ -941,6 +964,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         broadcast({ type: 'fist_state', block });
       }
       broadcast({ type: 'block_change', ...block, fromId: player.id }, excludeSource ? player.id : null);
+      beds.edit(block);
     };
 
     const tntSnapshot = (player) => {
@@ -991,6 +1015,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         broadcast({ type: 'fist_state', block: room.blockChanges.get(key) });
       }
       if (edits.length) broadcast({ type: 'tnt_blocks', edits });
+      for (const edit of edits) beds.edit(edit);
       publishTnt();
       return true;
     };
@@ -1212,6 +1237,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       if (!player) return;
       room.players.delete(id);
       doors.remove(id);
+      beds.remove(player);
       pollution.remove(id);
       monsterBlocks.remove(id);
       for (const [key, request] of room.placementRequests) {
@@ -1318,6 +1344,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.atomicCastleGeneration = msg.atomicCastleGeneration === true;
           player.largeCastleSupported = msg.largeCastleSupported === true;
           player.monsterBlocksSupported = msg.monsterBlocksSupported === true;
+          player.bedsSupported = msg.bedsSupported === true;
           player.roomDoorActions = msg.roomDoorActions === true;
           player.durableDoorDrops = player.usesSaveSessions && msg.durableDoorDrops === true;
           if (Number.isFinite(msg.x)) player.x = msg.x;
@@ -1341,6 +1368,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             saveSessionSequence: claim.session.savedSequence,
             saveSessionResumed: claim.resumed,
             doorReceipt: claim.session.doorReceipt,
+            beds: player.bedsSupported ? beds.snapshot() : undefined,
+            bedReceipt: claim.session.bedReceipt,
             pollutionReceipt: claim.session.pollutionReceipt,
             monsterBlocksSupported: true,
             monsterBlockReceipt: claim.session.monsterBlockReceipt,
@@ -1350,7 +1379,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
               .filter((p) => p.id !== player.id && p.joined)
               .map(serializePlayer),
             blocks: Array.from(room.blockChanges.values(), block => visibleMonsterBlock(
-              visibleLargeCastleBlock(block, player.largeCastleSupported), player.monsterBlocksSupported
+              visibleLargeCastleBlock(visibleBed(block, player), player.largeCastleSupported), player.monsterBlocksSupported
             )),
             largeCastleSite: player.largeCastleSupported ? room.largeCastle?.site ?? null : undefined,
             largeCastleExhausted: player.largeCastleSupported
@@ -1538,10 +1567,11 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           sendJson(player.socket, {
             type: 'sync_snapshot',
             profileName: cleanName,
+            beds: player.bedsSupported ? beds.snapshot() : undefined,
             pollution: pollutionSnapshot(),
             doorDrops: player.durableDoorDrops ? doors.snapshot(player) : undefined,
             blocks: Array.from(room.blockChanges.values(), block => visibleMonsterBlock(
-              visibleLargeCastleBlock(block, player.largeCastleSupported), player.monsterBlocksSupported
+              visibleLargeCastleBlock(visibleBed(block, player), player.largeCastleSupported), player.monsterBlocksSupported
             )),
             savedProfile,
             dayNight: room.dayNight,
@@ -1653,6 +1683,22 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           break;
         }
 
+        case 'bed_action':
+          beds.request(player, msg);
+          break;
+
+        case 'bed_check_result':
+          beds.confirm(player, msg);
+          break;
+
+        case 'bed_death':
+          beds.playerDeath(player);
+          break;
+
+        case 'bed_mob':
+          beds.mobAction(player, msg);
+          break;
+
         case 'monster_block_action':
           monsterBlocks.request(player, msg);
           break;
@@ -1751,6 +1797,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         }
 
         case 'time_sync': {
+          if (!player.joined || (msg.action !== 'skip_night' && msg.action !== 'skip_day' &&
+              player.id !== room.hostId) || (Number.isFinite(msg.dayCount) && msg.dayCount < room.dayNight.dayCount)) break;
           const prevDay = room.dayNight.dayCount;
           if (Number.isFinite(msg.timeOfDay)) room.dayNight.timeOfDay = msg.timeOfDay;
           if (Number.isFinite(msg.dayCount)) room.dayNight.dayCount = msg.dayCount;

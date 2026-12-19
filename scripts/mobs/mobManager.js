@@ -473,6 +473,12 @@ export class MobManager {
     return this.#createMob(MOB_TYPES[typeKey], pos.clone(), id, health);
   }
 
+  restoreSleepingMob(typeKey, reference, id, health) {
+    const type = MOB_TYPES[typeKey];
+    if (!this.isHost || !type || this.mobs.some(mob => String(mob.mobId) === id)) return null;
+    return this.#createMob(type, reference.clone(), id, Math.min(type.maxHealth, health));
+  }
+
   restoreCastleGuard(mob, health) {
     if (health > 0) {
       mob.restoreHealth(health);
@@ -936,7 +942,7 @@ export class MobManager {
           return dSq <= 65 * 65;
         });
 
-        if (mob.readyToRemove || !nearAnyPlayer) {
+        if (mob.readyToRemove || (!nearAnyPlayer && !mob.bedRest)) {
           this.mobGroup.remove(mob);
           mob.dispose();
           this.mobs.splice(i, 1);

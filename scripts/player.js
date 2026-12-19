@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { isBedBlock } from './bedBlocks.js';
+import { setBedPose } from './bedPresentation.js';
+import { BED_ACTION_REACH } from './bedState.js';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { World } from './world';
 import { ANIMAL_RULES } from './animalDefinitions.js';
@@ -395,7 +398,8 @@ export class Player {
     }
 
     this.updateBoundsHelper();
-    this.updateRaycaster(world);
+    if (this.bedRest) this.selectionHelper.visible = false;
+    else this.updateRaycaster(world);
 
     if (this.tool.animate) {
       this.updateToolAnimation();
@@ -772,11 +776,20 @@ export class Player {
   }
 
   getActiveCamera() {
-    return this.viewMode === 'third_person_back' ? this.thirdPersonCamera : this.camera;
+    return this.bedRest || this.viewMode === 'third_person_back' ? this.thirdPersonCamera : this.camera;
   }
 
   #updateThirdPersonView(dt) {
     if (!this.avatarGroup) return;
+    if (this.bedRest) {
+      const { x, y, z, direction } = this.bedRest;
+      this.avatarGroup.visible = true;
+      this.avatarGroup.position.set(x, y, z);
+      setBedPose(this.avatarGroup, direction, true);
+      this.thirdPersonCamera.position.set(x + 1.8, y + 2.2, z + 2.4);
+      this.thirdPersonCamera.lookAt(x, y, z);
+      return;
+    }
 
     if (this.viewMode !== 'third_person_back') {
       this.avatarGroup.visible = false;
@@ -942,6 +955,25 @@ export class Player {
     this.health = Math.min(this.maxHealth, this.health + amount);
   }
 
+  setBedRest(pose) {
+    if (pose) {
+      if (!this.bedRest) this.bedStandingPosition = this.position.clone();
+      this.bedRest = pose;
+      this.position.set(pose.x, pose.y + this.height * 0.5, pose.z);
+      this.velocity.set(0, 0, 0);
+      this.knockbackVelocity.set(0, 0, 0);
+      this.input.set(0, 0, 0);
+      this.sprinting = false;
+      this.holdingJump = false;
+      return;
+    }
+    if (!this.bedRest) return;
+    this.bedRest = null;
+    if (this.bedStandingPosition) this.position.copy(this.bedStandingPosition);
+    this.bedStandingPosition = null;
+    if (this.avatarGroup) setBedPose(this.avatarGroup, 0, false);
+  }
+
   respawn(mobManager) {
     this.isDead = false;
     this.health = this.maxHealth;
@@ -952,7 +984,9 @@ export class Player {
 
     const groundY = mobManager?.findSafeGroundY(32, 32);
     const spawnY = groundY !== null && groundY !== undefined ? groundY + this.height + 0.25 : 24;
-    this.position.set(32, spawnY, 32);
+    const bed = this.onBedRespawn?.();
+    if (bed) this.position.set(bed.x, bed.y + this.height, bed.z);
+    else this.position.set(32, spawnY, 32);
 
     mobManager?.clearMobsNear(this.position, 14);
     this.hud?.hideDeathScreen();
@@ -989,7 +1023,7 @@ export class Player {
       this.startPlaying(true);
     }
 
-    if (this.isDead) return;
+    if (this.isDead || (this.bedRest && event.code !== 'Escape')) return;
 
     switch (event.code) {
       case 'KeyC':
@@ -1106,8 +1140,18 @@ export class Player {
   /**
    * 尝试与准星正对的功能方块交互（开关木门 / 点燃 TNT）
    */
+  lookupBedTarget(reach) {
+    this.#interactRaycaster.setFromCamera(CENTER_SCREEN, this.camera);
+    const [hit] = this.#interactRaycaster.intersectObject(this.world, true);
+    if (!hit || hit.distance > reach || !isBedBlock(hit.object.name)) return null;
+    const matrix = new THREE.Matrix4();
+    hit.object.getMatrixAt(hit.instanceId, matrix);
+    const local = new THREE.Vector3().setFromMatrixPosition(matrix).add(hit.object.parent.position);
+    return { x: Math.round(local.x), y: Math.round(local.y), z: Math.round(local.z) };
+  }
+
   interactTargetBlock({ doors = true, tnt = true } = {}) {
-    if (!this.isActive) return false;
+    if (!this.isActive || this.bedRest) return false;
     this.#interactRaycaster.setFromCamera(CENTER_SCREEN, this.camera);
     const intersections = this.#interactRaycaster.intersectObject(this.world, true);
     if (intersections.length === 0) return false;
@@ -1128,6 +1172,11 @@ export class Player {
     // 城堡宝箱优先于一切方块自带交互（宝箱本体是铁矿石块，靠坐标识别）
     if (this.onChestInteract?.(hx, hy, hz)) return true;
 
+    if (doors && isBedBlock(block.id)) {
+      if (hit.distance <= BED_ACTION_REACH) this.onBedAction?.('sleep', { x: hx, y: hy, z: hz });
+      return true;
+    }
+
     if (doors && isDoorBlock(block.id)) {
       this.#actOnDoor('toggle', { x: hx, y: hy, z: hz });
       return true;
@@ -1144,7 +1193,7 @@ export class Player {
    * 主动作（左键 / 触屏主按钮）：挥剑砍怪、铁镐挖矿或放方块
    */
   primaryAction() {
-    if (!this.isActive || this.interactionModalOpen) return;
+    if (!this.isActive || this.interactionModalOpen || this.bedRest) return;
 
     // 9 号栏位：铁剑/专属神兵挥砍攻击（未打到怪时可直接挥剑引爆准星瞄准的 TNT）
     if (this.activeSlot === 9) {
@@ -1164,7 +1213,9 @@ export class Player {
             this.sound?.playCritHit?.();
           }
         } else {
-          this.interactTargetBlock({ doors: false, tnt: true });
+          const bed = this.lookupBedTarget(Math.min(getWeaponStats(this.weaponTier).reach, BED_ACTION_REACH));
+          if (bed) this.onBedAction?.('claim', bed);
+          else this.interactTargetBlock({ doors: false, tnt: true });
         }
       }
       return;
@@ -1201,6 +1252,11 @@ export class Player {
           this.selectedCoords.y,
           this.selectedCoords.z
         );
+        if (isBedBlock(targetBlock?.id)) {
+          const bed = this.lookupBedTarget(BED_ACTION_REACH);
+          if (bed) this.onBedAction?.('break', bed);
+          return;
+        }
         if (isDoorBlock(targetBlock?.id)) {
           this.#actOnDoor('break', this.selectedCoords);
           return;
@@ -1241,7 +1297,7 @@ export class Player {
    * 副动作（右键 / 触屏放置按钮）：优先交互（开门/点 TNT），否则消耗库存放置 1-8 号方块或工具
    */
   secondaryAction() {
-    if (!this.isActive || this.interactionModalOpen) return;
+    if (!this.isActive || this.interactionModalOpen || this.bedRest) return;
     if (this.interactTargetBlock()) return;
 
     const slotDef = this.getSlotItem(this.activeSlot);
@@ -1261,6 +1317,14 @@ export class Player {
     }
 
     if (!this.selectedCoords) return;
+    if (slotDef.key === 'bed') {
+      const { x, y, z } = this.selectedCoords;
+      const aim = this.camera.getWorldDirection(new THREE.Vector3());
+      if (this.position.distanceTo(this.selectedCoords) <= BED_ACTION_REACH) {
+        this.onBedAction?.('place', { x, y, z, dx: aim.x, dz: aim.z });
+      }
+      return;
+    }
     if (slotDef.key === 'door') {
       this.#actOnDoor('place', this.selectedCoords);
       return;
@@ -1287,6 +1351,12 @@ export class Player {
 
   #actOnPollution(action, { x, y, z }) {
     this.onPollutionAction?.(action, { x, y, z });
+  }
+
+  changeBedInventory(amount) {
+    this.inventory.bed = Math.max(0, this.inventory.bed + amount);
+    this.#updateAvatarHeldItem(this.activeSlot);
+    this.#notifyInventoryChange();
   }
 
   changePollutionInventory(amount) {
@@ -1397,6 +1467,7 @@ export class Player {
       doorCollected: this.doorCollected ?? 0,
       pollutionLedger: readPollutionLedger(this.pollutionLedger),
       offlinePollutionReceipts: this.offlinePollutionReceipts ?? [],
+      offlineBedReceipts: this.offlineBedReceipts ?? [],
       pickupRoom: this.pickupRoom ?? null,
       offlineTntReceipts: readOfflineTntReceipts(this.offlineTntReceipts),
       weaponTier: this.weaponTier,
@@ -1445,6 +1516,7 @@ export class Player {
     }
     this.#castleRewardId = data.castleRewardId ?? null;
     this.#offlineCastleRewardId = data.offlineCastleRewardId ?? null;
+    this.offlineBedReceipts = Array.isArray(data.offlineBedReceipts) ? data.offlineBedReceipts.slice(-64) : [];
     this.tntCollected = { ...data.tntCollected };
     this.pickupRoom = data.pickupRoom ?? null;
     this.pollutionLedger = readPollutionLedger(data.pollutionLedger);

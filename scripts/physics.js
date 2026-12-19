@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { blocks, isSolidBlockId } from './blocks';
+import { BED_TOP, isBedBlock } from './bedBlocks.js';
 import { Player } from './player';
 import { WorldChunk } from './worldChunk';
 
@@ -99,7 +100,7 @@ export class Physics {
         for (let z = minZ; z <= maxZ; z++) {
           const blockId = world.getBlock(x, y, z)?.id;
           if (isSolidBlockId(blockId)) {
-            const block = { x, y, z };
+            const block = { x, y, z, top: y + (isBedBlock(blockId) ? BED_TOP : 0.5) };
             candidates.push(block);
             this.addCollisionHelper(block);
           }
@@ -125,7 +126,7 @@ export class Physics {
       // Get the point on the block that is closest to the center of the player's bounding cylinder
       const closestPoint = {
         x: Math.max(block.x - 0.5, Math.min(player.position.x, block.x + 0.5)),
-        y: Math.max(block.y - 0.5, Math.min(player.position.y - (player.height / 2), block.y + 0.5)),
+        y: Math.max(block.y - 0.5, Math.min(player.position.y - (player.height / 2), block.top ?? block.y + 0.5)),
         z: Math.max(block.z - 0.5, Math.min(player.position.z, block.z + 0.5))
       };
 

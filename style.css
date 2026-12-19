@@ -1933,3 +1933,30 @@ body.touch-mode #btn-skip-first-night {
   }
 
 }
+
+#bed-prompt,
+#bed-sleep-status {
+  position: fixed;
+  z-index: 18;
+  left: 50%;
+  max-width: min(88vw, 30rem);
+  padding: 0.42rem 0.7rem;
+  transform: translateX(-50%);
+  border: 1px solid #5b7693;
+  border-radius: 4px;
+  background: #101b2aee;
+  color: #f4fbff;
+  text-align: center;
+  pointer-events: none;
+}
+
+#bed-prompt { top: calc(50% + 1.8rem); font-size: 0.84rem; }
+#bed-sleep-status { top: 25%; color: #fff3c7; border-color: #e4bd67; }
+
+#btn-touch-place.bed-interact {
+  opacity: 1;
+  font-size: 0;
+  color: #dcfff4;
+  border-color: #56bfab;
+}
+#btn-touch-place.bed-interact::after { content: '交互'; font-size: 0.9rem; }

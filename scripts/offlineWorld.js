@@ -120,6 +120,7 @@ export function saveOfflineWorld(world, castle, edits = []) {
   return writeSnapshot({
     params: world.params, data, castle, largeCastle,
     fists, doors, tnt: world.offlineTnt, pollution: world.offlinePollution,
+    beds: world.offlineBeds ?? readOfflineWorld()?.beds,
     monsterBlocks: world.offlineMonsterBlocks ?? readOfflineWorld()?.monsterBlocks
   });
 }

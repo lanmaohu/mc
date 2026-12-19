@@ -4,6 +4,8 @@ import { FIST_BLOCK_ID, PLACEABLE_ITEM_KEYS } from './inventoryModel.js';
 import { POLLUTION_BLOCK_ID } from './pollutionRules.js';
 import { LARGE_CASTLE_SPAWNER_ID } from './largeCastleLayout.js';
 import { MONSTER_BLOCK_ID } from './monsterBlockItems.js';
+import { BED_BLOCK_IDS } from './bedBlocks.js';
+import { bedBlockModels } from './bedPresentation.js';
 
 const textureLoader = new THREE.TextureLoader();
 const toolMats = createToolMaterials();
@@ -44,6 +46,7 @@ const monsterBlockMaterial = new THREE.MeshLambertMaterial({
 });
 
 export const blocks = {
+  ...bedBlockModels,
   empty: {
     id: 0,
     name: 'empty',
@@ -264,6 +267,7 @@ const NON_SOLID_IDS = new Set([
 ]);
 
 const NON_OPAQUE_IDS = new Set([
+  ...BED_BLOCK_IDS,
   blocks.empty.id,
   blocks.cloud.id,
   blocks.ladder.id,
@@ -281,6 +285,8 @@ export function isOpaqueBlockId(id) {
 }
 
 export const CRAFTING_RECIPES = [
+  { key: 'bed', name: '床', icon: '🛏️', outputCount: 1, cost: { tree: 3, leaves: 2 },
+    desc: '横放两格，用武器击床设为重生点，晚上可睡觉' },
   { key: 'pollution', name: '污染方块', icon: '🟪', outputCount: 1, cost: { dirt: 2, coal: 1 },
     desc: '放置后会把接触处周围的普通方块变为同一种材料' },
   { key: 'fist', name: '拳头方块', icon: '✊', outputCount: 1, cost: { stone: 4, tree: 2 }, desc: '结实的拳头造型方块，可放置在快捷栏中' },
@@ -304,6 +310,7 @@ export const RESOURCE_NAMES = {
   fist: '拳头方块',
   pollution: '污染方块',
   monsterBlock: '怪兽方块',
+  bed: '床',
   grass: '草方块',
   leaves: '树叶',
   snow: '雪块',

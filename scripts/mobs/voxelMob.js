@@ -722,10 +722,16 @@ export class VoxelMob extends THREE.Group {
       this.state = 'patrol';
       this.fuseTimer = 0;
       this.patrolTimer -= dt;
-      const pdx = this.patrolTarget.x - this.position.x;
-      const pdz = this.patrolTarget.z - this.position.z;
+      const destination = this.bedGoal ?? this.patrolTarget;
+      const pdx = destination.x - this.position.x;
+      const pdz = destination.z - this.position.z;
       const pDist = Math.hypot(pdx, pdz);
-      if (this.patrolTimer <= 0 || pDist < 0.8) {
+      if (this.bedGoal && pDist > 0.15) {
+        this.rotation.y = Math.atan2(pdx, pdz);
+        moveDirX = pdx / pDist;
+        moveDirZ = pdz / pDist;
+        moveSpeed = this.config.speed * 0.55;
+      } else if (this.patrolTimer <= 0 || pDist < 0.8) {
         this.#pickPatrolTarget();
       } else {
         this.rotation.y = Math.atan2(pdx, pdz);
@@ -807,7 +813,7 @@ export class VoxelMob extends THREE.Group {
       return;
     }
 
-    if (this.#advanceWeaponBurn(dt, callbacks)) return;
+    if (this.#advanceWeaponBurn(dt, callbacks) || this.bedRest) return;
 
     // 白天阳光灼烧机制：头顶有任何方块遮挡（透明方块也算）时不灼烧，每 0.4 秒复查一次遮挡
     if (!dayNight.isNight) {
@@ -1085,6 +1091,7 @@ export class VoxelMob extends THREE.Group {
    * 非房主客户端每帧平滑插值怪物位移与动画
    */
   updateRemote(dt, spawnParticles) {
+    if (this.bedRest && this.state !== 'dead') return;
     this.#updateHitFlash(dt);
     this.#updateFuseVisual(dt);
 
