@@ -1764,7 +1764,7 @@ export class MultiplayerClient {
   }
 
   #announceLargeCastle(site) {
-    this.hud?.showBanner?.('大石城堡出现了', `坐标 X ${site.x}，Z ${site.z}。从南门进入庭院。`, 'info', 5000);
+    this.hud?.showBanner?.('大石城堡出现了', `坐标 X ${site.x}，Z ${site.z}。从南门进入庭院，王怪守在中央大厅。`, 'info', 5000);
   }
 
   #announceCastleGenerated() {
@@ -1867,7 +1867,7 @@ export class MultiplayerClient {
         this.#replaceRoomFists(msg.blocks ?? []);
         this.#largeCastleJoined = Object.hasOwn(msg, 'largeCastleSite');
         this.#monsterBlocksSupported = msg.monsterBlocksSupported === true;
-        this.#largeCastle.setRoomSite(msg.largeCastleSite, msg.largeCastleExhausted === true);
+        this.#largeCastle.setRoomSite(msg.largeCastleSite, msg.largeCastleExhausted === true, msg.largeCastleKingHealth);
         this.#atomicCastleGeneration = msg.atomicCastleGeneration === true;
         this.#castleJoined = Boolean(msg.castle);
         if (this.#castleJoined) {
@@ -2083,6 +2083,7 @@ export class MultiplayerClient {
       }
 
       case 'host_change': {
+        if (Number.isInteger(msg.largeCastleKingHealth)) this.#largeCastle.setRoomKingHealth(msg.largeCastleKingHealth);
         this.#largeCastle.resetAuthority();
         this.monsterBlockController?.resetSpawning();
         this.mobManager.resetIndoorSpawning();
@@ -2344,8 +2345,20 @@ export class MultiplayerClient {
         if (!this.#largeCastleJoined || !Array.isArray(msg.blocks)) break;
         const pending = this.#blockEdits.pendingEdits();
         this.world.applyStructureEdits(msg.blocks.filter(edit => !pending.has(blockEditKey(edit))));
-        this.#largeCastle.setRoomSite(msg.site);
+        this.#largeCastle.setRoomSite(msg.site, false, msg.kingHealth);
         this.#announceLargeCastle(msg.site);
+        break;
+      }
+
+      case 'large_castle_throne_room': {
+        if (!this.#largeCastleJoined || !Array.isArray(msg.blocks)) break;
+        const pending = this.#blockEdits.pendingEdits();
+        this.world.applyStructureEdits(msg.blocks.filter(edit => !pending.has(blockEditKey(edit))));
+        break;
+      }
+
+      case 'large_castle_king_health': {
+        if (this.#largeCastleJoined) this.#largeCastle.setRoomKingHealth(msg.hp);
         break;
       }
 

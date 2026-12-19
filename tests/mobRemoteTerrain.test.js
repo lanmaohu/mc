@@ -166,3 +166,31 @@ test('stone roofs, leaves and open doors all shade monsters from sunlight', () =
     }
   }
 });
+
+test('large castle king waits at its center, fights in the chamber and never follows players outside', () => {
+  const world = makeFlatWorld();
+  const site = { x: 200, baseY: 5, z: 16 };
+  const post = new Vector3(site.x, feetY, site.z);
+  const king = new VoxelMob(MOB_TYPES.largeCastleKing, post);
+  king.throneSite = site;
+  const visitor = { ...guest, position: new Vector3(site.x, feetY + playerHeight, site.z + 8) };
+  const hits = [];
+  const callbacks = { getTargets: () => [visitor], onHitTarget: (target) => hits.push(target.id) };
+  const step = frames => {
+    for (let i = 0; i < frames; i++) king.update(1 / 60, host, world, { isNight: true }, callbacks);
+  };
+  step(120);
+  assert.deepEqual(king.position.toArray(), post.toArray());
+  assert.equal(hits.length, 0);
+  visitor.position.z = site.z + 1;
+  step(85);
+  assert.equal(king.state, 'chase');
+  assert.ok(hits.length > 0);
+  king.position.z = site.z + 5;
+  visitor.position.z = site.z + 5;
+  const hitsBeforeLeaving = hits.length;
+  step(90);
+  assert.deepEqual(king.position.toArray(), post.toArray());
+  assert.equal(hits.length, hitsBeforeLeaving);
+  king.dispose();
+});

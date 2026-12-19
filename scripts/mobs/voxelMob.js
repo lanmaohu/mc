@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getLargeCastleKingPost, isInsideThroneRoom } from '../largeCastleLayout.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { blocks, isSolidBlockId } from '../blocks';
 import { WEAPON_TIERS } from '../weaponTiers.js';
@@ -806,6 +807,19 @@ export class VoxelMob extends THREE.Group {
       return;
     }
 
+    const throne = this.throneSite;
+    const getTargets = () => callbacks.getTargets?.() ??
+      [{ id: 'local', isRemote: false, isDead: player.isDead, position: player.position, height: player.height }];
+    const throneTargets = throne ? getTargets().filter(target => target && !target.isDead && !target.isCompanion &&
+      isInsideThroneRoom(throne, target.position)) : null;
+    if (throne && (!throneTargets.length || !isInsideThroneRoom(throne, this.position))) {
+      this.#returnToThrone();
+      if (!throneTargets.length) {
+        this.#animateBody(dt, 0, true);
+        return;
+      }
+    }
+
     // 房主无需渲染队友所在区块即可更新附近怪物
     const cx = Math.floor(this.position.x + 0.5);
     const cz = Math.floor(this.position.z + 0.5);
@@ -850,10 +864,6 @@ export class VoxelMob extends THREE.Group {
     }
 
     // 选出探测范围内最近且存活的队友/玩家作为追击目标
-    const targets = callbacks.getTargets
-      ? callbacks.getTargets()
-      : [{ id: 'local', isRemote: false, isDead: player.isDead, position: player.position, height: player.height }];
-
     let nearestTarget = null;
     let horizDist = Infinity;
     let nearestDist3d = Infinity;
@@ -861,7 +871,7 @@ export class VoxelMob extends THREE.Group {
     let dz = 0;
     let dy = 0;
 
-    for (const target of targets) {
+    for (const target of throneTargets ?? getTargets()) {
       if (!target || target.isDead) continue;
       const tFeetY = target.position.y - target.height;
       const tdx = target.position.x - this.position.x;
@@ -1028,9 +1038,21 @@ export class VoxelMob extends THREE.Group {
       this.onGround = true;
     }
 
+    if (throne && !isInsideThroneRoom(throne, this.position)) this.#returnToThrone();
+
     // 行走与挥舞动画
     const actualHorizSpeed = Math.hypot(totalVx, totalVz);
     this.#animateBody(dt, actualHorizSpeed, this.onGround);
+  }
+
+  #returnToThrone() {
+    const { x, y, z } = getLargeCastleKingPost(this.throneSite);
+    this.position.set(x, y, z);
+    this.knockbackVel.set(0, 0, 0);
+    this.vy = 0;
+    this.swingTimer = 0;
+    this.onGround = true;
+    this.state = 'patrol';
   }
 
   takeSimulationAuthority() {

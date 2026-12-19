@@ -3,6 +3,11 @@ import { FEIYU_LANDMARK_SITES } from './feiyuLandmarkLayout.js';
 import { MONSTER_BLOCK_ID } from './monsterBlockItems.js';
 
 export const LARGE_CASTLE_SPAWNER_ID = 23;
+export const LARGE_CASTLE_KING_TYPE = 'largeCastleKing';
+export const LARGE_CASTLE_KING_ID = 'large_castle_king';
+
+const THRONE_HALF = 4;
+const THRONE_ROOF = 6;
 
 const HALF = 22;
 const FOUNDATION_DEPTH = 7;
@@ -128,6 +133,33 @@ export function findLargeCastleSite({
   return null;
 }
 
+export function buildLargeCastleThroneRoom(site) {
+  const { x, z, baseY } = site;
+  const blocks = [];
+  for (let dx = -THRONE_HALF; dx <= THRONE_HALF; dx++) {
+    for (let dz = -THRONE_HALF; dz <= THRONE_HALF; dz++) {
+      const edge = Math.abs(dx) === THRONE_HALF || Math.abs(dz) === THRONE_HALF;
+      const door = Math.abs(dz) === THRONE_HALF && Math.abs(dx) <= 1;
+      const put = (dy) => blocks.push({ x: x + dx, y: baseY + dy, z: z + dz, id: CASTLE_BLOCK.stone });
+      if (edge) {
+        for (let y = door ? 4 : 1; y < THRONE_ROOF; y++) put(y);
+      }
+      put(THRONE_ROOF);
+    }
+  }
+  return blocks;
+}
+
+export function isInsideThroneRoom(site, position) {
+  return Math.abs(position.x - site.x) < THRONE_HALF &&
+    Math.abs(position.z - site.z) < THRONE_HALF &&
+    position.y >= site.baseY + 0.5 && position.y < site.baseY + THRONE_ROOF - 0.5;
+}
+
+export function getLargeCastleKingPost(site) {
+  return { x: site.x, y: site.baseY + 0.5, z: site.z };
+}
+
 export function buildLargeCastleLayout(site) {
   const { x: cx, z: cz, baseY } = site;
   const blocks = new Map();
@@ -189,6 +221,9 @@ export function buildLargeCastleLayout(site) {
 
   const towers = TOWERS.map(tower => addRoom(tower, 4, 4, 10, true));
   const hall = addRoom(HALL, 6, 5, 6, false);
+  for (const block of buildLargeCastleThroneRoom(site)) {
+    put(block.x - cx, block.y - baseY, block.z - cz, block.id);
+  }
   const spawners = [towers[0], towers[1], hall, towers[2], towers[3]];
   return { blocks: [...blocks.values()], spawners, bounds };
 }

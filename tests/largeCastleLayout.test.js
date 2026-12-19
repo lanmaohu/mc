@@ -7,6 +7,7 @@ import {
   buildLargeCastleLayout,
   findLargeCastleSite,
   getLargeCastleBounds,
+  getLargeCastleKingPost,
   isInsideLargeCastle,
   isLargeCastleExitOpen,
   isLargeCastleSite,
@@ -55,6 +56,11 @@ test('south gate connects all five rooms and each spawn point has floor and head
     for (const [dx, dz] of move) visit.push([x + dx, z + dz]);
   }
 
+  const king = getLargeCastleKingPost(site);
+  assert.deepEqual(king, { x: site.x, y: site.baseY + 0.5, z: site.z });
+  assert.ok(reachable.has(key(king.x, site.baseY, king.z)), 'central hall is reachable from south gate');
+  assert.equal(map.get(key(king.x, site.baseY + 6, king.z)), CASTLE_BLOCK.stone);
+  assert.equal(map.get(key(king.x + 4, site.baseY + 1, king.z)), CASTLE_BLOCK.stone);
   for (const spawner of layout.spawners) {
     assert.ok(isLargeCastleExitOpen(spawner, (x, y, z) => map.get(key(x, y, z))));
     for (const { x, y, z } of spawner.positions) {

@@ -37,8 +37,8 @@ function run(spawner, seconds, state) {
   });
 }
 
-test('spawn-rule constants expose the shared 24/12/4/5 contract', () => {
-  assert.equal(MONSTER_BLOCK_ACTIVATION_RADIUS, 24);
+test('spawn-rule constants expose the shared 50/12/4/5 contract', () => {
+  assert.equal(MONSTER_BLOCK_ACTIVATION_RADIUS, 50);
   assert.equal(MONSTER_BLOCK_SPAWN_RADIUS, 12);
   assert.equal(MONSTER_BLOCK_SPAWN_LIMIT, 4);
   assert.equal(MONSTER_BLOCK_SPAWN_INTERVAL, 5);
@@ -133,12 +133,12 @@ test('MB-03: unknown terrain pauses without consuming time, while known covers b
   }
 });
 
-test('MB-04: activation uses living active players at horizontal radius 24 inclusive', () => {
+test('MB-04: activation uses living active players at horizontal radius 50 inclusive', () => {
   const cases = [
-    { name: 'inclusive boundary', position: { x: 24, y: 100, z: 0 }, expected: true },
+    { name: 'inclusive boundary', position: { x: 50, y: 100, z: 0 }, expected: true },
     { name: 'vertical distance does not matter', position: { x: 14, y: 100, z: 0 }, expected: true },
-    { name: 'outside boundary', position: { x: 24.001, z: 0 }, expected: false },
-    { name: 'diagonal outside boundary', position: { x: 17, y: 0, z: 17 }, expected: false },
+    { name: 'outside boundary', position: { x: 50.001, z: 0 }, expected: false },
+    { name: 'diagonal outside boundary', position: { x: 36, y: 0, z: 36 }, expected: false },
     { name: 'dead flag', position: { x: 2, y: 5, z: 0 }, isDead: true, expected: false },
     { name: 'dead state', position: { x: 2, y: 5, z: 0 }, state: 'dead', expected: false },
     { name: 'inactive', position: { x: 2, y: 5, z: 0 }, isActive: false, expected: false }

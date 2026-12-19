@@ -102,6 +102,10 @@ export function createMonsterBlockActions({ room, ownsProfileWrite, readProfileF
         return;
       }
 
+      if (action === 'break') {
+        respond(player, message, false);
+        return;
+      }
       const host = room.players.get(room.hostId);
       if (!host?.joined || !host.monsterBlocksSupported) {
         respond(player, message, false);

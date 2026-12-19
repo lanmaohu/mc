@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LARGE_CASTLE_KING_TYPE } from '../largeCastleLayout.js';
 import { nightMobCap, nightThemeMob, pickNaturalNightMob } from '../nightPacing.js';
 import { FIST_DAMAGE } from '../fistRules.js';
 import { CASTLE_GUARD_ID_PREFIX } from '../castleState.js';
@@ -488,7 +489,7 @@ export class MobManager {
   }
 
   spawnMobAtCoords(typeKey, x, y, z) {
-    if (typeKey === 'castleKing') return null;
+    if (typeKey === 'castleKing' || typeKey === LARGE_CASTLE_KING_TYPE) return null;
     return this.spawnMobAtPosition(typeKey, new THREE.Vector3(x, y, z));
   }
 
@@ -499,7 +500,7 @@ export class MobManager {
    * @param {number} distance
    */
   spawnSpecificMob(typeKey, player, distance = 7) {
-    if (typeKey === 'castleKing' || !Object.hasOwn(MOB_TYPES, typeKey)) return null;
+    if (typeKey === 'castleKing' || typeKey === LARGE_CASTLE_KING_TYPE || !Object.hasOwn(MOB_TYPES, typeKey)) return null;
     const forward = new THREE.Vector3();
     player.camera.getWorldDirection(forward);
     forward.y = 0;
@@ -942,7 +943,7 @@ export class MobManager {
           return dSq <= 65 * 65;
         });
 
-        if (mob.readyToRemove || (!nearAnyPlayer && !mob.bedRest)) {
+        if (mob.readyToRemove || (!nearAnyPlayer && !mob.bedRest && !mob.throneSite)) {
           this.mobGroup.remove(mob);
           mob.dispose();
           this.mobs.splice(i, 1);
@@ -1030,7 +1031,7 @@ export class MobManager {
     for (let i = this.mobs.length - 1; i >= 0; i--) {
       const mob = this.mobs[i];
       const dSq = (mob.position.x - center.x) ** 2 + (mob.position.z - center.z) ** 2;
-      if (dSq <= rSq) {
+      if (dSq <= rSq && !mob.throneSite) {
         this.mobGroup.remove(mob);
         mob.dispose();
         this.mobs.splice(i, 1);

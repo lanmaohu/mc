@@ -213,6 +213,12 @@ export const MOB_TYPES = {
   }
 };
 
+MOB_TYPES.largeCastleKing = {
+  ...MOB_TYPES.castleKing,
+  id: 'largeCastleKing',
+  name: '👑 大城堡之王'
+};
+
 /*
  * 【新手教程模板】复制下面这段代码放到上面 MOB_TYPES 对象里（别忘了上一项末尾加逗号），
  * 就能立刻创造你的第 4 个自定义怪物！

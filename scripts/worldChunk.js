@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { SimplexNoise } from 'three/examples/jsm/math/SimplexNoise.js';
 import { RNG } from './rng';
-import { findNaturalMonsterBlock } from './naturalMonsterBlock.js';
 import { blocks, resources, isSolidBlockId, isOpaqueBlockId } from './blocks';
 
 const geometry = new THREE.BoxGeometry();
@@ -49,21 +48,6 @@ export class WorldChunk extends THREE.Group {
     this.initializeTerrain();
     this.generateTerrain(rng);
     this.generateClouds(rng);
-    const monsterBlock = findNaturalMonsterBlock({
-      seed: this.params.seed,
-      originX: this.position.x,
-      originZ: this.position.z,
-      width: this.size.width,
-      height: this.size.height,
-      waterY: this.params.terrain.waterOffset,
-      readBlock: (x, y, z) => this.getBlock(x, y, z)?.id
-    });
-    this.naturalMonsterBlock = null;
-    if (monsterBlock) {
-      const { x, y, z } = monsterBlock;
-      this.setBlockId(x, y, z, blocks.monsterBlock.id);
-      this.naturalMonsterBlock = { x: this.position.x + x, y, z: this.position.z + z };
-    }
   }
 
   /**

@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import {
-  buildLargeCastleLayout, findLargeCastleSite, isInsideLargeCastle,
+  buildLargeCastleLayout, buildLargeCastleThroneRoom, findLargeCastleSite,
   isLargeCastleExitOpen, isLargeCastleSite, LARGE_CASTLE_SPAWNER_ID
 } from '../largeCastleLayout.js';
 import {
   createLargeCastleSpawnState, findLargeCastleSpawn, LARGE_CASTLE_SPAWN_INTERVAL_SECONDS,
-  LARGE_CASTLE_SPAWN_LIMIT, largeCastleMobId, recordLargeCastleSpawn
+  LARGE_CASTLE_SPAWN_LIMIT, largeCastleMobId, readLargeCastleKingHealth, recordLargeCastleSpawn
 } from '../largeCastleSpawn.js';
 import { blockEditKey } from '../multiplayer/blockEdits.js';
 import { createLargeCastleTerrainReader } from '../largeCastleTerrain.js';
+import { isWithinMonsterBlockRange } from '../monsterBlockSpawn.js';
 
 const INTERVAL_MS = LARGE_CASTLE_SPAWN_INTERVAL_SECONDS * 1000;
 const RETRY_MS = 250;
@@ -29,7 +30,7 @@ export function readLargeCastle(raw) {
     const position = spawner?.positions.find(point => samePosition(point, candidate.position));
     if (position) pending = { token: candidate.token, slot: candidate.slot, sequence: candidate.sequence, position };
   }
-  return { site, progress, pending };
+  return { site, progress, pending, throneRoom: raw.throneRoom === true, kingHealth: readLargeCastleKingHealth(raw.kingHealth) };
 }
 
 export function visibleLargeCastleBlock(block, supported) {
@@ -44,11 +45,13 @@ export function createRoomLargeCastle({ room, sendJson, saveRoom, now }) {
     return player.joined && player.id === room.hostId && player.largeCastleSupported;
   }
 
+  const nearby = spawner => [...room.players.values()].some(player =>
+    player.joined && player.isActive && !player.isDead && isWithinMonsterBlockRange(spawner, player));
+
   function refreshPresence() {
-    const site = room.largeCastle?.site;
-    const inside = site && [...room.players.values()].some(player =>
-      player.joined && player.isActive && !player.isDead && isInsideLargeCastle(site, player));
-    nextAt = inside ? nextAt ?? now() + INTERVAL_MS : null;
+    const active = layout?.spawners.some(spawner =>
+      readBlock(spawner.x, spawner.y, spawner.z) === LARGE_CASTLE_SPAWNER_ID && nearby(spawner));
+    nextAt = active ? nextAt ?? now() + INTERVAL_MS : null;
   }
 
   function resetClock() {
@@ -88,12 +91,13 @@ export function createRoomLargeCastle({ room, sendJson, saveRoom, now }) {
     if (!site) return;
     const candidate = buildLargeCastleLayout(site);
     const blocks = candidate.blocks.map(({ id, ...edit }) => ({ ...edit, blockId: id }));
-    if (!save({ site, progress: createLargeCastleSpawnState(), pending: null }, blocks)) return;
+    if (!save({ site, progress: createLargeCastleSpawnState(), pending: null, throneRoom: true,
+      kingHealth: readLargeCastleKingHealth() }, blocks)) return;
     layout = candidate;
     for (const client of room.players.values()) {
       if (!client.joined) continue;
       if (client.largeCastleSupported) {
-        sendJson(client.socket, { type: 'large_castle_generated', site, blocks });
+        sendJson(client.socket, { type: 'large_castle_generated', site, blocks, kingHealth: room.largeCastle.kingHealth });
       } else if (client.atomicCastleGeneration) {
         sendJson(client.socket, {
           type: 'castle_state', castle: room.castle,
@@ -105,6 +109,31 @@ export function createRoomLargeCastle({ room, sendJson, saveRoom, now }) {
   }
 
   const readBlock = (x, y, z) => room.blockChanges.get(blockEditKey({ x, y, z }))?.blockId;
+  function upgrade() {
+    const castle = room.largeCastle;
+    if (!castle || castle.throneRoom) return;
+    const blocks = buildLargeCastleThroneRoom(castle.site)
+      .filter(block => readBlock(block.x, block.y, block.z) === 0)
+      .map(({ id, ...block }) => ({ ...block, blockId: id }));
+    if (!save({ ...castle, throneRoom: true }, blocks)) return;
+    for (const client of room.players.values()) {
+      if (client.joined && client.largeCastleSupported) {
+        sendJson(client.socket, { type: 'large_castle_throne_room', blocks });
+      }
+    }
+  }
+
+  function kingHealth(player, hp) {
+    const castle = room.largeCastle;
+    if (!isHost(player) || !castle || !Number.isInteger(hp) || hp < 0 || hp >= castle.kingHealth) return;
+    if (!save({ ...castle, kingHealth: hp })) return;
+    for (const client of room.players.values()) {
+      if (client.joined && client.largeCastleSupported) {
+        sendJson(client.socket, { type: 'large_castle_king_health', hp });
+      }
+    }
+  }
+
   const usable = spawner => readBlock(spawner.x, spawner.y, spawner.z) === LARGE_CASTLE_SPAWNER_ID &&
     isLargeCastleExitOpen(spawner, readBlock);
   function hasSpawnSpace({ x, y, z }) {
@@ -121,12 +150,16 @@ export function createRoomLargeCastle({ room, sendJson, saveRoom, now }) {
     const time = now();
     if (nextAt === null || time < nextAt) return;
     let { pending } = room.largeCastle;
+    if (pending && !nearby(layout.spawners[pending.slot])) {
+      if (!save({ ...room.largeCastle, pending: null })) return;
+      pending = null;
+    }
     if (pending) {
       nextAt = time + RETRY_MS;
     } else {
       nextAt = time + INTERVAL_MS;
       const attempt = findLargeCastleSpawn(room.largeCastle.progress, layout.spawners, (spawner, slot) =>
-        usable(spawner) ? spawner.positions.find(point => samePosition(point, positions[slot]) && hasSpawnSpace(point)) : null);
+        nearby(spawner) && usable(spawner) ? spawner.positions.find(point => samePosition(point, positions[slot]) && hasSpawnSpace(point)) : null);
       if (!attempt) return;
       pending = { ...attempt, token: randomUUID() };
       if (!save({ ...room.largeCastle, pending })) return;
@@ -148,5 +181,5 @@ export function createRoomLargeCastle({ room, sendJson, saveRoom, now }) {
     }
   }
 
-  return { generate, probe, finish, refreshPresence, resetClock };
+  return { generate, probe, finish, refreshPresence, resetClock, upgrade, kingHealth };
 }

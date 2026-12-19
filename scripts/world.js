@@ -372,7 +372,7 @@ export class World extends THREE.Group {
     if (this.#terrainBlockIds.size >= TERRAIN_CACHE_LIMIT) {
       this.#terrainBlockIds.delete(this.#terrainBlockIds.keys().next().value);
     }
-    const info = { ids, naturalMonsterBlock: terrain.naturalMonsterBlock };
+    const info = { ids };
     this.#terrainBlockIds.set(key, info);
     return info;
   }
@@ -400,13 +400,6 @@ export class World extends THREE.Group {
       }
     };
     for (const { x, z } of nearbyChunks.values()) {
-      const rendered = this.getChunk(x, z);
-      const terrain = rendered?.loaded ? rendered : this.#getNaturalTerrain(x, z);
-      const natural = terrain.naturalMonsterBlock;
-      if (natural) {
-        const edited = this.dataStore.get(x * width, z * width, natural.x - x * width, natural.y, natural.z - z * width);
-        if (edited === undefined) collect(natural);
-      }
       for (const placed of this.dataStore.getMonsterBlocks(x * width, z * width)) collect(placed);
     }
     return [...sources.values()];

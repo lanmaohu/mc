@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { buildLargeCastleLayout, LARGE_CASTLE_SPAWNER_ID } from '../scripts/largeCastleLayout.js';
+import { buildLargeCastleLayout, getLargeCastleKingPost, LARGE_CASTLE_SPAWNER_ID } from '../scripts/largeCastleLayout.js';
 import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
 
 class LocalSocket extends EventEmitter {
@@ -190,4 +190,73 @@ test('destroyed blocks, blocked exits, inactive rooms and failed saves do not co
   assert.equal(fixture.read().largeCastle.progress.count, 1);
   assert.ok(fixture.read().blocks.some(([x, y, z, id]) =>
     x === removed.x && y === removed.y && z === removed.z && id === 0));
+});
+
+test('only a spawner within 50 horizontal blocks may spawn, including an approaching guest outside the walls', t => {
+  const fixture = setup(t);
+  const { host, site } = generate(fixture);
+  const guest = fixture.connect('Guest');
+  const { spawners } = buildLargeCastleLayout(site);
+  const [closest] = spawners;
+  const positions = spawners.map(point => point.positions[0]);
+  const stand = (distance, isDead = false) => guest.send({
+    type: 'player_update', x: closest.x - distance, y: site.baseY + 2, z: closest.z, isActive: true, isDead
+  });
+  stand(50.001);
+  fixture.advance(30000);
+  probe(host, positions);
+  stand(50, true);
+  fixture.advance(30000);
+  probe(host, positions);
+  assert.equal(host.messages('large_castle_spawn').length, 0);
+  stand(50);
+  fixture.advance(4000);
+  stand(51);
+  fixture.advance(30000);
+  stand(50);
+  fixture.advance(4999);
+  probe(host, positions);
+  assert.equal(host.messages('large_castle_spawn').length, 0);
+  fixture.advance(1);
+  probe(host, positions);
+  assert.equal(host.last('large_castle_spawn').slot, 0);
+  assert.equal(host.last('large_castle_spawn').sequence, 1);
+});
+
+test('legacy castles receive the central room once without replacing player edits or resetting progress', t => {
+  const fixture = setup(t);
+  const { host, site } = generate(fixture);
+  host.end();
+  const path = join(fixture.saveDir, 'room_default.json');
+  const save = fixture.read();
+  delete save.largeCastle.throneRoom;
+  delete save.largeCastle.kingHealth;
+  save.largeCastle.progress = { count: 13, nextSlot: 3 };
+  const post = getLargeCastleKingPost(site);
+  const roof = save.blocks.find(block => block[0] === post.x && block[1] === site.baseY + 6 && block[2] === post.z);
+  roof[3] = 0;
+  const edit = save.blocks.find(block => block[0] === post.x + 4 && block[1] === site.baseY + 1 && block[2] === post.z);
+  edit[3] = 6;
+  writeFileSync(path, JSON.stringify(save));
+  fixture.restart();
+  const reopened = fixture.connect('Host');
+  const guest = fixture.connect('Guest');
+  const migrated = fixture.read();
+  const read = (blocks, target) => blocks.find(block => block.slice(0, 3).join() === target.slice(0, 3).join())?.[3];
+  assert.equal(read(migrated.blocks, roof), 3);
+  assert.equal(read(migrated.blocks, edit), 6);
+  assert.equal(migrated.largeCastle.throneRoom, true);
+  assert.equal(migrated.largeCastle.progress.count, 13);
+  assert.equal(reopened.last('init').largeCastleKingHealth, 360);
+
+  guest.send({ type: 'large_castle_king_health', hp: 0 });
+  assert.equal(fixture.read().largeCastle.kingHealth, 360);
+  reopened.send({ type: 'large_castle_king_health', hp: 100 });
+  assert.equal(guest.last('large_castle_king_health').hp, 100);
+  reopened.send({ type: 'large_castle_king_health', hp: 0 });
+  assert.equal(fixture.read().largeCastle.kingHealth, 0);
+  reopened.end();
+  guest.end();
+  fixture.restart();
+  assert.equal(fixture.connect('Host').last('init').largeCastleKingHealth, 0);
 });

@@ -1,4 +1,4 @@
-export const MONSTER_BLOCK_ACTIVATION_RADIUS = 24;
+export const MONSTER_BLOCK_ACTIVATION_RADIUS = 50;
 export const MONSTER_BLOCK_SPAWN_RADIUS = 12;
 export const MONSTER_BLOCK_SPAWN_LIMIT = 4;
 export const MONSTER_BLOCK_SPAWN_INTERVAL = 5;
@@ -34,6 +34,11 @@ function hasPosition(entity) {
   );
 }
 
+export function isWithinMonsterBlockRange(source, position) {
+  if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.z)) return false;
+  return (position.x - source.x) ** 2 + (position.z - source.z) ** 2 <= MONSTER_BLOCK_ACTIVATION_RADIUS ** 2;
+}
+
 function isActivePlayerNear(source, players) {
   for (const player of players) {
     if (
@@ -44,15 +49,7 @@ function isActivePlayerNear(source, players) {
       continue;
     }
 
-    const dx = player.position.x - source.x;
-    const dz = player.position.z - source.z;
-    if (
-      dx * dx + dz * dz <=
-      MONSTER_BLOCK_ACTIVATION_RADIUS * MONSTER_BLOCK_ACTIVATION_RADIUS +
-        CLOCK_EPSILON
-    ) {
-      return true;
-    }
+    if (isWithinMonsterBlockRange(source, player.position)) return true;
   }
   return false;
 }

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { installFeiyuLandmarks } from './feiyuLandmarkInstall.js';
 import { createRoomLargeCastle, readLargeCastle, visibleLargeCastleBlock } from './largeCastleRoom.js';
-import { LARGE_CASTLE_SPAWNER_ID } from '../largeCastleLayout.js';
+import { LARGE_CASTLE_KING_ID, LARGE_CASTLE_KING_TYPE, LARGE_CASTLE_SPAWNER_ID } from '../largeCastleLayout.js';
 import { LARGE_CASTLE_SPAWN_LIMIT } from '../largeCastleSpawn.js';
 import { createBedActions } from './bedActions.js';
 import { isBedBlock } from '../bedBlocks.js';
@@ -1253,7 +1253,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         room.hostId = next.done ? null : next.value;
         largeCastle.resetClock();
         if (room.hostId) {
-          broadcast({ type: 'host_change', hostId: room.hostId, wildlife: room.wildlife, castle: room.castle });
+          broadcast({ type: 'host_change', hostId: room.hostId, wildlife: room.wildlife, castle: room.castle,
+            largeCastleKingHealth: room.largeCastle?.kingHealth });
         }
       }
 
@@ -1355,6 +1356,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.joined = true;
           room.weather ??= { schedule: new WeatherSchedule(), running: false, nextTarget: 0 };
 
+          largeCastle.upgrade();
           const savedProfile = room.profiles.get(claim.session.profileKey) || null;
 
           if (pruneWildlifeDrops(room.wildlife)) publishWildlife();
@@ -1382,6 +1384,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
               visibleLargeCastleBlock(visibleBed(block, player), player.largeCastleSupported), player.monsterBlocksSupported
             )),
             largeCastleSite: player.largeCastleSupported ? room.largeCastle?.site ?? null : undefined,
+            largeCastleKingHealth: player.largeCastleSupported ? room.largeCastle?.kingHealth : undefined,
             largeCastleExhausted: player.largeCastleSupported
               ? room.largeCastle?.progress.count === LARGE_CASTLE_SPAWN_LIMIT : undefined,
             dayNight: room.dayNight,
@@ -1962,7 +1965,13 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           break;
         }
 
+        case 'large_castle_king_health': {
+          largeCastle.kingHealth(player, msg.hp);
+          break;
+        }
+
         case 'large_castle_probe': {
+          largeCastle.upgrade();
           largeCastle.probe(player, msg.positions);
           break;
         }
@@ -2132,6 +2141,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             ? Object.values(MOB_TYPES).find((mob) => mob.name === msg.mobName)
             : MOB_TYPES[msg.typeKey];
           if (!config) break;
+          if (msg.typeKey === LARGE_CASTLE_KING_TYPE) {
+            if (!room.largeCastle || msg.mobId !== LARGE_CASTLE_KING_ID) break;
+            largeCastle.kingHealth(player, 0);
+          }
           if (!legacy && room.pendingMobSettlements.has(msg.mobId)) {
             saveRoom(room);
             break;
@@ -2197,7 +2210,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
         case 'request_spawn_mob': {
           const host = room.players.get(room.hostId);
-          if (!player.joined || !host?.joined || msg.typeKey === 'castleKing' ||
+          if (!player.joined || !host?.joined || (msg.typeKey === 'castleKing' || msg.typeKey === LARGE_CASTLE_KING_TYPE) ||
               !Object.hasOwn(MOB_TYPES, msg.typeKey)) break;
           // 旧客户端没有发送落点高度，沿用请求者最近同步的楼层。
           const floor = Math.floor(player.y - PLAYER_HEIGHT) + 0.5;

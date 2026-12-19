@@ -20,7 +20,7 @@ export function isBedSolid(id) {
 }
 
 export function canMobUseBed(typeKey) {
-  return Object.hasOwn(MOB_TYPES, typeKey) && !MOB_TYPES[typeKey].flies && typeKey !== 'castleKing';
+  return Object.hasOwn(MOB_TYPES, typeKey) && !MOB_TYPES[typeKey].flies && !['castleKing', 'largeCastleKing'].includes(typeKey);
 }
 
 export function bedParts(bed) {

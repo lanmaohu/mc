@@ -133,6 +133,7 @@ async function createBrowserFixture(t) {
       updateIndoorSpawning(_dt, player) { this.indoorSteps.push(player); },
       resetIndoorSpawning() { this.indoorResets++; },
       canSpawnMobAt: () => false,
+      spawnMobAtPosition: () => null,
       clearAllMobs() { this.mobs = []; }
     };
     const hud = { showBanner() {} };

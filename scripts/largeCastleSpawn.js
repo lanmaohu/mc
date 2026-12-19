@@ -1,9 +1,17 @@
+import { MOB_TYPES } from './mobs/mobRegistry.js';
+import { LARGE_CASTLE_KING_TYPE } from './largeCastleLayout.js';
+
 export const LARGE_CASTLE_SPAWN_INTERVAL_SECONDS = 5;
 export const LARGE_CASTLE_SPAWN_LIMIT = 25;
 export const LARGE_CASTLE_SPAWNER_COUNT = 5;
 export const LARGE_CASTLE_MOB_ID_PREFIX = 'large_castle_mob_';
 
 const CLOCK_TOLERANCE_SECONDS = 1e-9;
+
+export function readLargeCastleKingHealth(value) {
+  const max = MOB_TYPES[LARGE_CASTLE_KING_TYPE].maxHealth;
+  return Number.isFinite(value) ? Math.max(0, Math.min(max, Math.ceil(value))) : max;
+}
 
 function isSlot(slot) {
   return Number.isInteger(slot) && slot >= 0 && slot < LARGE_CASTLE_SPAWNER_COUNT;

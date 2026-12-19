@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Vector3 } from 'three';
 import { DataStore } from '../scripts/dataStore.js';
-import { buildLargeCastleLayout, LARGE_CASTLE_SPAWNER_ID } from '../scripts/largeCastleLayout.js';
+import { buildLargeCastleLayout, LARGE_CASTLE_KING_ID, LARGE_CASTLE_SPAWNER_ID } from '../scripts/largeCastleLayout.js';
 import { LargeCastleClient } from '../scripts/multiplayer/largeCastleClient.js';
 import { readOfflineWorld, saveOfflineWorld } from '../scripts/offlineWorld.js';
 
@@ -64,6 +64,7 @@ test('offline generation and successful spawns persist atomically, including on 
   const player = { position: new Vector3(32, 11, 32), isActive: true, isDead: false };
   const world = createWorld();
   const oldCastleClient = createClient(world, player);
+  const regularCount = mobs => mobs.mobs.filter(mob => mob.mobId !== LARGE_CASTLE_KING_ID).length;
   const advance = seconds =>
     oldCastleClient.client.updateOffline(seconds, edits => saveOfflineWorld(world, oldTower, edits), () => {});
 
@@ -78,10 +79,10 @@ test('offline generation and successful spawns persist atomically, including on 
   assert.equal(Object.values(initial.data).filter(id => id === LARGE_CASTLE_SPAWNER_ID).length, 5);
   player.position.set(site.x, site.baseY + 0.5, site.z);
   advance(4.99);
-  assert.equal(oldCastleClient.mobs.mobs.length, 0);
+  assert.equal(regularCount(oldCastleClient.mobs), 0);
   failWrites = true;
   advance(0.01);
-  assert.equal(oldCastleClient.mobs.mobs.length, 0);
+  assert.equal(regularCount(oldCastleClient.mobs), 0);
   assert.equal(readOfflineWorld().largeCastle.progress.count, 0);
   failWrites = false;
   advance(5);
@@ -96,9 +97,9 @@ test('offline generation and successful spawns persist atomically, including on 
   const { client, mobs } = createClient(reopenedWorld, player, snapshot);
   const tick = seconds => client.updateOffline(seconds, edits => saveOfflineWorld(reopenedWorld, oldTower, edits), () => {});
   tick(4.99);
-  assert.equal(mobs.mobs.length, 0);
+  assert.equal(regularCount(mobs), 0);
   tick(0.01);
-  assert.equal(mobs.mobs[0].position.x, spawners[2].positions[0].x);
+  assert.equal(mobs.mobs.find(mob => mob.mobId !== LARGE_CASTLE_KING_ID).position.x, spawners[2].positions[0].x);
   assert.equal(readOfflineWorld().largeCastle.progress.nextSlot, 3);
   for (let count = 3; count <= 25; count++) {
     mobs.mobs.length = 0;
@@ -107,6 +108,6 @@ test('offline generation and successful spawns persist atomically, including on 
   }
   mobs.mobs.length = 0;
   tick(60);
-  assert.equal(mobs.mobs.length, 0);
+  assert.equal(regularCount(mobs), 0);
   assert.equal(readOfflineWorld().largeCastle.progress.count, 25);
 });
