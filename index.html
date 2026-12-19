@@ -13,15 +13,27 @@
 <body>
   <div id="app"></div>
 
-  <!-- 屏幕中心准星与受伤红闪遮罩 -->
+  <!-- 屏幕中心准星、提示堆栈与受伤反馈 -->
   <div id="crosshair">+</div>
-  <div id="bed-prompt" hidden></div>
+  <div id="damage-arc" aria-hidden="true"></div>
+  <div id="center-prompts">
+    <div id="bed-prompt" hidden></div>
+    <div id="feiyu-greet-hint" hidden>肥鱼 · 按 <kbd>F</kbd> 打招呼 · 按 <kbd>E</kbd>/右键 开商店</div>
+    <div id="feiyu-touch-actions">
+      <button type="button" class="touch-pill" id="btn-feiyu-greet" aria-label="和肥鱼打招呼" hidden>打招呼</button>
+      <button type="button" class="touch-pill" id="btn-feiyu-shop" aria-label="打开肥鱼积分商店" hidden>积分商店</button>
+    </div>
+    <div id="fist-status-hint" hidden></div>
+  </div>
   <div id="bed-sleep-status" role="status" hidden></div>
-  <div id="fist-status-hint" hidden></div>
-  <div id="feiyu-greet-hint" hidden>肥鱼 · 按 <kbd>F</kbd> 打招呼</div>
   <div id="damage-flash"></div>
 
   <div id="survival-header">
+    <div id="compass-bar" aria-hidden="true" hidden>
+      <div id="compass-track"></div>
+      <div id="compass-center"></div>
+    </div>
+
     <div id="survival-top">
       <span id="phase-badge">☀️ 第 1 天 · 白天 · 挖矿建掩体</span>
       <span class="divider" aria-hidden="true">|</span>
@@ -35,7 +47,18 @@
       <button type="button" id="btn-tp-teammate" title="按 T 键或点击立即传送到队友身边">📍 找队友(T)</button>
       <button type="button" class="touch-pill" id="btn-feiyu-summon">召唤肥鱼 (H)</button>
       <button type="button" class="touch-pill" id="btn-backpack-open" aria-keyshortcuts="I Shift+1" aria-haspopup="dialog" title="按 I 或 ! 打开材料背包">! 背包</button>
+      <button type="button" class="touch-pill" id="btn-hud-mute" title="按 M 键静音/取消静音" aria-pressed="false">🔊</button>
       <span id="feiyu-status" hidden></span>
+    </div>
+
+    <div id="boss-hp-bar" hidden>
+      <div class="boss-hp-head">
+        <span id="boss-hp-name"></span>
+        <span id="boss-hp-text"></span>
+      </div>
+      <div class="boss-hp-track">
+        <div id="boss-hp-fill"></div>
+      </div>
     </div>
 
     <!-- iPad / 平板触屏控制层（仅触屏设备或 ?touch=1 时显示） -->
@@ -44,13 +67,16 @@
         <button type="button" class="touch-pill" id="btn-touch-forge">🔨 制作</button>
         <button type="button" class="touch-pill" id="btn-touch-backpack" aria-haspopup="dialog">! 背包</button>
         <button type="button" class="touch-pill" id="btn-touch-cam">📷 视角</button>
+        <button type="button" class="touch-pill" id="btn-touch-feiyu">召唤肥鱼</button>
+        <button type="button" class="touch-pill" id="btn-touch-tp">📍 找队友</button>
+        <button type="button" class="touch-pill" id="btn-touch-more" aria-expanded="false">⚙️ 更多</button>
+        <button type="button" class="touch-pill" id="btn-touch-pause">⏸️ 菜单</button>
+      </div>
+      <div id="touch-more-drawer" hidden>
         <button type="button" class="touch-pill" id="btn-touch-night">🌙 入夜</button>
         <button type="button" class="touch-pill" id="btn-touch-day">☀️ 白天</button>
         <button type="button" class="touch-pill" id="btn-touch-spawn">👾 刷怪</button>
         <button type="button" class="touch-pill" id="btn-touch-animals">🐷 刷动物</button>
-        <button type="button" class="touch-pill" id="btn-touch-feiyu">召唤肥鱼</button>
-        <button type="button" class="touch-pill" id="btn-touch-pause">⏸️ 菜单</button>
-        <button type="button" class="touch-pill" id="btn-touch-tp">📍 找队友</button>
       </div>
 
       <div id="touch-joystick-zone">
@@ -64,7 +90,6 @@
         <button type="button" class="touch-action-btn" id="btn-touch-jump">⬆️<br>跳跃</button>
         <button type="button" class="touch-action-btn mode-pickaxe" id="btn-touch-action">⛏️<br>挖矿</button>
       </div>
-      <button type="button" class="touch-pill" id="btn-feiyu-greet" aria-label="和肥鱼打招呼" hidden>打招呼</button>
     </div>
 
     <div id="play-objective" hidden>
@@ -88,6 +113,7 @@
   <div id="teammate-markers"></div>
 
   <div id="hud-toast"></div>
+  <div id="held-item-label" aria-live="polite"></div>
 
   <!-- 右下角坐标 -->
   <div id="info">
@@ -370,14 +396,23 @@
           <button type="button" class="save-btn" id="btn-load-now">📂 读取存档</button>
           <button type="button" class="save-btn" id="btn-pause-backpack" aria-haspopup="dialog">! 背包</button>
           <button type="button" class="save-btn" id="btn-pause-skip-first-night" hidden>跳过首晚引导</button>
+          <button type="button" class="save-btn" id="btn-toggle-debug">🛠️ 调试面板</button>
           <button type="button" class="save-btn save-btn-danger" id="btn-reset-save">🔄 重置角色</button>
+        </div>
+        <div class="sound-panel">
+          <button type="button" class="save-btn" id="btn-sound-mute" aria-pressed="false">🔊 音效开启</button>
+          <label class="sound-slider-wrap" for="sound-volume-slider">
+            <span>音量</span>
+            <input type="range" id="sound-volume-slider" min="0" max="100" value="100" />
+            <strong id="sound-volume-label">100%</strong>
+          </label>
         </div>
       </div>
       <div class="controls-grid">
         <div><span>WASD</span> 移动 &nbsp;|&nbsp; <span>SHIFT</span> 冲刺 &nbsp;|&nbsp; <span>SPACE</span> 跳跃 / 爬梯</div>
-        <div><span>I / !</span> 背包 &nbsp;|&nbsp; <span>1–8</span> 自选材料 &nbsp;|&nbsp; <span>0</span> 铁镐 &nbsp;|&nbsp; <span>9</span> 神兵</div>
-        <div><span>C</span> 制作工作台 &nbsp;|&nbsp; <span>E / 右键</span> 开关木门 · 点燃TNT &nbsp;|&nbsp; <span>F5</span> 切换视角</div>
-        <div><span>T</span> 传送队友 &nbsp;|&nbsp; <span>N / G</span> 入夜/白天 &nbsp;|&nbsp; <span>自动存档</span> 切后台或点菜单存/读档</div>
+        <div><span>I / !</span> 背包 &nbsp;|&nbsp; <span>1–8</span> 自选材料 &nbsp;|&nbsp; <span>0</span> 铁镐 &nbsp;|&nbsp; <span>9</span> 神兵 &nbsp;|&nbsp; <span>Q</span> 快切</div>
+        <div><span>C</span> 制作工作台 &nbsp;|&nbsp; <span>E / 右键</span> 木门 · TNT · 肥鱼商店 &nbsp;|&nbsp; <span>F5</span> 视角</div>
+        <div><span>H / F</span> 召唤/问候肥鱼 &nbsp;|&nbsp; <span>T</span> 找队友 &nbsp;|&nbsp; <span>M</span> 静音 &nbsp;|&nbsp; <span>U</span> 调试</div>
         <div><span>持盾怪</span> 正面会格挡部分近战伤害，从侧面或背后攻击。</div>
         <div><span>iPad / 手机</span> 支持左下摇杆、右上 📷视角 / ⏸️菜单 与跨设备云端同步</div>
       </div>
@@ -412,13 +447,20 @@
       <div class="forge-body">
         <div class="forge-res-bar">
           <span>🪵 原木: <strong id="forge-res-tree">0</strong></span>
+          <span>🪨 石头: <strong id="forge-res-stone">0</strong></span>
+          <span>🟫 泥土: <strong id="forge-res-dirt">0</strong></span>
+          <span>🍃 树叶: <strong id="forge-res-leaves">0</strong></span>
           <span>🏜️ 沙子: <strong id="forge-res-sand">0</strong></span>
           <span>⬛ 煤炭: <strong id="forge-res-coal">0</strong></span>
-          <span>⚪ 铁矿: <strong id="forge-res-iron">0</strong></span>
+          <span>⚪ 铁矿石: <strong id="forge-res-iron">0</strong></span>
         </div>
 
-        <div class="forge-section-title">🛠️ 实用生存工具制作（在背包中分配快捷栏）</div>
+        <div class="forge-section-title">🛠️ 实用生存工具制作（空槽自动装备，也可在背包分配）</div>
         <div id="craft-grid" class="craft-grid"></div>
+        <div class="forge-craft-footer">
+          <span id="forge-craft-hint" role="status"></span>
+          <button type="button" class="touch-pill" id="btn-forge-go-backpack" hidden>去背包装备</button>
+        </div>
 
         <div class="forge-section-title">🔥 西游神兵觉醒强化</div>
         <div class="forge-weapon-preview">
@@ -468,8 +510,9 @@
       <h2 id="backpack-title">材料背包</h2>
       <form method="dialog"><button type="submit" class="touch-pill" autofocus>关闭</button></form>
     </header>
-    <p id="backpack-instructions">先选材料，再点 1–8 号格。0 号铁镐、9 号武器固定。</p>
+    <p id="backpack-instructions">先选材料，再点 1–8 号格（双击快装）。0 号铁镐、9 号武器固定。</p>
     <div id="backpack-materials" class="backpack-materials" aria-label="可放置材料"></div>
+    <p id="backpack-item-desc" class="backpack-item-desc"></p>
     <dl id="backpack-resources" class="backpack-resources" aria-label="制作材料和钥匙"></dl>
     <h3 id="backpack-hotbar-title">快捷栏</h3>
     <div id="backpack-hotbar" class="backpack-hotbar" aria-labelledby="backpack-hotbar-title"></div>
@@ -482,6 +525,7 @@
       <form method="dialog"><button type="submit" class="touch-pill" autofocus>关闭</button></form>
     </header>
     <p id="feiyu-shop-balance"></p>
+    <p id="feiyu-shop-status" class="feiyu-shop-status"></p>
     <div class="feiyu-shop-modes">
       <section>
         <h3>战斗模式</h3>

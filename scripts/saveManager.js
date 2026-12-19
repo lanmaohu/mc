@@ -212,7 +212,6 @@ export class SaveManager {
       localStorage.setItem('minecraft_params', JSON.stringify(this.world.params));
       const worldJson = JSON.stringify(this.world.dataStore.data);
       localStorage.setItem(getWorldStorageKey(), worldJson);
-      localStorage.setItem('minecraft_data', worldJson);
       return true;
     } catch {
       return false;
@@ -645,7 +644,9 @@ export class SaveManager {
       this.#resetConfirming = true;
       this.btnResetSave?.classList.add('confirming');
       if (this.btnResetSave) {
-        this.btnResetSave.textContent = '⚠️ 再点一次确认重置';
+        this.btnResetSave.textContent = this.mpClient.connected
+          ? '⚠️ 再点一次确认重置'
+          : '⚠️ 离线重置将清空本地世界，再点一次确认';
       }
       clearTimeout(this.#resetConfirmTimer);
       this.#resetConfirmTimer = setTimeout(() => {
@@ -880,7 +881,8 @@ export class SaveManager {
 
     if (cloudPayload.saveSession && typeof navigator.sendBeacon === 'function') {
       try {
-        const blob = new Blob([JSON.stringify({ room: 'default', ...cloudPayload })], {
+        const room = this.mpClient.gameplayRoomKey || 'default';
+        const blob = new Blob([JSON.stringify({ room, ...cloudPayload })], {
           type: 'text/plain'
         });
         navigator.sendBeacon('/api/save-profile', blob);
@@ -891,10 +893,10 @@ export class SaveManager {
   }
 
   ensureSafePosition() {
-    const x = Math.floor(this.player.position.x);
-    const z = Math.floor(this.player.position.z);
-    const feetY = Math.floor(this.player.position.y - this.player.height);
-    const headY = Math.floor(this.player.position.y - 0.1);
+    const x = Math.floor(this.player.position.x + 0.5);
+    const z = Math.floor(this.player.position.z + 0.5);
+    const feetY = Math.floor(this.player.position.y - this.player.height + 0.5);
+    const headY = Math.floor(this.player.position.y - 0.1 + 0.5);
 
     const feetBlock = this.world.getBlock(x, feetY, z);
     const headBlock = this.world.getBlock(x, headY, z);

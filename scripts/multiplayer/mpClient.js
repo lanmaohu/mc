@@ -19,6 +19,7 @@ import {
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { findForwardAnimalSpawn } from '../animalSpawn.js';
 import { readWeaponTier, WEAPON_TIERS } from '../weaponTiers.js';
+import { findTeammateTeleportSpot } from '../teleportHelper.js';
 import {
   castleGuardId,
   claimCastleKey,
@@ -219,9 +220,16 @@ export class MultiplayerClient {
 
     if (input) {
       input.value = this.player.playerName;
-      input.addEventListener('keydown', (e) => e.stopPropagation());
+      input.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          const val = input.value.trim().slice(0, 16);
+          if (val) this.#applyPlayerName(val, true);
+          input.blur();
+        }
+      });
       input.addEventListener('keyup', (e) => e.stopPropagation());
-      input.addEventListener('input', () => {
+      input.addEventListener('change', () => {
         const val = input.value.trim().slice(0, 16);
         if (val) {
           this.#applyPlayerName(val, true);
@@ -306,7 +314,8 @@ export class MultiplayerClient {
       isActive: this.player.isActive,
       weatherActive: this.player.isActive && !document.hidden,
       swingSeq: this.player.swingSeq,
-      weaponAwakened: this.player.isWeaponAwakened
+      weaponAwakened: this.player.isWeaponAwakened,
+      weaponTier: this.player.weaponTier ?? 0
     });
   }
 
@@ -336,24 +345,15 @@ export class MultiplayerClient {
       this.remotePlayersMap.values().next().value;
     if (!rp) return false;
 
-    const baseAngle = Number.isFinite(rp.targetYaw) ? Math.atan2(Math.cos(rp.targetYaw), Math.sin(rp.targetYaw)) : 0;
-    const angles = [baseAngle, baseAngle + Math.PI / 2, baseAngle - Math.PI / 2, baseAngle + Math.PI, 0, Math.PI / 4];
-
-    let destX = rp.position.x + Math.sin(rp.targetYaw || 0) * 2.2;
-    let destZ = rp.position.z + Math.cos(rp.targetYaw || 0) * 2.2;
-    let destY = rp.position.y + this.player.height + 0.1;
-
-    for (const a of angles) {
-      const tx = rp.position.x + Math.cos(a) * 2.2;
-      const tz = rp.position.z + Math.sin(a) * 2.2;
-      const gy = this.mobManager.findSafeGroundY(tx, tz);
-      if (gy !== null) {
-        destX = tx;
-        destZ = tz;
-        destY = gy + this.player.height + 0.1;
-        break;
-      }
-    }
+    const spot = findTeammateTeleportSpot(
+      (x, y, z) => this.world.getTerrainBlockId(x, y, z),
+      rp.position,
+      rp.targetYaw,
+      (tx, tz) => this.mobManager.findSafeGroundY(tx, tz)
+    );
+    const destX = spot ? spot.x : rp.position.x + Math.sin(rp.targetYaw || 0) * 2.2;
+    const destZ = spot ? spot.z : rp.position.z + Math.cos(rp.targetYaw || 0) * 2.2;
+    const destY = spot ? spot.y + this.player.height + 0.1 : rp.position.y + this.player.height + 0.1;
 
     this.player.position.set(destX, destY, destZ);
     this.player.velocity.set(0, 0, 0);
@@ -533,6 +533,23 @@ export class MultiplayerClient {
 
   get castleGuidanceState() {
     return this.#offlineCastle || (this.connected && this.#castleJoined) ? this.#castle : null;
+  }
+
+  get compassTargets() {
+    const targets = [];
+    const smallSite = this.castleGuidanceState?.site;
+    if (smallSite && Number.isFinite(smallSite.x) && Number.isFinite(smallSite.z)) {
+      targets.push({ id: 'castle-small', label: '🏰', x: smallSite.x, z: smallSite.z, kind: 'castle' });
+    }
+    const largeSite = this.#largeCastle?.activeSite;
+    if (largeSite && Number.isFinite(largeSite.x) && Number.isFinite(largeSite.z)) {
+      targets.push({ id: 'castle-large', label: '🏯', x: largeSite.x, z: largeSite.z, kind: 'large-castle' });
+    }
+    for (const [id, rp] of this.remotePlayersMap.entries()) {
+      if (rp.isDead) continue;
+      targets.push({ id: `tm-${id}`, label: `★${rp.name}`, x: rp.position.x, z: rp.position.z, kind: 'teammate' });
+    }
+    return targets;
   }
 
   sendTimeSync(action = 'sync') {
@@ -2582,6 +2599,10 @@ export class MultiplayerClient {
     for (const [id, rp] of this.remotePlayersMap.entries()) {
       const el = this.#getOrCreateMarker(id);
       const distMeters = Math.round(this.player.position.distanceTo(rp.targetPosition));
+      if (distMeters < 10) {
+        if (el.style.display !== 'none') el.style.display = 'none';
+        continue;
+      }
 
       this.#projVec.set(rp.position.x, rp.position.y + 2.25, rp.position.z);
       this.#viewVec.copy(this.#projVec).applyMatrix4(this.player.camera.matrixWorldInverse);
@@ -2648,7 +2669,7 @@ export class MultiplayerClient {
 
   update(dt) {
     for (const rp of this.remotePlayersMap.values()) {
-      rp.update(dt);
+      rp.update(dt, this.player.position);
     }
 
     this.#updateTeammateMarkers();

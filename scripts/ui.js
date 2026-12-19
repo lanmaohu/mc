@@ -4,9 +4,10 @@ import { resources } from './blocks';
 /**
  * 初始化右上角调试与玩法控制面板（按 U 键可显示/隐藏）
  */
-export function setupUI(world, player, physics, scene, dayNight, mobManager, sound, touchControls) {
+export function setupUI(world, player, physics, scene, dayNight, mobManager, sound, touchControls, onToggleDebug = null) {
   const gui = new GUI({ title: '调试面板 (按 U 隐藏)' });
   gui.close();
+  gui.hide();
 
   const survivalFolder = gui.addFolder('生存与怪物 (Survival & Mobs)');
   const actions = {
@@ -97,13 +98,19 @@ export function setupUI(world, player, physics, scene, dayNight, mobManager, sou
     world.generate(true);
   });
 
+  const toggleDebug = () => {
+    const show = Boolean(gui._hidden);
+    if (show) gui.show();
+    else gui.hide();
+    onToggleDebug?.(show);
+    return show;
+  };
+
   document.addEventListener('keydown', (event) => {
-    if (event.code === 'KeyU') {
-      if (gui._hidden) {
-        gui.show();
-      } else {
-        gui.hide();
-      }
+    if (event.code === 'KeyU' && !event.target?.closest?.('input, select, textarea, [contenteditable]')) {
+      toggleDebug();
     }
   });
+
+  return { gui, toggleDebug };
 }

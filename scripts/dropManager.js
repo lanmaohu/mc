@@ -137,23 +137,41 @@ export class DropManager {
       this.spawnDrop(drop, type ?? drop.type);
       const item = this.drops.pop();
       item.group.position.set(drop.x, drop.y, drop.z);
-      items.set(drop.id, { ...item, y: drop.y });
+      items.set(drop.id, { ...item, x: drop.x, y: drop.y, z: drop.z });
     }
   }
 
-  animateTntDrops(dt) {
-    this.#animateSavedDrops(this.#tntDrops, dt);
+  animateTntDrops(dt, playerPos = null) {
+    this.#animateSavedDrops(this.#tntDrops, dt, playerPos);
   }
 
   animateDoorDrops(dt) {
     this.#animateSavedDrops(this.#doorDrops, dt);
   }
 
-  #animateSavedDrops(items, dt) {
+  #animateSavedDrops(items, dt, playerPos = null) {
+    const targetY = playerPos ? playerPos.y - 0.95 : 0;
     for (const item of items.values()) {
       item.bobPhase += dt * 3.5;
-      item.group.position.y = item.y + Math.sin(item.bobPhase) * 0.06;
       item.group.rotation.y += dt * 2.2;
+      if (playerPos && Number.isFinite(item.x) && Number.isFinite(item.z)) {
+        const dx = playerPos.x - item.group.position.x;
+        const dy = targetY - item.group.position.y;
+        const dz = playerPos.z - item.group.position.z;
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist < 3.2 && dist > 0.25) {
+          const pull = Math.min(dist - 0.2, 10 * dt);
+          item.group.position.x += (dx / dist) * pull;
+          item.group.position.y += (dy / dist) * pull;
+          item.group.position.z += (dz / dist) * pull;
+          continue;
+        }
+        if (dist >= 3.2) {
+          item.group.position.x += (item.x - item.group.position.x) * Math.min(1, dt * 8);
+          item.group.position.z += (item.z - item.group.position.z) * Math.min(1, dt * 8);
+        }
+      }
+      item.group.position.y = item.y + Math.sin(item.bobPhase) * 0.06;
     }
   }
 
@@ -219,17 +237,20 @@ export class DropManager {
       const dz = playerPos.z - drop.group.position.z;
       const dist = Math.hypot(dx, dy, dz);
 
-      // 1. 距离 < 0.75 米：成功拾取
+      // 1. 距离 < 0.75 米：成功拾取（若返回 false 表示暂不消耗，如满血仙桃）
       if (dist < 0.75) {
-        this.sound?.playPickup?.();
-        onPickup(drop.type);
-        this.group.remove(drop.group);
-        this.drops.splice(i, 1);
+        const picked = onPickup(drop.type);
+        if (picked !== false) {
+          this.sound?.playPickup?.();
+          this.group.remove(drop.group);
+          this.drops.splice(i, 1);
+        }
         continue;
       }
 
-      // 2. 距离 < 3.2 米：磁吸飞向玩家
+      // 2. 距离 < 3.2 米：磁吸飞向玩家（满血时不吸走仙桃）
       if (dist < 3.2) {
+        if (drop.type === 'apple' && this.shouldSkipApplePull?.()) continue;
         const pullSpeed = 14 * dt;
         drop.group.position.x += (dx / dist) * pullSpeed;
         drop.group.position.y += (dy / dist) * pullSpeed;

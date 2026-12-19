@@ -30,17 +30,21 @@ import { FistBlocks } from './fistBlocks.js';
 import { FirstNightGuide } from './firstNightGuide.js';
 import { CastleGuidance } from './castleGuidance.js';
 import { nightDuskTip } from './nightPacing.js';
+import { computeCompassMarkers } from './compassMath.js';
 
 const isTouch = isTouchDevice();
 const isCompactMobile = isTouch && Math.min(window.innerWidth, window.innerHeight) <= 768;
 
-// FPS 性能监控面板
+// FPS 性能监控面板（默认隐藏，按 U 或菜单按钮开关）
 const stats = new Stats();
+stats.dom.style.display = 'none';
 document.body.appendChild(stats.dom);
 
 // 渲染器初始化（手机小屏进一步限制 DPR 至 1.5 以控制显存占用）
 const maxDpr = isCompactMobile ? 1.5 : 2;
-const renderer = new THREE.WebGLRenderer();
+const renderer = new THREE.WebGLRenderer({ antialias: !isTouch });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setClearColor(0x80a0e0);
@@ -76,6 +80,7 @@ controls.update();
 // 先初始化灯光，再创建昼夜系统
 let sun;
 let ambient;
+let hemiLight;
 function setupLights() {
   sun = new THREE.DirectionalLight();
   sun.intensity = 1.5;
@@ -97,6 +102,9 @@ function setupLights() {
   ambient = new THREE.AmbientLight();
   ambient.intensity = 0.35;
   scene.add(ambient);
+
+  hemiLight = new THREE.HemisphereLight(0x9ec5ff, 0x5c4f3d, 0.52);
+  scene.add(hemiLight);
 }
 
 setupLights();
@@ -111,7 +119,7 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
 renderer.domElement.addEventListener('webglcontextrestored', () => {
   hud.showBanner('✅ 画面已恢复', '可继续游玩', 'good', 2500);
 });
-const dayNight = new DayNightCycle(scene, renderer, sun, ambient);
+const dayNight = new DayNightCycle(scene, renderer, sun, ambient, hemiLight);
 const weather = new WeatherController(world, player);
 const weatherVisuals = new WeatherVisuals(scene, world, { isTouch });
 let weatherTest = null;
@@ -121,6 +129,7 @@ document.addEventListener('visibilitychange', () => {
 });
 const mobManager = new MobManager(scene, world, sound);
 const dropManager = new DropManager(scene, world, sound);
+dropManager.shouldSkipApplePull = () => player.health >= player.maxHealth;
 player.dropManager = dropManager;
 const toolEffects = new ToolEffectsManager(scene, world, sound, mobManager, dropManager);
 player.toolEffects = toolEffects;
@@ -180,6 +189,8 @@ function openBackpack() {
   backpack.open();
 }
 
+forgeUI.onOpenBackpack = openBackpack;
+
 touchControls.onOpenBackpack = openBackpack;
 backpackButton.addEventListener('mousedown', (event) => event.stopPropagation());
 backpackButton.addEventListener('click', openBackpack);
@@ -223,7 +234,48 @@ mpClient.onFeiyuResult = (result) => {
 };
 const feiyuGreetHint = document.getElementById('feiyu-greet-hint');
 const feiyuGreetButton = document.getElementById('btn-feiyu-greet');
+const feiyuShopButton = document.getElementById('btn-feiyu-shop');
 const feiyuSummonButton = document.getElementById('btn-feiyu-summon');
+const hudMuteButton = document.getElementById('btn-hud-mute');
+const pauseMuteButton = document.getElementById('btn-sound-mute');
+const soundVolumeSlider = document.getElementById('sound-volume-slider');
+const soundVolumeLabel = document.getElementById('sound-volume-label');
+const toggleDebugButton = document.getElementById('btn-toggle-debug');
+const compassForwardVec = new THREE.Vector3();
+
+function syncSoundControls() {
+  const muted = sound.muted;
+  const pct = Math.round(sound.volume * 100);
+  if (hudMuteButton) {
+    hudMuteButton.textContent = muted || pct === 0 ? '🔇' : '🔊';
+    hudMuteButton.setAttribute('aria-pressed', String(muted));
+  }
+  if (pauseMuteButton) {
+    pauseMuteButton.textContent = muted ? '🔇 已静音' : '🔊 音效开启';
+    pauseMuteButton.setAttribute('aria-pressed', String(muted));
+  }
+  if (soundVolumeSlider) soundVolumeSlider.value = String(pct);
+  if (soundVolumeLabel) soundVolumeLabel.textContent = `${pct}%`;
+}
+
+syncSoundControls();
+hudMuteButton?.addEventListener('mousedown', (event) => event.stopPropagation());
+hudMuteButton?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  sound.toggleMute();
+  syncSoundControls();
+});
+pauseMuteButton?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  sound.toggleMute();
+  syncSoundControls();
+});
+soundVolumeSlider?.addEventListener('input', (event) => {
+  const val = Number(event.target.value) / 100;
+  sound.volume = val;
+  if (val > 0 && sound.muted) sound.muted = false;
+  syncSoundControls();
+});
 
 function summonFeiyu() {
   if (!player.isActive || player.interactionModalOpen) return false;
@@ -232,6 +284,15 @@ function summonFeiyu() {
 }
 
 touchControls.onSummonFeiyu = summonFeiyu;
+touchControls.onOpenFeiyuShop = () => {
+  if (!player.isActive || player.interactionModalOpen || forgeUI.isOpen()) return false;
+  return feiyuShop.open();
+};
+player.onFeiyuInteract = () => {
+  if (!player.isActive || player.interactionModalOpen || forgeUI.isOpen()) return false;
+  if (feiyu.canOpenFrom(player.camera, 5.0)) return feiyuShop.open();
+  return false;
+};
 feiyuSummonButton.addEventListener('mousedown', (event) => event.stopPropagation());
 feiyuSummonButton.addEventListener('click', summonFeiyu);
 
@@ -407,6 +468,7 @@ document.addEventListener('keydown', (event) => {
     }
     case 'KeyM': {
       const muted = sound.toggleMute();
+      syncSoundControls();
       hud.showBanner(muted ? '🔇 音效已静音' : '🔊 音效已开启', '按 M 键可随时切换', 'info', 1600);
       break;
     }
@@ -543,7 +605,13 @@ function animate() {
   const canGreet = canGreetFeiyu();
   feiyuGreetHint.toggleAttribute('hidden', !canGreet || touchControls.enabled);
   feiyuGreetButton.toggleAttribute('hidden', !canGreet || !touchControls.enabled);
+  if (feiyuShopButton) {
+    feiyuShopButton.toggleAttribute('hidden', !canGreet || !touchControls.enabled || !feiyu.own?.hp);
+  }
   updatePlayHints();
+  player.camera.getWorldDirection(compassForwardVec);
+  const compassYaw = Math.atan2(-compassForwardVec.x, -compassForwardVec.z);
+  hud.updateCompass(computeCompassMarkers(player.position, compassYaw, mpClient.compassTargets), playing);
   hud.update(player, dayNight, mobManager);
   hud.updateWeather(weatherState);
 
@@ -566,6 +634,12 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-setupUI(world, player, physics, scene, dayNight, mobManager, sound, touchControls);
+const uiHandle = setupUI(world, player, physics, scene, dayNight, mobManager, sound, touchControls, (visible) => {
+  stats.dom.style.display = visible ? 'block' : 'none';
+});
+toggleDebugButton?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  uiHandle.toggleDebug();
+});
 hud.update(player, dayNight, mobManager);
 animate();

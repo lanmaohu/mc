@@ -32,6 +32,7 @@ export class TouchControls {
   onOpenBackpack = null;
   onGreetFeiyu = null;
   onSummonFeiyu = null;
+  onOpenFeiyuShop = null;
 
   #joystickTouchId = null;
   #lookTouchId = null;
@@ -40,7 +41,9 @@ export class TouchControls {
 
   #holdingJump = false;
   #holdingAction = false;
+  #holdingPlace = false;
   #actionRepeatTimer = 0;
+  #placeRepeatTimer = 0;
   #lastButtonTouchTime = 0;
 
   #maxRadius = 46;
@@ -83,6 +86,8 @@ export class TouchControls {
       this.#resetJoystick();
       this.#holdingJump = false;
       this.#holdingAction = false;
+      this.#holdingPlace = false;
+      this.player.holdingJump = false;
       this.#lookTouchId = null;
     }
   }
@@ -210,7 +215,7 @@ export class TouchControls {
       (e) => {
         if (!this.enabled || !this.player.isActive || this.player.interactionModalOpen || this.#lookTouchId !== null) return;
         for (const touch of e.changedTouches) {
-          if (touch.target?.closest?.('#touch-controls, #toolbar, #overlay, #death-overlay, #forge-modal, .lil-gui, #btn-tp-teammate, .teammate-waypointer')) {
+          if (touch.target?.closest?.('#touch-controls, #toolbar, #overlay, #death-overlay, #forge-modal, .lil-gui, #survival-header button, #survival-bottom button, dialog, .teammate-waypointer, #center-prompts button')) {
             continue;
           }
           e.preventDefault();
@@ -223,15 +228,17 @@ export class TouchControls {
       { passive: false }
     );
 
-    // 跳跃 / 主动作 / 放方块按钮
+    // 跳跃 / 主动作 / 放方块与交互按钮
     this.#bindHoldButton(
       this.btnJump,
       () => {
         this.#holdingJump = true;
+        this.player.holdingJump = true;
         this.player.jump();
       },
       () => {
         this.#holdingJump = false;
+        this.player.holdingJump = false;
       }
     );
 
@@ -239,7 +246,7 @@ export class TouchControls {
       this.btnAction,
       () => {
         this.#holdingAction = true;
-        this.#actionRepeatTimer = 0.36;
+        this.#actionRepeatTimer = 0.28;
         this.player.primaryAction();
       },
       () => {
@@ -247,9 +254,17 @@ export class TouchControls {
       }
     );
 
-    this.#bindTapButton(this.btnPlace, () => {
-      this.player.secondaryAction();
-    });
+    this.#bindHoldButton(
+      this.btnPlace,
+      () => {
+        this.#holdingPlace = true;
+        this.#placeRepeatTimer = 0.26;
+        this.player.secondaryAction();
+      },
+      () => {
+        this.#holdingPlace = false;
+      }
+    );
 
     // 顶部便捷按钮：入夜 / 白天 / 刷怪 / 菜单
     this.#bindTapButton(this.btnNight, () => {
@@ -284,23 +299,44 @@ export class TouchControls {
     this.#bindTapButton(document.getElementById('btn-feiyu-greet'), () => {
       this.onGreetFeiyu?.();
     });
+    this.#bindTapButton(document.getElementById('btn-feiyu-shop'), () => {
+      this.onOpenFeiyuShop?.();
+    });
     this.#bindTapButton(document.getElementById('btn-touch-feiyu'), () => {
       this.onSummonFeiyu?.();
     });
     this.#bindTapButton(document.getElementById('btn-touch-backpack'), () => {
       this.onOpenBackpack?.();
     });
+    const btnMore = document.getElementById('btn-touch-more');
+    const moreDrawer = document.getElementById('touch-more-drawer');
+    this.#bindTapButton(btnMore, () => {
+      if (!moreDrawer) return;
+      const expanded = moreDrawer.hidden;
+      moreDrawer.hidden = !expanded;
+      btnMore.setAttribute('aria-expanded', String(expanded));
+    });
   }
 
   #updateJoystick(clientX, clientY) {
     if (!this.joystickBase || !this.joystickKnob) return;
     const rect = this.joystickBase.getBoundingClientRect();
+    const knobRect = this.joystickKnob.getBoundingClientRect();
+    const dynamicMax = Math.max(24, (rect.width - knobRect.width) * 0.5);
+    this.#maxRadius = dynamicMax;
     const centerX = rect.left + rect.width / 2;
     const centerY = rect.top + rect.height / 2;
 
     let dx = clientX - centerX;
     let dy = clientY - centerY;
     const dist = Math.hypot(dx, dy);
+    const deadzone = this.#maxRadius * 0.1;
+    if (dist < deadzone) {
+      this.joystickKnob.style.transform = 'translate(0px, 0px)';
+      this.player.input.set(0, 0, 0);
+      this.player.sprinting = false;
+      return;
+    }
     if (dist > this.#maxRadius) {
       dx = (dx / dist) * this.#maxRadius;
       dy = (dy / dist) * this.#maxRadius;
@@ -343,25 +379,33 @@ export class TouchControls {
       this.btnAction.innerHTML = '⛏️<br>挖矿';
       this.btnAction.classList.add('mode-pickaxe');
     } else {
-      this.btnAction.innerHTML = '🧱<br>放置';
+      this.btnAction.innerHTML = '🧱<br>放块';
       this.btnAction.classList.add('mode-block');
     }
 
     if (this.btnPlace) {
       const slotDef = this.player.getSlotItem(slot);
       const count = slotDef ? (this.player.inventory[slotDef.key] ?? 0) : 0;
+      const isBlockSlot = slot >= 1 && slot <= 8;
+      if (isBlockSlot && !this.btnPlace.classList.contains('bed-interact')) {
+        this.btnPlace.innerHTML = '✋<br>交互';
+      } else if (!isBlockSlot && !this.btnPlace.classList.contains('bed-interact')) {
+        this.btnPlace.innerHTML = '🧱<br>放置';
+      }
       this.btnPlace.classList.toggle('dimmed', !slotDef || count <= 0);
     }
   }
 
   /**
-   * 每帧处理长按连续跳跃 / 连续挖矿与挥砍
+   * 每帧处理长按连续跳跃 / 连续挖矿与挥砍 / 长按连续放置
    * @param {number} dt
    */
   update(dt) {
     if (!this.enabled || !this.player.isActive || this.player.interactionModalOpen) {
       this.#holdingJump = false;
       this.#holdingAction = false;
+      this.#holdingPlace = false;
+      this.player.holdingJump = false;
       return;
     }
 
@@ -373,7 +417,15 @@ export class TouchControls {
       this.#actionRepeatTimer -= dt;
       if (this.#actionRepeatTimer <= 0) {
         this.player.primaryAction();
-        this.#actionRepeatTimer = 0.36;
+        this.#actionRepeatTimer = this.player.activeSlot === 0 ? 0.26 : 0.34;
+      }
+    }
+
+    if (this.#holdingPlace && this.player.activeSlot >= 1 && this.player.activeSlot <= 8) {
+      this.#placeRepeatTimer -= dt;
+      if (this.#placeRepeatTimer <= 0) {
+        this.player.secondaryAction();
+        this.#placeRepeatTimer = 0.24;
       }
     }
   }

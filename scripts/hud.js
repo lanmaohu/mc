@@ -18,15 +18,37 @@ export class SurvivalHUD {
   #showingDusk = false;
   #deferredBanner = null;
   #damageTimeout = null;
+  #damageArcTimeout = null;
   #hitTimeout = null;
   #toastTimeout = null;
+  #heldLabelTimeout = null;
+  #pickupState = null;
+  #pickupTimer = null;
   #queuedMaterialHints = [];
   #queuedAssistPoints = 0;
   #activePlayToast = null;
+  #lastPhaseText = '';
+  #lastTimerText = '';
+  #lastMobText = '';
+  #lastHpWidth = '';
+  #lastHpColor = '';
+  #lastHpText = '';
+  #lastKillsText = '';
+  #lastPointsText = '';
+  #lastBossKey = '';
+  #lastCompassKey = '';
 
   constructor() {
     this.crosshair = document.getElementById('crosshair');
     this.damageFlash = document.getElementById('damage-flash');
+    this.damageArc = document.getElementById('damage-arc');
+    this.heldItemLabel = document.getElementById('held-item-label');
+    this.compassBar = document.getElementById('compass-bar');
+    this.compassTrack = document.getElementById('compass-track');
+    this.bossBar = document.getElementById('boss-hp-bar');
+    this.bossName = document.getElementById('boss-hp-name');
+    this.bossFill = document.getElementById('boss-hp-fill');
+    this.bossText = document.getElementById('boss-hp-text');
 
     this.survivalTop = document.getElementById('survival-top');
     this.phaseBadge = document.getElementById('phase-badge');
@@ -130,7 +152,11 @@ export class SurvivalHUD {
     const icon = info.isNight ? '🌙' : info.isDusk ? '🌅' : '☀️';
 
     if (this.phaseBadge) {
-      this.phaseBadge.textContent = `${icon} 第 ${info.dayCount} 天 · ${info.phaseName}`;
+      const nextPhase = `${icon} 第 ${info.dayCount} 天 · ${info.phaseName}`;
+      if (nextPhase !== this.#lastPhaseText) {
+        this.#lastPhaseText = nextPhase;
+        this.phaseBadge.textContent = nextPhase;
+      }
       this.survivalTop?.classList.toggle('night', info.isNight);
       this.survivalTop?.classList.toggle('dusk', info.isDusk && !info.isNight);
     }
@@ -138,12 +164,20 @@ export class SurvivalHUD {
     if (this.phaseTimer) {
       const mins = Math.floor(info.secondsRemaining / 60);
       const secs = String(info.secondsRemaining % 60).padStart(2, '0');
-      this.phaseTimer.textContent = `${mins}:${secs}`;
+      const nextTimer = `${mins}:${secs}`;
+      if (nextTimer !== this.#lastTimerText) {
+        this.#lastTimerText = nextTimer;
+        this.phaseTimer.textContent = nextTimer;
+      }
     }
 
     if (this.mobCounter) {
       const aliveCount = mobManager.mobs.filter((m) => m.state !== 'dead').length;
-      this.mobCounter.textContent = `怪物: ${aliveCount}`;
+      const nextMob = `怪物: ${aliveCount}`;
+      if (nextMob !== this.#lastMobText) {
+        this.#lastMobText = nextMob;
+        this.mobCounter.textContent = nextMob;
+      }
       this.mobCounter.classList.toggle('danger', aliveCount > 0);
     }
 
@@ -158,18 +192,113 @@ export class SurvivalHUD {
 
     if (this.hpBarFill && this.hpText) {
       const ratio = Math.max(0, Math.min(1, player.health / player.maxHealth));
-      this.hpBarFill.style.width = `${Math.round(ratio * 100)}%`;
-      this.hpBarFill.style.backgroundColor =
-        ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#eab308' : '#ef4444';
-      this.hpText.textContent = `${Math.ceil(player.health)} / ${player.maxHealth}`;
+      const nextWidth = `${Math.round(ratio * 100)}%`;
+      const nextColor = ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#eab308' : '#ef4444';
+      const nextText = `${Math.ceil(player.health)} / ${player.maxHealth}`;
+      if (nextWidth !== this.#lastHpWidth) {
+        this.#lastHpWidth = nextWidth;
+        this.hpBarFill.style.width = nextWidth;
+      }
+      if (nextColor !== this.#lastHpColor) {
+        this.#lastHpColor = nextColor;
+        this.hpBarFill.style.backgroundColor = nextColor;
+      }
+      if (nextText !== this.#lastHpText) {
+        this.#lastHpText = nextText;
+        this.hpText.textContent = nextText;
+      }
     }
 
     if (this.scoreKills) {
-      this.scoreKills.textContent = `击杀: ${mobManager.kills}`;
+      const nextKills = `击杀: ${mobManager.kills}`;
+      if (nextKills !== this.#lastKillsText) {
+        this.#lastKillsText = nextKills;
+        this.scoreKills.textContent = nextKills;
+      }
     }
     if (this.scorePoints) {
-      this.scorePoints.textContent = `队伍积分: ${mobManager.score}`;
+      const nextPoints = `队伍积分: ${mobManager.score}`;
+      if (nextPoints !== this.#lastPointsText) {
+        this.#lastPointsText = nextPoints;
+        this.scorePoints.textContent = nextPoints;
+      }
     }
+
+    this.#updateBossBar(player, mobManager);
+  }
+
+  #updateBossBar(player, mobManager) {
+    if (!this.bossBar) return;
+    let nearestBoss = null;
+    let bestDistSq = 28 * 28;
+    for (const mob of mobManager.mobs ?? []) {
+      if (mob.state === 'dead' || !mob.config?.visual?.hasCrown) continue;
+      const dSq = mob.position.distanceToSquared(player.position);
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        nearestBoss = mob;
+      }
+    }
+    if (!nearestBoss) {
+      if (!this.bossBar.hidden) this.bossBar.hidden = true;
+      this.#lastBossKey = '';
+      return;
+    }
+    const maxHp = Math.max(1, nearestBoss.config.maxHealth ?? 1);
+    const hp = Math.max(0, Math.ceil(nearestBoss.hp));
+    const key = `${nearestBoss.config.name}:${hp}/${maxHp}`;
+    if (this.bossBar.hidden) this.bossBar.hidden = false;
+    if (key === this.#lastBossKey) return;
+    this.#lastBossKey = key;
+    if (this.bossName) this.bossName.textContent = `👑 ${nearestBoss.config.name}`;
+    if (this.bossFill) this.bossFill.style.width = `${Math.round((hp / maxHp) * 100)}%`;
+    if (this.bossText) this.bossText.textContent = `${hp} / ${maxHp}`;
+  }
+
+  updateCompass(markers, visible = true) {
+    if (!this.compassBar || !this.compassTrack) return;
+    this.compassBar.hidden = !visible;
+    if (!visible) return;
+    const key = markers.map((m) => `${m.id}:${m.offset.toFixed(2)}:${m.distance ?? ''}:${m.visible ? 1 : 0}`).join('|');
+    if (key === this.#lastCompassKey) return;
+    this.#lastCompassKey = key;
+    const fragment = document.createDocumentFragment();
+    for (const m of markers) {
+      if (!m.visible) continue;
+      const span = document.createElement('span');
+      span.className = `compass-marker compass-${m.kind}`;
+      if (m.clamped) span.classList.add('clamped');
+      span.style.left = `${(50 + m.offset * 40).toFixed(1)}%`;
+      span.textContent = m.distance !== null ? `${m.label}${m.distance}m` : m.label;
+      fragment.appendChild(span);
+    }
+    this.compassTrack.replaceChildren(fragment);
+  }
+
+  showHeldItemLabel(text, duration = 1600) {
+    if (!this.heldItemLabel) return;
+    clearTimeout(this.#heldLabelTimeout);
+    this.heldItemLabel.textContent = text;
+    this.heldItemLabel.classList.add('visible');
+    this.#heldLabelTimeout = setTimeout(() => {
+      this.heldItemLabel.classList.remove('visible');
+    }, duration);
+  }
+
+  showPickupToast(itemName, delta, total) {
+    if (!this.toastEl) return;
+    if (this.#activePlayToast) return;
+    if (this.#pickupState && this.#pickupState.itemName === itemName) {
+      this.#pickupState.count += delta;
+    } else {
+      this.#pickupState = { itemName, count: delta };
+    }
+    const { count } = this.#pickupState;
+    clearTimeout(this.#pickupTimer);
+    this.#displayToast(`+${count} ${itemName} (当前: ${total})`, 1400);
+    this.#pickupTimer = setTimeout(() => {
+      this.#pickupState = null;
+    }, 1500);
   }
 
   /**
@@ -230,13 +359,22 @@ export class SurvivalHUD {
     }, duration);
   }
 
-  flashDamage() {
-    if (!this.damageFlash) return;
-    clearTimeout(this.#damageTimeout);
-    this.damageFlash.classList.add('active');
-    this.#damageTimeout = setTimeout(() => {
-      this.damageFlash.classList.remove('active');
-    }, 220);
+  flashDamage(angleRad = null) {
+    if (this.damageFlash) {
+      clearTimeout(this.#damageTimeout);
+      this.damageFlash.classList.add('active');
+      this.#damageTimeout = setTimeout(() => {
+        this.damageFlash.classList.remove('active');
+      }, 220);
+    }
+    if (this.damageArc && Number.isFinite(angleRad)) {
+      clearTimeout(this.#damageArcTimeout);
+      this.damageArc.style.transform = `translate(-50%, -50%) rotate(${Math.round((-angleRad * 180) / Math.PI)}deg)`;
+      this.damageArc.classList.add('active');
+      this.#damageArcTimeout = setTimeout(() => {
+        this.damageArc.classList.remove('active');
+      }, 360);
+    }
   }
 
   flashHitMarker() {

@@ -17,19 +17,21 @@ function makeBox(w, h, d, material, x = 0, y = 0, z = 0) {
  * @param {boolean} awakened 是否已觉醒强化
  * @returns {THREE.Group}
  */
-export function createRuyiJinguBang(awakened = false) {
+export function createRuyiJinguBang(tier = false) {
+  const level = typeof tier === 'boolean' ? (tier ? 1 : 0) : Math.max(0, Math.min(3, tier | 0));
+  const awakened = level > 0;
   const root = new THREE.Group();
   const staff = new THREE.Group();
 
   const goldMat = new THREE.MeshLambertMaterial({
-    color: awakened ? 0xffea00 : 0xffd700,
-    emissive: awakened ? 0x854d0e : 0x000000,
-    emissiveIntensity: awakened ? 0.45 : 0
+    color: level >= 3 ? 0xfb923c : awakened ? 0xffea00 : 0xffd700,
+    emissive: level >= 3 ? 0xc2410c : level === 2 ? 0x0284c7 : awakened ? 0x854d0e : 0x000000,
+    emissiveIntensity: level >= 3 ? 0.7 : level === 2 ? 0.55 : awakened ? 0.45 : 0
   });
   const redMat = new THREE.MeshLambertMaterial({
-    color: awakened ? 0xdc2626 : 0x991b1b,
-    emissive: awakened ? 0x7f1d1d : 0x000000,
-    emissiveIntensity: awakened ? 0.35 : 0
+    color: level >= 3 ? 0xef4444 : awakened ? 0xdc2626 : 0x991b1b,
+    emissive: level >= 3 ? 0x9a3412 : awakened ? 0x7f1d1d : 0x000000,
+    emissiveIntensity: level >= 3 ? 0.55 : awakened ? 0.35 : 0
   });
   const brightGoldMat = new THREE.MeshLambertMaterial({ color: 0xffea00 });
   const runeMat = new THREE.MeshLambertMaterial({ color: 0xfef08a });
@@ -49,17 +51,23 @@ export function createRuyiJinguBang(awakened = false) {
 
   staff.add(midStaff, topGold, topRing1, topRing2, btmGold, btmRing1, btmRing2);
 
-  // 觉醒特效：环绕棍身的金色神光流光粒子
+  // 觉醒特效：按阶数区分 1 阶金芒 / 2 阶苍蓝光环 / 3 阶炽焰流光
   if (awakened) {
-    const auraMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.85 });
-    const gemGeo = new THREE.BoxGeometry(0.065, 0.065, 0.065);
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * Math.PI * 2;
-      const r = 0.18;
-      const y = -0.1 + (i / 9) * 1.8;
-      const gem = makeBox(0.065, 0.065, 0.065, auraMat, Math.cos(a) * r, y, Math.sin(a) * r);
+    const auraColor = level >= 3 ? 0xf97316 : level === 2 ? 0x38bdf8 : 0xfde047;
+    const auraMat = new THREE.MeshBasicMaterial({ color: auraColor, transparent: true, opacity: level >= 3 ? 0.92 : 0.85 });
+    const count = level >= 3 ? 12 : level === 2 ? 10 : 7;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      const r = level >= 2 ? 0.21 : 0.18;
+      const y = -0.1 + (i / count) * 1.8;
+      const gem = makeBox(level >= 3 ? 0.08 : 0.065, level >= 3 ? 0.08 : 0.065, level >= 3 ? 0.08 : 0.065, auraMat, Math.cos(a) * r, y, Math.sin(a) * r);
       gem.rotation.set(0.78, 0.78, 0.78);
       staff.add(gem);
+    }
+    if (level >= 2) {
+      const ringMat = new THREE.MeshBasicMaterial({ color: level >= 3 ? 0xfef08a : 0x7dd3fc, transparent: true, opacity: 0.72 });
+      staff.add(makeBox(0.32, 0.04, 0.32, ringMat, 0, 1.48, 0));
+      staff.add(makeBox(0.32, 0.04, 0.32, ringMat, 0, -0.16, 0));
     }
   }
 
@@ -76,21 +84,23 @@ export function createRuyiJinguBang(awakened = false) {
  * @param {boolean} awakened 是否已觉醒强化
  * @returns {THREE.Group}
  */
-export function createNineTeethRake(awakened = false) {
+export function createNineTeethRake(tier = false) {
+  const level = typeof tier === 'boolean' ? (tier ? 1 : 0) : Math.max(0, Math.min(3, tier | 0));
+  const awakened = level > 0;
   const root = new THREE.Group();
   const rake = new THREE.Group();
 
   const handleMat = new THREE.MeshLambertMaterial({ color: 0x3f3830 });
   const ironMat = new THREE.MeshLambertMaterial({ color: 0x222226 });
   const steelMat = new THREE.MeshLambertMaterial({
-    color: awakened ? 0xffffff : 0xf8fafc,
-    emissive: awakened ? 0x0284c7 : 0x000000,
-    emissiveIntensity: awakened ? 0.35 : 0
+    color: level >= 3 ? 0xffedd5 : awakened ? 0xffffff : 0xf8fafc,
+    emissive: level >= 3 ? 0xc2410c : level === 2 ? 0x0284c7 : awakened ? 0x0284c7 : 0x000000,
+    emissiveIntensity: level >= 3 ? 0.65 : level === 2 ? 0.5 : awakened ? 0.35 : 0
   });
   const goldHeadMat = new THREE.MeshLambertMaterial({
-    color: awakened ? 0xffea00 : 0xf59e0b,
-    emissive: awakened ? 0x854d0e : 0x000000,
-    emissiveIntensity: awakened ? 0.45 : 0
+    color: level >= 3 ? 0xfb923c : awakened ? 0xffea00 : 0xf59e0b,
+    emissive: level >= 3 ? 0x9a3412 : awakened ? 0x854d0e : 0x000000,
+    emissiveIntensity: level >= 3 ? 0.6 : awakened ? 0.45 : 0
   });
   const decoMat = new THREE.MeshLambertMaterial({ color: 0xfde047 });
 
@@ -122,14 +132,19 @@ export function createNineTeethRake(awakened = false) {
     rake.add(prong, prongTip);
   }
 
-  // 觉醒特效：排耙齿锋散发刺目金光与冰蓝罡气
+  // 觉醒特效：按阶数区分 1 阶金芒 / 2 阶冰蓝罡气 / 3 阶炽焰齿锋
   if (awakened) {
-    const auraMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 });
+    const auraColor = level >= 3 ? 0xf97316 : level === 2 ? 0x38bdf8 : 0xfde047;
+    const auraMat = new THREE.MeshBasicMaterial({ color: auraColor, transparent: true, opacity: level >= 3 ? 0.92 : 0.85 });
     for (let i = 0; i < 9; i++) {
       const px = startX + i * stepX;
-      const spark = makeBox(0.06, 0.06, 0.06, auraMat, px, 2.04, 0.13);
+      const spark = makeBox(level >= 3 ? 0.08 : 0.06, level >= 3 ? 0.08 : 0.06, level >= 3 ? 0.08 : 0.06, auraMat, px, 2.04, 0.13);
       spark.rotation.set(0.78, 0.78, 0.78);
       rake.add(spark);
+    }
+    if (level >= 2) {
+      const beamMat = new THREE.MeshBasicMaterial({ color: level >= 3 ? 0xfef08a : 0x7dd3fc, transparent: true, opacity: 0.65 });
+      rake.add(makeBox(1.16, 0.04, 0.24, beamMat, 0, 1.62, 0));
     }
   }
 

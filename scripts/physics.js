@@ -67,7 +67,7 @@ export class Physics {
   detectCollisions(player, world) {
     const wasOnGround = player.onGround;
     player.onGround = false;
-    this.helpers.clear();
+    if (this.helpers.children.length > 0) this.helpers.clear();
 
     const candidates = this.broadPhase(player, world);
     const collisions = this.narrowPhase(candidates, player);
@@ -146,7 +146,7 @@ export class Physics {
         // and the overlap between the point and the player's bounding cylinder
         let normal, overlap;
         if (overlapY < overlapXZ) {
-          normal = new THREE.Vector3(0, -Math.sign(dy), 0);
+          normal = new THREE.Vector3(0, dy === 0 ? 1 : -Math.sign(dy), 0);
           overlap = overlapY;
           if (normal.y > 0) {
             player.onGround = true;
@@ -255,7 +255,7 @@ export class Physics {
         (player.input.x !== 0 || player.input.z !== 0)
       ) {
         const playerFeetY = player.position.y - player.height;
-        const blockTopY = collision.block.y + 0.5;
+        const blockTopY = collision.block.top ?? (collision.block.y + 0.5);
         const stepHeight = blockTopY - playerFeetY;
 
         if (stepHeight > 0.05 && stepHeight <= 1.05) {
@@ -317,6 +317,7 @@ export class Physics {
    * @param {THREE.Object3D} block 
    */
   addCollisionHelper(block) {
+    if (!this.helpers.visible) return;
     const blockMesh = new THREE.Mesh(collisionGeometry, collisionMaterial);
     blockMesh.position.copy(block);
     this.helpers.add(blockMesh);
@@ -327,6 +328,7 @@ export class Physics {
    * @param {{ x, y, z }} p 
    */
   addContactPointerHelper(p) {
+    if (!this.helpers.visible) return;
     const contactMesh = new THREE.Mesh(contactGeometry, contactMaterial);
     contactMesh.position.copy(p);
     this.helpers.add(contactMesh);

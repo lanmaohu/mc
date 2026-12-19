@@ -31,9 +31,23 @@ import { WEAPON_TIERS, getWeaponStats, readWeaponTier } from './weaponTiers.js';
 import { readOfflineTntReceipts } from './tntState.js';
 import { readPollutionLedger, pollutionLedgerDelta, isPollutionRequestId } from './pollutionState.js';
 import { isMonsterBlockRequestId, monsterBlockLedgerDelta, readMonsterBlockLedger } from './monsterBlockTransactions.js';
+import { computeNormalizedMoveInput } from './moveInput.js';
 
 const CENTER_SCREEN = new THREE.Vector2();
 const TOOLBAR_ORDER = [1, 2, 3, 4, 5, 6, 7, 8, 0, 9];
+const HELD_BLOCK_GEO = new THREE.BoxGeometry(1, 1, 1);
+const GHOST_VALID_MAT = new THREE.MeshBasicMaterial({
+  color: 0x4ade80,
+  transparent: true,
+  opacity: 0.34,
+  depthWrite: false
+});
+const GHOST_INVALID_MAT = new THREE.MeshBasicMaterial({
+  color: 0xf87171,
+  transparent: true,
+  opacity: 0.34,
+  depthWrite: false
+});
 
 export class Player {
   height = 1.75;
@@ -71,7 +85,21 @@ export class Player {
   onFullDoorPlaced = null;
   #inventoryListeners = [];
   #lastEmptyHintTime = 0;
+  #lastPosText = '';
+  #moveKeys = { w: false, a: false, s: false, d: false };
+  #lastBuildSlot = 1;
+  #holdingMine = false;
+  #mineRepeatTimer = 0;
+  #walkBobPhase = 0;
+  #wasOnGround = false;
+  #airTime = 0;
+  #stepDist = 0;
+  #cameraShake = 0;
+  #reduceMotionQuery = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : null;
+  #heldBlockMesh = null;
+  #placementGhost = null;
   #interactRaycaster = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(), 0, 4.2);
+  onFeiyuInteract = null;
   toggleForgeModal = null;
 
   viewMode = 'first_person'; // 'first_person' | 'third_person_back'
@@ -138,6 +166,7 @@ export class Player {
     this.raycaster.layers.set(0);
     this.#interactRaycaster.layers.set(0);
     this.camera.layers.enable(1);
+    this.thirdPersonCamera.layers.enable(1);
 
     this.boundsHelper = new THREE.Mesh(
       new THREE.CylinderGeometry(this.radius, this.radius, this.height, 16),
@@ -148,16 +177,35 @@ export class Player {
 
     const selectionMaterial = new THREE.MeshBasicMaterial({
       transparent: true,
-      opacity: 0.3,
-      color: 0xffffaa
+      opacity: 0.14,
+      color: 0xffffaa,
+      depthWrite: false
     });
     const selectionGeometry = new THREE.BoxGeometry(1.01, 1.01, 1.01);
     this.selectionHelper = new THREE.Mesh(selectionGeometry, selectionMaterial);
+    const edgeLines = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(1.015, 1.015, 1.015)),
+      new THREE.LineBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.85 })
+    );
+    this.selectionHelper.add(edgeLines);
     scene.add(this.selectionHelper);
+
+    this.#placementGhost = new THREE.Group();
+    this.#placementGhost.visible = false;
+    scene.add(this.#placementGhost);
 
     document.addEventListener('keyup', this.onKeyUp.bind(this));
     document.addEventListener('keydown', this.onKeyDown.bind(this));
     document.addEventListener('mousedown', this.onMouseDown.bind(this));
+    document.addEventListener('mouseup', (e) => {
+      if (e.button === 0) this.#holdingMine = false;
+    });
+    window.addEventListener('blur', () => {
+      this.#holdingMine = false;
+      this.#clearMoveKeys();
+      this.holdingJump = false;
+      this.sprinting = false;
+    });
     document.addEventListener('mousemove', (e) => {
       if (
         this.fallbackActive &&
@@ -363,13 +411,33 @@ export class Player {
     }
   }
 
+  #clearMoveKeys() {
+    this.#moveKeys.w = false;
+    this.#moveKeys.a = false;
+    this.#moveKeys.s = false;
+    this.#moveKeys.d = false;
+    this.input.set(0, 0, 0);
+  }
+
+  #syncMoveInput() {
+    const next = computeNormalizedMoveInput(this.#moveKeys, this.maxSpeed);
+    this.input.x = next.x;
+    this.input.z = next.z;
+  }
+
+  addCameraShake(intensity = 0.08) {
+    if (this.#reduceMotionQuery?.matches) return;
+    this.#cameraShake = Math.min(0.28, Math.max(this.#cameraShake, intensity));
+  }
+
   setInteractionModalOpen(open) {
     this.interactionModalOpen = open;
     if (!open) return;
-    this.input.set(0, 0, 0);
+    this.#clearMoveKeys();
     for (const key of Object.keys(this.lookKeys)) this.lookKeys[key] = false;
     this.sprinting = false;
     this.holdingJump = false;
+    this.#holdingMine = false;
     if (this.controls.isLocked) this.controls.unlock();
   }
 
@@ -386,6 +454,14 @@ export class Player {
       this.attackCooldown = Math.max(0, this.attackCooldown - dt);
     }
 
+    if (this.#holdingMine && this.isActive && !this.interactionModalOpen && !this.isDead && this.activeSlot === 0) {
+      this.#mineRepeatTimer -= dt;
+      if (this.#mineRepeatTimer <= 0) {
+        this.#mineRepeatTimer = 0.26;
+        this.primaryAction();
+      }
+    }
+
     if (this.fallbackActive && !this.controls.isLocked) {
       const yawInput = (this.lookKeys.left ? 1 : 0) - (this.lookKeys.right ? 1 : 0);
       const pitchInput = (this.lookKeys.up ? 1 : 0) - (this.lookKeys.down ? 1 : 0);
@@ -399,14 +475,80 @@ export class Player {
     }
 
     this.updateBoundsHelper();
-    if (this.bedRest) this.selectionHelper.visible = false;
-    else this.updateRaycaster(world);
+    if (this.bedRest) {
+      this.selectionHelper.visible = false;
+      if (this.#placementGhost) this.#placementGhost.visible = false;
+    } else {
+      this.updateRaycaster(world);
+    }
+
+    if (this.#cameraShake > 0.001) {
+      this.#cameraShake = Math.max(0, this.#cameraShake - dt * 1.15);
+    } else {
+      this.#cameraShake = 0;
+    }
+
+    const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+    if (this.isActive && !this.isDead && !this.bedRest) {
+      if (!this.onGround) {
+        this.#airTime += dt;
+      } else {
+        if (!this.#wasOnGround && this.#airTime > 0.25) {
+          this.sound?.playLand?.();
+        }
+        this.#airTime = 0;
+        if (horizSpeed > 0.45) {
+          this.#stepDist += horizSpeed * dt;
+          if (this.#stepDist >= 1.85) {
+            this.#stepDist = 0;
+            const below = world?.getBlock(
+              Math.round(this.position.x),
+              Math.round(this.position.y - this.height - 0.55),
+              Math.round(this.position.z)
+            );
+            this.sound?.playFootstep?.(below?.id);
+          }
+        }
+      }
+      this.#wasOnGround = this.onGround;
+    }
 
     if (this.tool.animate) {
       this.updateToolAnimation();
+    } else if (this.tool.container.visible && horizSpeed > 0.3 && this.onGround && !this.isDead) {
+      this.#walkBobPhase += dt * (this.sprinting ? 11.5 : 8.2);
+      const base = this.#getToolBasePosition();
+      this.tool.container.position.set(
+        base.x + Math.sin(this.#walkBobPhase) * 0.018,
+        base.y + Math.abs(Math.cos(this.#walkBobPhase)) * 0.022,
+        base.z
+      );
+    } else if (this.tool.container.visible) {
+      const base = this.#getToolBasePosition();
+      this.tool.container.position.lerp(base, Math.min(1, dt * 14));
+    }
+
+    if (this.#cameraShake > 0 && this.tool.container.visible) {
+      this.tool.container.position.x += (Math.random() - 0.5) * this.#cameraShake * 0.3;
+      this.tool.container.position.y += (Math.random() - 0.5) * this.#cameraShake * 0.3;
+    }
+
+    const posEl = document.getElementById('info-player-position');
+    if (posEl) {
+      const text = this.toString();
+      if (text !== this.#lastPosText) {
+        this.#lastPosText = text;
+        posEl.textContent = text;
+      }
     }
 
     this.#updateThirdPersonView(dt);
+  }
+
+  #getToolBasePosition() {
+    if (this.activeSlot === 9) return new THREE.Vector3(0.45, -0.32, -0.55);
+    if (this.activeSlot === 0) return new THREE.Vector3(0.6, -0.3, -0.5);
+    return new THREE.Vector3(0.42, -0.34, -0.58);
   }
 
   /**
@@ -447,11 +589,51 @@ export class Player {
 
       const slotDef = this.getSlotItem(this.activeSlot);
       this.selectionHelper.position.copy(this.selectedCoords);
-      this.selectionHelper.visible = this.activeSlot === 0 || Boolean(slotDef && this.inventory[slotDef.key] > 0);
+      const showBox = this.activeSlot === 0 || Boolean(slotDef && this.inventory[slotDef.key] > 0);
+      this.selectionHelper.visible = showBox;
+      this.#updatePlacementGhost(world, slotDef, showBox);
     } else {
       this.selectedCoords = null;
       this.selectionHelper.visible = false;
+      if (this.#placementGhost) this.#placementGhost.visible = false;
     }
+  }
+
+  #updatePlacementGhost(world, slotDef, visible) {
+    if (!this.#placementGhost) return;
+    if (!visible || !this.selectedCoords || (slotDef?.key !== 'bed' && slotDef?.key !== 'door')) {
+      this.#placementGhost.visible = false;
+      return;
+    }
+    const { x, y, z } = this.selectedCoords;
+    let cells = [];
+    let valid = false;
+    if (slotDef.key === 'door') {
+      const placement = getDoorPlacement((bx, by, bz) => world.getBlock(bx, by, bz)?.id ?? blocks.empty.id, { x, y, z });
+      cells = placement ? getDoorCells(placement.base) : [{ x, y, z }, { x, y: y + 1, z }];
+      valid = Boolean(placement && !cells.some((c) => this.#wouldBlockOverlapPlayer(c)));
+    } else if (slotDef.key === 'bed') {
+      const aim = this.camera.getWorldDirection(new THREE.Vector3());
+      const horizontal = Math.abs(aim.x) >= Math.abs(aim.z)
+        ? { x: Math.sign(aim.x) || 1, z: 0 }
+        : { x: 0, z: Math.sign(aim.z) || 1 };
+      cells = [{ x, y, z }, { x: x + horizontal.x, y, z: z + horizontal.z }];
+      valid = cells.every((c) => {
+        const cur = world.getBlock(c.x, c.y, c.z)?.id;
+        const below = world.getBlock(c.x, c.y - 1, c.z)?.id;
+        return cur === blocks.empty.id && isSolidBlockId(below) && !this.#wouldBlockOverlapPlayer(c);
+      });
+    }
+
+    this.#placementGhost.clear();
+    const mat = valid ? GHOST_VALID_MAT : GHOST_INVALID_MAT;
+    for (const c of cells) {
+      const m = new THREE.Mesh(HELD_BLOCK_GEO, mat);
+      m.position.set(c.x, slotDef.key === 'bed' ? c.y - 0.22 : c.y, c.z);
+      m.scale.set(0.98, slotDef.key === 'bed' ? 0.56 : 0.98, 0.98);
+      this.#placementGhost.add(m);
+    }
+    this.#placementGhost.visible = true;
   }
 
   /**
@@ -479,8 +661,6 @@ export class Player {
         this.velocity.y = 0;
       }
     }
-
-    document.getElementById('info-player-position').innerHTML = this.toString();
   }
 
   updateBoundsHelper() {
@@ -500,6 +680,7 @@ export class Player {
 
   #refreshEquippedTool() {
     this.tool.container.clear();
+    this.#heldBlockMesh = null;
     if (this.activeSlot === 9 && this.tool.sword) {
       this.tool.sword.rotation.set(0, 0, 0);
       this.tool.container.add(this.tool.sword);
@@ -515,7 +696,22 @@ export class Player {
       this.tool.container.rotation.set(0, Math.PI + 0.2, Math.PI / 2);
       this.tool.container.visible = true;
     } else {
-      this.tool.container.visible = false;
+      const slotDef = this.getSlotItem(this.activeSlot);
+      if (slotDef && (this.inventory[slotDef.key] ?? 0) > 0) {
+        const blockDef = slotDef.key === 'door' ? blocks.doorClosed : blocks[slotDef.key];
+        const mat = blockDef?.material ?? blocks.stone.material;
+        const cube = new THREE.Mesh(HELD_BLOCK_GEO, mat);
+        cube.scale.set(0.32, slotDef.key === 'bed' ? 0.18 : 0.32, 0.32);
+        cube.rotation.set(0.25, -0.55, 0.08);
+        this.#heldBlockMesh = cube;
+        this.tool.container.add(cube);
+        this.tool.container.position.set(0.42, -0.34, -0.58);
+        this.tool.container.scale.set(1, 1, 1);
+        this.tool.container.rotation.set(0, 0, 0);
+        this.tool.container.visible = true;
+      } else {
+        this.tool.container.visible = false;
+      }
     }
   }
 
@@ -523,8 +719,8 @@ export class Player {
     const skin = getSkinType(this.playerName);
     this.currentSkinType = skin;
 
-    // 1. 刷新第一人称手持武器
-    const weapon = createExclusiveWeapon(skin, this.isWeaponAwakened) || createVoxelSword();
+    // 1. 刷新第一人称手持武器（按 0~3 阶区分外观）
+    const weapon = createExclusiveWeapon(skin, this.weaponTier) || createVoxelSword(this.weaponTier);
     this.setSword(weapon);
 
     // 2. 刷新第三人称模型与手持
@@ -570,27 +766,34 @@ export class Player {
 
   addResource(type, amount = 1) {
     if (type === 'apple') {
+      if (this.health >= this.maxHealth) {
+        this.hud?.showToast?.('🍎 生命值已满，仙桃保留在地面', 1600);
+        return false;
+      }
       const before = this.health;
       this.heal(20 * amount);
       const gained = Math.round(this.health - before);
-      this.hud?.showToast?.(
-        gained > 0 ? `🍎 拾取仙桃！恢复 +${gained} 生命值` : '🍎 拾取仙桃（生命值已满）',
-        2000
-      );
-      return;
+      this.hud?.showToast?.(`🍎 拾取仙桃！恢复 +${gained} 生命值`, 2000);
+      return true;
     }
 
-    if (!(type in this.inventory)) return;
+    if (!(type in this.inventory)) return false;
     const wasZero = this.inventory[type] === 0;
     this.inventory[type] += amount;
 
     if (wasZero && this.getSlotItem(this.activeSlot)?.key === type) {
       this.#updateAvatarHeldItem(this.activeSlot);
+      this.#refreshEquippedTool();
     }
 
     this.#notifyInventoryChange();
     const name = RESOURCE_NAMES[type] || type;
-    this.hud?.showToast?.(`+${amount} ${name} (当前: ${this.inventory[type]})`, 1600);
+    if (this.hud?.showPickupToast) {
+      this.hud.showPickupToast(name, amount, this.inventory[type]);
+    } else {
+      this.hud?.showToast?.(`+${amount} ${name} (当前: ${this.inventory[type]})`, 1600);
+    }
+    return true;
   }
 
   /**
@@ -727,7 +930,7 @@ export class Player {
     this.avatarJoints.handMount.clear();
 
     if (slot === 9) {
-      const weapon = createExclusiveWeapon(this.currentSkinType, this.isWeaponAwakened) || createVoxelSword();
+      const weapon = createExclusiveWeapon(this.currentSkinType, this.weaponTier) || createVoxelSword(this.weaponTier);
       const s = this.currentSkinType === 'wukong' || this.currentSkinType === 'bajie' ? 0.78 : 0.45;
       weapon.scale.setScalar(s);
       weapon.rotation.set(Math.PI / 3.2, 0, 0);
@@ -831,30 +1034,39 @@ export class Player {
       this.avatarJoints.rightArmPivot.rotation.x = -0.25 + Math.sin(this.#avatarWalkPhase) * 0.15;
     }
 
-    // 3. 第三人称摄像机追随与障碍物防穿模检测
+    // 3. 第三人称摄像机追随与障碍物防穿模检测（对齐体素中心并检查最终抬升高度）
     const headPos = new THREE.Vector3(this.position.x, this.position.y - 0.2, this.position.z);
     const backDir = new THREE.Vector3(0, 0, 1).applyEuler(euler);
     let targetDist = 3.2;
 
-    for (let d = 0.6; d <= 3.2; d += 0.3) {
+    for (let d = 0.6; d <= 3.2; d += 0.25) {
       const checkPos = headPos.clone().addScaledVector(backDir, d);
-      const bx = Math.floor(checkPos.x);
-      const by = Math.floor(checkPos.y);
-      const bz = Math.floor(checkPos.z);
+      const bx = Math.round(checkPos.x);
+      const by = Math.round(checkPos.y);
+      const bz = Math.round(checkPos.z);
       const block = this.world?.getBlock(bx, by, bz);
       if (block && isSolidBlockId(block.id)) {
-        targetDist = Math.max(0.6, d - 0.3);
+        targetDist = Math.max(0.6, d - 0.28);
         break;
       }
     }
 
     this.thirdPersonCamera.position.copy(headPos).addScaledVector(backDir, targetDist);
-    this.thirdPersonCamera.position.y += 0.35;
+    const raisedY = this.thirdPersonCamera.position.y + 0.35;
+    const ceilBlock = this.world?.getBlock(
+      Math.round(this.thirdPersonCamera.position.x),
+      Math.round(raisedY + 0.12),
+      Math.round(this.thirdPersonCamera.position.z)
+    );
+    if (!ceilBlock || !isSolidBlockId(ceilBlock.id)) {
+      this.thirdPersonCamera.position.y = raisedY;
+    }
     this.thirdPersonCamera.lookAt(headPos.x, headPos.y + 0.1, headPos.z);
   }
 
   selectSlot(slot) {
     if (!TOOLBAR_ORDER.includes(slot)) return;
+    if (slot >= 1 && slot <= 8) this.#lastBuildSlot = slot;
     document.getElementById(`toolbar-${this.activeSlot}`)?.classList.remove('selected');
     this.activeSlot = slot;
     document.getElementById(`toolbar-${slot}`)?.classList.add('selected');
@@ -862,9 +1074,16 @@ export class Player {
     this.activeBlockId = this.getSlotItem(slot)?.blockId ?? blocks.empty.id;
     this.selectedCoords = null;
     this.selectionHelper.visible = false;
+    if (this.#placementGhost) this.#placementGhost.visible = false;
     this.#refreshEquippedTool();
     this.#updateAvatarHeldItem(slot);
     this.onSlotChange?.(slot);
+
+    const slotLabel = slot === 9
+      ? (this.currentSkinType === 'wukong' ? '如意金箍棒' : this.currentSkinType === 'bajie' ? '九齿钉耙' : '铁剑')
+      : slot === 0 ? '铁镐'
+      : this.getSlotItem(slot)?.name ?? '空位';
+    this.hud?.showHeldItemLabel?.(slotLabel);
   }
 
   updateToolAnimation() {
@@ -930,7 +1149,17 @@ export class Player {
     if (!previous) {
       this.hurtCooldown = 0.45;
       this.sound?.playPlayerHurt();
-      this.hud?.flashDamage();
+      let hitAngle = null;
+      if (knockbackDir && (Math.abs(knockbackDir.x) > 0.001 || Math.abs(knockbackDir.z) > 0.001)) {
+        const forward = this.camera.getWorldDirection(new THREE.Vector3());
+        const attackerDirX = -knockbackDir.x;
+        const attackerDirZ = -knockbackDir.z;
+        const forwardAngle = Math.atan2(forward.x, forward.z);
+        const attackerAngle = Math.atan2(attackerDirX, attackerDirZ);
+        hitAngle = forwardAngle - attackerAngle;
+      }
+      this.hud?.flashDamage(hitAngle);
+      this.addCameraShake(Math.min(0.24, 0.06 + amount * 0.005));
     }
 
     if (!previous && knockbackDir && knockbackPower > 0) {
@@ -1033,7 +1262,15 @@ export class Player {
         break;
       case 'KeyE':
         event.preventDefault();
-        this.interactTargetBlock();
+        if (!this.onFeiyuInteract?.()) {
+          this.interactTargetBlock();
+        }
+        break;
+      case 'KeyQ':
+        event.preventDefault();
+        if (this.activeSlot === 9) this.selectSlot(0);
+        else if (this.activeSlot === 0) this.selectSlot(this.#lastBuildSlot);
+        else this.selectSlot(9);
         break;
       case 'F5':
         event.preventDefault();
@@ -1052,16 +1289,20 @@ export class Player {
         this.selectSlot(Number(event.key));
         break;
       case 'KeyW':
-        this.input.z = this.maxSpeed;
+        this.#moveKeys.w = true;
+        this.#syncMoveInput();
         break;
       case 'KeyA':
-        this.input.x = -this.maxSpeed;
+        this.#moveKeys.a = true;
+        this.#syncMoveInput();
         break;
       case 'KeyS':
-        this.input.z = -this.maxSpeed;
+        this.#moveKeys.s = true;
+        this.#syncMoveInput();
         break;
       case 'KeyD':
-        this.input.x = this.maxSpeed;
+        this.#moveKeys.d = true;
+        this.#syncMoveInput();
         break;
       case 'ArrowLeft':
         this.lookKeys.left = true;
@@ -1105,16 +1346,20 @@ export class Player {
   onKeyUp(event) {
     switch (event.code) {
       case 'KeyW':
-        this.input.z = 0;
+        this.#moveKeys.w = false;
+        this.#syncMoveInput();
         break;
       case 'KeyA':
-        this.input.x = 0;
+        this.#moveKeys.a = false;
+        this.#syncMoveInput();
         break;
       case 'KeyS':
-        this.input.z = 0;
+        this.#moveKeys.s = false;
+        this.#syncMoveInput();
         break;
       case 'KeyD':
-        this.input.x = 0;
+        this.#moveKeys.d = false;
+        this.#syncMoveInput();
         break;
       case 'ArrowLeft':
         this.lookKeys.left = false;
@@ -1210,9 +1455,7 @@ export class Player {
         if (result?.interaction) return;
         if (result?.hit) {
           this.hud?.flashHitMarker();
-          if (this.isWeaponAwakened) {
-            this.sound?.playCritHit?.();
-          }
+          if (this.weaponTier >= 2) this.addCameraShake(0.08);
         } else {
           const bed = this.lookupBedTarget(Math.min(getWeaponStats(this.weaponTier).reach, BED_ACTION_REACH));
           if (bed) this.onBedAction?.('claim', bed);
@@ -1277,9 +1520,15 @@ export class Player {
             this.dropManager?.spawnDrop(this.selectedCoords, dropType);
           }
 
+          this.toolEffects?.spawnBlockBreakParticles?.(
+            this.selectedCoords.x,
+            this.selectedCoords.y,
+            this.selectedCoords.z,
+            targetBlock.id
+          );
           this.world.removeBlock(this.selectedCoords.x, this.selectedCoords.y, this.selectedCoords.z);
 
-          this.sound?.playBlockBreak();
+          this.sound?.playBlockBreak(targetBlock.id);
           this.#triggerToolSwing();
         }
       }
@@ -1304,6 +1553,7 @@ export class Player {
    */
   secondaryAction() {
     if (!this.isActive || this.interactionModalOpen || this.bedRest) return;
+    if (this.onFeiyuInteract?.()) return;
     if (this.interactTargetBlock()) return;
 
     const slotDef = this.getSlotItem(this.activeSlot);
@@ -1353,10 +1603,12 @@ export class Player {
     this.inventory[slotDef.key] -= 1;
     if (this.inventory[slotDef.key] === 0) {
       this.#updateAvatarHeldItem(this.activeSlot);
+      this.#refreshEquippedTool();
       this.selectionHelper.visible = false;
     }
     this.#notifyInventoryChange();
-    this.sound?.playBlockPlace();
+    this.sound?.playBlockPlace(slotDef.blockId);
+    this.#triggerToolSwing();
   }
 
   #actOnPollution(action, { x, y, z }) {
@@ -1480,6 +1732,7 @@ export class Player {
       const delta = count - (this.tntCollected[type] ?? 0);
       if (delta <= 0) continue;
       this.tntCollected[type] = count;
+      this.sound?.playPickup?.();
       this.addResource(type, delta);
     }
   }
@@ -1627,7 +1880,13 @@ export class Player {
     if (event.button !== 0 && event.button !== 2) return;
 
     if (event.button === 2) this.secondaryAction();
-    else this.primaryAction();
+    else {
+      this.primaryAction();
+      if (this.activeSlot === 0) {
+        this.#holdingMine = true;
+        this.#mineRepeatTimer = 0.26;
+      }
+    }
 
     // 开商店这一击需要保留鼠标，其他世界操作仍可恢复指针锁定。
     if (this.fallbackActive && !this.controls.isLocked && !this.isTouchMode && !this.interactionModalOpen) {

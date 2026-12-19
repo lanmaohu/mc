@@ -28,6 +28,7 @@ export class RemotePlayer extends THREE.Group {
   slot = 0;
   heldItemKey = null;
   weaponTier = 0;
+  isSleepingOnBed = false;
 
   targetPos = new THREE.Vector3(32, 16, 32);
   targetYaw = 0;
@@ -72,11 +73,38 @@ export class RemotePlayer extends THREE.Group {
     return mesh;
   }
 
+  #trackMaterialsFrom(object3d) {
+    object3d?.traverse((child) => {
+      if (!child.material) return;
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      for (const mat of mats) {
+        if (mat && !this.#materials.includes(mat)) this.#materials.push(mat);
+      }
+    });
+  }
+
+  #disposeTrackedMaterials(object3d) {
+    const mats = new Set();
+    object3d?.traverse((child) => {
+      if (!child.material) return;
+      const list = Array.isArray(child.material) ? child.material : [child.material];
+      for (const mat of list) {
+        if (mat && this.#materials.includes(mat)) mats.add(mat);
+      }
+    });
+    for (const mat of mats) {
+      mat.dispose?.();
+      const idx = this.#materials.indexOf(mat);
+      if (idx >= 0) this.#materials.splice(idx, 1);
+    }
+  }
+
   #buildModel() {
     if (!this.bodyGroup) {
       this.bodyGroup = new THREE.Group();
       this.add(this.bodyGroup);
     } else {
+      this.#disposeTrackedMaterials(this.bodyGroup);
       this.bodyGroup.clear();
     }
 
@@ -100,24 +128,30 @@ export class RemotePlayer extends THREE.Group {
     this.bodyGroup.traverse((child) => {
       child.frustumCulled = false;
     });
+    this.#trackMaterialsFrom(this.bodyGroup);
 
     this.#updateHeldItem();
   }
 
   #updateHeldItem() {
     if (!this.handMount) return;
+    if (this.#heldMesh && this.slot !== 1 && this.slot !== 2 && this.slot !== 3 && this.slot !== 4 &&
+        this.slot !== 5 && this.slot !== 6 && this.slot !== 7 && this.slot !== 8) {
+      this.#disposeTrackedMaterials(this.#heldMesh);
+    }
     this.handMount.clear();
     this.#heldMesh = null;
 
     const slot = this.slot;
     if (slot === 9) {
-      const weapon = createExclusiveWeapon(this.skinType, this.weaponTier > 0) || createVoxelSword();
+      const weapon = createExclusiveWeapon(this.skinType, this.weaponTier) || createVoxelSword(this.weaponTier);
       const s = this.skinType === 'wukong' || this.skinType === 'bajie' ? 0.78 : 0.45;
       weapon.scale.setScalar(s);
       weapon.rotation.set(Math.PI / 3.2, 0, 0);
       weapon.traverse((child) => {
         child.frustumCulled = false;
       });
+      this.#trackMaterialsFrom(weapon);
       this.#heldMesh = weapon;
       this.handMount.add(weapon);
     } else if (slot === 0) {
@@ -134,10 +168,12 @@ export class RemotePlayer extends THREE.Group {
       head.frustumCulled = false;
       pick.add(handle, head);
       pick.rotation.set(Math.PI / 2.8, 0, 0);
+      this.#trackMaterialsFrom(pick);
       this.#heldMesh = pick;
       this.handMount.add(pick);
     } else if (this.heldItemKey) {
       const block = this.heldItemKey === 'door' ? blocks.doorClosed : blocks[this.heldItemKey];
+      if (!block?.material) return;
       const cube = new THREE.Mesh(UNIT_BOX, block.material);
       cube.scale.setScalar(0.32);
       cube.position.set(0, 0, 0.08);
@@ -241,9 +277,6 @@ export class RemotePlayer extends THREE.Group {
     }
     if (Number.isFinite(state.color) && state.color !== this.armorColor) {
       this.armorColor = state.color;
-      if (this.torsoMat) {
-        this.torsoMat.color.setHex(this.armorColor);
-      }
       if (this.#beaconMat) {
         this.#beaconMat.color.setHex(this.armorColor);
       }
@@ -275,7 +308,7 @@ export class RemotePlayer extends THREE.Group {
     const weaponTier = Object.hasOwn(state, 'weaponTier') || typeof state.weaponAwakened === 'boolean'
       ? readWeaponTier(state)
       : this.weaponTier;
-    const weaponAppearanceChanged = slot === 9 && (weaponTier > 0) !== (this.weaponTier > 0);
+    const weaponAppearanceChanged = slot === 9 && weaponTier !== this.weaponTier;
     const itemChanged = slot !== this.slot || heldItemKey !== this.heldItemKey || weaponAppearanceChanged;
     this.slot = slot;
     this.heldItemKey = heldItemKey;
@@ -290,7 +323,16 @@ export class RemotePlayer extends THREE.Group {
     this.#redrawNameplate();
   }
 
-  update(dt) {
+  update(dt, localPlayerPos = null) {
+    if (this.isSleepingOnBed) {
+      this.leftLegPivot.rotation.x = 0;
+      this.rightLegPivot.rotation.x = 0;
+      this.leftArmPivot.rotation.x = 0;
+      this.rightArmPivot.rotation.x = 0;
+      if (this.#beaconMat) this.#beaconMat.opacity = 0;
+      return;
+    }
+
     const prevX = this.position.x;
     const prevZ = this.position.z;
 
@@ -325,7 +367,13 @@ export class RemotePlayer extends THREE.Group {
 
     if (this.#beaconMat) {
       this.#beaconPhase += dt * 3.0;
-      this.#beaconMat.opacity = 0.22 + 0.1 * Math.sin(this.#beaconPhase);
+      let distFactor = 1;
+      if (localPlayerPos) {
+        const d = this.position.distanceTo(localPlayerPos);
+        distFactor = d < 10 ? 0 : Math.min(1, (d - 10) / 8);
+      }
+      this.#beaconMat.opacity = (0.22 + 0.1 * Math.sin(this.#beaconPhase)) * distFactor;
+      if (this.#beaconMesh) this.#beaconMesh.visible = this.#beaconMat.opacity > 0.01;
     }
   }
 

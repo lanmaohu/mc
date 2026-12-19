@@ -111,6 +111,45 @@ export class ToolEffectsManager {
     return { cells, loot };
   }
 
+  spawnBlockBreakParticles(x, y, z, blockId) {
+    const paletteByBlock = {
+      [blocks.grass.id]: [0x4f9d3a, 0x7c5a3c, 0x3b7a2c],
+      [blocks.jungleGrass.id]: [0x3d8c40, 0x6b4e35],
+      [blocks.dirt.id]: [0x7c5a3c, 0x62442c, 0x8f6b47],
+      [blocks.stone.id]: [0x8b8f94, 0x6b7075, 0xa2a7ad],
+      [blocks.coalOre.id]: [0x6b7075, 0x26292e, 0x8b8f94],
+      [blocks.ironOre.id]: [0x8b8f94, 0xd8c3a5, 0xa2a7ad],
+      [blocks.tree.id]: [0x7a5230, 0x5c3c22, 0x9c6e44],
+      [blocks.jungleTree.id]: [0x6e4f32, 0x523923],
+      [blocks.leaves.id]: [0x3f8f34, 0x52ad45, 0x2d6b24],
+      [blocks.jungleLeaves.id]: [0x2f7a2d, 0x439c41],
+      [blocks.sand.id]: [0xe5d39b, 0xd6c07f],
+      [blocks.snow.id]: [0xf1f5f9, 0xdbeafe, 0xffffff],
+      [blocks.cactus.id]: [0x3b8c3b, 0x2a692a],
+      [blocks.tnt.id]: [0xdc2626, 0xf8fafc, 0x991b1b],
+      [blocks.monsterBlock.id]: [0x7e22ce, 0x3b0764, 0xc084fc],
+      [blocks.castleSpawner.id]: [0x7e22ce, 0x3b0764, 0xc084fc],
+      [blocks.pollution.id]: [0xa855f7, 0x6b21a8, 0xe879f9],
+      [blocks.fist.id]: [0x94a3b8, 0xf59e0b, 0x64748b]
+    };
+    const colors = paletteByBlock[blockId] ?? [0x9ca3af, 0x6b7280];
+    const center = new THREE.Vector3(x, y, z);
+    for (let i = 0; i < 7; i++) {
+      const color = colors[i % colors.length];
+      const origin = center.clone().add(new THREE.Vector3(
+        (Math.random() - 0.5) * 0.55,
+        (Math.random() - 0.5) * 0.55,
+        (Math.random() - 0.5) * 0.55
+      ));
+      const vel = new THREE.Vector3(
+        (Math.random() - 0.5) * 4.2,
+        1.8 + Math.random() * 2.6,
+        (Math.random() - 0.5) * 4.2
+      );
+      this.#spawnParticle(EMBER_BOX, origin, vel, color, 0.36 + Math.random() * 0.22, 11);
+    }
+  }
+
   #spawnParticle(geometry, pos, velocity, color, life, gravity = 12) {
     const mat = new THREE.MeshBasicMaterial({ color });
     const mesh = new THREE.Mesh(geometry, mat);
@@ -151,6 +190,10 @@ export class ToolEffectsManager {
     playerRadius, playerDamage, minimumDamage = 0, source }) {
     if (localPlayer.position.distanceToSquared(center) <= 65 ** 2) {
       this.sound?.playExplosion?.();
+      const dist = localPlayer.position.distanceTo(center);
+      if (dist < 18) {
+        localPlayer.addCameraShake?.(Math.min(0.26, (1 - dist / 18) * 0.26));
+      }
       const colors = [0xf97316, 0xfde047, 0xdc2626, 0x475569];
       for (let i = 0; i < 26; i += 1) {
         const color = colors[i % colors.length];

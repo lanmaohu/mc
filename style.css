@@ -55,13 +55,23 @@ h1 {
   transform: translate(-50%, -50%) scale(1.45);
 }
 
-#feiyu-greet-hint,
-#btn-feiyu-greet {
+#center-prompts {
   position: fixed;
   top: calc(50% + 26px);
   left: 50%;
   translate: -50% 0;
-  z-index: 10;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  max-width: min(92vw, 32rem);
+}
+
+#feiyu-touch-actions {
+  display: flex;
+  gap: 8px;
 }
 
 #feiyu-greet-hint {
@@ -85,21 +95,32 @@ h1 {
   font-weight: bold;
 }
 
-#btn-feiyu-greet {
+#btn-feiyu-greet,
+#btn-feiyu-shop {
   min-height: 44px;
-  padding-inline: 18px;
+  padding-inline: 16px;
   border-color: #bfdbfe;
   background: rgba(23, 43, 77, 0.94);
   pointer-events: auto;
 }
 
 #btn-feiyu-summon,
-#btn-backpack-open {
+#btn-backpack-open,
+#btn-hud-mute {
   pointer-events: auto;
 }
 
+#btn-hud-mute {
+  min-width: 30px;
+  min-height: 28px;
+  padding: 2px 8px;
+  line-height: 1;
+}
+
 body.touch-mode #btn-feiyu-summon,
-body.touch-mode #btn-backpack-open {
+body.touch-mode #btn-backpack-open,
+body.touch-mode #btn-tp-teammate,
+body.touch-mode #btn-forge-open {
   display: none;
 }
 
@@ -507,7 +528,7 @@ body:has(#backpack-dialog[open]) {
 /* 轻量底部提示条 */
 #hud-toast {
   position: fixed;
-  bottom: calc(var(--slot-size) + 76px);
+  bottom: calc(var(--slot-size) + 106px);
   left: 50%;
   transform: translate(-50%, 6px);
   padding: 6px 14px;
@@ -640,7 +661,7 @@ body:has(#backpack-dialog[open]) {
   }
 
   #hud-toast {
-    bottom: calc(var(--slot-size) + 108px);
+    bottom: calc(var(--slot-size) + 148px);
   }
 }
 
@@ -1906,30 +1927,14 @@ body.touch-mode #btn-skip-first-night {
 }
 
 #fist-status-hint {
-  position: fixed;
-  z-index: 10;
-  top: calc(50% + 80px);
-  left: 50%;
-  translate: -50% 0;
   pointer-events: none;
   white-space: nowrap;
 }
 
-@media (max-height: 500px) {
-  #fist-status-hint {
-    top: calc(50% + 17px);
-  }
-
-}
-
 #bed-prompt,
 #bed-sleep-status {
-  position: fixed;
-  z-index: 18;
-  left: 50%;
   max-width: min(88vw, 30rem);
   padding: 0.42rem 0.7rem;
-  transform: translateX(-50%);
   border: 1px solid #5b7693;
   border-radius: 4px;
   background: #101b2aee;
@@ -1938,8 +1943,16 @@ body.touch-mode #btn-skip-first-night {
   pointer-events: none;
 }
 
-#bed-prompt { top: calc(50% + 1.8rem); font-size: 0.84rem; }
-#bed-sleep-status { top: 25%; color: #fff3c7; border-color: #e4bd67; }
+#bed-prompt { font-size: 0.84rem; }
+#bed-sleep-status {
+  position: fixed;
+  z-index: 18;
+  left: 50%;
+  top: 25%;
+  transform: translateX(-50%);
+  color: #fff3c7;
+  border-color: #e4bd67;
+}
 
 #btn-touch-place.bed-interact {
   opacity: 1;
@@ -1948,3 +1961,211 @@ body.touch-mode #btn-skip-first-night {
   border-color: #56bfab;
 }
 #btn-touch-place.bed-interact::after { content: '交互'; font-size: 0.9rem; }
+
+#compass-bar {
+  position: relative;
+  width: min(360px, calc(100vw - 32px));
+  height: 22px;
+  margin-bottom: 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(15, 23, 42, 0.68);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#compass-bar[hidden] { display: none; }
+
+#compass-track {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+#compass-center {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 2px;
+  height: 6px;
+  transform: translateX(-50%);
+  background: #fde047;
+}
+
+.compass-marker {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 11px;
+  font-weight: 700;
+  color: #e2e8f0;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.compass-marker.compass-castle { color: #fde68a; }
+.compass-marker.compass-large-castle { color: #c4b5fd; }
+.compass-marker.compass-teammate { color: #7dd3fc; }
+.compass-marker.clamped { opacity: 0.72; }
+
+#boss-hp-bar {
+  width: min(420px, calc(100vw - 32px));
+  padding: 6px 12px;
+  margin-top: 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  background: rgba(15, 23, 42, 0.85);
+  pointer-events: none;
+}
+
+#boss-hp-bar[hidden] { display: none; }
+
+.boss-hp-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fde68a;
+  margin-bottom: 4px;
+}
+
+.boss-hp-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+#boss-hp-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #dc2626, #f97316, #facc15);
+  transition: width 0.12s ease;
+}
+
+#held-item-label {
+  position: fixed;
+  bottom: calc(var(--slot-size) + 76px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 25;
+  transition: opacity 0.25s ease;
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  #held-item-label {
+    bottom: calc(var(--slot-size) + 124px);
+  }
+}
+
+#held-item-label.visible { opacity: 1; }
+
+#damage-arc {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  border: 4px solid transparent;
+  border-top-color: rgba(239, 68, 68, 0.92);
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 12;
+  transition: opacity 0.2s ease;
+}
+
+#damage-arc.active { opacity: 1; }
+
+#touch-more-drawer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 4px;
+  pointer-events: auto;
+}
+
+#touch-more-drawer[hidden] { display: none; }
+
+.sound-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.sound-slider-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.sound-slider-wrap input[type="range"] {
+  width: 110px;
+  accent-color: #38bdf8;
+}
+
+.forge-craft-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: #fde68a;
+}
+
+.backpack-material { position: relative; }
+.backpack-material.is-zero { opacity: 0.45; }
+.backpack-slot-badge {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #38bdf8;
+  color: #0f172a;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.backpack-slot.awaiting-assign {
+  outline: 2px dashed #fde047;
+  outline-offset: -2px;
+}
+.backpack-item-desc,
+.feiyu-shop-status {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #bae6fd;
+  min-height: 16px;
+}
+
+html:has(#forge-modal:not(.forge-modal-hidden)),
+body:has(#forge-modal:not(.forge-modal-hidden)),
+html:has(#feiyu-shop[open]),
+body:has(#feiyu-shop[open]) {
+  touch-action: pan-y;
+}
+
+@media (max-width: 900px) {
+  #survival-top { border-radius: 14px; }
+}

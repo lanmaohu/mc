@@ -141,6 +141,7 @@ export class MobManager {
   getLocalAttackerIdentity = null;
   onMonsterHit = null;
 
+  damageNumbers = [];
   #mobIdNamespace = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
     byte.toString(16).padStart(2, '0')
   ).join('');
@@ -567,10 +568,72 @@ export class MobManager {
     return mob && mob.state !== 'dead' && (!(mob instanceof VoxelAnimal) || !this.isHost || this.animalsAuthoritative);
   }
 
+  spawnDamageNumber(position, text, color = '#ffffff') {
+    if (typeof document === 'undefined') return;
+    const canvas = document.createElement('canvas');
+    canvas.width = 160;
+    canvas.height = 48;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (ctx.font !== undefined) ctx.font = 'bold 28px "PingFang SC", "Microsoft YaHei", sans-serif';
+    if (ctx.textAlign !== undefined) ctx.textAlign = 'center';
+    if (ctx.textBaseline !== undefined) ctx.textBaseline = 'middle';
+    if (typeof ctx.strokeText === 'function') {
+      ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+      ctx.lineWidth = 5;
+      ctx.strokeText(String(text), canvas.width / 2, canvas.height / 2);
+    }
+    ctx.fillStyle = color;
+    ctx.fillText(String(text), canvas.width / 2, canvas.height / 2);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.minFilter = THREE.LinearFilter;
+    const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(
+      position.x + (Math.random() - 0.5) * 0.45,
+      position.y + 0.35,
+      position.z + (Math.random() - 0.5) * 0.45
+    );
+    sprite.scale.set(1.5, 0.45, 1);
+    this.particleGroup.add(sprite);
+    this.damageNumbers.push({ sprite, texture, mat, life: 0.72, maxLife: 0.72, vy: 1.55 });
+  }
+
+  #updateDamageNumbers(dt) {
+    for (let i = this.damageNumbers.length - 1; i >= 0; i--) {
+      const entry = this.damageNumbers[i];
+      entry.life -= dt;
+      entry.sprite.position.y += entry.vy * dt;
+      entry.vy *= Math.exp(-3 * dt);
+      entry.mat.opacity = Math.max(0, entry.life / entry.maxLife);
+      if (entry.life <= 0) {
+        this.particleGroup.remove(entry.sprite);
+        entry.texture.dispose();
+        entry.mat.dispose();
+        this.damageNumbers.splice(i, 1);
+      }
+    }
+  }
+
   #applyPlayerHit(mob, player, stats, knockDir, attacker, assistSource, meleePosition) {
     const previousHealth = mob.hp;
     const damage = meleeDamageAgainstShield(mob, stats.damage, meleePosition);
+    const blocked = damage < stats.damage;
     const killed = mob.takeDamage(damage, knockDir, stats.knockback, stats.lift);
+    if (mob instanceof VoxelMob) {
+      const popPos = mob.position.clone().add(new THREE.Vector3(0, mob.height * 0.9, 0));
+      if (blocked) {
+        this.sound?.playShieldBlock?.();
+        this.spawnParticles(popPos, 0x93c5fd, 10);
+        this.spawnDamageNumber(popPos, `格挡 ${damage}`, '#93c5fd');
+      } else if (stats.awakened) {
+        this.spawnDamageNumber(popPos, `${damage}!`, '#fde047');
+      } else {
+        this.spawnDamageNumber(popPos, `${damage}`, '#ffffff');
+      }
+    }
     if (assistSource && mob instanceof VoxelMob && mob.hp < previousHealth) {
       this.onHostAssistHit?.(mob, attacker.attackerProfileKey, assistSource);
     }
@@ -681,6 +744,7 @@ export class MobManager {
 
   attackWithFist(mob, player, fist) {
     if (!this.isHost || !this.mobs.includes(mob) || !this.#canHitMob(mob)) return false;
+    this.sound?.playFistPunch?.();
     if (mob.takeDamage(FIST_DAMAGE, null, 0)) {
       const offline = !fist.claimId;
       if (offline) player.heal(mob.config.healOnKill ?? 0);
@@ -938,6 +1002,11 @@ export class MobManager {
 
       for (let i = this.mobs.length - 1; i >= 0; i--) {
         const mob = this.mobs[i];
+        mob.onFuseTick = (_m, progress) => {
+          if (player.position.distanceToSquared(mob.position) <= 20 * 20) {
+            this.sound?.playFuseTick?.(progress);
+          }
+        };
         mob.update(dt, player, this.world, dayNight, callbacks);
 
         const nearAnyPlayer = [player.position, ...this.remotePlayers.map((rp) => rp.position)].some((pos) => {
@@ -976,6 +1045,7 @@ export class MobManager {
 
     this.#updateProjectiles(dt, player);
     this.#updateParticles(dt);
+    this.#updateDamageNumbers(dt);
   }
 
   #updateProjectiles(dt, player) {

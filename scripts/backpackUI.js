@@ -61,6 +61,17 @@ export function renderHotbar(player) {
   }
 }
 
+const ITEM_DESCRIPTIONS = {
+  bed: '横占两格；拿 9 号武器击床认主设重生点，夜晚可跳过黑夜（沙地上会爆炸）。',
+  fist: '自动攻击 4.5 格内怪物的防御炮台；放置后拿 9 号武器击打认主。',
+  pollution: '放置 1 秒后会把相邻普通方块同化为同一种材料。',
+  monsterBlock: '每隔 5 秒刷出 1 只巡逻兵；紧贴火把或附近 ≥4 只怪时暂停。',
+  tnt: '放置后按 E / 右键 / 挥剑点燃，2.5 秒后爆炸开矿炸怪。',
+  door: '自动建造两格高木门；按 E / 右键开关，关门可阻挡怪物。',
+  torch: '提供照明并阻止封闭房间自然刷怪，也可暂停紧贴的怪兽方块。',
+  ladder: '贴墙放置，靠近按 W / 空格攀爬。'
+};
+
 export class BackpackUI {
   #selection;
   #materials = [];
@@ -71,6 +82,7 @@ export class BackpackUI {
     this.player = player;
     this.dialog = document.getElementById('backpack-dialog');
     this.result = document.getElementById('backpack-result');
+    this.itemDesc = document.getElementById('backpack-item-desc');
     this.dialog.addEventListener('close', () => {
       if (!this.isOpen()) this.player.setInteractionModalOpen(false);
     });
@@ -80,6 +92,12 @@ export class BackpackUI {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'backpack-material';
+      const badge = key ? document.createElement('span') : null;
+      if (badge) {
+        badge.className = 'backpack-slot-badge';
+        badge.hidden = true;
+        button.append(badge);
+      }
       const icon = key ? createItemIcon(key, 'backpack-icon') : document.createElement('span');
       if (icon) {
         icon.setAttribute('aria-hidden', 'true');
@@ -96,8 +114,11 @@ export class BackpackUI {
       const count = key ? document.createElement('strong') : null;
       if (count) button.append(count);
       button.addEventListener('click', () => this.#select(key));
+      if (key) {
+        button.addEventListener('dblclick', () => this.#quickEquip(key));
+      }
       materials.append(button);
-      this.#materials.push({ key, button, count });
+      this.#materials.push({ key, button, count, badge });
     }
 
     const resources = document.getElementById('backpack-resources');
@@ -126,7 +147,7 @@ export class BackpackUI {
       button.append(number, icon, name);
       button.addEventListener('click', () => this.#assign(slot));
       hotbar.append(button);
-      this.#slots.push({ slot, name, icon });
+      this.#slots.push({ slot, button, name, icon });
     }
 
     this.player.addInventoryListener(() => {
@@ -154,7 +175,27 @@ export class BackpackUI {
 
   #select(key) {
     this.#selection = key;
-    writeText(this.result, key ? `已选${RESOURCE_NAMES[key]}，请选择快捷栏格子。` : '请选择要清空的格子。');
+    this.player.sound?.playUiClick?.();
+    writeText(this.result, key ? `已选${RESOURCE_NAMES[key]}，请选择快捷栏格子（或双击快装）。` : '请选择要清空的格子。');
+    if (this.itemDesc) {
+      const desc = key ? (ITEM_DESCRIPTIONS[key] ?? '可放置到 1–8 号快捷栏进行建造。') : '选中一个快捷栏格子以清空它。';
+      writeText(this.itemDesc, desc);
+    }
+    this.#render();
+  }
+
+  #quickEquip(key) {
+    const existing = this.player.hotbar?.indexOf(key) ?? -1;
+    if (existing >= 0) {
+      writeText(this.result, `${RESOURCE_NAMES[key]}已在 ${existing + 1} 号格。`);
+      return;
+    }
+    const emptyIdx = this.player.hotbar?.findIndex((entry) => entry === null) ?? -1;
+    const targetSlot = emptyIdx >= 0 ? emptyIdx + 1 : 8;
+    this.player.assignHotbar(targetSlot, key);
+    this.#selection = undefined;
+    this.player.sound?.playUiClick?.();
+    writeText(this.result, `已将${RESOURCE_NAMES[key]}装入 ${targetSlot} 号格。`);
     this.#render();
   }
 
@@ -166,21 +207,31 @@ export class BackpackUI {
 
     const key = this.#selection;
     this.player.assignHotbar(slot, key);
+    this.player.sound?.playUiClick?.();
     this.#selection = undefined;
     writeText(this.result, key ? `${slot} 号格已设为${RESOURCE_NAMES[key]}。` : `${slot} 号格已清空。`);
     this.#render();
   }
 
   #render() {
-    for (const { key, button, count } of this.#materials) {
+    const awaiting = this.#selection !== undefined;
+    for (const { key, button, count, badge } of this.#materials) {
+      const qty = key ? (this.player.inventory[key] ?? 0) : 1;
       button.setAttribute('aria-pressed', String(key === this.#selection));
-      if (count) writeText(count, this.player.inventory[key] ?? 0);
+      button.classList.toggle('is-zero', Boolean(key) && qty <= 0);
+      if (count) writeText(count, qty);
+      if (badge) {
+        const slotIndex = this.player.hotbar?.indexOf(key) ?? -1;
+        badge.hidden = slotIndex < 0;
+        if (slotIndex >= 0) writeText(badge, `#${slotIndex + 1}`);
+      }
     }
     for (const { key, count } of this.#resources) {
       writeText(count, this.player.inventory[key] ?? 0);
     }
-    for (const { slot, name, icon } of this.#slots) {
+    for (const { slot, button, name, icon } of this.#slots) {
       const item = this.player.getSlotItem(slot);
+      button.classList.toggle('awaiting-assign', awaiting);
       writeText(name, item?.name ?? '空位');
       updateItemIcon(icon, item?.key, 'backpack-icon');
     }

@@ -356,9 +356,11 @@ export class BedController {
         remote.rotation.y = 0;
         setBedPose(remote.bodyGroup, pose.direction, true);
         remote.inBed = true;
+        remote.isSleepingOnBed = true;
       } else if (remote.inBed) {
         setBedPose(remote.bodyGroup, 0, false);
         remote.inBed = false;
+        remote.isSleepingOnBed = false;
       }
     }
     this.#mobs(now);

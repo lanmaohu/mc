@@ -14,7 +14,8 @@ function loadTexture(path) {
   const texture = textureLoader.load(path);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.NearestMipmapLinearFilter;
+  texture.generateMipmaps = true;
   return texture;
 }
 
@@ -289,7 +290,7 @@ export const CRAFTING_RECIPES = [
     desc: '横放两格，用武器击床设为重生点，晚上可睡觉' },
   { key: 'pollution', name: '污染方块', icon: '🟪', outputCount: 1, cost: { dirt: 2, coal: 1 },
     desc: '放置后会把接触处周围的普通方块变为同一种材料' },
-  { key: 'fist', name: '拳头方块', icon: '✊', outputCount: 1, cost: { stone: 4, tree: 2 }, desc: '结实的拳头造型方块，可放置在快捷栏中' },
+  { key: 'fist', name: '拳头方块', icon: '✊', outputCount: 1, cost: { stone: 4, tree: 2 }, desc: '自动攻击 4.5 格内怪物的防御炮台，放好后用 9 号武器击打认主' },
   { key: 'ladder', name: '梯子', icon: '🪜', outputCount: 4, cost: { tree: 2 }, desc: '贴墙摆放，靠近按 W / 空格攀爬矿洞与高墙' },
   { key: 'torch', name: '火把', icon: '🔥', outputCount: 4, cost: { tree: 1, coal: 1 }, desc: '插在地面或墙上，照亮黑夜与地下矿洞' },
   { key: 'door', name: '木门', icon: '🚪', outputCount: 1, cost: { tree: 3 }, desc: '自动建造 2 格高门，右键或按 E 开关，关门挡怪' },

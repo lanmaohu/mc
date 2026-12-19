@@ -24,6 +24,7 @@ export class FeiyuShop {
     this.companions = companions;
     this.dialog = document.getElementById('feiyu-shop');
     this.balance = document.getElementById('feiyu-shop-balance');
+    this.shopStatus = document.getElementById('feiyu-shop-status');
     this.result = document.getElementById('feiyu-shop-result');
     this.score = document.getElementById('feiyu-personal-score');
     this.status = document.getElementById('feiyu-status');
@@ -35,6 +36,7 @@ export class FeiyuShop {
       button.textContent = '兑换 · ' + FEIYU_MODE_PRICES[mode] + ' 分';
       button.addEventListener('click', () => {
         if (button.disabled) return;
+        this.player.sound?.playUiClick?.();
         const outcome = purchase(mode);
         if (outcome?.pending) {
           this.#confirmBy = Date.now() + 8000;
@@ -90,10 +92,20 @@ export class FeiyuShop {
       writeText(this.result, '暂未收到确认，请重试。');
     }
     writeText(this.balance, '可用个人积分 ' + personalScore);
+    if (this.shopStatus && this.status) {
+      writeText(this.shopStatus, this.status.textContent);
+    }
     for (const button of this.buttons) {
       const mode = button.dataset.feiyuMode;
-      button.disabled = Boolean(this.#confirmBy) || personalScore < FEIYU_MODE_PRICES[mode] ||
-        (own.mode === mode && (mode !== 'battle' || own.battleEndsAt > now));
+      const price = FEIYU_MODE_PRICES[mode];
+      const activeSame = own.mode === mode && (mode !== 'battle' || own.battleEndsAt > now);
+      const pending = Boolean(this.#confirmBy);
+      const lacking = personalScore < price;
+      button.disabled = pending || lacking || activeSame;
+      if (pending) writeText(button, '正在兑换…');
+      else if (activeSame) writeText(button, '当前已激活');
+      else if (lacking) writeText(button, `积分不足 (差 ${price - personalScore} 分)`);
+      else writeText(button, `兑换 · ${price} 分`);
     }
   }
 }

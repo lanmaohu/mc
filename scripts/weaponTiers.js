@@ -1,6 +1,6 @@
 export const WEAPON_TIERS = Object.freeze([
-  Object.freeze({ damage: 30, reach: 4.5, knockback: 0, lift: 0, cost: 0, fireDuration: 0, fireDamage: 0 }),
-  Object.freeze({ damage: 52, reach: 4.8, knockback: 0, lift: 0, cost: 6, fireDuration: 0, fireDamage: 0 }),
+  Object.freeze({ damage: 30, reach: 4.5, knockback: 3.5, lift: 0, cost: 0, fireDuration: 0, fireDamage: 0 }),
+  Object.freeze({ damage: 52, reach: 4.8, knockback: 4.5, lift: 0, cost: 6, fireDuration: 0, fireDamage: 0 }),
   Object.freeze({ damage: 52, reach: 4.8, knockback: 18, lift: 6, cost: 12, fireDuration: 0, fireDamage: 0 }),
   Object.freeze({ damage: 52, reach: 4.8, knockback: 18, lift: 6, cost: 18, fireDuration: 4, fireDamage: 5 })
 ]);

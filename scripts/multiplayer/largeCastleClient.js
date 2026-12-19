@@ -27,6 +27,10 @@ export class LargeCastleClient {
   #untilKingReport = 0;
   #observedKingHealth = Infinity;
 
+  get activeSite() {
+    return this.#roomSite ?? this.world.offlineLargeCastle?.site ?? null;
+  }
+
   constructor(world, player, mobs) {
     this.world = world;
     this.player = player;

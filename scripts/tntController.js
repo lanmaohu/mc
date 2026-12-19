@@ -133,7 +133,7 @@ export class TntController {
     for (const [key, record] of this.#pending) if (record.expiresAt <= localNow) this.#pending.delete(key);
     for (const [key, expiresAt] of this.#retry) if (expiresAt <= localNow) this.#retry.delete(key);
 
-    this.dropManager.animateTntDrops(dt);
+    this.dropManager.animateTntDrops(dt, this.player?.isActive && !this.player?.isDead ? this.player.position : null);
     if (!this.saveManager.profileHydrated) return;
     if (room && this.mpClient.connected) {
       if (this.mpClient.isHost) {

@@ -16,10 +16,12 @@ const failureText = {
  */
 export class ForgeUI {
   #isUpgrading = false;
+  #craftCards = new Map();
 
   constructor(player, mpClient) {
     this.player = player;
     this.mpClient = mpClient;
+    this.onOpenBackpack = null;
 
     this.modal = document.getElementById('forge-modal');
     this.btnClose = document.getElementById('btn-forge-close');
@@ -31,10 +33,15 @@ export class ForgeUI {
     this.resIron = document.getElementById('res-iron');
 
     this.resBarTree = document.getElementById('forge-res-tree');
+    this.resBarStone = document.getElementById('forge-res-stone');
+    this.resBarDirt = document.getElementById('forge-res-dirt');
+    this.resBarLeaves = document.getElementById('forge-res-leaves');
     this.resBarSand = document.getElementById('forge-res-sand');
     this.resBarCoal = document.getElementById('forge-res-coal');
     this.resBarIron = document.getElementById('forge-res-iron');
     this.craftGrid = document.getElementById('craft-grid');
+    this.craftHint = document.getElementById('forge-craft-hint');
+    this.btnGoBackpack = document.getElementById('btn-forge-go-backpack');
 
     this.weaponIcon = document.getElementById('forge-weapon-icon');
     this.weaponName = document.getElementById('forge-weapon-name');
@@ -92,12 +99,36 @@ export class ForgeUI {
       void this.#upgradeWeapon();
     });
 
+    this.btnGoBackpack?.addEventListener('click', (e) => {
+      e.preventDefault();
+      this.close();
+      this.onOpenBackpack?.();
+    });
+
     this.craftGrid?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-craft-key]');
       if (!btn || btn.disabled || this.#isUpgrading || this.mpClient.isWeaponUpgradePending?.()) return;
       e.preventDefault();
       const key = btn.getAttribute('data-craft-key');
       if (this.player.craftTool?.(key)) {
+        this.player.sound?.playUiClick?.();
+        let placedSlot = this.player.hotbar?.indexOf(key) ?? -1;
+        if (placedSlot === -1) {
+          const emptyIdx = this.player.hotbar?.findIndex((entry) => entry === null) ?? -1;
+          if (emptyIdx >= 0) {
+            this.player.assignHotbar(emptyIdx + 1, key);
+            placedSlot = emptyIdx;
+          }
+        }
+        if (this.craftHint) {
+          if (placedSlot >= 0) {
+            this.craftHint.textContent = `已装备在快捷栏 ${placedSlot + 1} 号格`;
+            if (this.btnGoBackpack) this.btnGoBackpack.hidden = true;
+          } else {
+            this.craftHint.textContent = `已放入背包：${RESOURCE_NAMES[key] ?? key}（快捷栏已满）`;
+            if (this.btnGoBackpack) this.btnGoBackpack.hidden = false;
+          }
+        }
         this.refreshModalContent();
       }
     });
@@ -147,43 +178,76 @@ export class ForgeUI {
     }
   }
 
+  #ensureCraftingCards() {
+    if (!this.craftGrid || this.#craftCards.size > 0) return;
+    for (const recipe of CRAFTING_RECIPES) {
+      const card = document.createElement('div');
+      card.className = 'craft-card';
+
+      const top = document.createElement('div');
+      top.className = 'craft-card-top';
+      const title = document.createElement('div');
+      title.className = 'craft-card-title';
+      title.textContent = `${recipe.icon} ${recipe.name} ×${recipe.outputCount}`;
+      const ownedEl = document.createElement('span');
+      ownedEl.className = 'craft-owned';
+      top.append(title, ownedEl);
+
+      const desc = document.createElement('div');
+      desc.className = 'craft-desc';
+      desc.textContent = recipe.desc;
+
+      const costRow = document.createElement('div');
+      costRow.className = 'craft-cost-row';
+      const costPills = Object.entries(recipe.cost).map(([k, req]) => {
+        const pill = document.createElement('span');
+        pill.className = 'craft-cost-pill';
+        costRow.appendChild(pill);
+        return { k, req, label: RESOURCE_NAMES[k] || k, pill };
+      });
+
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'craft-btn';
+      button.setAttribute('data-craft-key', recipe.key);
+
+      card.append(top, desc, costRow, button);
+      this.craftGrid.appendChild(card);
+      this.#craftCards.set(recipe.key, { recipe, ownedEl, costPills, button });
+    }
+  }
+
   #renderCraftingGrid(inv) {
     if (!this.craftGrid) return;
-    const html = CRAFTING_RECIPES.map((recipe) => {
+    this.#ensureCraftingCards();
+    const pending = this.#isUpgrading || Boolean(this.mpClient.isWeaponUpgradePending?.());
+    for (const { recipe, ownedEl, costPills, button } of this.#craftCards.values()) {
       const owned = inv[recipe.key] ?? 0;
-      const costs = Object.entries(recipe.cost);
-      const canCraft = !this.#isUpgrading && !this.mpClient.isWeaponUpgradePending?.() &&
-        costs.every(([k, req]) => (inv[k] ?? 0) >= req);
+      const ownedText = `已有 ${owned}`;
+      if (ownedEl.textContent !== ownedText) ownedEl.textContent = ownedText;
 
-      const costHtml = costs
-        .map(([k, req]) => {
-          const have = inv[k] ?? 0;
-          const lackingClass = have < req ? ' lacking' : '';
-          const label = RESOURCE_NAMES[k] || k;
-          return `<span class="craft-cost-pill${lackingClass}">${label} ${have}/${req}</span>`;
-        })
-        .join('');
+      let affordable = true;
+      for (const item of costPills) {
+        const have = inv[item.k] ?? 0;
+        if (have < item.req) affordable = false;
+        item.pill.classList.toggle('lacking', have < item.req);
+        const text = `${item.label} ${have}/${item.req}`;
+        if (item.pill.textContent !== text) item.pill.textContent = text;
+      }
 
-      return `
-        <div class="craft-card">
-          <div class="craft-card-top">
-            <div class="craft-card-title">${recipe.icon} ${recipe.name} ×${recipe.outputCount}</div>
-            <span class="craft-owned">已有 ${owned}</span>
-          </div>
-          <div class="craft-desc">${recipe.desc}</div>
-          <div class="craft-cost-row">${costHtml}</div>
-          <button type="button" class="craft-btn" data-craft-key="${recipe.key}" ${canCraft ? '' : 'disabled'}>
-            ${canCraft ? `🔨 制作 ${recipe.name} ×${recipe.outputCount}` : this.#isUpgrading ? '升阶确认中' : '材料不足'}
-          </button>
-        </div>
-      `;
-    }).join('');
-    this.craftGrid.innerHTML = html;
+      const canCraft = !pending && affordable;
+      button.disabled = !canCraft;
+      const btnText = canCraft ? `🔨 制作 ${recipe.name} ×${recipe.outputCount}` : pending ? '升阶确认中' : '材料不足';
+      if (button.textContent !== btnText) button.textContent = btnText;
+    }
   }
 
   refreshModalContent() {
     const inv = this.player.inventory;
     if (this.resBarTree) this.resBarTree.textContent = String(inv.tree ?? 0);
+    if (this.resBarStone) this.resBarStone.textContent = String(inv.stone ?? 0);
+    if (this.resBarDirt) this.resBarDirt.textContent = String(inv.dirt ?? 0);
+    if (this.resBarLeaves) this.resBarLeaves.textContent = String(inv.leaves ?? 0);
     if (this.resBarSand) this.resBarSand.textContent = String(inv.sand ?? 0);
     if (this.resBarCoal) this.resBarCoal.textContent = String(inv.coal ?? 0);
     if (this.resBarIron) this.resBarIron.textContent = String(inv.iron ?? 0);

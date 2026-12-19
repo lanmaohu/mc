@@ -75,6 +75,12 @@ export class VoxelMob extends THREE.Group {
   #remoteTargetYaw = 0;
 
   #flashMaterials = [];
+  #extraMaterials = [];
+  #warningRing = null;
+  #fuseTickTimer = 0;
+  #meleeWindupTimer = 0;
+  #pendingMeleeTarget = null;
+  #pendingMeleeDir = new THREE.Vector3();
   #hpBarCanvas = null;
   #hpBarCtx = null;
   #hpBarTexture = null;
@@ -136,6 +142,7 @@ export class VoxelMob extends THREE.Group {
     const legMat = new THREE.MeshLambertMaterial({ color: v.legColor });
     const helmetMat = new THREE.MeshLambertMaterial({ color: v.helmetColor });
     const eyeMat = new THREE.MeshBasicMaterial({ color: v.eyeColor });
+    this.#extraMaterials.push(eyeMat);
 
     // 双腿（枢轴在髋部 y = 0.68）
     this.leftLegPivot = new THREE.Group();
@@ -184,12 +191,29 @@ export class VoxelMob extends THREE.Group {
     if (v.bombFuse) {
       const fuseMat = new THREE.MeshLambertMaterial({ color: 0x8a6f4d });
       const fuseSparkMat = new THREE.MeshBasicMaterial({ color: 0xff7722 });
+      this.#extraMaterials.push(fuseSparkMat);
       const fuse = this.#makePart(0.09, 0.18, 0.09, fuseMat);
       fuse.position.set(0, 0.36, 0);
       this.headGroup.add(fuse);
       const spark = this.#makePart(0.13, 0.09, 0.13, fuseSparkMat, false);
       spark.position.set(0, 0.48, 0);
       this.headGroup.add(spark);
+      const ringRadius = this.config.explosionRadius ?? 3.5;
+      const ringGeo = new THREE.RingGeometry(Math.max(0.2, ringRadius - 0.16), ringRadius, 28);
+      ringGeo.rotateX(-Math.PI / 2);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xff3b30,
+        transparent: true,
+        opacity: 0.0,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      this.#extraMaterials.push(ringMat);
+      this.#warningRing = new THREE.Mesh(ringGeo, ringMat);
+      this.#warningRing.position.set(0, 0.15, 0);
+      this.#warningRing.visible = false;
+      this.#warningRing.userData.ignoreRaycast = true;
+      this.add(this.#warningRing);
     }
 
     const leftEye = this.#makePart(0.09, 0.06, 0.04, eyeMat, false);
@@ -273,6 +297,7 @@ export class VoxelMob extends THREE.Group {
     } else if (weaponType === 'bow') {
       const bowMat = new THREE.MeshLambertMaterial({ color: 0x7c5330 });
       const stringMat = new THREE.MeshBasicMaterial({ color: 0xdddddd });
+      this.#extraMaterials.push(stringMat);
       const bowUpper = this.#makePart(0.06, 0.36, 0.08, bowMat);
       bowUpper.position.set(0, -0.32, 0.34);
       bowUpper.rotation.x = -0.3;
@@ -486,6 +511,8 @@ export class VoxelMob extends THREE.Group {
       if (this.fuseVisualActive) {
         this.fuseVisualActive = false;
         this.fuseBlinkPhase = 0;
+        this.#fuseTickTimer = 0;
+        if (this.#warningRing) this.#warningRing.visible = false;
         if (this.hitFlashTimer <= 0) {
           for (const mat of this.#flashMaterials) {
             if (mat.emissive) mat.emissive.setHex(0x000000);
@@ -512,6 +539,17 @@ export class VoxelMob extends THREE.Group {
     }
     const pulse = 1 + 0.10 * progress * (0.5 + 0.5 * Math.sin(this.fuseBlinkPhase * Math.PI * 2));
     this.bodyGroup.scale.setScalar(this.mobScale * pulse);
+    if (this.#warningRing) {
+      this.#warningRing.visible = true;
+      const ringPulse = 0.25 + 0.45 * (0.5 + 0.5 * Math.sin(this.fuseBlinkPhase * Math.PI * 2));
+      this.#warningRing.material.opacity = ringPulse * (0.5 + 0.5 * progress);
+      this.#warningRing.scale.setScalar(0.92 + 0.08 * progress);
+    }
+    this.#fuseTickTimer -= dt;
+    if (this.#fuseTickTimer <= 0) {
+      this.#fuseTickTimer = Math.max(0.14, 0.52 - progress * 0.36);
+      this.onFuseTick?.(this, progress);
+    }
   }
 
   /**
@@ -723,16 +761,10 @@ export class VoxelMob extends THREE.Group {
       this.state = 'patrol';
       this.fuseTimer = 0;
       this.patrolTimer -= dt;
-      const destination = this.bedGoal ?? this.patrolTarget;
-      const pdx = destination.x - this.position.x;
-      const pdz = destination.z - this.position.z;
+      const pdx = this.patrolTarget.x - this.position.x;
+      const pdz = this.patrolTarget.z - this.position.z;
       const pDist = Math.hypot(pdx, pdz);
-      if (this.bedGoal && pDist > 0.15) {
-        this.rotation.y = Math.atan2(pdx, pdz);
-        moveDirX = pdx / pDist;
-        moveDirZ = pdz / pDist;
-        moveSpeed = this.config.speed * 0.55;
-      } else if (this.patrolTimer <= 0 || pDist < 0.8) {
+      if (this.patrolTimer <= 0 || pDist < 0.8) {
         this.#pickPatrolTarget();
       } else {
         this.rotation.y = Math.atan2(pdx, pdz);
@@ -929,26 +961,47 @@ export class VoxelMob extends THREE.Group {
           }
         }
       } else {
-        // 近战追击逻辑
-        if (horizDist > this.config.attackRange * 0.75) {
-          moveDirX = nx;
-          moveDirZ = nz;
-          moveSpeed = this.config.speed;
-        }
-        if (horizDist <= this.config.attackRange && Math.abs(dy) < 2.2 && this.attackTimer <= 0) {
-          this.attackTimer = this.config.attackCooldown;
-          this.swingTimer = 0.28;
-          this.#hitTarget(player, callbacks, nearestTarget, this.config.damage,
-            new THREE.Vector3(nx, 0, nz), this.config.knockbackForce);
+        // 近战追击逻辑（含短促举臂前摇）
+        if (this.#meleeWindupTimer > 0) {
+          this.#meleeWindupTimer -= dt;
+          if (this.#meleeWindupTimer <= 0) {
+            const target = this.#pendingMeleeTarget ?? nearestTarget;
+            this.#pendingMeleeTarget = null;
+            if (target && !target.isDead && horizDist <= this.config.attackRange + 0.65 && Math.abs(dy) < 2.4) {
+              this.swingTimer = 0.28;
+              this.#hitTarget(player, callbacks, target, this.config.damage,
+                this.#pendingMeleeDir.clone(), this.config.knockbackForce);
+            }
+          }
+        } else {
+          if (horizDist > this.config.attackRange * 0.75) {
+            moveDirX = nx;
+            moveDirZ = nz;
+            moveSpeed = this.config.speed;
+          }
+          if (horizDist <= this.config.attackRange && Math.abs(dy) < 2.2 && this.attackTimer <= 0) {
+            this.attackTimer = this.config.attackCooldown;
+            this.#meleeWindupTimer = 0.24;
+            this.#pendingMeleeTarget = nearestTarget;
+            this.#pendingMeleeDir.set(nx, 0, nz);
+          }
         }
       }
     } else {
+      this.#meleeWindupTimer = 0;
+      this.#pendingMeleeTarget = null;
       this.state = 'patrol';
       this.patrolTimer -= dt;
-      const pdx = this.patrolTarget.x - this.position.x;
-      const pdz = this.patrolTarget.z - this.position.z;
+      const destination = this.bedGoal ?? this.patrolTarget;
+      const pdx = destination.x - this.position.x;
+      const pdz = destination.z - this.position.z;
       const pDist = Math.hypot(pdx, pdz);
-      if (this.patrolTimer <= 0 || pDist < 0.8) {
+      if (this.bedGoal && pDist > 0.15) {
+        this.rotation.y = Math.atan2(pdx, pdz);
+        moveDirX = pdx / pDist;
+        moveDirZ = pdz / pDist;
+        moveSpeed = this.config.speed * 0.55;
+      } else if (this.patrolTimer <= 0 || pDist < 0.8) {
         this.#pickPatrolTarget();
       } else {
         this.rotation.y = Math.atan2(pdx, pdz);
@@ -1189,7 +1242,10 @@ export class VoxelMob extends THREE.Group {
     }
 
     if (!this.rightArmPivot) return;
-    if (this.swingTimer > 0) {
+    if (this.#meleeWindupTimer > 0) {
+      const k = 1 - Math.max(0, this.#meleeWindupTimer) / 0.24;
+      this.rightArmPivot.rotation.x = -Math.PI * (0.5 + 0.35 * k);
+    } else if (this.swingTimer > 0) {
       this.rightArmPivot.rotation.x = -1.35 * Math.sin((this.swingTimer / 0.28) * Math.PI);
     } else if (this.config.attackType === 'ranged' && this.state === 'chase') {
       this.rightArmPivot.rotation.x = -Math.PI / 2.2;
@@ -1205,7 +1261,11 @@ export class VoxelMob extends THREE.Group {
    */
   dispose() {
     this.#orbitArrows?.dispose();
+    if (this.#warningRing?.geometry) this.#warningRing.geometry.dispose();
     for (const mat of this.#flashMaterials) {
+      mat.dispose();
+    }
+    for (const mat of this.#extraMaterials) {
       mat.dispose();
     }
     if (this.#hpBarTexture) this.#hpBarTexture.dispose();
