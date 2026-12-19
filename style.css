@@ -1,5 +1,5 @@
 :root {
-  --slot-size: clamp(20px, calc((100vw - 74px) / 11), 54px);
+  --slot-size: clamp(20px, calc((100vw - 68px) / 10), 54px);
 }
 
 @font-face {
@@ -1047,18 +1047,6 @@ body:has(#backpack-dialog[open]) {
   outline: 3px solid rgb(52, 52, 52);
   background: rgba(0, 0, 0, 0.25);
   cursor: pointer;
-}
-
-#toolbar-10 {
-  border: 0;
-  border-radius: 0;
-  padding: 0;
-  color: inherit;
-  font: inherit;
-}
-
-#toolbar-10:focus-visible {
-  outline: 3px solid #f9dd7d;
 }
 
 .toolbar-slot.selected {

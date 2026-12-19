@@ -8,7 +8,8 @@ const MOB_TYPE = 'patrolZombie';
 const SCAN_INTERVAL = 0.25;
 const SPAWN_OFFSETS = [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]];
 const normalizeOwner = name => String(name ?? '').trim().toUpperCase().slice(0, 16) || 'PLAYER';
-const nextId = () => crypto.randomUUID().replaceAll('-', '');
+const nextId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte =>
+  byte.toString(16).padStart(2, '0')).join('');
 
 export class MonsterBlockController {
   #spawner = new MonsterBlockSpawner();

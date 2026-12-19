@@ -14,7 +14,7 @@ import { readDoorCollected } from '../doorRules.js';
 import { writeRoomSaveAtomic } from './roomSaveFile.js';
 import { createRoomPollution } from './pollutionActions.js';
 import { createMonsterBlockActions, visibleMonsterBlock } from './monsterBlockActions.js';
-import { IRON_SHOVEL_SLOT, MONSTER_BLOCK_ID } from '../monsterBlockItems.js';
+import { MONSTER_BLOCK_ID } from '../monsterBlockItems.js';
 import { isMonsterBlockRequestId, readMonsterBlockLedger, monsterBlockLedgerDelta } from '../monsterBlockTransactions.js';
 import { pollutionLedgerDelta, readPollutionLedger, readPollutionState, isPollutionRequestId } from '../pollutionState.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
@@ -153,7 +153,7 @@ function sanitizeProfileData(raw, fallbackName = '') {
   const rawHp = Number(raw?.health);
   const health = Number.isFinite(rawHp) && rawHp > 0 ? Math.min(100, Math.round(rawHp)) : 100;
   const rawSlot = Number(raw?.activeSlot);
-  const activeSlot = Number.isInteger(rawSlot) && rawSlot >= 0 && rawSlot <= IRON_SHOVEL_SLOT ? rawSlot : 0;
+  const activeSlot = Number.isInteger(rawSlot) && rawSlot >= 0 && rawSlot <= 9 ? rawSlot : 0;
 
   let position = null;
   if (raw?.position && typeof raw.position === 'object') {
@@ -1413,7 +1413,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (Number.isFinite(msg.z)) player.z = msg.z;
           if (Number.isFinite(msg.yaw)) player.yaw = msg.yaw;
           if (Number.isFinite(msg.pitch)) player.pitch = msg.pitch;
-          if (Number.isInteger(msg.slot) && msg.slot >= 0 && msg.slot <= IRON_SHOVEL_SLOT) {
+          if (Number.isInteger(msg.slot) && msg.slot >= 0 && msg.slot <= 9) {
             player.slot = msg.slot;
             player.heldItemKey = Object.hasOwn(msg, 'heldItemKey')
               ? (PLACEABLE_ITEM_KEYS.includes(msg.heldItemKey) && msg.slot > 0 && msg.slot < 9 ? msg.heldItemKey : null)

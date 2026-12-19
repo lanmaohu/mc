@@ -30,6 +30,7 @@ import { hasWorldEdit } from './offlineWorld.js';
 import { WEAPON_TIERS, getWeaponStats, readWeaponTier } from './weaponTiers.js';
 import { readOfflineTntReceipts } from './tntState.js';
 import { readPollutionLedger, pollutionLedgerDelta, isPollutionRequestId } from './pollutionState.js';
+import { isMonsterBlockRequestId, monsterBlockLedgerDelta, readMonsterBlockLedger } from './monsterBlockTransactions.js';
 
 const CENTER_SCREEN = new THREE.Vector2();
 const TOOLBAR_ORDER = [1, 2, 3, 4, 5, 6, 7, 8, 0, 9];
@@ -1265,6 +1266,11 @@ export class Player {
           this.#actOnPollution('break', this.selectedCoords);
           return;
         }
+        if (targetBlock?.id === blocks.castleSpawner.id || targetBlock?.id === blocks.monsterBlock.id) {
+          const { x, y, z } = this.selectedCoords;
+          if (this.onMonsterBlockAction?.('break', { x, y, z })) this.#triggerToolSwing();
+          return;
+        }
         if (targetBlock && targetBlock.id !== blocks.empty.id) {
           const drops = getBlockDrops(targetBlock.id, { natural: !hasWorldEdit(this.world, this.selectedCoords) });
           for (const dropType of drops) {
@@ -1333,6 +1339,10 @@ export class Player {
     const existing = this.world.getBlock(x, y, z);
     if (!existing || existing.id !== blocks.empty.id) return;
     if (isSolidBlockId(slotDef.blockId) && this.#wouldBlockOverlapPlayer(this.selectedCoords)) return;
+    if (slotDef.key === 'monsterBlock') {
+      this.onMonsterBlockAction?.('place', { x, y, z });
+      return;
+    }
     if (slotDef.key === 'pollution') {
       this.#actOnPollution('place', this.selectedCoords);
       return;
@@ -1351,6 +1361,12 @@ export class Player {
 
   #actOnPollution(action, { x, y, z }) {
     this.onPollutionAction?.(action, { x, y, z });
+  }
+
+  changeMonsterBlockInventory(amount) {
+    this.inventory.monsterBlock = Math.max(0, this.inventory.monsterBlock + amount);
+    this.#updateAvatarHeldItem(this.activeSlot);
+    this.#notifyInventoryChange();
   }
 
   changeBedInventory(amount) {
@@ -1446,6 +1462,18 @@ export class Player {
     if (delta) this.changePollutionInventory(delta);
   }
 
+  applyMonsterBlockLedger(value) {
+    if (!value) return;
+    const incoming = readMonsterBlockLedger(value);
+    const current = readMonsterBlockLedger(this.monsterBlockLedger);
+    const delta = monsterBlockLedgerDelta(incoming, current);
+    this.monsterBlockLedger = {
+      placed: Math.max(incoming.placed, current.placed),
+      mined: Math.max(incoming.mined, current.mined)
+    };
+    if (delta) this.changeMonsterBlockInventory(delta);
+  }
+
   applyTntCollected(collected) {
     this.tntCollected ??= {};
     for (const [type, count] of Object.entries(collected ?? {})) {
@@ -1466,6 +1494,8 @@ export class Player {
       wildlifeHealing: this.wildlifeHealing ?? 0,
       doorCollected: this.doorCollected ?? 0,
       pollutionLedger: readPollutionLedger(this.pollutionLedger),
+      monsterBlockLedger: readMonsterBlockLedger(this.monsterBlockLedger),
+      offlineMonsterBlockReceipts: this.offlineMonsterBlockReceipts ?? [],
       offlinePollutionReceipts: this.offlinePollutionReceipts ?? [],
       offlineBedReceipts: this.offlineBedReceipts ?? [],
       pickupRoom: this.pickupRoom ?? null,
@@ -1520,6 +1550,9 @@ export class Player {
     this.tntCollected = { ...data.tntCollected };
     this.pickupRoom = data.pickupRoom ?? null;
     this.pollutionLedger = readPollutionLedger(data.pollutionLedger);
+    this.monsterBlockLedger = readMonsterBlockLedger(data.monsterBlockLedger);
+    this.offlineMonsterBlockReceipts = Array.isArray(data.offlineMonsterBlockReceipts)
+      ? data.offlineMonsterBlockReceipts.filter(isMonsterBlockRequestId).slice(-64) : [];
     this.offlinePollutionReceipts = Array.isArray(data.offlinePollutionReceipts)
       ? data.offlinePollutionReceipts.filter(isPollutionRequestId).slice(-64) : [];
     this.doorCollected = Number.isSafeInteger(data.doorCollected) && data.doorCollected > 0 ? data.doorCollected : 0;
@@ -1571,6 +1604,8 @@ export class Player {
     this.doorCollected = 0;
     this.pickupRoom = null;
     this.pollutionLedger = readPollutionLedger();
+    this.monsterBlockLedger = readMonsterBlockLedger();
+    this.offlineMonsterBlockReceipts = [];
     this.offlinePollutionReceipts = [];
     this.offlineTntReceipts = [];
     this.hotbar = [...DEFAULT_HOTBAR];

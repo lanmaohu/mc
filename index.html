@@ -6,7 +6,7 @@
   <link rel="icon" type="image/svg+xml" href="./vite.svg" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>Minecraft.js · 昼夜守夜生存版</title>
+  <title>小虫子的世界</title>
   <link rel="stylesheet" href="./style.css">
 </head>
 
@@ -162,7 +162,7 @@
     </svg>
   </template>
 
-  <!-- 可更换的材料位、铁镐、武器和铁锹 -->
+  <!-- 可更换的材料位、铁镐和武器 -->
   <div id="toolbar-container">
     <div id="toolbar">
       <div class="toolbar-slot slot-empty" id="toolbar-1">
@@ -227,10 +227,6 @@
         </svg>
         <span class="slot-key">9</span>
       </div>
-      <button type="button" class="toolbar-slot" id="toolbar-10" aria-label="铁锹" aria-keyshortcuts="X" title="铁锹（挖掘怪兽方块）">
-        <img class="toolbar-icon" src="textures/iron_shovel.png" alt="">
-        <span class="slot-key" aria-hidden="true">X</span>
-      </button>
     </div>
   </div>
 
@@ -359,7 +355,7 @@
   })();
 </script>
 <!-- yfh-space-nav:end -->
-      <h1>MINECRAFTjs · 昼夜守夜版</h1>
+      <h1>小虫子的世界</h1>
       <p class="subtitle">纯合作联机守夜 · 砍树挖土攒材料建造，敲树叶有概率掉 🍎 仙桃回血</p>
       <div class="mp-name-bar">
         <span>专属角色皮肤：</span>
@@ -379,7 +375,7 @@
       </div>
       <div class="controls-grid">
         <div><span>WASD</span> 移动 &nbsp;|&nbsp; <span>SHIFT</span> 冲刺 &nbsp;|&nbsp; <span>SPACE</span> 跳跃 / 爬梯</div>
-        <div><span>I / !</span> 背包 &nbsp;|&nbsp; <span>1–8</span> 自选材料 &nbsp;|&nbsp; <span>0</span> 铁镐 &nbsp;|&nbsp; <span>9</span> 神兵 &nbsp;|&nbsp; <span>X</span> 铁锹</div>
+        <div><span>I / !</span> 背包 &nbsp;|&nbsp; <span>1–8</span> 自选材料 &nbsp;|&nbsp; <span>0</span> 铁镐 &nbsp;|&nbsp; <span>9</span> 神兵</div>
         <div><span>C</span> 制作工作台 &nbsp;|&nbsp; <span>E / 右键</span> 开关木门 · 点燃TNT &nbsp;|&nbsp; <span>F5</span> 切换视角</div>
         <div><span>T</span> 传送队友 &nbsp;|&nbsp; <span>N / G</span> 入夜/白天 &nbsp;|&nbsp; <span>自动存档</span> 切后台或点菜单存/读档</div>
         <div><span>持盾怪</span> 正面会格挡部分近战伤害，从侧面或背后攻击。</div>
@@ -472,7 +468,7 @@
       <h2 id="backpack-title">材料背包</h2>
       <form method="dialog"><button type="submit" class="touch-pill" autofocus>关闭</button></form>
     </header>
-    <p id="backpack-instructions">先选材料，再点 1–8 号格。铁镐、武器与铁锹使用固定栏位。</p>
+    <p id="backpack-instructions">先选材料，再点 1–8 号格。0 号铁镐、9 号武器固定。</p>
     <div id="backpack-materials" class="backpack-materials" aria-label="可放置材料"></div>
     <dl id="backpack-resources" class="backpack-resources" aria-label="制作材料和钥匙"></dl>
     <h3 id="backpack-hotbar-title">快捷栏</h3>

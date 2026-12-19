@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
-import { Texture, TextureLoader, Vector3 } from 'three';
+import { Scene, Texture, TextureLoader, Vector3 } from 'three';
 import { createServer as createViteServer } from 'vite';
 import { buildCastleLayout } from '../scripts/castleBuilder.js';
 import { createCastleState } from '../scripts/castleState.js';
 import { DataStore } from '../scripts/dataStore.js';
+import { LARGE_CASTLE_SPAWNER_ID } from '../scripts/largeCastleLayout.js';
+import { MONSTER_BLOCK_ID } from '../scripts/monsterBlockItems.js';
+import { MonsterBlockController } from '../scripts/monsterBlockController.js';
 
 const OFFLINE_SAVE = 'mc_offline_world_localhost';
 const SHARED_WORLD = { type: 'init', profileName: 'HB', selfId: 'p1', hostId: 'p1', players: [],
@@ -41,7 +44,7 @@ class Socket extends EventTarget {
   }
 }
 
-async function createBrowserFixture(t) {
+async function createBrowserFixture(t, { usePlayer = false } = {}) {
   const vite = await createViteServer({
     configFile: false,
     server: { middlewareMode: true, hmr: { server: new EventEmitter() }, watch: null }
@@ -49,10 +52,11 @@ async function createBrowserFixture(t) {
   t.after(() => vite.close());
   const loadTexture = TextureLoader.prototype.load;
   TextureLoader.prototype.load = () => new Texture();
-  let MultiplayerClient, SaveManager;
+  let MultiplayerClient, SaveManager, Player;
   try {
     ({ MultiplayerClient } = await vite.ssrLoadModule('/scripts/multiplayer/mpClient.js'));
     ({ SaveManager } = await vite.ssrLoadModule('/scripts/saveManager.js'));
+    if (usePlayer) ({ Player } = await vite.ssrLoadModule('/scripts/player.js'));
   } finally {
     TextureLoader.prototype.load = loadTexture;
   }
@@ -99,7 +103,7 @@ async function createBrowserFixture(t) {
     }));
     const listenerList = [];
     const dataStore = new DataStore();
-    const world = {
+    const world = Object.assign(new Scene(), {
       params: { terrain: { waterOffset: 0 } },
       chunkSize: { width: 32, height: 32 },
       dataStore,
@@ -116,8 +120,9 @@ async function createBrowserFixture(t) {
       getTerrainBlockId(x, y, z) { return dataStore.get(0, 0, x, y, z) ?? (y <= 10 ? 3 : 0); },
       getBlock(x, y, z) { return { id: this.getTerrainBlockId(x, y, z) }; },
       generate(clear) { if (clear) dataStore.clear(); }
-    };
-    const player = {
+    });
+    document.body = { ownerDocument: document };
+    const player = usePlayer ? new Player(new Scene(), world) : {
       isActive: true, position: new Vector3(32, 13, 32), velocity: new Vector3(), height: 1.75,
       camera: { getWorldDirection: (direction) => direction.set(0, 0, -1) },
       inventory: { castleKey: 0 }, applyOfflineCastleInventory: () => false,
@@ -139,9 +144,92 @@ async function createBrowserFixture(t) {
     const hud = { showBanner() {} };
     const client = new MultiplayerClient({}, world, player, dayNight, mobManager, hud);
     const save = new SaveManager({ world, player, mpClient: client, dayNight, mobManager, hud });
+    if (usePlayer) {
+      player.fallbackActive = true;
+      player.position.set(30, 13, 30);
+      client.monsterBlockController = new MonsterBlockController({
+        world, player, mpClient: client, saveManager: save, mobManager, hud
+      });
+    }
     return { world, player, client, mobManager, save, storage };
   };
 }
+
+test('pickaxe collects castle and re-placed monster blocks once and persists offline receipts', async t => {
+  const openGame = await createBrowserFixture(t, { usePlayer: true });
+  const { player, world, client, save, storage } = openGame();
+  client.socket.close();
+  save.loadNow();
+  const target = new Vector3(28, 12, 30);
+  world.addBlock(...target.toArray(), LARGE_CASTLE_SPAWNER_ID, false);
+  const counts = [];
+  player.addInventoryListener(inventory => counts.push(inventory.monsterBlock));
+  player.onKeyDown({ code: 'Digit0', key: '0' });
+  player.selectedCoords = target;
+  player.primaryAction();
+  assert.equal(world.getBlock(...target.toArray()).id, 0);
+  assert.deepEqual(counts, [1]);
+
+  player.assignHotbar(1, 'monsterBlock');
+  player.selectSlot(1);
+  player.selectedCoords = target;
+  player.secondaryAction();
+  assert.equal(world.getBlock(...target.toArray()).id, MONSTER_BLOCK_ID);
+  assert.equal(player.inventory.monsterBlock, 0);
+  player.selectSlot(0);
+  player.selectedCoords = target;
+  player.primaryAction();
+  assert.equal(player.inventory.monsterBlock, 1);
+  const reopened = openGame(storage);
+  reopened.client.socket.close();
+  reopened.save.loadNow();
+  assert.equal(reopened.player.inventory.monsterBlock, 1);
+  assert.equal(reopened.player.offlineMonsterBlockReceipts.length, 3);
+  assert.equal(reopened.world.getBlock(...target.toArray()).id, 0);
+});
+
+test('online pickaxe waits for confirmation and replaying the ledger does not duplicate inventory', async t => {
+  const openGame = await createBrowserFixture(t, { usePlayer: true });
+  const { player, world, client } = openGame();
+  const target = { x: 28, y: 12, z: 30 };
+  const socket = client.socket;
+  socket.open();
+  socket.receive({ ...SHARED_WORLD, monsterBlocksSupported: true, saveSession: 'miner',
+    blocks: [{ ...target, blockId: LARGE_CASTLE_SPAWNER_ID }] });
+  player.selectSlot(0);
+  player.selectedCoords = new Vector3(target.x, target.y, target.z);
+  player.primaryAction();
+  player.primaryAction();
+  const actions = socket.sent.filter(msg => msg.type === 'monster_block_action');
+  assert.equal(actions.length, 1);
+  assert.equal(actions[0].action, 'break');
+  assert.deepEqual(actions[0].target, target);
+  assert.equal(world.getTerrainBlockId(target.x, target.y, target.z), LARGE_CASTLE_SPAWNER_ID);
+  assert.equal(player.inventory.monsterBlock, 0);
+  const ledger = { mined: 1, placed: 0 };
+  socket.receive({ type: 'block_change', ...target, blockId: 0 });
+  socket.receive({ type: 'monster_block_result', ok: true, requestId: actions[0].requestId, ledger });
+  assert.equal(player.inventory.monsterBlock, 1);
+  const saved = player.serializeProgress();
+  assert.deepEqual(saved.monsterBlockLedger, ledger);
+  player.resetProgress();
+  player.restoreProgress(saved);
+  player.applyMonsterBlockLedger(ledger);
+  assert.equal(player.inventory.monsterBlock, 1);
+  player.assignHotbar(1, 'monsterBlock');
+  player.selectSlot(1);
+  player.selectedCoords = new Vector3(target.x, target.y, target.z);
+  player.secondaryAction();
+  const placement = socket.sent.findLast(msg => msg.type === 'monster_block_action');
+  assert.equal(placement.action, 'place');
+  assert.equal(socket.sent.findLast(msg => msg.type === 'player_update').heldItemKey, 'monsterBlock');
+  assert.equal(player.inventory.monsterBlock, 1);
+  socket.receive({ type: 'block_change', ...target, blockId: MONSTER_BLOCK_ID });
+  socket.receive({ type: 'monster_block_result', ok: true, requestId: placement.requestId,
+    ledger: { mined: 1, placed: 1 } });
+  assert.equal(player.inventory.monsterBlock, 0);
+  assert.equal(player.getHeldPlacementKey(), null);
+});
 
 test('standalone castles survive early reload and stay separate from shared worlds', async (t) => {
   const openGame = await createBrowserFixture(t);

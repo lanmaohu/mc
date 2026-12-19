@@ -1,4 +1,4 @@
-# 新手小白专属魔改开发指南（Minecraft.js 昼夜守夜版）
+# 新手小白专属魔改开发指南（小虫子的世界）
 
 这份项目基于 GitHub 开源仓库 **[dgreenheck/minecraft-threejs-clone](https://github.com/dgreenheck/minecraft-threejs-clone)** 构建，并为你加装了**昼夜循环、守夜刷怪、3 种自定义方块亡灵怪物、铁剑战斗与生命值系统**。
 

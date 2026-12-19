@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
-import { IRON_SHOVEL_SLOT, MONSTER_BLOCK_ID } from '../scripts/monsterBlockItems.js';
+import { MONSTER_BLOCK_ID } from '../scripts/monsterBlockItems.js';
 import { LARGE_CASTLE_SPAWNER_ID } from '../scripts/largeCastleLayout.js';
 import { getTntBlastCells, prepareTntDetonation } from '../scripts/tntState.js';
 
@@ -82,7 +82,7 @@ function fixture(t) {
       }, socket, Buffer.alloc(0));
       socket.send('join', { name, saveSession, profileSaveSessions: true, retrySafeSaveSessions: true,
         monsterBlocksSupported: supports });
-      socket.send('player_update', { ...pose, slot: IRON_SHOVEL_SLOT });
+      socket.send('player_update', { ...pose, slot: 0 });
       return socket;
     }
   };
@@ -148,14 +148,14 @@ test('competing castle mining, receipt replay, placement and reload persist exac
   assert.equal(legacy.last('init').blocks.find(({ x, y, z }) => x === placed.x && y === placed.y && z === placed.z).blockId, 3);
 });
 
-test('harvesting a castle block requires a shovel and a failed save leaves it collectible', t => {
+test('harvesting a castle block requires the pickaxe and a failed save leaves it collectible', t => {
   const app = fixture(t);
   const host = app.connect('Host');
   const mine = request(host, 'break', 1, 31, castle);
-  host.send('player_update', { ...pose, slot: 0 });
+  host.send('player_update', { ...pose, slot: 9 });
   host.send('monster_block_action', mine);
   assert.equal(host.last('monster_block_result').ok, false);
-  host.send('player_update', { ...pose, slot: IRON_SHOVEL_SLOT });
+  host.send('player_update', { ...pose, slot: 0 });
   app.failWrites(() => host.send('monster_block_action', mine));
   assert.equal(host.last('monster_block_result').ok, false);
   assert.equal(savedId(app.read(), castle), LARGE_CASTLE_SPAWNER_ID);
@@ -166,7 +166,7 @@ test('harvesting a castle block requires a shovel and a failed save leaves it co
 });
 
 
-test('a blast can destroy the block without issuing a shovel-only item', () => {
+test('a blast can destroy a monster block without granting it to the player', () => {
   const fuse = { ...secondCastleBlock, id: 'test-fuse', owner: 'HOST', dueAt: 0 };
   const state = { fuses: [fuse], drops: [] };
   const cells = getTntBlastCells(fuse).map(cell => ({

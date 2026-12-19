@@ -1,6 +1,6 @@
 import { blockEditKey } from '../multiplayer/blockEdits.js';
 import { LARGE_CASTLE_SPAWNER_ID } from '../largeCastleLayout.js';
-import { IRON_SHOVEL_SLOT, MONSTER_BLOCK_ID } from '../monsterBlockItems.js';
+import { MONSTER_BLOCK_ID } from '../monsterBlockItems.js';
 import { isMonsterBlockPosition, isMonsterBlockRequestId } from '../monsterBlockTransactions.js';
 
 export function visibleMonsterBlock(block, supported) {
@@ -32,7 +32,7 @@ export function createMonsterBlockActions({ room, ownsProfileWrite, readProfileF
     const previousBlock = blockAt(target);
     const currentId = previousBlock?.blockId ?? naturalId;
     const correctTool = place ? player.slot >= 1 && player.slot <= 8 && player.heldItemKey === 'monsterBlock'
-      : player.slot === IRON_SHOVEL_SLOT;
+      : player.slot === 0;
     if (!eligible(player, message) || !correctTool || session.savedSequence >= saveSequence ||
         (place ? currentId !== 0 : currentId !== MONSTER_BLOCK_ID && currentId !== LARGE_CASTLE_SPAWNER_ID)) {
       respond(player, message, false);

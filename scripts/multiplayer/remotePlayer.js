@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { createIronShovel } from '../shovelModel.js';
-import { IRON_SHOVEL_SLOT } from '../monsterBlockItems.js';
 import { blocks } from '../blocks';
 import { DEFAULT_HOTBAR, PLACEABLE_ITEM_KEYS } from '../inventoryModel.js';
 import { createVoxelSword } from '../swordModel';
@@ -138,11 +136,6 @@ export class RemotePlayer extends THREE.Group {
       pick.rotation.set(Math.PI / 2.8, 0, 0);
       this.#heldMesh = pick;
       this.handMount.add(pick);
-    } else if (slot === IRON_SHOVEL_SLOT) {
-      const shovel = createIronShovel();
-      shovel.rotation.x = Math.PI / 2.8;
-      this.#heldMesh = shovel;
-      this.handMount.add(shovel);
     } else if (this.heldItemKey) {
       const block = this.heldItemKey === 'door' ? blocks.doorClosed : blocks[this.heldItemKey];
       const cube = new THREE.Mesh(UNIT_BOX, block.material);
