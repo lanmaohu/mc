@@ -35,6 +35,7 @@
       <button type="button" id="btn-tp-teammate" title="按 T 键或点击立即传送到队友身边">📍 找队友(T)</button>
       <button type="button" class="touch-pill" id="btn-feiyu-summon">召唤肥鱼 (H)</button>
       <button type="button" class="touch-pill" id="btn-backpack-open" aria-keyshortcuts="I Shift+1" aria-haspopup="dialog" title="按 I 或 ! 打开材料背包">! 背包</button>
+      <button type="button" class="touch-pill" id="btn-team-damage" data-team-damage aria-pressed="false" disabled>互相伤害 · 关</button>
       <span id="feiyu-status" hidden></span>
     </div>
 
@@ -50,6 +51,7 @@
         <button type="button" class="touch-pill" id="btn-touch-animals">🐷 刷动物</button>
         <button type="button" class="touch-pill" id="btn-touch-feiyu">召唤肥鱼</button>
         <button type="button" class="touch-pill" id="btn-touch-pause">⏸️ 菜单</button>
+        <button type="button" class="touch-pill" data-team-damage aria-pressed="false" disabled>互相伤害 · 关</button>
         <button type="button" class="touch-pill" id="btn-touch-tp">📍 找队友</button>
       </div>
 
@@ -163,6 +165,7 @@
   </template>
 
   <!-- 可更换的材料位、铁镐和武器 -->
+  <div id="bow-charge" role="presentation" hidden><span></span></div>
   <div id="toolbar-container">
     <div id="toolbar">
       <div class="toolbar-slot slot-empty" id="toolbar-1">
@@ -227,6 +230,11 @@
         </svg>
         <span class="slot-key">9</span>
       </div>
+      <button type="button" class="toolbar-slot slot-empty" id="toolbar-10" title="弓（长按攻击键射箭）" aria-label="弓 (V)，箭头 0" aria-keyshortcuts="V">
+        <span class="toolbar-icon bow-icon" aria-hidden="true">🏹</span>
+        <span class="slot-key">V</span>
+        <span class="slot-count" id="toolbar-count-10">0</span>
+      </button>
     </div>
   </div>
 
@@ -368,6 +376,7 @@
         <div class="save-btn-row">
           <button type="button" class="save-btn save-btn-primary" id="btn-save-now">💾 立即存档</button>
           <button type="button" class="save-btn" id="btn-load-now">📂 读取存档</button>
+          <button type="button" class="save-btn" data-team-damage aria-pressed="false" disabled>互相伤害 · 关</button>
           <button type="button" class="save-btn" id="btn-pause-backpack" aria-haspopup="dialog">! 背包</button>
           <button type="button" class="save-btn" id="btn-pause-skip-first-night" hidden>跳过首晚引导</button>
           <button type="button" class="save-btn save-btn-danger" id="btn-reset-save">🔄 重置角色</button>
@@ -375,7 +384,7 @@
       </div>
       <div class="controls-grid">
         <div><span>WASD</span> 移动 &nbsp;|&nbsp; <span>SHIFT</span> 冲刺 &nbsp;|&nbsp; <span>SPACE</span> 跳跃 / 爬梯</div>
-        <div><span>I / !</span> 背包 &nbsp;|&nbsp; <span>1–8</span> 自选材料 &nbsp;|&nbsp; <span>0</span> 铁镐 &nbsp;|&nbsp; <span>9</span> 神兵</div>
+        <div><span>I / !</span> 背包 &nbsp;|&nbsp; <span>1–8</span> 自选材料 &nbsp;|&nbsp; <span>0</span> 铁镐 &nbsp;|&nbsp; <span>9</span> 神兵 &nbsp;|&nbsp; <span>V</span> 弓</div>
         <div><span>C</span> 制作工作台 &nbsp;|&nbsp; <span>E / 右键</span> 开关木门 · 点燃TNT &nbsp;|&nbsp; <span>F5</span> 切换视角</div>
         <div><span>T</span> 传送队友 &nbsp;|&nbsp; <span>N / G</span> 入夜/白天 &nbsp;|&nbsp; <span>自动存档</span> 切后台或点菜单存/读档</div>
         <div><span>持盾怪</span> 正面会格挡部分近战伤害，从侧面或背后攻击。</div>

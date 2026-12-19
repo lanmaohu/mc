@@ -1,3 +1,6 @@
+import { readArrowCraftCount, reconcileArrowCraftMaterials } from '../bowFlight.js';
+import { BOW_SLOT } from '../rangedCombatRules.js';
+import { createRoomCombat, readCombatReceipt } from './roomCombat.js';
 import crypto from 'node:crypto';
 import { reserveNightVanguard } from '../nightPacing.js';
 import fs from 'node:fs';
@@ -153,7 +156,7 @@ function sanitizeProfileData(raw, fallbackName = '') {
   const rawHp = Number(raw?.health);
   const health = Number.isFinite(rawHp) && rawHp > 0 ? Math.min(100, Math.round(rawHp)) : 100;
   const rawSlot = Number(raw?.activeSlot);
-  const activeSlot = Number.isInteger(rawSlot) && rawSlot >= 0 && rawSlot <= 9 ? rawSlot : 0;
+  const activeSlot = Number.isInteger(rawSlot) && rawSlot >= 0 && rawSlot <= BOW_SLOT ? rawSlot : 0;
 
   let position = null;
   if (raw?.position && typeof raw.position === 'object') {
@@ -182,6 +185,7 @@ function sanitizeProfileData(raw, fallbackName = '') {
   return {
     name: cleanName,
     inventory,
+    arrowCraftCount: readArrowCraftCount(raw?.arrowCraftCount),
     tntCollected: readTntCollected(raw?.tntCollected),
     wildlifeHealing: readWildlifeHealing(raw?.wildlifeHealing),
     doorCollected: readDoorCollected(raw?.doorCollected),
@@ -194,6 +198,7 @@ function sanitizeProfileData(raw, fallbackName = '') {
     isWeaponAwakened: weaponTier > 0,
     hotbar: normalizeHotbar(raw?.hotbar),
     health,
+    pvpDeath: typeof raw?.pvpDeath === 'string' ? raw.pvpDeath.slice(0, 16) : null,
     activeSlot,
     position,
     updatedAt
@@ -257,6 +262,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
           !Number.isSafeInteger(session.savedSequence) || session.savedSequence < 0) continue;
       const { tokenHash, savedSequence, weaponUpgradeReceipt } = session;
       const loaded = { profileKey, tokenHash, savedSequence };
+      loaded.combatReceipt = readCombatReceipt(session.combatReceipt, savedSequence);
       const bedReceipt = session.bedReceipt;
       if (bedReceipt && typeof bedReceipt.id === 'string' && bedReceipt.id.length <= 64 &&
           ['place', 'break'].includes(bedReceipt.action) && Number.isSafeInteger(bedReceipt.sequence) &&
@@ -501,7 +507,7 @@ function weatherSnapshot(weather) {
 /**
  * 挂载零依赖 WebSocket 多人联机与云端持久化存档服务于给定的 HTTP Server
  * @param {import('node:http').Server} httpServer
- * @param {{ saveDir?: string, installFeiyuLandmarks?: boolean }} [options]
+ * @param {{ saveDir?: string, installFeiyuLandmarks?: boolean, combatNow?: () => number }} [options]
  */
 export function attachMultiplayerWebSocket(httpServer, options = {}) {
   if (!httpServer) return null;
@@ -530,7 +536,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
   const readProfileForSave = (room, profileKey, payload, name) => {
     const previous = room.profiles.get(profileKey);
-    const inventory = { ...payload.inventory };
+    const inventory = { ...payload.inventory, arrow: previous?.inventory?.arrow ?? 0 };
     for (const key of NEW_INVENTORY_KEYS) {
       if (previous && !Object.hasOwn(inventory, key)) inventory[key] = previous.inventory[key];
     }
@@ -541,6 +547,17 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const progress = sanitizeProfileData({
       ...payload, name, inventory, weaponTier, hotbar: payload.hotbar ?? previous?.hotbar
     }, name);
+    progress.arrowCraftCount = previous?.arrowCraftCount ?? 0;
+    if (Object.hasOwn(payload, 'arrowCraftCount')) {
+      Object.assign(progress.inventory, reconcileArrowCraftMaterials(
+        progress.inventory, payload.arrowCraftCount, progress.arrowCraftCount
+      ));
+    }
+    progress.pvpDeath = previous?.pvpDeath ?? null;
+    const combatOwner = [...room.players.values()].find(p => p.combatSupported && ownsProfile(room, p, profileKey));
+    if (combatOwner && (combatOwner.pvpDead || payload.combatVersion !== combatOwner.combatVersion)) {
+      progress.health = previous?.health ?? combatOwner.maxHp;
+    }
     const healing = previous?.wildlifeHealing ?? 0;
     if (Object.hasOwn(payload, 'wildlifeHealing')) {
       progress.health = Math.min(100, progress.health + Math.max(0, healing - progress.wildlifeHealing));
@@ -767,6 +784,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     for (const room of rooms.values()) {
       updateFeiyuTimers(room, Date.now());
       room.bedRuntime?.tick(Date.now());
+      room.combatRuntime?.tick();
       const weather = room.weather;
       if (!weather) continue;
 
@@ -871,6 +889,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     yaw: p.yaw,
     pitch: p.pitch,
     slot: p.slot,
+    teamDamage: Boolean(p.teamDamage),
+    combatSupported: Boolean(p.combatSupported),
     hp: p.hp,
     maxHp: p.maxHp,
     isDead: p.isDead,
@@ -899,6 +919,20 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const doors = createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile, ownsProfileWrite });
     const pollution = createRoomPollution({ room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave });
     const monsterBlocks = createMonsterBlockActions({ room, sendJson, saveRoom, ownsProfileWrite, readProfileForSave });
+    const combat = room.combatRuntime ??= createRoomCombat({
+      room, sendJson, broadcast, now: options.combatNow,
+      saveRoom: () => saveRoom(room),
+      activeOwner: (player) => getActiveOwnerKey(room, player),
+      ownsProfileWrite: (player, key, payload) => ownsProfileWrite(room, player, key, payload),
+      readProfileForSave: (key, payload, name) => readProfileForSave(room, key, payload, name),
+      publishScores: () => publishFeiyu(room),
+      publishPlayer: (player) => broadcast({ type: 'player_state', player: serializePlayer(player) }, player.id)
+    });
+    const combatSnapshot = (player) => player.combatSupported ? {
+      version: player.combatVersion, hp: player.hp, dead: player.pvpDead,
+      source: room.profiles.get(player.saveSession?.profileKey)?.pvpDeath,
+      receipt: player.saveSession?.combatReceipt
+    } : undefined;
     const pollutionSnapshot = () => ({ jobs: room.pollution.jobs, serverNow: Date.now() });
 
     const announceMobKill = ({ mobId, config, scoreValue, ownerKey, fistOwnerKey, attackerId, attackerName, assists, serverResolved = false }) => {
@@ -1339,6 +1373,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             String(msg.name || `玩家${player.seq}`).trim().slice(0, 16) || `玩家${player.seq}`;
           if (player.joined) break;
           player.usesSaveSessions = msg.profileSaveSessions === true;
+          player.combatSupported = player.usesSaveSessions && msg.combatSupported === true;
           player.retrySafeSaveSessions = player.usesSaveSessions && msg.retrySafeSaveSessions === true;
           const claim = claimProfile(player, cleanName, msg.saveSession);
           if (!claim) break;
@@ -1358,6 +1393,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
           largeCastle.upgrade();
           const savedProfile = room.profiles.get(claim.session.profileKey) || null;
+          combat.loadPlayer(player, savedProfile);
 
           if (pruneWildlifeDrops(room.wildlife)) publishWildlife();
 
@@ -1370,6 +1406,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             saveSessionSequence: claim.session.savedSequence,
             saveSessionResumed: claim.resumed,
             doorReceipt: claim.session.doorReceipt,
+            combat: combatSnapshot(player),
             beds: player.bedsSupported ? beds.snapshot() : undefined,
             bedReceipt: claim.session.bedReceipt,
             pollutionReceipt: claim.session.pollutionReceipt,
@@ -1413,21 +1450,24 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (Number.isFinite(msg.z)) player.z = msg.z;
           if (Number.isFinite(msg.yaw)) player.yaw = msg.yaw;
           if (Number.isFinite(msg.pitch)) player.pitch = msg.pitch;
-          if (Number.isInteger(msg.slot) && msg.slot >= 0 && msg.slot <= 9) {
+          if (Number.isInteger(msg.slot) && msg.slot >= 0 && msg.slot <= BOW_SLOT) {
+            if (msg.slot !== BOW_SLOT) combat.clearDraw(player);
             player.slot = msg.slot;
             player.heldItemKey = Object.hasOwn(msg, 'heldItemKey')
               ? (PLACEABLE_ITEM_KEYS.includes(msg.heldItemKey) && msg.slot > 0 && msg.slot < 9 ? msg.heldItemKey : null)
               : undefined;
           }
-          if (Number.isFinite(msg.maxHp)) player.maxHp = msg.maxHp;
-          if (Number.isFinite(msg.hp)) {
+          if (!player.combatSupported && Number.isFinite(msg.maxHp)) player.maxHp = msg.maxHp;
+          const acceptsHealth = !player.combatSupported || (msg.combatVersion === player.combatVersion && !player.pvpDead);
+          if (acceptsHealth && Number.isFinite(msg.hp)) {
             const healing = room.profiles.get(player.saveSession?.profileKey)?.wildlifeHealing ?? 0;
             const pendingHealing = Object.hasOwn(msg, 'wildlifeHealing')
               ? Math.max(0, healing - readWildlifeHealing(msg.wildlifeHealing)) : 0;
-            player.hp = Math.min(player.maxHp, msg.hp + pendingHealing);
+            player.hp = Math.max(0, Math.min(player.maxHp, msg.hp + pendingHealing));
           }
-          if (typeof msg.isDead === 'boolean') player.isDead = msg.isDead;
+          if (acceptsHealth && typeof msg.isDead === 'boolean') player.isDead = msg.isDead;
           if (typeof msg.isActive === 'boolean') player.isActive = msg.isActive;
+          if (!player.isActive || player.isDead || msg.weatherActive === false) combat.clearDraw(player);
           player.weatherActive = player.isActive && msg.weatherActive !== false &&
             Math.abs(player.x) <= Number.MAX_SAFE_INTEGER - 3 &&
             Math.abs(player.z) <= Number.MAX_SAFE_INTEGER - 3;
@@ -1437,6 +1477,16 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           broadcast({ type: 'player_state', player: serializePlayer(player) }, player.id);
           break;
         }
+
+        case 'combat_toggle':
+        case 'combat_melee':
+        case 'combat_respawn':
+        case 'bow_start':
+        case 'bow_end':
+        case 'bow_fire':
+        case 'bow_craft':
+          combat.handle(player, msg);
+          break;
 
         case 'weapon_awakened': {
           const profileKey = normalizeProfileKey(msg.name || player.name);
@@ -1545,12 +1595,18 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         case 'request_profile': {
           if (!player.joined) break;
           const cleanName = String(msg.name || player.name || '').trim().slice(0, 16) || player.name;
+          const previousName = player.name;
           const claim = claimProfile(player, cleanName);
           if (!claim) break;
           const profile = room.profiles.get(claim.session.profileKey) || null;
+          if (cleanName !== previousName) {
+            combat.loadPlayer(player, profile);
+            broadcast({ type: 'player_state', player: serializePlayer(player) }, player.id);
+          }
           sendJson(player.socket, {
             type: 'profile_data',
             name: cleanName,
+            combat: combatSnapshot(player),
             profile,
             doorDrops: player.durableDoorDrops ? doors.snapshot(player) : undefined,
             tnt: tntSnapshot(player),
@@ -2089,7 +2145,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         }
 
         case 'mobs_sync': {
-          if (player.id === room.hostId && Array.isArray(msg.mobs)) {
+          if (player.joined && player.id === room.hostId && Array.isArray(msg.mobs)) {
+            combat.updateMobs(msg.mobs);
             broadcast({ type: 'mobs_sync', mobs: msg.mobs }, player.id);
           }
           break;

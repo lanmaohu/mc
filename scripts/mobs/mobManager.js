@@ -1,3 +1,4 @@
+import { combatTarget } from '../bowFlight.js';
 import * as THREE from 'three';
 import { LARGE_CASTLE_KING_TYPE } from '../largeCastleLayout.js';
 import { nightMobCap, nightThemeMob, pickNaturalNightMob } from '../nightPacing.js';
@@ -757,6 +758,11 @@ export class MobManager {
       }
     }
     return applied;
+  }
+
+  bowTargets() {
+    return this.mobs.filter(mob => this.#canHitMob(mob)).map(mob =>
+      combatTarget(mob.mobId, mob.position, mob.radius, mob.height));
   }
 
   serializeMobs() {

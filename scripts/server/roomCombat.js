@@ -1,0 +1,276 @@
+import {
+  BOW_DAMAGE, BOW_SLOT, bowShotReady, consumeArrow, scoreTransfer, sweepImpact
+} from '../rangedCombatRules.js';
+import {
+  PLAYER_COMBAT_HEIGHT, PLAYER_COMBAT_RADIUS, MOB_COMBAT_HEIGHT, MOB_COMBAT_RADIUS,
+  advanceArrowFlight, aimDirection, combatTarget, craftArrowInventory, createArrowFlight, translate
+} from '../bowFlight.js';
+import { MOB_TYPES } from '../mobs/mobRegistry.js';
+import { getWeaponStats, readWeaponTier } from '../weaponTiers.js';
+import { createCombatTerrainReader } from './combatTerrain.js';
+
+export function readCombatReceipt(receipt, savedSequence) {
+  if (!receipt || !/^[a-zA-Z0-9_-]{1,64}$/.test(receipt.id ?? '') ||
+      !['craft', 'fire'].includes(receipt.action) ||
+      !Number.isSafeInteger(receipt.sequence) || receipt.sequence <= 0 || receipt.sequence > savedSequence ||
+      !Number.isSafeInteger(receipt.arrows) || receipt.arrows < 0) return undefined;
+  return receipt;
+}
+
+export function createRoomCombat({
+  room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave, activeOwner, publishScores,
+  publishPlayer, now = () => performance.now()
+}) {
+  const solidAt = createCombatTerrainReader(() => room.blockChanges);
+  const arrows = new Map();
+  let mobTargets = [];
+  let sequence = 0;
+
+  const sendState = (player, source, points) => sendJson(player.socket, {
+    type: 'combat_state', version: player.combatVersion, enabled: Boolean(player.teamDamage),
+    hp: player.hp, dead: Boolean(player.isDead), source, points
+  });
+
+  const clearDraw = (player) => { player.bowStartedAt = null; };
+  const setEnabled = (player, enabled) => {
+    if (player.teamDamage === enabled) return;
+    player.teamDamage = enabled;
+    player.teamDamageGeneration = (player.teamDamageGeneration ?? 0) + 1;
+  };
+
+  function loadPlayer(player, profile) {
+    if (!player.combatSupported) return;
+    clearDraw(player);
+    setEnabled(player, false);
+    player.bowLastShotAt = null;
+    player.combatVersion = (player.combatVersion ?? 0) + 1;
+    player.lastMeleeAt = -Infinity;
+    player.lastMeleeSwing = player.swingSeq;
+    player.pvpDead = Boolean(profile?.pvpDeath);
+    player.isDead = player.pvpDead;
+    player.hp = player.pvpDead ? 0 : profile?.health ?? player.maxHp;
+  }
+
+  function validActor(player) {
+    return player?.combatSupported && !player.isDead && player.hp > 0 &&
+      Math.abs(player.x) <= 1e7 && Math.abs(player.z) <= 1e7 && player.y >= 0 && player.y <= 128 &&
+      activeOwner(player);
+  }
+
+  function eligible(player) {
+    return player?.isActive && validActor(player);
+  }
+
+  function targetsFor(attacker, allowPlayers) {
+    const targets = [...mobTargets];
+    if (!allowPlayers) return targets;
+    for (const player of room.players.values()) {
+      if (attacker === player || !validActor(player)) continue;
+      const feet = { x: player.x, y: player.y - PLAYER_COMBAT_HEIGHT, z: player.z };
+      targets.push(combatTarget(player, feet, PLAYER_COMBAT_RADIUS, PLAYER_COMBAT_HEIGHT + 0.12));
+    }
+    return targets;
+  }
+
+  function melee(attacker) {
+    const time = now();
+    if (!eligible(attacker) || !attacker.teamDamage || attacker.slot !== 9 ||
+        attacker.swingSeq <= attacker.lastMeleeSwing || time - attacker.lastMeleeAt < 300) return;
+    attacker.lastMeleeSwing = attacker.swingSeq;
+    attacker.lastMeleeAt = time;
+    const stats = getWeaponStats(readWeaponTier(room.profiles.get(activeOwner(attacker))));
+    const origin = { x: attacker.x, y: attacker.y, z: attacker.z };
+    const target = sweepImpact(origin, translate(origin, aimDirection(attacker.yaw, attacker.pitch), stats.reach),
+      targetsFor(attacker, true), solidAt);
+    if (target?.kind === 'target' && typeof target.id === 'object') damagePlayer(attacker, target.id, stats.damage);
+  }
+
+  function damagePlayer(attacker, victim, damage) {
+    const attackerKey = activeOwner(attacker);
+    const victimKey = activeOwner(victim);
+    if (!attackerKey || !victimKey || attackerKey === victimKey || victim.isDead) return;
+    const hp = Math.max(0, victim.hp - damage);
+    const previousProfile = room.profiles.get(victimKey);
+    const scoreBefore = room.personalScores;
+    const victimScore = scoreBefore.get(victimKey) ?? 0;
+    const attackerScore = scoreBefore.get(attackerKey) ?? 0;
+    const wanted = hp === 0 ? scoreTransfer(victimScore) : 0;
+    const points = Math.min(wanted, Number.MAX_SAFE_INTEGER - attackerScore);
+    const previous = {
+      hp: victim.hp, isDead: victim.isDead, pvpDead: victim.pvpDead, combatVersion: victim.combatVersion
+    };
+    const profile = previousProfile ?? readProfileForSave(victimKey, {
+      health: victim.hp, activeSlot: victim.slot,
+      position: { x: victim.x, y: victim.y, z: victim.z }
+    }, victim.name);
+
+    Object.assign(victim, { hp, isDead: hp === 0, pvpDead: hp === 0, combatVersion: previous.combatVersion + 1 });
+    room.profiles.set(victimKey, { ...profile, health: hp || victim.maxHp, pvpDeath: hp === 0 ? attacker.name : null });
+    if (points) {
+      room.personalScores = new Map(scoreBefore);
+      room.personalScores.set(attackerKey, attackerScore + points);
+      room.personalScores.set(victimKey, victimScore - points);
+    }
+    if (saveRoom(room) === null) {
+      Object.assign(victim, previous);
+      room.personalScores = scoreBefore;
+      if (previousProfile) room.profiles.set(victimKey, previousProfile);
+      else room.profiles.delete(victimKey);
+      sendJson(attacker.socket, { type: 'combat_notice', reason: 'save_failed' });
+      return;
+    }
+    if (victim.isDead) clearDraw(victim);
+    sendState(victim, attacker.name, hp === 0 ? -points : undefined);
+    publishPlayer(victim);
+    if (hp === 0) {
+      sendJson(attacker.socket, { type: 'combat_notice', points, victim: victim.name });
+      if (points) publishScores();
+    }
+  }
+
+  function respawn(player) {
+    const profileKey = activeOwner(player);
+    if (!profileKey || !player.pvpDead) return;
+    const profile = room.profiles.get(profileKey);
+    room.profiles.set(profileKey, { ...profile, health: player.maxHp, pvpDeath: null });
+    if (saveRoom(room) === null) {
+      room.profiles.set(profileKey, profile);
+      sendJson(player.socket, { type: 'combat_notice', reason: 'save_failed' });
+      return;
+    }
+    player.hp = player.maxHp;
+    player.combatVersion += 1;
+    player.pvpDead = false;
+    player.isDead = false;
+    player.isActive = false;
+    sendState(player, undefined);
+    publishPlayer(player);
+  }
+
+  function inventoryAction(player, msg, action) {
+    const { id, saveSequence } = msg;
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id ?? '')) return;
+    const respond = (result) => sendJson(player.socket, { type: 'bow_result', id, action, ...result });
+    const key = activeOwner(player);
+    const session = player.saveSession;
+    if (!key || !ownsProfileWrite(player, key, msg) || !Number.isSafeInteger(saveSequence)) {
+      respond({ ok: false, reason: 'not_ready' });
+      return;
+    }
+    const previousReceipt = session.combatReceipt;
+    if (previousReceipt?.id === id && previousReceipt.action === action && previousReceipt.sequence === saveSequence) {
+      const saved = room.profiles.get(key);
+      respond({ ok: true, arrows: saved?.inventory.arrow ?? previousReceipt.arrows, craftCount: saved?.arrowCraftCount ?? 0 });
+      return;
+    }
+    if (saveSequence <= session.savedSequence || previousReceipt?.id === id) {
+      respond({ ok: false, reason: 'stale' });
+      return;
+    }
+    if (action === 'fire' && (!eligible(player) || player.slot !== BOW_SLOT)) {
+      respond({ ok: false, reason: 'not_ready' });
+      return;
+    }
+    const time = now();
+    if (action === 'fire' && !bowShotReady(player.bowStartedAt, player.bowLastShotAt, time)) {
+      respond({ ok: false, reason: 'charging' });
+      return;
+    }
+
+    const previous = room.profiles.get(key);
+    const saved = readProfileForSave(key, { ...msg, arrowCraftCount: msg.arrowCraftCount ?? 0 }, player.name);
+    const arrowsLeft = action === 'fire' ? consumeArrow(saved.inventory.arrow) : null;
+    const change = action === 'craft' ? craftArrowInventory(saved.inventory)
+      : arrowsLeft !== null ? { arrow: arrowsLeft } : null;
+    if (!change || (action === 'craft' && saved.arrowCraftCount >= Number.MAX_SAFE_INTEGER)) {
+      respond({
+        ok: false, reason: action === 'craft' ? 'materials' : 'empty',
+        arrows: saved.inventory.arrow, craftCount: saved.arrowCraftCount
+      });
+      return;
+    }
+
+    Object.assign(saved.inventory, change);
+    if (action === 'craft') saved.arrowCraftCount += 1;
+    const oldSequence = session.savedSequence;
+    session.savedSequence = saveSequence;
+    session.combatReceipt = { id, action, sequence: saveSequence, arrows: saved.inventory.arrow };
+    room.profiles.set(key, saved);
+    if (saveRoom(room) === null) {
+      session.savedSequence = oldSequence;
+      session.combatReceipt = previousReceipt;
+      if (previous) room.profiles.set(key, previous);
+      else room.profiles.delete(key);
+      respond({ ok: false, reason: 'save_failed' });
+      return;
+    }
+    respond({ ok: true, arrows: saved.inventory.arrow, craftCount: saved.arrowCraftCount });
+    if (action !== 'fire') return;
+
+    player.bowLastShotAt = time;
+    const flight = createArrowFlight(player, aimDirection(player.yaw, player.pitch));
+    const shotId = `${player.id}-${++sequence}`;
+    arrows.set(shotId, { ...flight, player, ownerKey: key, generation: player.teamDamage ? player.teamDamageGeneration : null, time });
+    broadcast({ type: 'bow_shot', id: shotId, shooter: player.id, ...flight });
+  }
+
+  function updateMobs(mobs) {
+    mobTargets = mobs.slice(0, 256).flatMap((mob) => {
+      if (!mob || typeof mob !== 'object') return [];
+      const { id, x, y, z, hp, typeKey, state } = mob;
+      const config = Object.hasOwn(MOB_TYPES, typeKey) ? MOB_TYPES[typeKey] : null;
+      if (!config || (typeof id !== 'string' && !Number.isSafeInteger(id)) ||
+          ![x, y, z, hp].every(Number.isFinite) || hp <= 0 || state === 'dead') return [];
+      const scale = config.visual?.scale ?? 1;
+      return [combatTarget(id, { x, y, z }, MOB_COMBAT_RADIUS * scale, MOB_COMBAT_HEIGHT * scale)];
+    });
+  }
+
+  function tick(time = now()) {
+    for (const [id, arrow] of arrows) {
+      const elapsed = Math.min(0.15, Math.max(0, time - arrow.time) / 1000);
+      if (elapsed === 0) continue;
+      arrow.time = time;
+      const attacker = arrow.player;
+      const sameOwner = activeOwner(attacker) === arrow.ownerKey;
+      const friendly = sameOwner && arrow.generation != null && attacker.teamDamage &&
+        attacker.teamDamageGeneration === arrow.generation;
+      const hit = advanceArrowFlight(arrow, elapsed, targetsFor(attacker, friendly), solidAt);
+      if (!hit) continue;
+      arrows.delete(id);
+      broadcast({ type: 'bow_impact', id, position: arrow.position, hit: hit.kind !== 'range' });
+      if (hit.kind !== 'target' || !sameOwner) continue;
+      if (typeof hit.id === 'object') {
+        damagePlayer(attacker, hit.id, BOW_DAMAGE);
+      } else {
+        const host = room.players.get(room.hostId);
+        if (host?.joined) sendJson(host.socket, {
+          type: 'mob_damage', mobId: hit.id, damage: BOW_DAMAGE, knockback: 0,
+          attackerId: attacker.id, attackerName: attacker.name, attackerProfileKey: arrow.ownerKey
+        });
+      }
+    }
+  }
+
+  function handle(player, msg) {
+    if (!player.combatSupported || !activeOwner(player)) return;
+    switch (msg.type) {
+      case 'combat_toggle':
+        if (typeof msg.enabled !== 'boolean') return;
+        setEnabled(player, msg.enabled);
+        sendJson(player.socket, { type: 'combat_toggle', enabled: player.teamDamage });
+        publishPlayer(player);
+        break;
+      case 'combat_melee': melee(player); break;
+      case 'combat_respawn': respawn(player); break;
+      case 'bow_start':
+        if (eligible(player) && player.slot === BOW_SLOT && player.bowStartedAt == null) player.bowStartedAt = now();
+        break;
+      case 'bow_end': clearDraw(player); break;
+      case 'bow_craft': inventoryAction(player, msg, 'craft'); break;
+      case 'bow_fire': inventoryAction(player, msg, 'fire'); break;
+    }
+  }
+
+  return { handle, tick, loadPlayer, clearDraw, updateMobs };
+}

@@ -10,7 +10,7 @@ export const PLACEABLE_ITEM_KEYS = Object.freeze([
 ]);
 
 export const INVENTORY_KEYS = Object.freeze([
-  'coal', 'iron', ...PLACEABLE_ITEM_KEYS, 'castleKey',
+  'coal', 'iron', ...PLACEABLE_ITEM_KEYS, 'castleKey', 'arrow',
 ]);
 
 const placeableItems = new Set(PLACEABLE_ITEM_KEYS);

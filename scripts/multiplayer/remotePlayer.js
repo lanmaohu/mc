@@ -1,3 +1,5 @@
+import { BOW_SLOT } from '../rangedCombatRules.js';
+import { createBowModel } from '../bowModel.js';
 import * as THREE from 'three';
 import { blocks } from '../blocks';
 import { DEFAULT_HOTBAR, PLACEABLE_ITEM_KEYS } from '../inventoryModel.js';
@@ -120,6 +122,11 @@ export class RemotePlayer extends THREE.Group {
       });
       this.#heldMesh = weapon;
       this.handMount.add(weapon);
+    } else if (slot === BOW_SLOT) {
+      this.bowModel ??= createBowModel();
+      this.bowModel.scale.setScalar(0.65);
+      this.bowModel.rotation.set(Math.PI / 3.2, 0, 0);
+      this.handMount.add(this.bowModel);
     } else if (slot === 0) {
       const pick = new THREE.Group();
       const handleMat = new THREE.MeshLambertMaterial({ color: 0x6b4423 });
@@ -187,7 +194,7 @@ export class RemotePlayer extends THREE.Group {
   }
 
   #redrawNameplate() {
-    const key = `${this.name}|${Math.ceil(this.hp)}|${this.isDead}|${this.armorColor}`;
+    const key = `${this.name}|${Math.ceil(this.hp)}|${this.isDead}|${this.armorColor}|${this.teamDamage}`;
     if (key === this.#lastPlateKey) return;
     this.#lastPlateKey = key;
 
@@ -205,7 +212,7 @@ export class RemotePlayer extends THREE.Group {
     ctx.fillStyle = '#fde047';
     ctx.font = 'bold 22px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`★ ${this.name} [队友]`, w / 2, 31);
+    ctx.fillText(`★ ${this.name} ${this.teamDamage ? '[友伤开启]' : '[队友]'}`, w / 2, 31, w - 18);
 
     if (this.isDead) {
       ctx.fillStyle = '#fca5a5';
@@ -251,6 +258,7 @@ export class RemotePlayer extends THREE.Group {
     if (Number.isFinite(state.hp)) this.hp = state.hp;
     if (Number.isFinite(state.maxHp)) this.maxHp = state.maxHp;
     if (typeof state.isDead === 'boolean') this.isDead = state.isDead;
+    this.teamDamage = state.teamDamage === true;
     if (typeof state.isActive === 'boolean') this.isActive = state.isActive;
 
     if (Number.isFinite(state.x) && Number.isFinite(state.y) && Number.isFinite(state.z)) {
