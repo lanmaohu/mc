@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MonsterBlockController } from '../scripts/monsterBlockController.js';
+import { TORCH_BLOCK_ID } from '../scripts/inventoryModel.js';
 import { MONSTER_BLOCK_ID } from '../scripts/monsterBlockItems.js';
 
 const source = { x: 10, y: 7, z: 12 };
@@ -46,7 +47,7 @@ function fixture() {
     applyTntEdits(changes) {
       for (const edit of changes) {
         edits[key(edit)] = edit.blockId;
-        for (const listener of listeners) listener(edit.x, edit.y, edit.z);
+        for (const listener of listeners) listener(edit.x, edit.y, edit.z, edit.blockId);
       }
     }
   };
@@ -98,7 +99,7 @@ test('an offline world write and a profile receipt survive a reload between mini
   assert.equal(game.disk.edits[key(destination)], MONSTER_BLOCK_ID);
 });
 
-test('a new room host waits five full seconds and edits in the column restart the countdown', () => {
+test('a new room host waits five full seconds and an adjacent torch pauses spawning under a roof', () => {
   const game = fixture();
   const client = game.open();
   game.mpClient.connected = true;
@@ -110,8 +111,18 @@ test('a new room host waits five full seconds and edits in the column restart th
   client.update(0.25);
   client.update(4.75);
   assert.equal(game.mobManager.mobs.length, 0);
-  const cover = { ...source, y: 16 };
-  game.mpClient.applyTntEdits([{ ...cover, blockId: 3 }, { ...cover, blockId: 0 }]);
+  const torch = { ...source, x: source.x - 1 };
+  game.mpClient.applyTntEdits([{ ...source, y: 12, blockId: 3 }]);
+  client.update(0.25);
+  assert.equal(game.mobManager.mobs.length, 1);
+  game.mobManager.mobs.length = 0;
+  game.mpClient.applyTntEdits([{ ...torch, blockId: TORCH_BLOCK_ID }]);
+  client.update(10);
+  assert.equal(game.mobManager.mobs.length, 0);
+  game.mpClient.applyTntEdits([{ ...torch, blockId: 0 }]);
+  client.update(0.25);
+  client.update(4.75);
+  game.mpClient.applyTntEdits([{ ...torch, blockId: TORCH_BLOCK_ID }, { ...torch, blockId: 0 }]);
   client.update(0.25);
   client.update(4.75);
   assert.equal(game.mobManager.mobs.length, 0);

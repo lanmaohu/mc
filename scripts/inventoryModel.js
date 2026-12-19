@@ -1,3 +1,4 @@
+export const TORCH_BLOCK_ID = 16;
 export const FIST_BLOCK_ID = 20;
 
 export const DEFAULT_HOTBAR = Object.freeze([

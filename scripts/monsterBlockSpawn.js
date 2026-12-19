@@ -1,10 +1,13 @@
+import { TORCH_BLOCK_ID } from './inventoryModel.js';
+
 export const MONSTER_BLOCK_ACTIVATION_RADIUS = 50;
 export const MONSTER_BLOCK_SPAWN_RADIUS = 12;
 export const MONSTER_BLOCK_SPAWN_LIMIT = 4;
 export const MONSTER_BLOCK_SPAWN_INTERVAL = 5;
 
-const AIR_BLOCK_ID = 0;
-const CLOUD_BLOCK_ID = 9;
+const ADJACENT_FACES = [
+  [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]
+];
 const CLOCK_EPSILON = 1e-9;
 
 function isSource(source) {
@@ -71,7 +74,7 @@ function liveEnemyCount(source, mobs) {
   return count;
 }
 
-function getColumnStatus(source, worldHeight, getBlockId) {
+function getTorchStatus(source, worldHeight, getBlockId) {
   if (
     !Number.isSafeInteger(worldHeight) ||
     source.y < 0 ||
@@ -82,14 +85,12 @@ function getColumnStatus(source, worldHeight, getBlockId) {
   }
 
   let missing = false;
-  for (let y = source.y + 1; y < worldHeight; y++) {
-    const blockId = getBlockId(source.x, y, source.z);
-    if (!Number.isSafeInteger(blockId)) {
-      missing = true;
-      continue;
-    }
-    if (blockId === AIR_BLOCK_ID || blockId === CLOUD_BLOCK_ID) continue;
-    return 'blocked';
+  for (const [dx, dy, dz] of ADJACENT_FACES) {
+    const y = source.y + dy;
+    if (y < 0 || y >= worldHeight) continue;
+    const blockId = getBlockId(source.x + dx, y, source.z + dz);
+    if (blockId === TORCH_BLOCK_ID) return 'blocked';
+    if (!Number.isSafeInteger(blockId)) missing = true;
   }
   return missing ? 'unknown' : 'open';
 }
@@ -108,10 +109,13 @@ export class MonsterBlockSpawner {
     this.#timers.clear();
   }
 
-  invalidateColumn(x, z, y = Infinity) {
-    if (!Number.isSafeInteger(x) || !Number.isSafeInteger(z)) return;
-    for (const [key, timer] of this.#timers) {
-      if (timer.x === x && timer.z === z && y >= timer.y) this.#timers.delete(key);
+  onBlockChanged(x, y, z, blockId) {
+    if (!this.#timers.size) return;
+    this.#timers.delete(sourceKey({ x, y, z }));
+    // Even a torch placed and removed between scans must restart the countdown.
+    if (blockId !== TORCH_BLOCK_ID) return;
+    for (const [dx, dy, dz] of ADJACENT_FACES) {
+      this.#timers.delete(sourceKey({ x: x + dx, y: y + dy, z: z + dz }));
     }
   }
 
@@ -120,7 +124,7 @@ export class MonsterBlockSpawner {
    *
    * The callback is deliberately called with only the source. Safe placement
    * and footprint validation belong to the callback; this module only owns
-   * deterministic activation, timing, coverage, and population rules.
+   * deterministic activation, timing, torch, and population rules.
    */
   update(
     dt,
@@ -158,25 +162,25 @@ export class MonsterBlockSpawner {
       const key = sourceKey(source);
       let timer = this.#timers.get(key);
       if (!timer) {
-        timer = { x: source.x, y: source.y, z: source.z, elapsed: 0, eligible: false };
+        timer = { elapsed: 0, eligible: false };
         this.#timers.set(key, timer);
       }
 
-      const terrain = getColumnStatus(source, worldHeight, getBlockId);
+      const torch = getTorchStatus(source, worldHeight, getBlockId);
       const active = isActivePlayerNear(source, playerList);
       const capped =
         liveEnemyCount(source, mobList) >= MONSTER_BLOCK_SPAWN_LIMIT;
-      if (terrain === 'blocked' || !active || capped) {
+      if (torch === 'blocked' || !active || capped) {
         timer.elapsed = 0;
         timer.eligible = false;
         continue;
       }
 
-      if (terrain === 'unknown') {
+      if (torch === 'unknown') {
         timer.eligible = false;
         continue;
       }
-      // A periodic sampler cannot credit time before it observes an exposed block.
+      // Only count intervals that began with an eligible source.
       const countedInterval = !sampleAtEnd || timer.eligible;
       timer.eligible = true;
       if (!advance || !countedInterval) continue;

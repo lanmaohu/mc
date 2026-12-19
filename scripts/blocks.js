@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createToolMaterials } from './toolTextures.js';
-import { FIST_BLOCK_ID, PLACEABLE_ITEM_KEYS } from './inventoryModel.js';
+import { FIST_BLOCK_ID, PLACEABLE_ITEM_KEYS, TORCH_BLOCK_ID } from './inventoryModel.js';
 import { POLLUTION_BLOCK_ID } from './pollutionRules.js';
 import { LARGE_CASTLE_SPAWNER_ID } from './largeCastleLayout.js';
 import { MONSTER_BLOCK_ID } from './monsterBlockItems.js';
@@ -184,7 +184,7 @@ export const blocks = {
     material: toolMats.ladder
   },
   torch: {
-    id: 16,
+    id: TORCH_BLOCK_ID,
     name: 'torch',
     visible: true,
     isSolid: false,

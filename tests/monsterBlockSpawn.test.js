@@ -7,10 +7,10 @@ import {
   MONSTER_BLOCK_SPAWN_RADIUS,
   MonsterBlockSpawner
 } from '../scripts/monsterBlockSpawn.js';
+import { TORCH_BLOCK_ID as TORCH } from '../scripts/inventoryModel.js';
 
 const AIR = 0;
-const CLOUD = 9;
-const STONE = 1;
+const STONE = 3;
 const source = { x: 0, y: 4, z: 0 };
 const nearbyPlayer = { position: { x: 0, y: 20, z: 0 }, isDead: false };
 
@@ -44,74 +44,60 @@ test('spawn-rule constants expose the shared 50/12/4/5 contract', () => {
   assert.equal(MONSTER_BLOCK_SPAWN_INTERVAL, 5);
 });
 
-test('MB-03: terrain must be open through the full column above the source', () => {
-  const spawner = new MonsterBlockSpawner();
-  let calls = 0;
-  const spawn = (spawnSource) => {
-    assert.deepEqual(spawnSource, source);
-    calls++;
-    return true;
-  };
-
-  assert.equal(run(spawner, 4, { spawn }), false);
-  assert.equal(
-    run(spawner, 1, {
-      getBlockId: openWorld({ '0,15,0': STONE }),
-      spawn
-    }),
-    false
-  );
-  assert.equal(run(spawner, 4.99, { spawn }), false);
-  assert.equal(calls, 0);
-  assert.equal(run(spawner, 0.01, { spawn }), true);
-  assert.equal(calls, 1);
-
-  const cloudColumn = new MonsterBlockSpawner();
-  let cloudCalls = 0;
-  assert.equal(
-    run(cloudColumn, 5, {
-      getBlockId: openWorld({
-        '0,5,0': CLOUD,
-        '0,10,0': CLOUD,
-        '0,15,0': CLOUD
-      }),
-      spawn: () => {
-        cloudCalls++;
-        return true;
-      }
-    }),
-    true
-  );
-  assert.equal(cloudCalls, 1);
+test('MB-03: roofs, diagonal torches and torches two cells away do not stop spawning', () => {
+  const getBlockId = openWorld({
+    '0,5,0': STONE, '0,15,0': STONE, '1,4,1': TORCH, '0,5,1': TORCH,
+    '0,6,0': TORCH, '-2,4,0': TORCH
+  });
+  assert.equal(run(new MonsterBlockSpawner(), 5, { getBlockId }), true);
 });
 
-test('MB-03: unknown terrain pauses without consuming time, while known covers block', () => {
+test('MB-03: each face pauses spawning and removing the last torch starts a fresh period', () => {
+  for (const cell of ['1,4,0', '-1,4,0', '0,5,0', '0,3,0', '0,4,1', '0,4,-1']) {
+    const spawner = new MonsterBlockSpawner();
+    const blocks = {};
+    const getBlockId = openWorld(blocks);
+    assert.equal(run(spawner, 4.9, { getBlockId }), false);
+    blocks[cell] = TORCH;
+    assert.equal(run(spawner, 12, { getBlockId }), false, cell);
+    delete blocks[cell];
+    assert.equal(run(spawner, 4.99, { getBlockId }), false);
+    assert.equal(run(spawner, 0.01, { getBlockId }), true);
+  }
+  const spawner = new MonsterBlockSpawner();
+  const blocks = { '1,4,0': TORCH, '0,5,0': TORCH };
+  const getBlockId = openWorld(blocks);
+  assert.equal(run(spawner, 5, { getBlockId }), false);
+  delete blocks['1,4,0'];
+  assert.equal(run(spawner, 10, { getBlockId }), false);
+  delete blocks['0,5,0'];
+  assert.equal(run(spawner, 5, { getBlockId }), true);
+});
+
+test('MB-03: skip neighbors beyond the world boundary', () => {
+  for (const y of [0, 15]) {
+    const getBlockId = (x, height, z) => {
+      assert.ok(height >= 0 && height < 16);
+      return AIR;
+    };
+    assert.equal(run(new MonsterBlockSpawner(), 5, {
+      sources: [{ ...source, y }], getBlockId
+    }), true);
+  }
+});
+
+test('MB-03: unknown neighbors pause the timer but a known torch resets it', () => {
   const unknown = new MonsterBlockSpawner();
   assert.equal(run(unknown, 4), false);
-  assert.equal(
-    run(unknown, 1, {
-      getBlockId: (x, y, z) =>
-        x === 0 && y === 9 && z === 0 ? null : AIR
-    }),
-    false
-  );
+  assert.equal(run(unknown, 1, { getBlockId: x => x === 1 ? null : AIR }), false);
   assert.equal(run(unknown, 0.99), false);
   assert.equal(run(unknown, 0.01), true);
 
-  const coverAfterUnknown = new MonsterBlockSpawner();
-  assert.equal(run(coverAfterUnknown, 4), false);
-  assert.equal(
-    run(coverAfterUnknown, 1, {
-      getBlockId: (x, y, z) => {
-        if (x !== 0 || z !== 0 || y === 10) return AIR;
-        if (y === 9) return null;
-        return y === 11 ? STONE : AIR;
-      }
-    }),
-    false
-  );
-  assert.equal(run(coverAfterUnknown, 1), false);
-  assert.equal(run(coverAfterUnknown, 4), true);
+  const blocked = new MonsterBlockSpawner();
+  assert.equal(run(blocked, 4), false);
+  assert.equal(run(blocked, 1, { getBlockId: x => x === 1 ? null : TORCH }), false);
+  assert.equal(run(blocked, 1), false);
+  assert.equal(run(blocked, 4), true);
 
   const outsideWorld = new MonsterBlockSpawner();
   const reads = [];
@@ -334,26 +320,31 @@ test('stale and duplicate sources cannot resume old timers or double-tick a bloc
   assert.equal(duplicateCalls, 1);
 });
 
-test('MB-03: invalidateColumn resets that column without disturbing other columns', () => {
+test('MB-03: torch edits reset only adjacent sources, even between scans', () => {
   const spawner = new MonsterBlockSpawner();
-  const east = { x: 8, y: 4, z: 0 };
-  let calls = 0;
-  const spawn = () => {
-    calls++;
-    return true;
+  const east = { x: 2, y: 4, z: 0 };
+  const diagonal = { x: 2, y: 4, z: 1 };
+  const calls = [];
+  const state = {
+    sources: [source, east, diagonal],
+    spawn: point => { calls.push(point); return true; }
   };
+  assert.equal(run(spawner, 4, state), false);
+  spawner.onBlockChanged(1, 4, 0, TORCH);
+  spawner.onBlockChanged(1, 4, 0, AIR);
+  spawner.onBlockChanged(2, 5, 1, STONE);
+  assert.equal(run(spawner, 1, state), true);
+  assert.deepEqual(calls, [diagonal]);
+  assert.equal(run(spawner, 4, state), true);
+  assert.deepEqual(calls, [diagonal, source, east]);
+});
 
-  assert.equal(run(spawner, 4, { spawn }), false);
-  spawner.invalidateColumn(0, 0);
-  assert.equal(run(spawner, 4.99, { spawn }), false);
-  assert.equal(run(spawner, 0.01, { spawn }), true);
-  assert.equal(calls, 1);
-
-  const columns = new MonsterBlockSpawner();
-  assert.equal(run(columns, 4, { sources: [source, east], spawn }), false);
-  columns.invalidateColumn(0, 0);
-  assert.equal(run(columns, 1, { sources: [source, east], spawn }), true);
-  assert.equal(calls, 2);
+test('breaking and replacing a source between scans resets its own timer', () => {
+  const spawner = new MonsterBlockSpawner();
+  assert.equal(run(spawner, 4), false);
+  spawner.onBlockChanged(0, 4, 0, AIR);
+  assert.equal(run(spawner, 1), false);
+  assert.equal(run(spawner, 4), true);
 });
 
 test('reset clears every timer and malformed updates do not create attempts', () => {
@@ -375,13 +366,13 @@ test('reset clears every timer and malformed updates do not create attempts', ()
   assert.equal(calls, 1);
 });
 
-test('a periodic scan waits a full period after it observes a new source or cleared cover', () => {
+test('a periodic scan waits a full period after it observes a new source or torch removal', () => {
   const spawner = new MonsterBlockSpawner();
   const state = { sampleAtEnd: true };
   assert.equal(run(spawner, 0.25, state), false);
   assert.equal(run(spawner, 4.75, state), false);
   assert.equal(run(spawner, 0.25, state), true);
-  assert.equal(run(spawner, 1, { ...state, getBlockId: openWorld({ '0,15,0': STONE }) }), false);
+  assert.equal(run(spawner, 1, { ...state, getBlockId: openWorld({ '1,4,0': TORCH }) }), false);
   assert.equal(run(spawner, 0.25, state), false);
   assert.equal(run(spawner, 4.75, state), false);
   assert.equal(run(spawner, 0.25, state), true);

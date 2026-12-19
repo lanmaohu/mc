@@ -19,7 +19,7 @@ export class MonsterBlockController {
   constructor({ world, player, mobManager, mpClient, saveManager, hud }) {
     Object.assign(this, { world, player, mobManager, mpClient, saveManager, hud });
     player.onMonsterBlockAction = (action, target) => this.act(action, target);
-    world.addBlockChangeListener((x, y, z) => this.#spawner.invalidateColumn(x, z, y));
+    world.addBlockChangeListener((x, y, z, id) => this.#spawner.onBlockChanged(x, y, z, id));
   }
 
   get actionPending() { return this.#pending !== null; }
