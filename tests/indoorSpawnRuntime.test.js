@@ -122,6 +122,45 @@ test('a terrain change cancels an in-flight proof, and sealing again makes the r
   assert.ok(finish(manager, player));
 });
 
+test('placing a torch cancels an ongoing room check and removal restores later attempts', () => {
+  const { world, player, manager } = makeFixture();
+  assert.equal(advance(manager, player, 12), null);
+  world.set(11, 8, 3, blocks.torch.id);
+  assert.equal(finish(manager, player), null);
+  assert.equal(advance(manager, player, 12), null);
+  assert.equal(finish(manager, player), null);
+  assert.equal(manager.mobs.length, 0);
+  world.set(11, 8, 3, blocks.empty.id);
+  assert.equal(advance(manager, player, 11), null);
+  assert.equal(finish(manager, player), null);
+  advance(manager, player, 1);
+  const mob = finish(manager, player);
+  assert.ok(mob);
+  world.set(11, 8, 3, blocks.torch.id);
+  advance(manager, player, 12);
+  assert.equal(finish(manager, player), null);
+  assert.deepEqual(manager.mobs, [mob]);
+});
+
+test('night waves avoid torch-lit rooms without blocking outdoor or explicit spawns', () => {
+  const { world, player, manager } = makeFixture(14);
+  const random = Math.random;
+  Math.random = () => 0;
+  try {
+    world.set(17, 8, 3, blocks.torch.id);
+    assert.equal(manager.spawnRandomMobNearPlayer(player), null);
+    manager.spawnNightVanguard(player, 1);
+    assert.equal(manager.mobs.length, 0);
+    assert.ok(manager.spawnMobAtPosition('patrolZombie', new Vector3(14, 5.5, 0)));
+    world.set(17, 8, 3, blocks.empty.id);
+    assert.ok(manager.spawnRandomMobNearPlayer(player));
+    world.set(19, 6, 0, blocks.torch.id);
+    assert.ok(manager.spawnRandomMobNearPlayer(player, 1, 20, 21));
+  } finally {
+    Math.random = random;
+  }
+});
+
 test('castle footprint, existing room cap and a second player exclude spawn points', () => {
   const { player, manager } = makeFixture();
   const castle = { generated: true, x: 8, z: 0, baseY: 5 };

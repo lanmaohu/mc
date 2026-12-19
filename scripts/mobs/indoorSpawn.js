@@ -1,4 +1,4 @@
-import { isSolidBlockId } from '../blocks.js';
+import { blocks, isSolidBlockId } from '../blocks.js';
 import { getSpawnBodyBounds, isSpawnFloorBlock } from '../spawnTerrain.js';
 
 const ROUND_READ_BUDGET = 8192;
@@ -10,14 +10,15 @@ export const INDOOR_SPAWN_MAX_DISTANCE = 22;
 export const INDOOR_SPAWN_MAX_HEIGHT_DIFF = 8;
 const QUERY_UNAVAILABLE = Symbol('query-unavailable');
 const PENDING = Object.freeze({ status: 'pending' });
+const OPEN_SKY = Symbol('open-sky');
 
 const NEIGHBORS = Object.freeze([
   [1, 0, 0],
   [-1, 0, 0],
-  [0, 1, 0],
   [0, -1, 0],
   [0, 0, 1],
-  [0, 0, -1]
+  [0, 0, -1],
+  [0, 1, 0] // Last in, first out: find open sky quickly for outdoor night spawns.
 ]);
 
 function cellKey(x, y, z) {
@@ -26,6 +27,50 @@ function cellKey(x, y, z) {
 
 function isInsideWorld(y, worldHeight) {
   return y >= 0 && y < worldHeight;
+}
+
+// Both the multi-frame indoor search and night waves use the same room boundaries.
+// Queue the starting cell too: a torch can be at the candidate's feet.
+function createRoomScan(start, worldHeight) {
+  const stack = [start];
+  const visited = new Set([cellKey(start.x, start.y, start.z)]);
+  const connected = new Set();
+  let hasTorch = false;
+
+  return function scan(readTerrain) {
+    while (stack.length) {
+      const { x, y, z } = stack[stack.length - 1];
+      const id = readTerrain(x, y, z);
+      if (id === QUERY_UNAVAILABLE) return PENDING;
+      if (id == null) return null;
+      stack.pop();
+      if (isSolidBlockId(id)) continue;
+      if (id === blocks.torch.id) hasTorch = true;
+      connected.add(cellKey(x, y, z));
+      if (connected.size > MAX_CONNECTED_CELLS) return null;
+
+      for (const [dx, dy, dz] of NEIGHBORS) {
+        const ny = y + dy;
+        if (ny >= worldHeight) return OPEN_SKY;
+        if (ny < 0) return null;
+        const key = cellKey(x + dx, ny, z + dz);
+        if (visited.has(key)) continue;
+        visited.add(key);
+        stack.push({ x: x + dx, y: ny, z: z + dz });
+      }
+    }
+    return { connected, hasTorch };
+  };
+}
+
+// A night wave can land outdoors or in a verified unlit room. If the search
+// reaches its size limit, try a different landing instead of assuming no torch.
+export function canSpawnInNightTerrain(world, position) {
+  const start = { x: Math.round(position.x), y: Math.floor(position.y) + 1, z: Math.round(position.z) };
+  if (start.y >= world.chunkSize.height) return true;
+  const scan = createRoomScan(start, world.chunkSize.height);
+  const room = scan((x, y, z) => world.getTerrainBlockId(x, y, z));
+  return room === OPEN_SKY || room?.hasTorch === false;
 }
 
 /**
@@ -145,10 +190,7 @@ export function createIndoorSpawnSearch({
       bodyIndex: 0,
       bodyCells: null,
       roofY: null,
-      connected: null,
-      queue: null,
-      queueIndex: 0,
-      faceIndex: 0
+      scanRoom: null
     };
     return true;
   }
@@ -281,64 +323,21 @@ export function createIndoorSpawnSearch({
             continue;
           }
           current.phase = 'connectivity';
-          current.connected = new Set();
-          const footCell = {
+          current.scanRoom = createRoomScan({
             x: current.candidate.position.x,
             y: current.candidate.floorY + 1,
             z: current.candidate.position.z
-          };
-          current.connected.add(cellKey(footCell.x, footCell.y, footCell.z));
-          current.queue = [footCell];
-          current.queueIndex = 0;
-          current.faceIndex = 0;
+          }, worldHeight);
         }
 
         if (current.phase === 'connectivity') {
-          while (current.queueIndex < current.queue.length) {
-            const cell = current.queue[current.queueIndex];
-            let frameExhausted = false;
-            for (; current.faceIndex < NEIGHBORS.length; current.faceIndex++) {
-              const [dx, dy, dz] = NEIGHBORS[current.faceIndex];
-              const x = cell.x + dx;
-              const y = cell.y + dy;
-              const z = cell.z + dz;
-              if (!isInsideWorld(y, worldHeight)) {
-                invalidateCurrent();
-                break;
-              }
-
-              const id = readTerrain(x, y, z);
-              if (id === QUERY_UNAVAILABLE) {
-                frameExhausted = true;
-                break;
-              }
-              if (id == null) {
-                invalidateCurrent();
-                break;
-              }
-              if (isSolidBlockId(id)) continue;
-
-              const key = cellKey(x, y, z);
-              if (current.connected.has(key)) continue;
-              current.connected.add(key);
-              if (current.connected.size > MAX_CONNECTED_CELLS) {
-                invalidateCurrent();
-                break;
-              }
-              current.queue.push({ x, y, z });
-            }
-
-            if (result) break;
-            if (!current) break;
-            if (frameExhausted) break;
-            current.faceIndex = 0;
-            current.queueIndex++;
+          const room = current.scanRoom(readTerrain);
+          if (room === PENDING) break;
+          if (!room || room === OPEN_SKY || room.hasTorch) {
+            invalidateCurrent();
+            continue;
           }
-          if (result) break;
-          if (!current) continue;
-          if (current.queueIndex < current.queue.length) break;
-
-          const connected = current.connected;
+          const { connected } = room;
           const containsCell = (x, y, z) => (
             Number.isSafeInteger(x) &&
             Number.isSafeInteger(y) &&

@@ -6,9 +6,10 @@ const loadTexture = TextureLoader.prototype.load;
 TextureLoader.prototype.load = () => new Texture();
 let blocks;
 let createIndoorSpawnSearch;
+let canSpawnInNightTerrain;
 try {
   ({ blocks } = await import('../scripts/blocks.js'));
-  ({ createIndoorSpawnSearch } = await import('../scripts/mobs/indoorSpawn.js'));
+  ({ createIndoorSpawnSearch, canSpawnInNightTerrain } = await import('../scripts/mobs/indoorSpawn.js'));
 } finally {
   TextureLoader.prototype.load = loadTexture;
 }
@@ -173,7 +174,7 @@ test('open ground, roof-only structures and wall openings never count as enclose
   assert.equal(runToEnd(makeSearch(shaft)).status, 'none');
 });
 
-test('closed doors seal a room while open doors and torches leave it connected to the exterior', () => {
+test('a door seals a room only when closed and a torch never seals an opening', () => {
   const world = makeWorld();
   const room = makeRoom(world);
   world.set(room.maxX, 6, 0, blocks.doorClosed.id);
@@ -187,12 +188,68 @@ test('closed doors seal a room while open doors and torches leave it connected t
 
   world.set(room.maxX, 6, 0, blocks.doorClosed.id);
   world.set(0, 7, 0, blocks.torch.id);
+  assert.equal(runToEnd(makeSearch(world)).status, 'none');
+  world.set(0, 7, 0, empty());
   assert.equal(runToEnd(makeSearch(world)).status, 'found');
 
   world.set(room.maxX, 6, 0, empty());
   assert.equal(runToEnd(makeSearch(world)).status, 'none');
   world.set(room.maxX, 6, 0, stone());
   assert.equal(runToEnd(makeSearch(world)).status, 'found');
+});
+
+test('one torch anywhere in a connected room prevents spawning until the last is removed', () => {
+  const world = makeWorld();
+  makeRoom(world, 32, 0, 5, 5, 3, 3);
+  const search = () => runToEnd(makeSearch(world, { center: { ...CENTER, x: 24 } }), 3).status;
+  // The sampled position is x=30, across the chunk boundary from the wall torch.
+  assert.equal(search(), 'found');
+  world.set(36, 8, 2, blocks.torch.id);
+  assert.equal(search(), 'none');
+  world.set(30, 6, 0, blocks.torch.id);
+  world.set(36, 8, 2, empty());
+  assert.equal(search(), 'none');
+  world.set(30, 6, 0, empty());
+  assert.equal(search(), 'found');
+});
+
+test('solid walls and closed doors isolate torches, while open internal doors share protection', () => {
+  const world = makeWorld();
+  makeRoom(world, 0, 0, 5, 2, 2);
+  makeRoom(world, 4, 0, 5, 2, 2);
+  const search = () => runToEnd(makeSearch(world)).status;
+  world.set(4, 7, 0, blocks.torch.id);
+  world.set(-3, 6, 0, blocks.torch.id);
+  assert.equal(search(), 'found');
+  world.set(2, 6, 0, blocks.doorOpen.id);
+  assert.equal(search(), 'none');
+  world.set(2, 6, 0, blocks.doorClosed.id);
+  assert.equal(search(), 'found');
+});
+
+test('a lit room does not prevent finding a separate unlit room in the same column', () => {
+  const world = makeWorld();
+  makeRoom(world);
+  makeRoom(world, 0, 0, 11);
+  world.set(0, 6, 0, blocks.torch.id);
+  const result = runToEnd(makeSearch(world));
+  assert.equal(result.status, 'found');
+  assert.equal(result.position.y, 11.5);
+});
+
+test('night spawn checks distinguish a roofed outdoor spot from an unverified large room', () => {
+  const world = makeWorld();
+  const point = { x: 0, y: 5.5, z: 0 };
+  makeRoom(world, 0, 0, 5, 6, 6, 5);
+  world.set(5, 6, 5, blocks.torch.id);
+  assert.equal(canSpawnInNightTerrain(world, point), false);
+  assert.equal(runToEnd(makeSearch(world)).status, 'none');
+
+  const open = makeWorld();
+  makeRoom(open);
+  open.set(1, 6, 0, blocks.doorOpen.id);
+  open.set(0, 7, 0, blocks.torch.id);
+  assert.equal(canSpawnInNightTerrain(open, point), true);
 });
 
 test('a later search observes current terrain and can reject a removed roof', () => {

@@ -8,7 +8,7 @@ import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { blocks, isSolidBlockId } from '../blocks';
 import { canSpawnOnFloor, getSpawnBodyBounds, getSpawnFloorY } from '../spawnTerrain.js';
 import { getWeaponStats } from '../weaponTiers.js';
-import { createIndoorSpawnSearch, INDOOR_SPAWN_MAX_DISTANCE, INDOOR_SPAWN_MAX_HEIGHT_DIFF,
+import { createIndoorSpawnSearch, canSpawnInNightTerrain, INDOOR_SPAWN_MAX_DISTANCE, INDOOR_SPAWN_MAX_HEIGHT_DIFF,
   INDOOR_SPAWN_MIN_DISTANCE } from './indoorSpawn.js';
 import { MOB_TYPES } from './mobRegistry';
 import { VoxelAnimal } from './voxelAnimal';
@@ -350,14 +350,16 @@ export class MobManager {
     return targets.concat(this.getCompanionTargets?.() ?? []);
   }
 
-  #findNearbyMobSpawn(typeKey, centerPos, floorY, minDist, maxDist) {
+  #findNearbyMobSpawn(typeKey, centerPos, floorY, minDist, maxDist, { natural = false } = {}) {
     for (let attempt = 0; attempt < 12; attempt++) {
       const angle = Math.random() * Math.PI * 2;
       const dist = minDist + Math.random() * (maxDist - minDist);
       const tx = centerPos.x + Math.cos(angle) * dist;
       const tz = centerPos.z + Math.sin(angle) * dist;
       if (this.canSpawnMobAt(typeKey, tx, floorY, tz)) {
-        return new THREE.Vector3(tx, floorY, tz);
+        const position = new THREE.Vector3(tx, floorY, tz);
+        if (natural && !canSpawnInNightTerrain(this.world, position)) continue;
+        return position;
       }
     }
     return null;
@@ -367,7 +369,7 @@ export class MobManager {
     if (!this.isHost) return null;
     const cfg = MOB_TYPES[type ?? pickNaturalNightMob(dayCount)];
     const floorY = getSpawnFloorY(player.position.y - player.height);
-    const position = this.#findNearbyMobSpawn(cfg.id, player.position, floorY, minDist, maxDist);
+    const position = this.#findNearbyMobSpawn(cfg.id, player.position, floorY, minDist, maxDist, { natural: true });
     return position ? this.#createMob(cfg, position) : null;
   }
 
