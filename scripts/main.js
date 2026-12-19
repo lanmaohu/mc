@@ -1,3 +1,4 @@
+import { BowCombatController } from './bowCombatController.js';
 import * as THREE from 'three';
 import Stats from 'three/examples/jsm/libs/stats.module.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -210,6 +211,8 @@ for (const id of ['btn-skip-first-night', 'btn-pause-skip-first-night']) {
   });
 }
 const saveManager = new SaveManager({ world, player, mpClient, dayNight, mobManager, hud });
+const bowCombat = new BowCombatController({ scene, world, player, mobManager, mpClient, saveManager, hud });
+player.bowCombat = mpClient.bowCombat = bowCombat;
 const tnt = new TntController({ world, player, mpClient, toolEffects, dropManager, hud, saveManager });
 mpClient.tntController = tnt;
 const pollution = new PollutionController({ world, player, mpClient, saveManager, hud });
@@ -317,7 +320,10 @@ player.setCombatHandler((weaponStats) => {
     return { interaction: true };
   }
   const hit = mobManager.tryPlayerAttack(player, weaponStats);
-  if (!hit.hit && player.activeSlot === 9 && mpClient.tryFistClaim(weaponStats.reach)) return { interaction: true };
+  if (!hit.hit && player.activeSlot === 9) {
+    if (mpClient.tryFistClaim(weaponStats.reach)) return { interaction: true };
+    bowCombat.melee();
+  }
   return hit;
 });
 player.onSlotChange = (slot) => touchControls.updateActionButtonLabel(slot);
@@ -421,7 +427,7 @@ player.onDeath = (killerName) => {
       kills: mobManager.kills,
       score: mobManager.score
     },
-    () => player.respawn(mobManager)
+    () => { if (!bowCombat.requestRespawn()) player.respawn(mobManager); }
   );
 };
 
@@ -506,6 +512,7 @@ window.__GAME__ = {
   touchControls,
   mpClient,
   toolEffects,
+  bowCombat,
   saveManager
 };
 
@@ -595,6 +602,7 @@ function animate() {
 
   if (!advanceSurvival) mpClient.updateFistBlocks(0);
   mpClient.update(dt);
+  bowCombat.update(dt);
   tnt.update(dt);
   pollution.update();
   monsterBlocks.update(dt);

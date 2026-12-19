@@ -308,6 +308,7 @@ export class MultiplayerClient {
       slot: this.player.activeSlot,
       heldItemKey: this.player.getHeldPlacementKey?.(),
       hp: this.player.health,
+      combatVersion: this.bowCombat?.version,
       wildlifeHealing: this.player.wildlifeHealing ?? 0,
       maxHp: this.player.maxHealth,
       isDead: this.player.isDead,
@@ -1472,7 +1473,7 @@ export class MultiplayerClient {
     }
     session.sequence += 1;
     this.#rememberSaveSession(profileKey, session);
-    return { ...payload, saveSession: session.token, saveSequence: session.sequence };
+    return { ...payload, saveSession: session.token, saveSequence: session.sequence, combatVersion: this.bowCombat?.version };
   }
 
   sendSaveProgress(payload) {
@@ -1518,7 +1519,7 @@ export class MultiplayerClient {
 
   isBlockInventoryActionPending() {
     return Boolean(this.pollutionController?.actionPending || this.monsterBlockController?.actionPending ||
-      this.bedController?.actionPending);
+      this.bedController?.actionPending || this.bowCombat?.actionPending);
   }
 
   isMonsterBlockRoomReady() {
@@ -1538,6 +1539,10 @@ export class MultiplayerClient {
   }
 
   sendPollutionAction(message, sendPosition = false) {
+    this.sendTntAction(message, sendPosition);
+  }
+
+  sendBowCommand(message, sendPosition = false) {
     this.sendTntAction(message, sendPosition);
   }
 
@@ -1619,6 +1624,7 @@ export class MultiplayerClient {
         largeCastleSupported: true,
         monsterBlocksSupported: true,
         bedsSupported: true,
+        combatSupported: true,
         roomDoorActions: true,
         durableDoorDrops: true,
         retrySafeSaveSessions: true,
@@ -1661,6 +1667,7 @@ export class MultiplayerClient {
       this.#pendingFistClaim = null;
       this.#clearDoorDrops();
       this.tntController?.onDisconnect();
+      this.bowCombat?.disconnect();
       this.#requestedVanguardDay = 0;
       this.#sentBlockBatches.clear();
       this.weather?.useOffline();
@@ -1917,6 +1924,7 @@ export class MultiplayerClient {
         this.#restoreDoorAction(msg);
         this.bedController?.onInit(msg);
         const initRes = this.onInitReceived?.(msg, { isReconnect });
+        this.bowCombat?.initialize(msg.combat, msg.savedProfile, msg.profileName);
         this.pollutionController?.onInit(msg);
         this.monsterBlockController?.onInit(msg);
         this.pollutionController?.receiveSnapshot(msg.pollution);
@@ -1949,6 +1957,7 @@ export class MultiplayerClient {
       }
 
       case 'kicked_duplicate': {
+        this.bowCombat?.disconnect();
         const profileKey = normalizeProfileKey(msg.name || this.player.playerName);
         this.#displacedProfile = profileKey;
         this.#readyProfileKey = null;
@@ -2014,6 +2023,7 @@ export class MultiplayerClient {
         this.#receiveSaveSession(msg.name, msg.saveSession, msg.saveSessionSequence);
         this.#restorePendingWeaponUpgrade(msg.name, msg.profile);
         this.onProfileData?.(msg);
+        this.bowCombat?.initialize(msg.combat, msg.profile, msg.name);
         this.#receiveDoorDrops(msg.doorDrops);
         this.tntController?.receiveSnapshot(msg.tnt);
         this.#applyFeiyuSnapshot(msg.feiyu);
@@ -2026,6 +2036,7 @@ export class MultiplayerClient {
         const edits = [...(msg.blocks || []), ...this.#blockEdits.pendingEdits().values()];
         this.#replaceDoorBases(edits);
         this.onSyncSnapshot?.({ ...msg, blocks: edits });
+        this.bowCombat?.reconcileInventory(msg.savedProfile);
         this.bedController?.receiveSnapshot({ state: msg.beds });
         this.pollutionController?.receiveSnapshot(msg.pollution);
         this.#receiveDoorDrops(msg.doorDrops);
@@ -2053,6 +2064,13 @@ export class MultiplayerClient {
         this.onProfileResetAck?.(msg);
         break;
       }
+
+      case 'combat_state': this.bowCombat?.receiveState(msg); break;
+      case 'combat_toggle': this.bowCombat?.receiveToggle(msg.enabled); break;
+      case 'combat_notice': this.bowCombat?.receiveNotice(msg); break;
+      case 'bow_result': this.bowCombat?.receiveResult(msg); break;
+      case 'bow_shot': this.bowCombat?.addArrow(msg); break;
+      case 'bow_impact': this.bowCombat?.receiveImpact(msg); break;
 
       case 'player_join': {
         const res = this.#upsertRemotePlayer(msg.player);
@@ -2618,6 +2636,7 @@ export class MultiplayerClient {
         screenY >= padTop &&
         screenY <= h - padBottom;
 
+      const name = rp.teamDamage ? `${rp.name} · 友伤开启` : rp.name;
       let label;
       if (inBounds) {
         el.classList.remove('edge');
@@ -2625,8 +2644,8 @@ export class MultiplayerClient {
         el.style.left = `${screenX.toFixed(1)}px`;
         el.style.top = `${screenY.toFixed(1)}px`;
         label = rp.isDead
-          ? `★ ${rp.name} · 复活中 (${distMeters}m)`
-          : `★ ${rp.name} · ${distMeters}m · ❤️${Math.ceil(rp.hp)}`;
+          ? `★ ${name} · 复活中 (${distMeters}m)`
+          : `★ ${name} · ${distMeters}m · ❤️${Math.ceil(rp.hp)}`;
       } else {
         el.classList.add('edge');
         el.style.borderColor = '';
@@ -2654,7 +2673,7 @@ export class MultiplayerClient {
 
         el.style.left = `${ex.toFixed(1)}px`;
         el.style.top = `${ey.toFixed(1)}px`;
-        label = `${arrow} ★ ${rp.name} (${prefix}${distMeters}m · 点此或按T汇合)`;
+        label = `${arrow} ★ ${name} (${prefix}${distMeters}m · 点此或按T汇合)`;
       }
 
       if (el.dataset.lastText !== label) {

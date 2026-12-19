@@ -1,6 +1,8 @@
+import { ARROW_RECIPE_COST } from './bowFlight.js';
+import { terrainBlocks } from './voxelTerrain.js';
 import * as THREE from 'three';
 import { createToolMaterials } from './toolTextures.js';
-import { FIST_BLOCK_ID, PLACEABLE_ITEM_KEYS, TORCH_BLOCK_ID } from './inventoryModel.js';
+import { FIST_BLOCK_ID, PLACEABLE_ITEM_KEYS } from './inventoryModel.js';
 import { POLLUTION_BLOCK_ID } from './pollutionRules.js';
 import { LARGE_CASTLE_SPAWNER_ID } from './largeCastleLayout.js';
 import { MONSTER_BLOCK_ID } from './monsterBlockItems.js';
@@ -49,12 +51,12 @@ const monsterBlockMaterial = new THREE.MeshLambertMaterial({
 export const blocks = {
   ...bedBlockModels,
   empty: {
-    id: 0,
+    ...terrainBlocks.empty,
     name: 'empty',
     visible: false
   },
   grass: {
-    id: 1,
+    ...terrainBlocks.grass,
     name: 'grass',
     material: [
       new THREE.MeshLambertMaterial({ map: textures.grassSide }), // right
@@ -66,33 +68,29 @@ export const blocks = {
     ]
   },
   dirt: {
-    id: 2,
+    ...terrainBlocks.dirt,
     name: 'dirt',
     material: new THREE.MeshLambertMaterial({ map: textures.dirt })
   },
   stone: {
-    id: 3,
+    ...terrainBlocks.stone,
     name: 'stone',
     material: new THREE.MeshLambertMaterial({ map: textures.stone }),
     scale: { x: 30, y: 30, z: 30 },
     scarcity: 0.8
   },
   coalOre: {
-    id: 4,
+    ...terrainBlocks.coalOre,
     name: 'coal_ore',
-    material: new THREE.MeshLambertMaterial({ map: textures.coalOre }),
-    scale: { x: 8, y: 6, z: 8 },
-    scarcity: 0.42
+    material: new THREE.MeshLambertMaterial({ map: textures.coalOre })
   },
   ironOre: {
-    id: 5,
+    ...terrainBlocks.ironOre,
     name: 'iron_ore',
-    material: new THREE.MeshLambertMaterial({ map: textures.ironOre }),
-    scale: { x: 7, y: 6, z: 7 },
-    scarcity: 0.50
+    material: new THREE.MeshLambertMaterial({ map: textures.ironOre })
   },
   tree: {
-    id: 6,
+    ...terrainBlocks.tree,
     name: 'tree',
     visible: true,
     material: [
@@ -105,25 +103,25 @@ export const blocks = {
     ]
   },
   leaves: {
-    id: 7,
+    ...terrainBlocks.leaves,
     name: 'leaves',
     visible: true,
     material: new THREE.MeshLambertMaterial({ map: textures.leaves })
   },
   sand: {
-    id: 8,
+    ...terrainBlocks.sand,
     name: 'sand',
     visible: true,
     material: new THREE.MeshLambertMaterial({ map: textures.sand })
   },
   cloud: {
-    id: 9,
+    ...terrainBlocks.cloud,
     name: 'cloud',
     visible: true,
     material: new THREE.MeshBasicMaterial({ color: 0xf0f0f0 })
   },
   snow: {
-    id: 10,
+    ...terrainBlocks.snow,
     name: 'snow',
     material: [
       new THREE.MeshLambertMaterial({ map: textures.snowSide }), // right
@@ -135,7 +133,7 @@ export const blocks = {
     ]
   },
   jungleTree: {
-    id: 11,
+    ...terrainBlocks.jungleTree,
     name: 'jungleTree',
     material: [
       new THREE.MeshLambertMaterial({ map: textures.jungleTreeSide }), // right
@@ -147,12 +145,12 @@ export const blocks = {
     ]
   },
   jungleLeaves: {
-    id: 12,
+    ...terrainBlocks.jungleLeaves,
     name: 'jungleLeaves',
     material: new THREE.MeshLambertMaterial({ map: textures.jungleLeaves })
   },
   cactus: {
-    id: 13,
+    ...terrainBlocks.cactus,
     name: 'cactus',
     material: [
       new THREE.MeshLambertMaterial({ map: textures.cactusSide }), // right
@@ -164,7 +162,7 @@ export const blocks = {
     ]
   },
   jungleGrass: {
-    id: 14,
+    ...terrainBlocks.jungleGrass,
     name: 'jungleGrass',
     material: [
       new THREE.MeshLambertMaterial({ color: 0x80c080, map: textures.grassSide }), // right
@@ -176,7 +174,7 @@ export const blocks = {
     ]
   },
   ladder: {
-    id: 15,
+    ...terrainBlocks.ladder,
     name: 'ladder',
     visible: true,
     isSolid: false,
@@ -185,7 +183,7 @@ export const blocks = {
     material: toolMats.ladder
   },
   torch: {
-    id: TORCH_BLOCK_ID,
+    ...terrainBlocks.torch,
     name: 'torch',
     visible: true,
     isSolid: false,
@@ -203,7 +201,7 @@ export const blocks = {
     material: toolMats.door
   },
   doorOpen: {
-    id: 18,
+    ...terrainBlocks.doorOpen,
     name: 'door_open',
     visible: true,
     isSolid: false,
@@ -259,14 +257,6 @@ export const resources = [
   blocks.ironOre
 ];
 
-const NON_SOLID_IDS = new Set([
-  blocks.empty.id,
-  blocks.cloud.id,
-  blocks.ladder.id,
-  blocks.torch.id,
-  blocks.doorOpen.id
-]);
-
 const NON_OPAQUE_IDS = new Set([
   ...BED_BLOCK_IDS,
   blocks.empty.id,
@@ -277,15 +267,15 @@ const NON_OPAQUE_IDS = new Set([
   blocks.doorOpen.id
 ]);
 
-export function isSolidBlockId(id) {
-  return Boolean(id) && !NON_SOLID_IDS.has(id);
-}
+export { isSolidBlockId } from './voxelTerrain.js';
 
 export function isOpaqueBlockId(id) {
   return Boolean(id) && !NON_OPAQUE_IDS.has(id);
 }
 
 export const CRAFTING_RECIPES = [
+  { key: 'arrow', name: '箭头', icon: '➶', outputCount: 1, cost: ARROW_RECIPE_COST,
+    desc: '选中弓并按住攻击键蓄力，每次发射消耗 1 支' },
   { key: 'bed', name: '床', icon: '🛏️', outputCount: 1, cost: { tree: 3, leaves: 2 },
     desc: '横放两格，用武器击床设为重生点，晚上可睡觉' },
   { key: 'pollution', name: '污染方块', icon: '🟪', outputCount: 1, cost: { dirt: 2, coal: 1 },
@@ -298,6 +288,7 @@ export const CRAFTING_RECIPES = [
 ];
 
 export const RESOURCE_NAMES = {
+  arrow: '箭头',
   coal: '煤炭',
   iron: '铁矿石',
   dirt: '泥土',

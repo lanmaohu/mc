@@ -1,3 +1,4 @@
+import { BOW_SLOT } from './rangedCombatRules.js';
 /**
  * 检测当前设备是否需要启用触屏控制（包含 iPadOS Safari 伪装成 Mac UA 的情况）
  * 桌面端可通过 URL 参数 ?touch=1 预览触屏界面
@@ -251,6 +252,7 @@ export class TouchControls {
       },
       () => {
         this.#holdingAction = false;
+        this.player.bowCombat?.release();
       }
     );
 
@@ -363,9 +365,12 @@ export class TouchControls {
    */
   updateActionButtonLabel(slot) {
     if (!this.btnAction) return;
-    this.btnAction.classList.remove('mode-sword', 'mode-pickaxe', 'mode-block');
+    this.btnAction.classList.remove('mode-sword', 'mode-pickaxe', 'mode-block', 'mode-bow');
 
-    if (slot === 9) {
+    if (slot === BOW_SLOT) {
+      this.btnAction.innerHTML = '🏹<br>射箭';
+      this.btnAction.classList.add('mode-bow');
+    } else if (slot === 9) {
       const skin = this.player.currentSkinType || 'steve';
       if (skin === 'wukong') {
         this.btnAction.innerHTML = '🐒<br>金箍棒';
@@ -413,7 +418,7 @@ export class TouchControls {
       this.player.jump();
     }
 
-    if (this.#holdingAction) {
+    if (this.#holdingAction && this.player.activeSlot !== BOW_SLOT) {
       this.#actionRepeatTimer -= dt;
       if (this.#actionRepeatTimer <= 0) {
         this.player.primaryAction();

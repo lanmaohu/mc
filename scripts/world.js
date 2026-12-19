@@ -1,3 +1,4 @@
+import { createTerrainParams } from './voxelTerrain.js';
 import * as THREE from 'three';
 import { WorldChunk } from './worldChunk';
 import { DataStore } from './dataStore';
@@ -27,41 +28,7 @@ export class World extends THREE.Group {
     height: 32
   };
 
-  params = {
-    seed: 0,
-    terrain: {
-      scale: 100,
-      magnitude: 8,
-      offset: 10,
-      waterOffset: 4
-    },
-    biomes: {
-      scale: 500,
-      variation: {
-        amplitude: 0.2,
-        scale: 50
-      },
-      tundraToTemperate: 0.25,
-      temperateToJungle: 0.5,
-      jungleToDesert: 0.75
-    },
-    trees: {
-      trunk: {
-        minHeight: 4,
-        maxHeight: 7
-      },
-      canopy: {
-        minRadius: 3,
-        maxRadius: 3,
-        density: 0.7 // Vary between 0.0 and 1.0
-      },
-      frequency: 0.005
-    },
-    clouds: {
-      scale: 30,
-      density: 0.3
-    }
-  };
+  params = createTerrainParams();
 
   dataStore = new DataStore();
   maxChunksPerFrame = 2;

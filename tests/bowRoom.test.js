@@ -1,0 +1,330 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import test from 'node:test';
+import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
+
+async function startRoom(t) {
+  const saveDir = await mkdtemp(join(tmpdir(), 'mc-bow-room-'));
+  const save = join(saveDir, 'room_bow_test.json');
+  await writeFile(save, JSON.stringify({
+    personalScores: { GUEST: 127, SMALL: 8, HOST: 2 },
+    profiles: { HOST: { inventory: { tree: 8, stone: 8 } } },
+  }));
+  const closed = new Set();
+  const connections = new Set();
+  let server;
+  let address;
+  let clockAdvance = 0;
+  const now = () => Date.now() + clockAdvance;
+  const start = async () => {
+    server = createServer();
+    attachMultiplayerWebSocket(server, { saveDir, combatNow: now });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    address = `ws://127.0.0.1:${server.address().port}/mp-ws?room=bow_test`;
+  };
+  const close = async (socket) => {
+    if (closed.has(socket)) return;
+    closed.add(socket);
+    if (socket.readyState > 1) return;
+    await new Promise(resolve => { socket.addEventListener('close', resolve, { once: true }); socket.close(); });
+  };
+  const stop = async () => {
+    await Promise.all([...connections].map(close));
+    if (server?.listening) await new Promise(resolve => server.close(resolve));
+  };
+  t.after(async () => { await stop(); await rm(saveDir, { recursive: true, force: true }); });
+  await start();
+
+  async function connect(name, { token, legacy = false } = {}) {
+    const socket = new WebSocket(address);
+    connections.add(socket);
+    const inbox = [];
+    const send = (type, fields = {}) => socket.send(JSON.stringify({ ...fields, type }));
+    socket.addEventListener('message', ({ data }) => inbox.push(JSON.parse(data)));
+    await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }));
+    send('join', { name, saveSession: token, profileSaveSessions: true,
+      retrySafeSaveSessions: true, combatSupported: !legacy });
+    let cursor = 0;
+    const next = async (type, predicate = () => true, timeout = 2200) => {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        const index = inbox.findIndex((msg, i) => i >= cursor && msg.type === type && predicate(msg));
+        if (index !== -1) {
+          cursor = index + 1;
+          return inbox[index];
+        }
+        await delay(8);
+      }
+      assert.fail(`${name} timed out waiting for ${type}: ${JSON.stringify(inbox.slice(-6))}`);
+    };
+    const init = await next('init');
+    let version = init.combat?.version;
+    let hp = init.combat?.hp ?? 100;
+    let craftCount = init.savedProfile?.arrowCraftCount ?? 0;
+    const state = async (predicate) => {
+      const msg = await next('combat_state', predicate);
+      ({ version, hp } = msg);
+      return msg;
+    };
+    const pose = (x, z, fields = {}) => send('player_update', {
+      x, y: 40, z, yaw: 0, pitch: 0, slot: 10, hp, combatVersion: version, isActive: true, isDead: false, ...fields
+    });
+    const toggle = (enabled) => {
+      send('combat_toggle', { enabled });
+      return next('combat_toggle', msg => msg.enabled === enabled);
+    };
+    const action = async (verb, id, sequence, inventory = {}, snapshotCraftCount = craftCount) => {
+      send(`bow_${verb}`, {
+        id, name, saveSequence: sequence, saveSession: init.saveSession, combatVersion: version, health: hp, inventory,
+        arrowCraftCount: snapshotCraftCount
+      });
+      const result = await next('bow_result', msg => msg.id === id);
+      craftCount = result.craftCount ?? craftCount;
+      return result;
+    };
+    return { init, send, next, state, pose, toggle, action, inbox, close: () => close(socket) };
+  }
+  const failWrites = async (operation) => {
+    const prior = save + '.backup';
+    await rename(save, prior);
+    await mkdir(save);
+    try { return await operation(); }
+    finally { await rm(save, { recursive: true, force: true }); await rename(prior, save); }
+  };
+  return {
+    connect, failWrites, charge: () => { clockAdvance += 1100; },
+    read: async () => JSON.parse(await readFile(save, 'utf8')),
+    restart: async () => { await stop(); await start(); }
+  };
+}
+
+test('room crafting and bow use stay atomic and versioned across retry, reconnect and restart', async t => {
+  const room = await startRoom(t);
+  const host = await room.connect('Host');
+  const guest = await room.connect('Guest');
+  assert.equal(host.init.savedProfile.inventory.arrow, 0);
+  host.pose(400, 400);
+  guest.pose(400, 409);
+  assert.equal((await host.action('craft', 'a', 1, { tree: 1, stone: 0 })).reason, 'materials');
+  const materials = { tree: 8, stone: 8, arrow: 100 };
+  assert.equal((await room.failWrites(() => host.action('craft', 'a', 1, materials))).reason, 'save_failed');
+  assert.equal((await host.action('craft', 'a', 1, materials)).arrows, 1);
+  const { tree, stone, arrow } = (await room.read()).profiles.HOST.inventory;
+  assert.deepEqual({ tree, stone, arrow }, { tree: 7, stone: 7, arrow: 1 });
+  assert.equal((await host.action('craft', 'a', 1, materials)).arrows, 1);
+  host.send('bow_start');
+  assert.equal((await host.action('fire', 'b', 2, { tree: 7, stone: 7 })).reason, 'charging');
+  host.send('bow_end');
+  room.charge();
+  assert.equal((await host.action('fire', 'b', 2, { tree: 7, stone: 7 })).reason, 'charging');
+  host.send('bow_start');
+  await delay(25);
+  room.charge();
+  assert.equal((await room.failWrites(() => host.action('fire', 'b', 2, { tree: 7, stone: 7 }))).reason, 'save_failed');
+  assert.equal(host.inbox.some(msg => msg.type === 'bow_shot'), false);
+  assert.equal((await host.action('fire', 'b', 2, { tree: 7, stone: 7 })).arrows, 0);
+  const shot = await host.next('bow_shot');
+  assert.equal((await guest.next('bow_shot')).id, shot.id);
+  assert.equal((await host.action('fire', 'b', 2, { tree: 7, stone: 7 })).arrows, 0);
+  await host.toggle(true);
+  await guest.next('bow_impact', msg => msg.id === shot.id);
+  assert.equal(guest.inbox.some(msg => msg.type === 'combat_state'), false);
+  assert.equal(host.inbox.filter(msg => msg.type === 'bow_shot').length, 1);
+  room.charge();
+  assert.equal((await host.action('fire', 'c', 3, { tree: 7, stone: 7 })).reason, 'empty');
+
+  await room.restart();
+  const rejoined = await room.connect('Host', { token: host.init.saveSession });
+  assert.equal(rejoined.init.savedProfile.inventory.arrow, 0);
+  assert.equal(rejoined.init.combat.receipt.id, 'b');
+  assert.equal(rejoined.init.saveSessionResumed, true);
+  assert.equal((await rejoined.action('fire', 'b', 2)).arrows, 0);
+  assert.equal((await room.read()).profiles.HOST.inventory.tree, 7);
+});
+
+test('one direct teammate death transfers points once, survives restart, and leaves team score alone', async t => {
+  const room = await startRoom(t);
+  const host = await room.connect('Host');
+  const guest = await room.connect('Guest');
+  const small = await room.connect('Small');
+  guest.pose(410, 412, { hp: 10 });
+  small.pose(415, 412, { hp: 10 });
+  host.pose(410, 410, { slot: 9, pitch: -0.2, swingSeq: 1 });
+  host.send('combat_melee');
+  await delay(50);
+  assert.equal(guest.inbox.some(msg => msg.type === 'combat_state'), false);
+  await host.toggle(true);
+  await small.next('player_state', msg => msg.player.id === host.init.selfId && msg.player.teamDamage);
+  await room.failWrites(async () => {
+    host.send('combat_melee');
+    assert.equal((await host.next('combat_notice')).reason, 'save_failed');
+  });
+  assert.equal(guest.inbox.some(msg => msg.type === 'combat_state'), false);
+  room.charge();
+  host.pose(410, 410, { slot: 9, pitch: -0.2, swingSeq: 2 });
+  host.send('combat_melee');
+  const killed = await guest.state(msg => msg.dead);
+  assert.equal(killed.hp, 0);
+  assert.equal(killed.points, -12);
+  assert.equal((await host.next('combat_notice')).points, 12);
+  guest.pose(410, 412, { combatVersion: killed.version - 1, hp: 100 });
+  room.charge();
+  host.pose(410, 410, { slot: 9, pitch: -0.2, swingSeq: 2 });
+  host.send('combat_melee');
+  await delay(40);
+  assert.deepEqual((await room.read()).personalScores, { HOST: 14, GUEST: 115, SMALL: 8 });
+
+  room.charge();
+  host.pose(415, 410, { slot: 9, pitch: -0.2, swingSeq: 3 });
+  host.send('combat_melee');
+  assert.equal((await small.state(msg => msg.dead)).points, 0);
+  assert.equal((await host.next('combat_notice')).points, 0);
+  assert.deepEqual((await room.read()).sharedScore, { kills: 0, score: 0 });
+
+  await room.restart();
+  const restored = await room.connect('Guest', { token: guest.init.saveSession });
+  assert.equal(restored.init.combat.dead, true);
+  assert.equal(restored.init.combat.source, 'Host');
+  assert.equal(restored.init.feiyu.personalScore, 115);
+  restored.send('combat_respawn');
+  assert.equal((await restored.state(msg => !msg.dead)).hp, 100);
+  const data = await room.read();
+  assert.equal(data.profiles.GUEST.pvpDeath, null);
+  assert.deepEqual(data.personalScores, { HOST: 14, GUEST: 115, SMALL: 8 });
+});
+
+test('guest arrows respect a wall, an enabling generation, and whichever host currently owns mobs', async t => {
+  const room = await startRoom(t);
+  const host = await room.connect('Host', { legacy: true });
+  const guest = await room.connect('Guest');
+  const target = await room.connect('Target');
+  let sequence = 0;
+  const z = 420;
+  await guest.toggle(true);
+
+  async function fire(prefix) {
+    assert.equal((await guest.action('craft', `craft-${prefix}`, ++sequence, { tree: 1, stone: 1 })).arrows, 1);
+    guest.send('bow_start');
+    await delay(24);
+    room.charge();
+    assert.equal((await guest.action('fire', `fire-${prefix}`, ++sequence)).arrows, 0);
+    return (await guest.next('bow_shot')).id;
+  }
+
+  const wall = { x: 430, y: 28, z: z + 3, blockId: 3 };
+  guest.pose(430, z, { y: 28 });
+  target.pose(430, z + 11, { y: 28 });
+  host.send('block_change', wall);
+  await guest.next('block_change', msg => msg.x === wall.x && msg.z === wall.z);
+  const blocked = await fire('wall');
+  const impact = await guest.next('bow_impact', msg => msg.id === blocked);
+  assert.equal(impact.position.z, wall.z - 0.5);
+  assert.equal(target.inbox.some(msg => msg.type === 'combat_state'), false);
+  host.send('block_change', { ...wall, blockId: 0 });
+  await guest.next('block_change', msg => msg.z === wall.z && msg.blockId === 0);
+
+  const revoked = await fire('revoked');
+  await guest.toggle(false);
+  await guest.toggle(true);
+  await guest.next('bow_impact', msg => msg.id === revoked);
+  assert.equal(target.inbox.some(msg => msg.type === 'combat_state'), false);
+
+  await fire('hit');
+  assert.equal((await target.state()).hp, 80);
+  await host.close();
+  await guest.next('host_change', msg => msg.hostId === guest.init.selfId);
+  target.pose(440, 430, { y: 28 });
+  guest.send('mobs_sync', { mobs: [{ id: 'test-mob', typeKey: 'patrolZombie', x: 430, y: 26.5, z: 427, hp: 70 }] });
+  await target.next('mobs_sync', msg => msg.mobs.some(mob => mob.id === 'test-mob'));
+  await fire('mob');
+  assert.equal((await guest.next('mob_damage', msg => msg.mobId === 'test-mob')).damage, 20);
+});
+
+
+test('two distinct craft or fire requests cannot spend the same one-item snapshot', async t => {
+  const room = await startRoom(t);
+  const client = await room.connect('OneStock');
+  client.pose(400, 400);
+  const items = { tree: 1, stone: 1, arrow: 0 };
+  const packet = { name: 'OneStock', saveSession: client.init.saveSession, inventory: items, arrowCraftCount: 0 };
+  client.send('bow_craft', { ...packet, id: 'first-craft', saveSequence: 1 });
+  client.send('bow_craft', { ...packet, id: 'second-craft', saveSequence: 2 });
+  assert.equal((await client.next('bow_result', msg => msg.id === 'first-craft')).arrows, 1);
+  assert.equal((await client.next('bow_result', msg => msg.id === 'second-craft')).reason, 'materials');
+  client.send('bow_start');
+  await delay(25);
+  room.charge();
+  client.send('bow_fire', { ...packet, id: 'first-shot', saveSequence: 3 });
+  client.send('bow_fire', { ...packet, id: 'second-shot', saveSequence: 4 });
+  assert.equal((await client.next('bow_result', msg => msg.id === 'first-shot')).arrows, 0);
+  assert.equal((await client.next('bow_result', msg => msg.id === 'second-shot')).reason, 'charging');
+  room.charge();
+  assert.equal((await client.action('fire', 'third-shot', 5, items, 0)).reason, 'empty');
+  const { arrow, tree, stone } = (await room.read()).profiles.ONESTOCK.inventory;
+  assert.deepEqual({ arrow, tree, stone }, { arrow: 0, tree: 0, stone: 0 });
+});
+
+test('two arrows in flight across host handoff settle one death, and a single arrow stops at its first target', async t => {
+  const room = await startRoom(t);
+  const host = await room.connect('Host', { legacy: true });
+  const east = await room.connect('East');
+  const south = await room.connect('South');
+  const guest = await room.connect('Guest');
+  const behind = await room.connect('Behind');
+  const stock = { tree: 2, stone: 2 };
+  south.pose(430, 420);
+  east.pose(435, 425, { yaw: -Math.PI / 2 });
+  guest.pose(430, 425, { hp: 10 });
+  behind.pose(430, 430);
+  await east.toggle(true);
+  await south.toggle(true);
+
+  async function draw(player, prefix) {
+    assert.equal((await player.action('craft', `${prefix}-craft`, 1, stock)).arrows, 1);
+    player.send('bow_start');
+  }
+
+  await Promise.all([draw(east, 'east'), draw(south, 'south')]);
+  await delay(24);
+  room.charge();
+  await Promise.all([
+    east.action('fire', 'east-fire', 2, { tree: 1, stone: 1 }),
+    south.action('fire', 'south-fire', 2, { tree: 1, stone: 1 })
+  ]);
+  await host.close();
+  await east.next('host_change', msg => msg.hostId === east.init.selfId);
+  assert.equal((await guest.state(msg => msg.dead)).points, -12);
+  await south.next('bow_impact');
+  await delay(420);
+  const scores = (await room.read()).personalScores;
+  assert.equal(scores.GUEST, 115);
+  assert.equal((scores.EAST ?? 0) + (scores.SOUTH ?? 0), 12);
+  assert.equal(guest.inbox.filter(msg => msg.type === 'combat_state' && msg.dead).length, 1);
+
+  guest.send('combat_respawn');
+  await guest.state(msg => !msg.dead);
+  guest.pose(443, 425);
+  behind.pose(443, 430);
+  south.pose(443, 420);
+  const observations = behind.inbox.filter(msg => msg.type === 'combat_state').length;
+  assert.equal((await south.action('craft', 'line-craft', 3, { tree: 1, stone: 1 })).arrows, 1);
+  room.charge();
+  await south.action('fire', 'line-fire', 4);
+  assert.equal((await guest.state()).hp, 80);
+  await delay(330);
+  assert.equal(behind.inbox.filter(msg => msg.type === 'combat_state').length, observations);
+
+  south.pose(450, 420);
+  assert.equal((await south.action('craft', 'range-craft', 5, { tree: 1, stone: 1 })).arrows, 1);
+  room.charge();
+  await south.action('fire', 'range-fire', 6);
+  const shot = await south.next('bow_shot', msg => msg.position.x === 450);
+  const expired = await south.next('bow_impact', msg => msg.id === shot.id);
+  assert.equal(expired.hit, false);
+  assert.ok(Math.hypot(expired.position.z - 420, expired.position.y - 40) <= 24);
+  assert.ok(expired.position.z - 420 > 23);
+});

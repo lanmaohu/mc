@@ -1,5 +1,5 @@
 :root {
-  --slot-size: clamp(20px, calc((100vw - 68px) / 10), 54px);
+  --slot-size: clamp(20px, calc((100vw - 74px) / 11), 54px);
 }
 
 @font-face {
@@ -2168,4 +2168,58 @@ body:has(#feiyu-shop[open]) {
 
 @media (max-width: 900px) {
   #survival-top { border-radius: 14px; }
+}
+
+#toolbar-10 {
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+
+.bow-icon {
+  display: grid;
+  place-items: center;
+  font-size: clamp(16px, calc(var(--slot-size) * 0.52), 28px);
+  line-height: 1;
+}
+
+#bow-charge {
+  position: fixed;
+  z-index: 8;
+  pointer-events: none;
+  top: calc(50% + 26px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 80px;
+  height: 6px;
+  padding: 1px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.9);
+}
+
+#bow-charge span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  transform: scaleX(0);
+  transform-origin: left;
+  background: #f5c871;
+}
+
+[data-team-damage][aria-pressed="true"] {
+  color: #fff2dc;
+  border-color: #f1a45a;
+  background: #783c28;
+}
+
+[data-team-damage]:disabled {
+  opacity: 0.65;
+}
+
+body.touch-mode #btn-team-damage {
+  display: none;
+}
+
+#btn-team-damage {
+  pointer-events: auto;
 }

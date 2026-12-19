@@ -1,3 +1,6 @@
+import { readArrowCraftCount } from './bowFlight.js';
+import { BOW_SLOT } from './rangedCombatRules.js';
+import { createBowModel } from './bowModel.js';
 import * as THREE from 'three';
 import { isBedBlock } from './bedBlocks.js';
 import { setBedPose } from './bedPresentation.js';
@@ -34,7 +37,7 @@ import { isMonsterBlockRequestId, monsterBlockLedgerDelta, readMonsterBlockLedge
 import { computeNormalizedMoveInput } from './moveInput.js';
 
 const CENTER_SCREEN = new THREE.Vector2();
-const TOOLBAR_ORDER = [1, 2, 3, 4, 5, 6, 7, 8, 0, 9];
+const TOOLBAR_ORDER = [1, 2, 3, 4, 5, 6, 7, 8, 0, 9, BOW_SLOT];
 const HELD_BLOCK_GEO = new THREE.BoxGeometry(1, 1, 1);
 const GHOST_VALID_MAT = new THREE.MeshBasicMaterial({
   color: 0x4ade80,
@@ -72,6 +75,7 @@ export class Player {
   inventory = Object.fromEntries(INVENTORY_KEYS.map((key) => [key, 0]));
   hotbar = [...DEFAULT_HOTBAR];
   weaponTier = 0;
+  arrowCraftCount = 0;
   #castleRewardId = null;
   #offlineCastleRewardId = null;
   offlineTntReceipts = [];
@@ -213,7 +217,7 @@ export class Player {
         !this.interactionModalOpen &&
         !this.isDead &&
         (e.buttons & 1 || e.buttons & 2) &&
-        !e.target?.closest?.('.lil-gui, #overlay, #death-overlay, #toolbar, #touch-controls')
+        !e.target?.closest?.('.lil-gui, #overlay, #death-overlay, #toolbar, #touch-controls, [data-team-damage]')
       ) {
         this.rotateCamera(-e.movementX * 0.003, -e.movementY * 0.003);
       }
@@ -227,6 +231,9 @@ export class Player {
     for (const slot of TOOLBAR_ORDER) {
       const el = document.getElementById(`toolbar-${slot}`);
       if (!el) continue;
+      if (slot === BOW_SLOT) el.addEventListener('click', (e) => {
+        if (e.detail === 0) this.selectSlot(slot);
+      });
       el.addEventListener(
         'touchstart',
         (e) => {
@@ -546,6 +553,7 @@ export class Player {
   }
 
   #getToolBasePosition() {
+    if (this.activeSlot === BOW_SLOT) return new THREE.Vector3(0.43, -0.25, -0.55);
     if (this.activeSlot === 9) return new THREE.Vector3(0.45, -0.32, -0.55);
     if (this.activeSlot === 0) return new THREE.Vector3(0.6, -0.3, -0.5);
     return new THREE.Vector3(0.42, -0.34, -0.58);
@@ -556,9 +564,10 @@ export class Player {
    * @param {World} world
    */
   updateRaycaster(world) {
-    if (this.activeSlot === 9) {
+    if (this.activeSlot === 9 || this.activeSlot === BOW_SLOT) {
       this.selectedCoords = null;
       this.selectionHelper.visible = false;
+      if (this.#placementGhost) this.#placementGhost.visible = false;
       return;
     }
 
@@ -681,6 +690,15 @@ export class Player {
   #refreshEquippedTool() {
     this.tool.container.clear();
     this.#heldBlockMesh = null;
+    if (this.activeSlot === BOW_SLOT) {
+      this.bowModel ??= createBowModel();
+      this.tool.container.add(this.bowModel);
+      this.tool.container.position.set(0.43, -0.25, -0.55);
+      this.tool.container.scale.setScalar(0.52);
+      this.tool.container.rotation.set(0, -0.21, -0.12);
+      this.tool.container.visible = true;
+      return;
+    }
     if (this.activeSlot === 9 && this.tool.sword) {
       this.tool.sword.rotation.set(0, 0, 0);
       this.tool.container.add(this.tool.sword);
@@ -867,7 +885,17 @@ export class Player {
    * @param {string} recipeKey
    * @returns {boolean}
    */
+  applyArrowInventory(change, craftCount = this.arrowCraftCount) {
+    this.arrowCraftCount = craftCount;
+    Object.assign(this.inventory, change);
+    this.#notifyInventoryChange();
+  }
+
   craftTool(recipeKey) {
+    if (recipeKey === 'arrow' && this.bowCombat) {
+      this.bowCombat.craft();
+      return false;
+    }
     const recipe = CRAFTING_RECIPES.find((r) => r.key === recipeKey);
     if (!recipe) return false;
 
@@ -929,7 +957,12 @@ export class Player {
     if (!this.avatarJoints?.handMount) return;
     this.avatarJoints.handMount.clear();
 
-    if (slot === 9) {
+    if (slot === BOW_SLOT) {
+      this.avatarBowModel ??= createBowModel();
+      this.avatarBowModel.scale.setScalar(0.65);
+      this.avatarBowModel.rotation.set(Math.PI / 3.2, 0, 0);
+      this.avatarJoints.handMount.add(this.avatarBowModel);
+    } else if (slot === 9) {
       const weapon = createExclusiveWeapon(this.currentSkinType, this.weaponTier) || createVoxelSword(this.weaponTier);
       const s = this.currentSkinType === 'wukong' || this.currentSkinType === 'bajie' ? 0.78 : 0.45;
       weapon.scale.setScalar(s);
@@ -968,12 +1001,13 @@ export class Player {
   }
 
   toggleViewMode() {
+    this.bowCombat?.release();
     this.viewMode = this.viewMode === 'first_person' ? 'third_person_back' : 'first_person';
     const isThird = this.viewMode === 'third_person_back';
     if (this.avatarGroup) {
       this.avatarGroup.visible = isThird;
     }
-    this.tool.container.visible = !isThird && (this.activeSlot === 0 || this.activeSlot === 9);
+    this.tool.container.visible = !isThird && this.tool.container.children.length > 0;
 
     const modeName = isThird ? '第三人称视角 📷（按 F5 切换）' : '第一人称视角 👁️（按 F5 切换）';
     this.hud?.showToast?.(modeName, 2200);
@@ -1067,6 +1101,7 @@ export class Player {
   selectSlot(slot) {
     if (!TOOLBAR_ORDER.includes(slot)) return;
     if (slot >= 1 && slot <= 8) this.#lastBuildSlot = slot;
+    if (slot !== this.activeSlot) this.bowCombat?.release();
     document.getElementById(`toolbar-${this.activeSlot}`)?.classList.remove('selected');
     this.activeSlot = slot;
     document.getElementById(`toolbar-${slot}`)?.classList.add('selected');
@@ -1082,6 +1117,7 @@ export class Player {
     const slotLabel = slot === 9
       ? (this.currentSkinType === 'wukong' ? '如意金箍棒' : this.currentSkinType === 'bajie' ? '九齿钉耙' : '铁剑')
       : slot === 0 ? '铁镐'
+      : slot === BOW_SLOT ? '弓'
       : this.getSlotItem(slot)?.name ?? '空位';
     this.hud?.showHeldItemLabel?.(slotLabel);
   }
@@ -1169,15 +1205,29 @@ export class Player {
       this.onGround = false;
     }
 
-    if (this.health <= 0) {
-      this.isDead = true;
-      this.fallbackActive = false;
-      this.input.set(0, 0, 0);
-      this.sprinting = false;
-      this.holdingJump = false;
-      if (this.controls.isLocked) this.controls.unlock();
-      this.onDeath?.(sourceName);
+    if (this.health <= 0) this.#die(sourceName);
+  }
+
+  #die(sourceName) {
+    if (this.isDead) return;
+    this.isDead = true;
+    this.bowCombat?.release();
+    this.fallbackActive = false;
+    this.input.set(0, 0, 0);
+    this.sprinting = false;
+    this.holdingJump = false;
+    if (this.controls.isLocked) this.controls.unlock();
+    this.onDeath?.(sourceName);
+  }
+
+  applyRoomCombatHealth(health, dead, sourceName, initial) {
+    if (!Number.isFinite(health)) return;
+    this.health = Math.max(0, Math.min(this.maxHealth, health));
+    if (!initial) {
+      this.sound?.playPlayerHurt();
+      this.hud?.flashDamage();
     }
+    if (dead) this.#die(sourceName);
   }
 
   heal(amount) {
@@ -1275,6 +1325,9 @@ export class Player {
       case 'F5':
         event.preventDefault();
         this.toggleViewMode();
+        break;
+      case 'KeyV':
+        this.selectSlot(BOW_SLOT);
         break;
       case 'Digit0':
       case 'Digit1':
@@ -1440,6 +1493,11 @@ export class Player {
    */
   primaryAction() {
     if (!this.isActive || this.interactionModalOpen || this.bedRest) return;
+
+    if (this.activeSlot === BOW_SLOT) {
+      this.bowCombat?.press();
+      return;
+    }
 
     // 9 号栏位：铁剑/专属神兵挥砍攻击（未打到怪时可直接挥剑引爆准星瞄准的 TNT）
     if (this.activeSlot === 9) {
@@ -1740,6 +1798,7 @@ export class Player {
   serializeProgress() {
     return {
       inventory: { ...this.inventory },
+      arrowCraftCount: this.arrowCraftCount,
       hotbar: [...this.hotbar],
       castleRewardId: this.#castleRewardId,
       offlineCastleRewardId: this.#offlineCastleRewardId,
@@ -1820,6 +1879,7 @@ export class Player {
         }
       }
     }
+    this.arrowCraftCount = readArrowCraftCount(data.arrowCraftCount);
     this.hotbar = normalizeHotbar(data.hotbar);
     this.weaponTier = readWeaponTier(data);
     if (Number.isFinite(Number(data.health)) && Number(data.health) > 0) {
@@ -1863,6 +1923,7 @@ export class Player {
     this.offlineTntReceipts = [];
     this.hotbar = [...DEFAULT_HOTBAR];
     this.weaponTier = 0;
+    this.arrowCraftCount = 0;
     this.health = this.maxHealth;
     this.isDead = false;
     this.velocity.set(0, 0, 0);
@@ -1876,7 +1937,7 @@ export class Player {
   onMouseDown(event) {
     if (!this.isActive || this.interactionModalOpen) return;
     if (performance.now() - this.#lastTouchActionTime < 450) return;
-    if (event.target?.closest?.('.lil-gui, #overlay, #death-overlay, #toolbar, #touch-controls')) return;
+    if (event.target?.closest?.('.lil-gui, #overlay, #death-overlay, #toolbar, #touch-controls, [data-team-damage]')) return;
     if (event.button !== 0 && event.button !== 2) return;
 
     if (event.button === 2) this.secondaryAction();

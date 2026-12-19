@@ -1,0 +1,309 @@
+import * as THREE from 'three';
+import { BOW_CHARGE_MS, BOW_DAMAGE, BOW_SLOT, bowShotReady, consumeArrow } from './rangedCombatRules.js';
+import {
+  advanceArrowFlight, createArrowFlight, craftArrowInventory, readArrowCraftCount, reconcileArrowCraftMaterials
+} from './bowFlight.js';
+import { createMobArrow, isSolidBlockAt } from './mobs/voxelMob.js';
+
+const actionMessages = {
+  materials: '需要 1 原木和 1 石头',
+  empty: '没有箭头',
+  save_failed: '存档写入失败，请重试',
+  not_ready: '等待联机存档就绪',
+  stale: '存档已更新，请重试'
+};
+
+export class BowCombatController {
+  #heldAt = null;
+  #lastShotAt = null;
+  #retryAt = 0;
+  #pending = null;
+  #arrows = new Map();
+  #direction = new THREE.Vector3();
+  #sequence = 0;
+  #available = false;
+  #name = null;
+  teamDamage = false;
+  version = null;
+  pvpDead = false;
+
+  constructor({ scene, world, player, mobManager, mpClient, saveManager, hud }) {
+    Object.assign(this, { scene, world, player, mobManager, mpClient, saveManager, hud });
+    this.slot = document.getElementById('toolbar-10');
+    this.ammo = document.getElementById('toolbar-count-10');
+    this.charge = document.getElementById('bow-charge');
+    this.fill = this.charge.firstElementChild;
+    this.buttons = [...document.querySelectorAll('[data-team-damage]')];
+
+    for (const button of this.buttons) {
+      button.addEventListener('mousedown', (event) => event.stopPropagation());
+      button.addEventListener('click', () => mpClient.sendBowCommand({
+        type: 'combat_toggle', enabled: !this.teamDamage
+      }));
+    }
+    const cancel = () => this.release();
+    window.addEventListener('blur', cancel);
+    window.addEventListener('mouseup', (event) => { if (event.button === 0) cancel(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); });
+    player.addInventoryListener(() => this.#renderInventory());
+    this.#renderInventory();
+    this.#renderToggle();
+  }
+
+  get actionPending() { return this.#pending !== null; }
+
+  #renderInventory() {
+    const count = this.player.inventory.arrow ?? 0;
+    this.ammo.textContent = String(count);
+    this.slot.classList.toggle('slot-empty', count === 0);
+    this.slot.setAttribute('aria-label', `弓 (V)，箭头 ${count}`);
+  }
+
+  #renderToggle() {
+    for (const button of this.buttons) {
+      button.disabled = !this.#available;
+      button.setAttribute('aria-pressed', String(this.teamDamage));
+      button.textContent = `互相伤害 · ${this.teamDamage ? '开' : '关'}`;
+    }
+  }
+
+  initialize(snapshot, profile, name) {
+    if (this.#name === name && this.version === snapshot?.version && this.#available) {
+      this.reconcileInventory(profile);
+      return;
+    }
+    this.disconnect();
+    this.#name = name;
+    this.#available = Boolean(snapshot);
+    this.pvpDead = false;
+    this.#renderToggle();
+    if (!snapshot) return;
+    this.reconcileInventory(profile);
+    this.receiveState(snapshot, true);
+  }
+
+  reconcileInventory(profile) {
+    if (this.#available && !this.actionPending) {
+      this.#applyCanonicalInventory(profile?.inventory?.arrow ?? 0, profile?.arrowCraftCount);
+      if (this.pvpDead && profile?.pvpDeath) this.player.applyRoomCombatHealth(0, true, profile.pvpDeath, true);
+    }
+  }
+
+  disconnect() {
+    this.release(false);
+    if (this.#pending) clearTimeout(this.#pending.timer);
+    this.#pending = null;
+    this.#available = false;
+    this.teamDamage = false;
+    this.version = null;
+    this.#lastShotAt = null;
+    for (const id of this.#arrows.keys()) this.removeArrow(id);
+    this.#renderToggle();
+  }
+
+  #canDraw() {
+    const { player } = this;
+    return player.activeSlot === BOW_SLOT && player.isActive && !player.interactionModalOpen &&
+      !player.bedRest && !document.hidden;
+  }
+
+  press() {
+    if (!this.#canDraw() || this.#heldAt !== null) return;
+    if ((this.player.inventory.arrow ?? 0) <= 0) {
+      this.#warn('empty');
+      return;
+    }
+    if (this.mpClient.connected) {
+      if (!this.#available || !this.mpClient.isPollutionProfileReady()) return this.#warn('not_ready');
+      this.mpClient.sendBowCommand({ type: 'bow_start' }, true);
+    } else if (!this.mpClient.canUseOfflineTnt()) {
+      return this.#warn('not_ready');
+    }
+    this.#heldAt = performance.now();
+    this.#retryAt = 0;
+    this.charge.hidden = false;
+  }
+
+  release(send = true) {
+    if (this.#heldAt === null) return;
+    this.#heldAt = null;
+    this.charge.hidden = true;
+    this.fill.style.transform = 'scaleX(0)';
+    if (send && this.mpClient.connected) this.mpClient.sendBowCommand({ type: 'bow_end' });
+  }
+
+  #warn(reason) {
+    const message = actionMessages[reason];
+    if (message) this.hud.showToast(message, 2000);
+  }
+
+  #sendInventoryAction(action) {
+    if (!this.#available || !this.mpClient.isPollutionProfileReady() ||
+        this.mpClient.isWeaponUpgradePending() || this.mpClient.isDoorActionPending() ||
+        this.mpClient.isBlockInventoryActionPending()) return false;
+    const id = `bow-${Date.now()}-${++this.#sequence}`;
+    this.#pending = { id, timer: setTimeout(() => {
+      if (this.#pending?.id === id) this.mpClient.socket?.close();
+    }, 4000) };
+    const payload = this.mpClient.prepareProfileSave({
+      ...this.player.serializeProgress(), name: this.player.playerName, updatedAt: Date.now()
+    });
+    this.mpClient.sendBowCommand({ ...payload, id, type: `bow_${action}` }, true);
+    return true;
+  }
+
+  craft() {
+    const change = craftArrowInventory(this.player.inventory);
+    if (!change) return this.#warn('materials');
+    if (this.mpClient.connected) {
+      if (!this.#sendInventoryAction('craft') && !this.actionPending) this.#warn('not_ready');
+      return;
+    }
+    if (!this.mpClient.canUseOfflineTnt()) return this.#warn('not_ready');
+    if (!this.saveManager.commitOfflineArrowInventory(change)) return this.#warn('save_failed');
+    this.#crafted();
+  }
+
+  #applyCanonicalInventory(arrow, count) {
+    const craftCount = readArrowCraftCount(count);
+    const materials = reconcileArrowCraftMaterials(this.player.inventory, this.player.arrowCraftCount, craftCount);
+    this.player.applyArrowInventory({ ...materials, arrow }, craftCount);
+  }
+
+  #crafted() {
+    this.player.sound?.playCraft?.();
+    this.hud.showToast('制作成功 · 箭头 ×1', 2000);
+  }
+
+  receiveResult(msg) {
+    if (this.#pending?.id !== msg.id) return;
+    clearTimeout(this.#pending.timer);
+    this.#pending = null;
+    if (Number.isSafeInteger(msg.arrows)) this.#applyCanonicalInventory(msg.arrows, msg.craftCount);
+    if (!msg.ok) {
+      if (msg.reason === 'charging') this.#retryAt = performance.now() + 50;
+      else {
+        this.#warn(msg.reason);
+        if (msg.action === 'fire') this.release();
+      }
+      return;
+    }
+    if (msg.action === 'craft') this.#crafted();
+    else {
+      this.#lastShotAt = performance.now();
+      if (msg.arrows === 0 && this.#heldAt !== null) {
+        this.#warn('empty');
+        this.release();
+      }
+    }
+  }
+
+  receiveToggle(enabled) {
+    this.teamDamage = enabled === true;
+    this.#renderToggle();
+  }
+
+  receiveState(msg, initial = false) {
+    if (!Number.isSafeInteger(msg.version) || (!initial && msg.version <= this.version)) return;
+    this.version = msg.version;
+    const wasRoomDead = this.pvpDead;
+    this.pvpDead = msg.dead === true;
+    this.receiveToggle(msg.enabled);
+    if (wasRoomDead && !this.pvpDead && !initial) {
+      this.player.respawn(this.mobManager);
+    } else {
+      this.player.applyRoomCombatHealth(msg.hp, this.pvpDead, msg.source, initial);
+    }
+    if (msg.points < 0) this.hud.showToast(`被 ${msg.source} 击败 · 个人积分 ${msg.points}`, 2400);
+  }
+
+  receiveNotice(msg) {
+    if (msg.reason) this.#warn(msg.reason);
+    else if (Number.isSafeInteger(msg.points)) {
+      this.hud.showToast(`击败 ${msg.victim} · 个人积分 +${msg.points}`, 2400);
+    }
+  }
+
+  requestRespawn() {
+    if (!this.pvpDead) return false;
+    if (this.mpClient.connected) this.mpClient.sendBowCommand({ type: 'combat_respawn' });
+    return true;
+  }
+
+  melee() {
+    if (!this.#available || !this.teamDamage) return;
+    this.mpClient.sendBowCommand({ type: 'combat_melee' }, true);
+  }
+
+  addArrow({ id, shooter, position, velocity, remaining }, offline = false) {
+    if (this.#arrows.has(id)) return;
+    const mesh = createMobArrow();
+    mesh.position.copy(position);
+    this.scene.add(mesh);
+    this.#arrows.set(id, { mesh, position, velocity, remaining, offline });
+    if (offline || shooter === this.mpClient.selfId) this.player.sound?.playSwing();
+  }
+
+  receiveImpact({ id, position, hit }) {
+    this.removeArrow(id);
+    if (hit) this.mobManager.spawnParticles(new THREE.Vector3().copy(position), 0xe8c999, 4);
+  }
+
+  removeArrow(id) {
+    const arrow = this.#arrows.get(id);
+    if (!arrow) return;
+    this.scene.remove(arrow.mesh);
+    this.#arrows.delete(id);
+  }
+
+  #shootOffline(time) {
+    const count = consumeArrow(this.player.inventory.arrow);
+    if (count === null) {
+      this.#warn('empty');
+      this.release();
+      return;
+    }
+    if (!this.saveManager.commitOfflineArrowInventory({ arrow: count })) {
+      this.#warn('save_failed');
+      this.release();
+      return;
+    }
+    this.#lastShotAt = time;
+    this.player.camera.getWorldDirection(this.#direction);
+    this.addArrow({ id: `local-${++this.#sequence}`, ...createArrowFlight(this.player.position, this.#direction) }, true);
+    if (count === 0) {
+      this.#warn('empty');
+      this.release();
+    }
+  }
+
+  update(dt) {
+    if (this.#heldAt !== null) {
+      if (!this.#canDraw()) this.release();
+      else {
+        const time = performance.now();
+        const start = Math.max(this.#heldAt, this.#lastShotAt ?? 0);
+        this.fill.style.transform = `scaleX(${Math.min(1, (time - start) / BOW_CHARGE_MS)})`;
+        if (!this.actionPending && time >= this.#retryAt && bowShotReady(this.#heldAt, this.#lastShotAt, time)) {
+          if (this.mpClient.connected) this.#sendInventoryAction('fire');
+          else this.#shootOffline(time);
+        }
+      }
+    }
+
+    for (const [id, arrow] of this.#arrows) {
+      const hit = advanceArrowFlight(arrow, dt, arrow.offline ? this.mobManager.bowTargets() : [],
+        arrow.offline ? (x, y, z) => isSolidBlockAt(this.world, x, y, z) : () => false);
+      if (hit) {
+        if (hit.kind === 'target') this.mobManager.applyClientMobDamage({
+          mobId: hit.id, damage: BOW_DAMAGE, knockback: 0,
+          attackerId: 'local', attackerName: this.player.playerName
+        }, this.player);
+        this.receiveImpact({ id, position: arrow.position, hit: arrow.offline && hit.kind !== 'range' });
+        continue;
+      }
+      arrow.mesh.position.copy(arrow.position);
+      arrow.mesh.lookAt(this.#direction.copy(arrow.position).add(arrow.velocity));
+    }
+  }
+}
