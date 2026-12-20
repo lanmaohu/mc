@@ -181,17 +181,11 @@ export class Player {
 
     const selectionMaterial = new THREE.MeshBasicMaterial({
       transparent: true,
-      opacity: 0.14,
-      color: 0xffffaa,
-      depthWrite: false
+      opacity: 0.3,
+      color: 0xffffaa
     });
     const selectionGeometry = new THREE.BoxGeometry(1.01, 1.01, 1.01);
     this.selectionHelper = new THREE.Mesh(selectionGeometry, selectionMaterial);
-    const edgeLines = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(1.015, 1.015, 1.015)),
-      new THREE.LineBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.85 })
-    );
-    this.selectionHelper.add(edgeLines);
     scene.add(this.selectionHelper);
 
     this.#placementGhost = new THREE.Group();

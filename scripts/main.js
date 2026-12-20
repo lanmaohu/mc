@@ -43,9 +43,7 @@ document.body.appendChild(stats.dom);
 
 // 渲染器初始化（手机小屏进一步限制 DPR 至 1.5 以控制显存占用）
 const maxDpr = isCompactMobile ? 1.5 : 2;
-const renderer = new THREE.WebGLRenderer({ antialias: !isTouch });
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
+const renderer = new THREE.WebGLRenderer();
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setClearColor(0x80a0e0);
@@ -81,7 +79,6 @@ controls.update();
 // 先初始化灯光，再创建昼夜系统
 let sun;
 let ambient;
-let hemiLight;
 function setupLights() {
   sun = new THREE.DirectionalLight();
   sun.intensity = 1.5;
@@ -103,9 +100,6 @@ function setupLights() {
   ambient = new THREE.AmbientLight();
   ambient.intensity = 0.35;
   scene.add(ambient);
-
-  hemiLight = new THREE.HemisphereLight(0x9ec5ff, 0x5c4f3d, 0.52);
-  scene.add(hemiLight);
 }
 
 setupLights();
@@ -120,7 +114,7 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
 renderer.domElement.addEventListener('webglcontextrestored', () => {
   hud.showBanner('✅ 画面已恢复', '可继续游玩', 'good', 2500);
 });
-const dayNight = new DayNightCycle(scene, renderer, sun, ambient, hemiLight);
+const dayNight = new DayNightCycle(scene, renderer, sun, ambient);
 const weather = new WeatherController(world, player);
 const weatherVisuals = new WeatherVisuals(scene, world, { isTouch });
 let weatherTest = null;

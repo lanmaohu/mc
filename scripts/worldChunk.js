@@ -197,11 +197,10 @@ export class WorldChunk extends THREE.Group {
 
       const blockGeo = blockType.geometry || geometry;
       const capacity = Math.min(maxCount, list.length + 64);
-      const noCastShadow = blockId === blocks.cloud.id || blockId === blocks.torch.id || blockId === blocks.ladder.id;
       const mesh = new THREE.InstancedMesh(blockGeo, blockType.material, capacity);
       mesh.name = blockId;
-      mesh.castShadow = !noCastShadow;
-      mesh.receiveShadow = blockId !== blocks.cloud.id;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
 
       for (let i = 0; i < list.length; i++) {
         const { x, y, z } = list[i];
@@ -222,14 +221,13 @@ export class WorldChunk extends THREE.Group {
     const blockType = BLOCK_BY_ID.get(blockId);
     if (!blockType) return null;
 
-    const noCastShadow = blockId === blocks.cloud.id || blockId === blocks.torch.id || blockId === blocks.ladder.id;
     const blockGeo = blockType.geometry || geometry;
     if (!existing) {
       const mesh = new THREE.InstancedMesh(blockGeo, blockType.material, 64);
       mesh.name = blockId;
       mesh.count = 0;
-      mesh.castShadow = !noCastShadow;
-      mesh.receiveShadow = blockId !== blocks.cloud.id;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       this.add(mesh);
       return mesh;
     }
@@ -242,8 +240,8 @@ export class WorldChunk extends THREE.Group {
       const grown = new THREE.InstancedMesh(blockGeo, blockType.material, nextCap);
       grown.name = blockId;
       grown.count = existing.count;
-      grown.castShadow = !noCastShadow;
-      grown.receiveShadow = blockId !== blocks.cloud.id;
+      grown.castShadow = true;
+      grown.receiveShadow = true;
       grown.instanceMatrix.array.set(
         existing.instanceMatrix.array.subarray(0, existing.count * 16)
       );
