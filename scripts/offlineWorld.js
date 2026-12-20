@@ -3,6 +3,7 @@ import { isDoorBlock } from './doorRules.js';
 import { FIST_BLOCK_ID } from './inventoryModel.js';
 import { isFistOwner } from './fistRules.js';
 import { blockEditKey } from './multiplayer/blockEdits.js';
+import { arenaCanEdit, readArenaSite } from './arenaRules.js';
 
 const LEGACY_CASTLE_KEY = 'minecraft_offline_castle';
 
@@ -25,6 +26,26 @@ function readJson(key) {
 export function readOfflineWorld() {
   const saved = readJson(storageKey());
   return saved?.data && typeof saved.data === 'object' && !Array.isArray(saved.data) ? saved : null;
+}
+
+export function readOfflineArena(raw) {
+  const site = readArenaSite(raw?.site);
+  if (!site || !Number.isSafeInteger(raw.round) || raw.round < 1) return null;
+  const temporary = new Map();
+  for (const cell of Array.isArray(raw.temporary) ? raw.temporary : []) {
+    if (cell && arenaCanEdit(site, cell.x, cell.y, cell.z)) {
+      const { x, y, z } = cell;
+      temporary.set(blockEditKey(cell), { x, y, z });
+    }
+  }
+  return { site, round: raw.round, temporary };
+}
+
+export function trackArenaEdit(arena, { x, y, z, id, blockId }) {
+  if (!arena || !arenaCanEdit(arena.site, x, y, z)) return;
+  const key = blockEditKey({ x, y, z });
+  if (id ?? blockId) arena.temporary.set(key, { x, y, z });
+  else arena.temporary.delete(key);
 }
 
 export function readLegacyOfflineCastle() {
@@ -117,12 +138,24 @@ export function saveOfflineWorld(world, castle, edits = []) {
   }
   const doors = [...doorBases.values()].map(({ x, y, z, doorBase }) => ({ x, y, z, doorBase }));
   const largeCastle = world.offlineLargeCastle === undefined ? readOfflineWorld()?.largeCastle : world.offlineLargeCastle;
-  return writeSnapshot({
+  const offlineArena = world.offlineArena;
+  const editedArena = offlineArena && edits.length > 0
+    ? { ...offlineArena, temporary: new Map(offlineArena.temporary) }
+    : offlineArena;
+  if (editedArena) {
+    for (const edit of edits) trackArenaEdit(editedArena, edit);
+  }
+  const arena = editedArena === undefined ? readOfflineWorld()?.arena
+    : editedArena && { ...editedArena, temporary: [...editedArena.temporary.values()] };
+  const saved = writeSnapshot({
     params: world.params, data, castle, largeCastle,
     fists, doors, tnt: world.offlineTnt, pollution: world.offlinePollution,
     beds: world.offlineBeds ?? readOfflineWorld()?.beds,
-    monsterBlocks: world.offlineMonsterBlocks ?? readOfflineWorld()?.monsterBlocks
+    monsterBlocks: world.offlineMonsterBlocks ?? readOfflineWorld()?.monsterBlocks,
+    arena
   });
+  if (saved && offlineArena !== undefined) world.offlineArena = editedArena;
+  return saved;
 }
 
 export function clearOfflineWorld() {

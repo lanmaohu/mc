@@ -1,4 +1,7 @@
-import { ARROW_RECIPE_COST } from './bowFlight.js';
+import { CARPET_BLOCK_ID, CARPET_HEIGHT, CARPET_TOP } from './carpetRules.js';
+import { ARENA_LEAF_ID } from './arenaRules.js';
+import { CRAFTING_RECIPES } from './craftingRules.js';
+export { CRAFTING_RECIPES } from './craftingRules.js';
 import { terrainBlocks } from './voxelTerrain.js';
 import * as THREE from 'three';
 import { createToolMaterials } from './toolTextures.js';
@@ -46,6 +49,26 @@ const textures = {
 const monsterBlockMaterial = new THREE.MeshLambertMaterial({
   map: textures.monsterBlock, emissive: 0x632a88, emissiveIntensity: 0.28
 });
+
+const carpetGeometry = new THREE.BoxGeometry(1, CARPET_HEIGHT, 1);
+carpetGeometry.translate(0, CARPET_TOP - CARPET_HEIGHT / 2, 0);
+
+function createCarpetTexture() {
+  const size = 16;
+  const yarn = [[83, 136, 53], [112, 162, 67], [132, 180, 82], [156, 202, 100]];
+  const pixels = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const warpOnTop = (Math.floor(x / 2) + Math.floor(y / 2)) % 2 === 0;
+      const shade = warpOnTop ? 2 + x % 2 : y % 2;
+      pixels.set([...yarn[shade], 255], (y * size + x) * 4);
+    }
+  }
+  const texture = new THREE.DataTexture(pixels, size, size);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
 
 export const blocks = {
   ...bedBlockModels,
@@ -247,7 +270,19 @@ export const blocks = {
     isSolid: true,
     isOpaque: true,
     material: new THREE.MeshLambertMaterial({ map: textures.pollution })
-  }
+  },
+  carpet: {
+    id: CARPET_BLOCK_ID,
+    name: '地毯',
+    geometry: carpetGeometry,
+    material: new THREE.MeshLambertMaterial({ map: createCarpetTexture() })
+  },
+  arenaLeaf: {
+    id: ARENA_LEAF_ID,
+    name: '竞技场叶墙',
+    material: new THREE.MeshLambertMaterial({ map: textures.leaves, color: 0xacdf74 })
+  },
+
 };
 
 export const resources = [
@@ -258,6 +293,7 @@ export const resources = [
 
 const NON_OPAQUE_IDS = new Set([
   ...BED_BLOCK_IDS,
+  CARPET_BLOCK_ID,
   blocks.empty.id,
   blocks.cloud.id,
   blocks.ladder.id,
@@ -271,20 +307,6 @@ export { isSolidBlockId } from './voxelTerrain.js';
 export function isOpaqueBlockId(id) {
   return Boolean(id) && !NON_OPAQUE_IDS.has(id);
 }
-
-export const CRAFTING_RECIPES = [
-  { key: 'arrow', name: '箭头', icon: '➶', outputCount: 1, cost: ARROW_RECIPE_COST,
-    desc: '选中弓并按住攻击键蓄力，每次发射消耗 1 支' },
-  { key: 'bed', name: '床', icon: '🛏️', outputCount: 1, cost: { tree: 3, leaves: 2 },
-    desc: '横放两格，用武器击床设为重生点，晚上可睡觉' },
-  { key: 'pollution', name: '污染方块', icon: '🟪', outputCount: 1, cost: { dirt: 2, coal: 1 },
-    desc: '放置后会把接触处周围的普通方块变为同一种材料' },
-  { key: 'fist', name: '拳头方块', icon: '✊', outputCount: 1, cost: { stone: 4, tree: 2 }, desc: '自动攻击 4.5 格内怪物的防御炮台，放好后用 9 号武器击打认主' },
-  { key: 'ladder', name: '梯子', icon: '🪜', outputCount: 4, cost: { tree: 2 }, desc: '贴墙摆放，靠近按 W / 空格攀爬矿洞与高墙' },
-  { key: 'torch', name: '火把', icon: '🔥', outputCount: 4, cost: { tree: 1, coal: 1 }, desc: '插在地面或墙上，照亮黑夜与地下矿洞' },
-  { key: 'door', name: '木门', icon: '🚪', outputCount: 1, cost: { tree: 3 }, desc: '自动建造 2 格高门，右键或按 E 开关，关门挡怪' },
-  { key: 'tnt', name: '炸药 TNT', icon: '🧨', outputCount: 2, cost: { coal: 2, sand: 2 }, desc: '放好后右键或按 E 点燃，2.5 秒爆炸开矿炸怪' }
-];
 
 export const RESOURCE_NAMES = {
   arrow: '箭头',
@@ -302,6 +324,7 @@ export const RESOURCE_NAMES = {
   pollution: '污染方块',
   monsterBlock: '怪兽方块',
   bed: '床',
+  carpet: '地毯',
   grass: '草方块',
   leaves: '树叶',
   snow: '雪块',
@@ -337,7 +360,8 @@ const BLOCK_DROP_MAP = {
   [blocks.doorOpen.id]: 'door',
   [blocks.tnt.id]: 'tnt',
   [blocks.fist.id]: 'fist',
-  [blocks.pollution.id]: 'pollution'
+  [blocks.pollution.id]: 'pollution',
+  [blocks.carpet.id]: 'carpet'
 };
 
 export function getBlockDrops(blockId, { natural = true } = {}) {

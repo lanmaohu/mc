@@ -1,3 +1,6 @@
+const NEARBY_MOB_RANGE_SQ = 50 ** 2;
+const MOB_COUNT_INTERVAL_MS = 250;
+
 const WEATHER_LABELS = {
   clear: '晴天',
   rain: '小雨',
@@ -30,6 +33,7 @@ export class SurvivalHUD {
   #lastPhaseText = '';
   #lastTimerText = '';
   #lastMobText = '';
+  #nextMobCountAt = 0;
   #lastHpWidth = '';
   #lastHpColor = '';
   #lastHpText = '';
@@ -53,6 +57,7 @@ export class SurvivalHUD {
     this.survivalTop = document.getElementById('survival-top');
     this.phaseBadge = document.getElementById('phase-badge');
     this.phaseTimer = document.getElementById('phase-timer');
+    this.nearbyMobs = document.getElementById('nearby-mobs');
     this.mobCounter = document.getElementById('mob-counter');
     this.castleKeyBadge = document.getElementById('castle-key-badge');
     this.weatherBadge = document.getElementById('weather-badge');
@@ -171,15 +176,7 @@ export class SurvivalHUD {
       }
     }
 
-    if (this.mobCounter) {
-      const aliveCount = mobManager.mobs.filter((m) => m.state !== 'dead').length;
-      const nextMob = `怪物: ${aliveCount}`;
-      if (nextMob !== this.#lastMobText) {
-        this.#lastMobText = nextMob;
-        this.mobCounter.textContent = nextMob;
-      }
-      this.mobCounter.classList.toggle('danger', aliveCount > 0);
-    }
+    this.#updateNearbyMobs(player, mobManager);
 
     if (this.castleKeyBadge) {
       const keys = player.inventory?.castleKey ?? 0;
@@ -225,6 +222,27 @@ export class SurvivalHUD {
     }
 
     this.#updateBossBar(player, mobManager);
+  }
+
+  #updateNearbyMobs(player, mobManager) {
+    if (!this.nearbyMobs || !this.mobCounter) return;
+    const now = performance.now();
+    if (now < this.#nextMobCountAt) return;
+    this.#nextMobCountAt = now + MOB_COUNT_INTERVAL_MS;
+
+    let count = 0;
+    for (const mob of mobManager.mobs) {
+      if (mob.state !== 'dead' && mob.hp > 0 &&
+          mob.position.distanceToSquared(player.position) <= NEARBY_MOB_RANGE_SQ) count++;
+    }
+
+    this.nearbyMobs.hidden = count === 0;
+    const text = count > 0 ? `附近怪物: ${count}` : '';
+    if (text !== this.#lastMobText) {
+      this.#lastMobText = text;
+      this.mobCounter.textContent = text;
+    }
+    this.mobCounter.classList.toggle('danger', count > 0);
   }
 
   #updateBossBar(player, mobManager) {

@@ -1,10 +1,11 @@
 import {
-  BOW_DAMAGE, BOW_SLOT, bowShotReady, consumeArrow, scoreTransfer, sweepImpact
+  BOW_DAMAGE, BOW_SLOT, bowShotReady, consumeArrow, scoreTransfer, segmentIntersectsBox, sweepImpact
 } from '../rangedCombatRules.js';
 import {
   PLAYER_COMBAT_HEIGHT, PLAYER_COMBAT_RADIUS, MOB_COMBAT_HEIGHT, MOB_COMBAT_RADIUS,
   advanceArrowFlight, aimDirection, combatTarget, craftArrowInventory, createArrowFlight, translate
 } from '../bowFlight.js';
+import { ARENA_DEPTH, ARENA_PRESENCE_TOP, ARENA_WIDTH, arenaContains } from '../arenaRules.js';
 import { MOB_TYPES } from '../mobs/mobRegistry.js';
 import { getWeaponStats, readWeaponTier } from '../weaponTiers.js';
 import { createCombatTerrainReader } from './combatTerrain.js';
@@ -19,17 +20,41 @@ export function readCombatReceipt(receipt, savedSequence) {
 
 export function createRoomCombat({
   room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave, activeOwner, publishScores,
-  publishPlayer, now = () => performance.now()
+  publishPlayer, arena, now = () => performance.now()
 }) {
   const solidAt = createCombatTerrainReader(() => room.blockChanges);
   const arrows = new Map();
   let mobTargets = [];
   let sequence = 0;
 
-  const sendState = (player, source, points) => sendJson(player.socket, {
+  const teamDamageEnabled = (player) => arenaSpace(player)
+    ? Boolean(arena?.inArena(player))
+    : Boolean(player.teamDamage);
+  const sendState = (player, fields = {}) => sendJson(player.socket, {
     type: 'combat_state', version: player.combatVersion, enabled: Boolean(player.teamDamage),
-    hp: player.hp, dead: Boolean(player.isDead), source, points
+    arenaInside: Boolean(arena?.inArena(player)),
+    hp: player.hp, dead: Boolean(player.isDead), ...fields
   });
+
+  function arenaSpace({ x, y, z }) {
+    return arenaContains(room.arena?.site, x, y, z);
+  }
+
+  function crossesArena(from, to) {
+    const site = room.arena?.site;
+    if (!site) return false;
+    const startInside = arenaSpace(from);
+    const endInside = arenaSpace(to);
+    if (startInside || endInside) return startInside !== endInside;
+    return segmentIntersectsBox(from, to, {
+      min: { x: site.x + 0.5, y: site.y + 0.5, z: site.z + 0.5 },
+      max: {
+        x: site.x + ARENA_WIDTH + 0.5,
+        y: site.y + ARENA_PRESENCE_TOP,
+        z: site.z + ARENA_DEPTH + 0.5
+      }
+    });
+  }
 
   const clearDraw = (player) => { player.bowStartedAt = null; };
   const setEnabled = (player, enabled) => {
@@ -64,28 +89,34 @@ export function createRoomCombat({
   function targetsFor(attacker, allowPlayers) {
     const targets = [...mobTargets];
     if (!allowPlayers) return targets;
+    const inside = arenaSpace(attacker);
     for (const player of room.players.values()) {
-      if (attacker === player || !validActor(player)) continue;
+      if (attacker === player || !validActor(player) || arenaSpace(player) !== inside ||
+          (inside && !arena?.inArena(player))) continue;
       const feet = { x: player.x, y: player.y - PLAYER_COMBAT_HEIGHT, z: player.z };
       targets.push(combatTarget(player, feet, PLAYER_COMBAT_RADIUS, PLAYER_COMBAT_HEIGHT + 0.12));
     }
     return targets;
   }
 
-  function melee(attacker) {
+  function melee(attacker, arenaRound) {
     const time = now();
-    if (!eligible(attacker) || !attacker.teamDamage || attacker.slot !== 9 ||
+    if (!eligible(attacker) || !teamDamageEnabled(attacker) || attacker.slot !== 9 ||
+        (arenaSpace(attacker) && arenaRound !== room.arena.round) ||
         attacker.swingSeq <= attacker.lastMeleeSwing || time - attacker.lastMeleeAt < 300) return;
     attacker.lastMeleeSwing = attacker.swingSeq;
     attacker.lastMeleeAt = time;
     const stats = getWeaponStats(readWeaponTier(room.profiles.get(activeOwner(attacker))));
     const origin = { x: attacker.x, y: attacker.y, z: attacker.z };
-    const target = sweepImpact(origin, translate(origin, aimDirection(attacker.yaw, attacker.pitch), stats.reach),
-      targetsFor(attacker, true), solidAt);
-    if (target?.kind === 'target' && typeof target.id === 'object') damagePlayer(attacker, target.id, stats.damage);
+    const direction = aimDirection(attacker.yaw, attacker.pitch);
+    const target = sweepImpact(origin, translate(origin, direction, stats.reach), targetsFor(attacker, true), solidAt);
+    if (target?.kind === 'target' && typeof target.id === 'object' &&
+        !crossesArena(origin, translate(origin, direction, target.t * stats.reach))) {
+      damagePlayer(attacker, target.id, stats.damage, arenaRound);
+    }
   }
 
-  function damagePlayer(attacker, victim, damage) {
+  function damagePlayer(attacker, victim, damage, arenaRound) {
     const attackerKey = activeOwner(attacker);
     const victimKey = activeOwner(victim);
     if (!attackerKey || !victimKey || attackerKey === victimKey || victim.isDead) return;
@@ -111,7 +142,9 @@ export function createRoomCombat({
       room.personalScores.set(attackerKey, attackerScore + points);
       room.personalScores.set(victimKey, victimScore - points);
     }
+    const cleanup = hp === 0 ? arena?.stageDeath(victim, arenaRound) : null;
     if (saveRoom(room) === null) {
+      cleanup?.rollback();
       Object.assign(victim, previous);
       room.personalScores = scoreBefore;
       if (previousProfile) room.profiles.set(victimKey, previousProfile);
@@ -119,13 +152,27 @@ export function createRoomCombat({
       sendJson(attacker.socket, { type: 'combat_notice', reason: 'save_failed' });
       return;
     }
+    cleanup?.commit();
     if (victim.isDead) clearDraw(victim);
-    sendState(victim, attacker.name, hp === 0 ? -points : undefined);
+    sendState(victim, { source: attacker.name, points: hp === 0 ? -points : undefined });
     publishPlayer(victim);
     if (hp === 0) {
       sendJson(attacker.socket, { type: 'combat_notice', points, victim: victim.name });
       if (points) publishScores();
     }
+  }
+
+  function healPlayer(player, amount) {
+    if (!eligible(player) || !Number.isFinite(amount) || amount <= 0 || player.hp >= player.maxHp) return false;
+    const previousHp = player.hp;
+    player.hp = Math.min(player.maxHp, previousHp + amount);
+    player.combatVersion += 1;
+    const profileKey = activeOwner(player);
+    const profile = room.profiles.get(profileKey);
+    if (profile) room.profiles.set(profileKey, { ...profile, health: player.hp });
+    sendState(player, { healing: true, previousHp });
+    publishPlayer(player);
+    return true;
   }
 
   function respawn(player) {
@@ -143,7 +190,7 @@ export function createRoomCombat({
     player.pvpDead = false;
     player.isDead = false;
     player.isActive = false;
-    sendState(player, undefined);
+    sendState(player);
     publishPlayer(player);
   }
 
@@ -169,6 +216,10 @@ export function createRoomCombat({
     }
     if (action === 'fire' && (!eligible(player) || player.slot !== BOW_SLOT)) {
       respond({ ok: false, reason: 'not_ready' });
+      return;
+    }
+    if (action === 'fire' && arena?.inArena(player) && msg.arenaRound !== room.arena.round) {
+      respond({ ok: false, reason: 'stale' });
       return;
     }
     const time = now();
@@ -210,7 +261,13 @@ export function createRoomCombat({
     player.bowLastShotAt = time;
     const flight = createArrowFlight(player, aimDirection(player.yaw, player.pitch));
     const shotId = `${player.id}-${++sequence}`;
-    arrows.set(shotId, { ...flight, player, ownerKey: key, generation: player.teamDamage ? player.teamDamageGeneration : null, time });
+    arrows.set(shotId, {
+      ...flight, player, ownerKey: key, time,
+      friendly: teamDamageEnabled(player),
+      teamDamageGeneration: player.teamDamageGeneration,
+      arenaGeneration: player.arenaGeneration,
+      inside: arenaSpace(player), arenaRound: msg.arenaRound
+    });
     broadcast({ type: 'bow_shot', id: shotId, shooter: player.id, ...flight });
   }
 
@@ -233,15 +290,27 @@ export function createRoomCombat({
       arrow.time = time;
       const attacker = arrow.player;
       const sameOwner = activeOwner(attacker) === arrow.ownerKey;
-      const friendly = sameOwner && arrow.generation != null && attacker.teamDamage &&
-        attacker.teamDamageGeneration === arrow.generation;
-      const hit = advanceArrowFlight(arrow, elapsed, targetsFor(attacker, friendly), solidAt);
+      arrow.friendly &&= sameOwner && teamDamageEnabled(attacker) && arrow.inside === arenaSpace(attacker) &&
+        attacker.teamDamageGeneration === arrow.teamDamageGeneration &&
+        attacker.arenaGeneration === arrow.arenaGeneration &&
+        (!arrow.inside || arrow.arenaRound === room.arena?.round);
+      const previous = arrow.friendly
+        ? { position: arrow.position, velocity: { ...arrow.velocity }, remaining: arrow.remaining }
+        : null;
+      let hit = advanceArrowFlight(arrow, elapsed, targetsFor(attacker, arrow.friendly), solidAt);
+      if (previous && crossesArena(previous.position, arrow.position)) {
+        arrow.friendly = false;
+        if (hit?.kind === 'target' && typeof hit.id === 'object') {
+          Object.assign(arrow, previous);
+          hit = advanceArrowFlight(arrow, elapsed, mobTargets, solidAt);
+        }
+      }
       if (!hit) continue;
       arrows.delete(id);
       broadcast({ type: 'bow_impact', id, position: arrow.position, hit: hit.kind !== 'range' });
       if (hit.kind !== 'target' || !sameOwner) continue;
       if (typeof hit.id === 'object') {
-        damagePlayer(attacker, hit.id, BOW_DAMAGE);
+        damagePlayer(attacker, hit.id, BOW_DAMAGE, arrow.arenaRound);
       } else {
         const host = room.players.get(room.hostId);
         if (host?.joined) sendJson(host.socket, {
@@ -257,11 +326,13 @@ export function createRoomCombat({
     switch (msg.type) {
       case 'combat_toggle':
         if (typeof msg.enabled !== 'boolean') return;
-        setEnabled(player, msg.enabled);
-        sendJson(player.socket, { type: 'combat_toggle', enabled: player.teamDamage });
+        if (!arena?.inArena(player)) setEnabled(player, msg.enabled);
+        sendJson(player.socket, {
+          type: 'combat_toggle', enabled: player.teamDamage, arenaInside: Boolean(arena?.inArena(player))
+        });
         publishPlayer(player);
         break;
-      case 'combat_melee': melee(player); break;
+      case 'combat_melee': melee(player, msg.arenaRound); break;
       case 'combat_respawn': respawn(player); break;
       case 'bow_start':
         if (eligible(player) && player.slot === BOW_SLOT && player.bowStartedAt == null) player.bowStartedAt = now();
@@ -272,5 +343,5 @@ export function createRoomCombat({
     }
   }
 
-  return { handle, tick, loadPlayer, clearDraw, updateMobs };
+  return { handle, tick, loadPlayer, clearDraw, updateMobs, healPlayer, teamDamageEnabled };
 }

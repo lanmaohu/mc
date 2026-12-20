@@ -1,3 +1,5 @@
+import { carpetHealing, isStandingOnCarpet } from './carpetRules.js';
+import { SalvageController } from './salvageController.js';
 import { BowCombatController } from './bowCombatController.js';
 import * as THREE from 'three';
 import Stats from 'three/examples/jsm/libs/stats.module.js';
@@ -207,6 +209,12 @@ for (const id of ['btn-skip-first-night', 'btn-pause-skip-first-night']) {
 const saveManager = new SaveManager({ world, player, mpClient, dayNight, mobManager, hud });
 const bowCombat = new BowCombatController({ scene, world, player, mobManager, mpClient, saveManager, hud });
 player.bowCombat = mpClient.bowCombat = bowCombat;
+const salvage = new SalvageController(player, mpClient, saveManager);
+mpClient.salvageController = salvage;
+player.salvageItem = (key, quantity) => salvage.request(key, quantity);
+let carpetMs = 0;
+let wasOnOfflineCarpet = false;
+const getTerrainId = world.getTerrainBlockId.bind(world);
 const tnt = new TntController({ world, player, mpClient, toolEffects, dropManager, hud, saveManager });
 mpClient.tntController = tnt;
 const pollution = new PollutionController({ world, player, mpClient, saveManager, hud });
@@ -411,6 +419,7 @@ mobManager.onMobKilled = (mob, attackerName, fist) => {
 };
 
 player.onDeath = (killerName) => {
+  mpClient.arenaController?.onDeath();
   beds.death();
   backpack.close();
   forgeUI.close();
@@ -530,7 +539,8 @@ function animate() {
   requestAnimationFrame(animate);
 
   const currentTime = performance.now();
-  const dt = Math.min((currentTime - previousTime) / 1000, 0.1);
+  const frameMs = currentTime - previousTime;
+  const dt = Math.min(frameMs / 1000, 0.1);
 
   if (!player.isActive) {
     world.processChunkQueue(player.position);
@@ -596,6 +606,12 @@ function animate() {
 
   if (!advanceSurvival) mpClient.updateFistBlocks(0);
   mpClient.update(dt);
+  const onOfflineCarpet = playing && !player.isDead && !player.bedRest && !document.hidden &&
+    player.onGround && mpClient.canUseOfflineTnt() && isStandingOnCarpet(getTerrainId, player.position, player.height);
+  const carpet = carpetHealing(carpetMs, wasOnOfflineCarpet ? frameMs : 0, onOfflineCarpet);
+  wasOnOfflineCarpet = onOfflineCarpet;
+  carpetMs = carpet.remainingMs;
+  if (carpet.points) player.heal(carpet.points);
   bowCombat.update(dt);
   tnt.update(dt);
   pollution.update();

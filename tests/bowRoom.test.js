@@ -112,10 +112,10 @@ test('room crafting and bow use stay atomic and versioned across retry, reconnec
   assert.equal((await host.action('craft', 'a', 1, { tree: 1, stone: 0 })).reason, 'materials');
   const materials = { tree: 8, stone: 8, arrow: 100 };
   assert.equal((await room.failWrites(() => host.action('craft', 'a', 1, materials))).reason, 'save_failed');
-  assert.equal((await host.action('craft', 'a', 1, materials)).arrows, 1);
+  assert.equal((await host.action('craft', 'a', 1, materials)).arrows, 2);
   const { tree, stone, arrow } = (await room.read()).profiles.HOST.inventory;
-  assert.deepEqual({ tree, stone, arrow }, { tree: 7, stone: 7, arrow: 1 });
-  assert.equal((await host.action('craft', 'a', 1, materials)).arrows, 1);
+  assert.deepEqual({ tree, stone, arrow }, { tree: 7, stone: 7, arrow: 2 });
+  assert.equal((await host.action('craft', 'a', 1, materials)).arrows, 2);
   host.send('bow_start');
   assert.equal((await host.action('fire', 'b', 2, { tree: 7, stone: 7 })).reason, 'charging');
   host.send('bow_end');
@@ -126,23 +126,29 @@ test('room crafting and bow use stay atomic and versioned across retry, reconnec
   room.charge();
   assert.equal((await room.failWrites(() => host.action('fire', 'b', 2, { tree: 7, stone: 7 }))).reason, 'save_failed');
   assert.equal(host.inbox.some(msg => msg.type === 'bow_shot'), false);
-  assert.equal((await host.action('fire', 'b', 2, { tree: 7, stone: 7 })).arrows, 0);
+  assert.equal((await host.action('fire', 'b', 2, { tree: 7, stone: 7 })).arrows, 1);
   const shot = await host.next('bow_shot');
   assert.equal((await guest.next('bow_shot')).id, shot.id);
-  assert.equal((await host.action('fire', 'b', 2, { tree: 7, stone: 7 })).arrows, 0);
+  assert.equal((await host.action('fire', 'b', 2, { tree: 7, stone: 7 })).arrows, 1);
   await host.toggle(true);
   await guest.next('bow_impact', msg => msg.id === shot.id);
   assert.equal(guest.inbox.some(msg => msg.type === 'combat_state'), false);
   assert.equal(host.inbox.filter(msg => msg.type === 'bow_shot').length, 1);
+  host.send('bow_start');
+  await delay(25);
   room.charge();
-  assert.equal((await host.action('fire', 'c', 3, { tree: 7, stone: 7 })).reason, 'empty');
+  assert.equal((await host.action('fire', 'c', 3, { tree: 7, stone: 7 })).arrows, 0);
+  host.send('bow_start');
+  await delay(25);
+  room.charge();
+  assert.equal((await host.action('fire', 'd', 4, { tree: 7, stone: 7 })).reason, 'empty');
 
   await room.restart();
   const rejoined = await room.connect('Host', { token: host.init.saveSession });
   assert.equal(rejoined.init.savedProfile.inventory.arrow, 0);
-  assert.equal(rejoined.init.combat.receipt.id, 'b');
+  assert.equal(rejoined.init.combat.receipt.id, 'c');
   assert.equal(rejoined.init.saveSessionResumed, true);
-  assert.equal((await rejoined.action('fire', 'b', 2)).arrows, 0);
+  assert.equal((await rejoined.action('fire', 'c', 3)).arrows, 0);
   assert.equal((await room.read()).profiles.HOST.inventory.tree, 7);
 });
 
@@ -207,11 +213,13 @@ test('guest arrows respect a wall, an enabling generation, and whichever host cu
   await guest.toggle(true);
 
   async function fire(prefix) {
-    assert.equal((await guest.action('craft', `craft-${prefix}`, ++sequence, { tree: 1, stone: 1 })).arrows, 1);
+    const craft = await guest.action('craft', `craft-${prefix}`, ++sequence, { tree: 1, stone: 1 });
+    assert.equal(craft.ok, true);
+    assert.ok(craft.arrows >= 2);
     guest.send('bow_start');
     await delay(24);
     room.charge();
-    assert.equal((await guest.action('fire', `fire-${prefix}`, ++sequence)).arrows, 0);
+    assert.equal((await guest.action('fire', `fire-${prefix}`, ++sequence)).arrows, craft.arrows - 1);
     return (await guest.next('bow_shot')).id;
   }
 
@@ -253,17 +261,24 @@ test('two distinct craft or fire requests cannot spend the same one-item snapsho
   const packet = { name: 'OneStock', saveSession: client.init.saveSession, inventory: items, arrowCraftCount: 0 };
   client.send('bow_craft', { ...packet, id: 'first-craft', saveSequence: 1 });
   client.send('bow_craft', { ...packet, id: 'second-craft', saveSequence: 2 });
-  assert.equal((await client.next('bow_result', msg => msg.id === 'first-craft')).arrows, 1);
+  assert.equal((await client.next('bow_result', msg => msg.id === 'first-craft')).arrows, 2);
   assert.equal((await client.next('bow_result', msg => msg.id === 'second-craft')).reason, 'materials');
   client.send('bow_start');
   await delay(25);
   room.charge();
   client.send('bow_fire', { ...packet, id: 'first-shot', saveSequence: 3 });
   client.send('bow_fire', { ...packet, id: 'second-shot', saveSequence: 4 });
-  assert.equal((await client.next('bow_result', msg => msg.id === 'first-shot')).arrows, 0);
+  assert.equal((await client.next('bow_result', msg => msg.id === 'first-shot')).arrows, 1);
   assert.equal((await client.next('bow_result', msg => msg.id === 'second-shot')).reason, 'charging');
   room.charge();
-  assert.equal((await client.action('fire', 'third-shot', 5, items, 0)).reason, 'empty');
+  client.send('bow_start');
+  await delay(25);
+  room.charge();
+  assert.equal((await client.action('fire', 'third-shot', 5, items, 0)).arrows, 0);
+  client.send('bow_start');
+  await delay(25);
+  room.charge();
+  assert.equal((await client.action('fire', 'empty-shot', 6, items, 0)).reason, 'empty');
   const { arrow, tree, stone } = (await room.read()).profiles.ONESTOCK.inventory;
   assert.deepEqual({ arrow, tree, stone }, { arrow: 0, tree: 0, stone: 0 });
 });
@@ -284,7 +299,7 @@ test('two arrows in flight across host handoff settle one death, and a single ar
   await south.toggle(true);
 
   async function draw(player, prefix) {
-    assert.equal((await player.action('craft', `${prefix}-craft`, 1, stock)).arrows, 1);
+    assert.equal((await player.action('craft', `${prefix}-craft`, 1, stock)).arrows, 2);
     player.send('bow_start');
   }
 
@@ -311,7 +326,7 @@ test('two arrows in flight across host handoff settle one death, and a single ar
   behind.pose(443, 430);
   south.pose(443, 420);
   const observations = behind.inbox.filter(msg => msg.type === 'combat_state').length;
-  assert.equal((await south.action('craft', 'line-craft', 3, { tree: 1, stone: 1 })).arrows, 1);
+  assert.equal((await south.action('craft', 'line-craft', 3, { tree: 1, stone: 1 })).arrows, 3);
   room.charge();
   await south.action('fire', 'line-fire', 4);
   assert.equal((await guest.state()).hp, 80);
@@ -319,7 +334,7 @@ test('two arrows in flight across host handoff settle one death, and a single ar
   assert.equal(behind.inbox.filter(msg => msg.type === 'combat_state').length, observations);
 
   south.pose(450, 420);
-  assert.equal((await south.action('craft', 'range-craft', 5, { tree: 1, stone: 1 })).arrows, 1);
+  assert.equal((await south.action('craft', 'range-craft', 5, { tree: 1, stone: 1 })).arrows, 4);
   room.charge();
   await south.action('fire', 'range-fire', 6);
   const shot = await south.next('bow_shot', msg => msg.position.x === 450);

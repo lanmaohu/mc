@@ -113,6 +113,7 @@ test('TNT can drop leaves from both sources, and only natural leaves can also dr
     dataStore,
     chunkSize: { width: 16, height: 32 },
     worldToChunkCoords: (x, y, z) => ({ chunk: { x: 0, z: 0 }, block: { x, y, z } }),
+    canEditTerrain: () => true,
     getTerrainBlockId: (x, y, z) => terrain.get(`${x},${y},${z}`) ?? blocks.empty.id,
   };
   const effects = new ToolEffectsManager(new Scene(), world, null, null, null);

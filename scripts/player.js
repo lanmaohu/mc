@@ -1,3 +1,5 @@
+import { CARPET_BLOCK_ID, CARPET_TOP, isCarpetSupport } from './carpetRules.js';
+import { readSalvageLedger } from './salvageLedger.js';
 import { readArrowCraftCount } from './bowFlight.js';
 import { BOW_SLOT } from './rangedCombatRules.js';
 import { createBowModel } from './bowModel.js';
@@ -76,6 +78,7 @@ export class Player {
   hotbar = [...DEFAULT_HOTBAR];
   weaponTier = 0;
   arrowCraftCount = 0;
+  salvageLedger = {};
   #castleRewardId = null;
   #offlineCastleRewardId = null;
   offlineTntReceipts = [];
@@ -628,6 +631,7 @@ export class Player {
       });
     }
 
+    valid = valid && cells.every(c => world.canEditTerrain(c.x, c.y, c.z, this.position));
     this.#placementGhost.clear();
     const mat = valid ? GHOST_VALID_MAT : GHOST_INVALID_MAT;
     for (const c of cells) {
@@ -1147,9 +1151,9 @@ export class Player {
     }, (3 * Math.PI) / this.tool.animationSpeed);
   }
 
-  #wouldBlockOverlapPlayer(coords) {
+  #wouldBlockOverlapPlayer(coords, topOffset = 0.5) {
     const closestX = Math.max(coords.x - 0.5, Math.min(this.position.x, coords.x + 0.5));
-    const closestY = Math.max(coords.y - 0.5, Math.min(this.position.y - this.height / 2, coords.y + 0.5));
+    const closestY = Math.max(coords.y - 0.5, Math.min(this.position.y - this.height / 2, coords.y + topOffset));
     const closestZ = Math.max(coords.z - 0.5, Math.min(this.position.z, coords.z + 0.5));
 
     const dx = closestX - this.position.x;
@@ -1530,7 +1534,8 @@ export class Player {
       }
 
       if (this.selectedCoords) {
-        if (this.selectedCoords.y <= 0) return;
+        const { x, y, z } = this.selectedCoords;
+        if (y <= 0 || !this.world.canEditTerrain(x, y, z, this.position)) return;
 
         // 镐子点中宝箱时走开箱交互，绝不能把宝箱挖掉
         if (
@@ -1578,7 +1583,13 @@ export class Player {
             this.selectedCoords.z,
             targetBlock.id
           );
-          this.world.removeBlock(this.selectedCoords.x, this.selectedCoords.y, this.selectedCoords.z);
+          if (this.world.getTerrainBlockId(x, y + 1, z) === CARPET_BLOCK_ID &&
+              this.world.canEditTerrain(x, y + 1, z, this.position)) {
+            const carpet = { x, y: y + 1, z };
+            this.world.removeBlock(carpet.x, carpet.y, carpet.z);
+            this.dropManager?.spawnDrop(carpet, 'carpet');
+          }
+          this.world.removeBlock(x, y, z);
 
           this.sound?.playBlockBreak(targetBlock.id);
           this.#triggerToolSwing();
@@ -1625,8 +1636,9 @@ export class Player {
     }
 
     if (!this.selectedCoords) return;
+    const { x, y, z } = this.selectedCoords;
+    if (!this.world.canEditTerrain(x, y, z, this.position)) return;
     if (slotDef.key === 'bed') {
-      const { x, y, z } = this.selectedCoords;
       const aim = this.camera.getWorldDirection(new THREE.Vector3());
       if (this.position.distanceTo(this.selectedCoords) <= BED_ACTION_REACH) {
         this.onBedAction?.('place', { x, y, z, dx: aim.x, dz: aim.z });
@@ -1637,10 +1649,12 @@ export class Player {
       this.#actOnDoor('place', this.selectedCoords);
       return;
     }
-    const { x, y, z } = this.selectedCoords;
     const existing = this.world.getBlock(x, y, z);
     if (!existing || existing.id !== blocks.empty.id) return;
-    if (isSolidBlockId(slotDef.blockId) && this.#wouldBlockOverlapPlayer(this.selectedCoords)) return;
+    const carpet = slotDef.blockId === CARPET_BLOCK_ID;
+    if (carpet && !isCarpetSupport(this.world.getTerrainBlockId(x, y - 1, z), isSolidBlockId)) return;
+    if (isSolidBlockId(slotDef.blockId) &&
+        this.#wouldBlockOverlapPlayer(this.selectedCoords, carpet ? CARPET_TOP : 0.5)) return;
     if (slotDef.key === 'monsterBlock') {
       this.onMonsterBlockAction?.('place', { x, y, z });
       return;
@@ -1694,7 +1708,7 @@ export class Player {
     const cells = placing
       ? getDoorPlacement(getId, position, height, cell => this.#wouldBlockOverlapPlayer(cell))
       : getDoorCells(getId, getBase, position, height);
-    if (!cells?.length) {
+    if (!cells?.length || cells.some(cell => !this.world.canEditTerrain(cell.x, cell.y, cell.z, this.position))) {
       this.showDoorFailure();
       return;
     }
@@ -1793,6 +1807,7 @@ export class Player {
     return {
       inventory: { ...this.inventory },
       arrowCraftCount: this.arrowCraftCount,
+      salvageLedger: { ...this.salvageLedger },
       hotbar: [...this.hotbar],
       castleRewardId: this.#castleRewardId,
       offlineCastleRewardId: this.#offlineCastleRewardId,
@@ -1874,6 +1889,7 @@ export class Player {
       }
     }
     this.arrowCraftCount = readArrowCraftCount(data.arrowCraftCount);
+    this.salvageLedger = readSalvageLedger(data.salvageLedger);
     this.hotbar = normalizeHotbar(data.hotbar);
     this.weaponTier = readWeaponTier(data);
     if (Number.isFinite(Number(data.health)) && Number(data.health) > 0) {
@@ -1918,6 +1934,7 @@ export class Player {
     this.hotbar = [...DEFAULT_HOTBAR];
     this.weaponTier = 0;
     this.arrowCraftCount = 0;
+    this.salvageLedger = {};
     this.health = this.maxHealth;
     this.isDead = false;
     this.velocity.set(0, 0, 0);

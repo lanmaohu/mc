@@ -52,7 +52,8 @@ function overlapsPlayer(player, { x, y, z }) {
   return player.y > y - 0.5 && player.y - 1.75 < y + 0.5 && dx * dx + dz * dz < 0.25;
 }
 
-export function createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile, ownsProfileWrite }) {
+export function createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile, ownsProfileWrite,
+  canEdit = () => true }) {
   const requests = room.doorRequests ??= new Map();
   const readCell = (x, y, z) => room.blockChanges.get(blockEditKey({ x, y, z }));
   const getBlockId = (x, y, z) => readCell(x, y, z)?.blockId ?? 0;
@@ -84,7 +85,7 @@ export function createDoorActions({ room, sendJson, saveRoom, readProfileForSave
       result(player, message.requestId, { ok: false, reason: 'stale' });
       return;
     }
-    if (!cells?.length) {
+    if (!cells?.length || !cells.every(cell => canEdit(player, cell, message.arenaRound))) {
       result(player, message.requestId, { ok: false, reason: 'blocked' });
       return;
     }
@@ -190,7 +191,8 @@ export function createDoorActions({ room, sendJson, saveRoom, readProfileForSave
       }
       if (action === 'place') {
         const host = room.players.get(room.hostId);
-        if (!host?.joined || !getDoorPlacement(getBlockId, position, HEIGHT, overlaps)) {
+        const edits = getDoorPlacement(getBlockId, position, HEIGHT, overlaps);
+        if (!host?.joined || !edits?.every(cell => canEdit(player, cell, message.arenaRound))) {
           result(player, requestId, { ok: false, reason: 'blocked' });
           return;
         }

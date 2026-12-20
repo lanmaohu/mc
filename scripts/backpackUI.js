@@ -16,6 +16,12 @@ const textureFiles = {
 };
 
 function createItemIcon(key, className) {
+  if (key === 'carpet') {
+    const icon = document.createElement('span');
+    icon.classList.add(className, 'carpet-item-icon');
+    return icon;
+  }
+
   const textureFile = textureFiles[key];
   if (textureFile) {
     const icon = document.createElement('img');
@@ -62,6 +68,7 @@ export function renderHotbar(player) {
 }
 
 const ITEM_DESCRIPTIONS = {
+  carpet: '铺在承重方块上，厚度为 1/5 格。站在上面每完整一秒恢复 1 点生命。',
   bed: '横占两格；拿 9 号武器击床认主设重生点，夜晚可跳过黑夜（沙地上会爆炸）。',
   fist: '自动攻击 4.5 格内怪物的防御炮台；放置后拿 9 号武器击打认主。',
   pollution: '放置 1 秒后会把相邻普通方块同化为同一种材料。',

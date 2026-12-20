@@ -2,6 +2,7 @@ import {
   BOW_GRAVITY, BOW_RANGE, BOW_SPEED, sweepImpact
 } from './rangedCombatRules.js';
 
+export const ARROW_RECIPE_OUTPUT = 2;
 export const ARROW_RECIPE_COST = Object.freeze({ tree: 1, stone: 1 });
 export const PLAYER_COMBAT_HEIGHT = 1.75;
 export const PLAYER_COMBAT_RADIUS = 0.5;
@@ -53,7 +54,7 @@ export function advanceArrowFlight(arrow, elapsed, targets, solidAt) {
 export function craftArrowInventory(inventory) {
   if (Object.entries(ARROW_RECIPE_COST).some(([key, cost]) =>
     !Number.isSafeInteger(inventory[key]) || inventory[key] < cost)) return null;
-  const count = (inventory.arrow ?? 0) + 1;
+  const count = (inventory.arrow ?? 0) + ARROW_RECIPE_OUTPUT;
   if (!Number.isSafeInteger(count) || count <= 0) return null;
   return {
     tree: inventory.tree - ARROW_RECIPE_COST.tree,

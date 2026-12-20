@@ -7,14 +7,16 @@ export function visibleMonsterBlock(block, supported) {
   return !supported && block.blockId === MONSTER_BLOCK_ID ? { ...block, blockId: 3 } : block;
 }
 
-export function createMonsterBlockActions({ room, ownsProfileWrite, readProfileForSave, saveRoom, sendJson }) {
+export function createMonsterBlockActions({ room, ownsProfileWrite, readProfileForSave, saveRoom, sendJson,
+  canEdit = () => true }) {
   const requests = room.monsterBlockRequests ??= new Map();
   const blockAt = position => room.blockChanges.get(blockEditKey(position));
 
   function eligible(player, message) {
     return player.monsterBlocksSupported && player.usesSaveSessions && player.isActive && !player.isDead &&
       ownsProfileWrite(room, player, player.saveSession?.profileKey, message) &&
-      Math.hypot(player.x - message.target.x, player.y - message.target.y, player.z - message.target.z) <= 4.25;
+      Math.hypot(player.x - message.target.x, player.y - message.target.y, player.z - message.target.z) <= 4.25 &&
+      canEdit(player, message.target, message.arenaRound);
   }
 
   function respond(player, message, ok) {

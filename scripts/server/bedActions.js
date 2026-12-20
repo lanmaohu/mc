@@ -31,7 +31,8 @@ function aimsAtBed(player, bed, getBlock) {
   return false;
 }
 
-export function createBedActions({ room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave }) {
+export function createBedActions({ room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave,
+  canEdit = () => true }) {
   const checks = new Map();
   const responses = new Map();
   let pendingDawn = null;
@@ -92,6 +93,9 @@ export function createBedActions({ room, sendJson, broadcast, saveRoom, ownsProf
     const placing = action === 'place';
     const bed = placing ? expected : findBed(state, target);
     if (!bed || (!placing && bed.id !== expected.id)) return reply(player, message, 'missing');
+    if (!bedParts(bed).every(cell => canEdit(player, cell, message.arenaRound))) {
+      return reply(player, message, 'blocked');
+    }
     const samples = new Map(sampleCells(bed).map((cell, index) => [bedKey(cell), values[index]]));
     const blockAt = (x, y, z) => {
       const key = bedKey({ x, y, z });
@@ -216,6 +220,9 @@ export function createBedActions({ room, sendJson, broadcast, saveRoom, ownsProf
       if (!bed || (!placing && bed.id !== message.bedId) || bedParts(bed).length !== 2 ||
           bedParts(bed).some(cell => !validBedPosition(cell))) {
         return reply(player, message, 'missing');
+      }
+      if (!bedParts(bed).every(cell => canEdit(player, cell, message.arenaRound))) {
+        return reply(player, message, 'blocked');
       }
       const pose = { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch,
         swingSeq: player.swingSeq ?? 0, slot: player.slot };

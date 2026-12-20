@@ -6,7 +6,7 @@ export const DEFAULT_HOTBAR = Object.freeze([
 ]);
 
 export const PLACEABLE_ITEM_KEYS = Object.freeze([
-  ...DEFAULT_HOTBAR, 'grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock', 'bed',
+  ...DEFAULT_HOTBAR, 'grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock', 'bed', 'carpet',
 ]);
 
 export const INVENTORY_KEYS = Object.freeze([

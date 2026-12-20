@@ -884,7 +884,7 @@ export class SaveManager {
     this.#writeLocalWorld();
 
     if (this.mpClient.isWeaponUpgradePending() || this.mpClient.isDoorActionPending?.() ||
-        this.mpClient.bowCombat?.actionPending) return;
+        this.mpClient.bowCombat?.actionPending || this.mpClient.salvageController?.actionPending) return;
     const cloudPayload = this.#prepareProfileSnapshot(payload);
     if (this.mpClient.connected) {
       this.mpClient.sendSaveProgress({ ...cloudPayload, manual: false });

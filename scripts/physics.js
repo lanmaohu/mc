@@ -1,8 +1,14 @@
+import { CARPET_BLOCK_ID, CARPET_TOP } from './carpetRules.js';
 import * as THREE from 'three';
 import { blocks, isSolidBlockId } from './blocks';
 import { BED_TOP, isBedBlock } from './bedBlocks.js';
 import { Player } from './player';
 import { WorldChunk } from './worldChunk';
+
+function blockTopOffset(id) {
+  if (id === CARPET_BLOCK_ID) return CARPET_TOP;
+  return isBedBlock(id) ? BED_TOP : 0.5;
+}
 
 const collisionMaterial = new THREE.MeshBasicMaterial({
   color: 0xff0000,
@@ -100,7 +106,7 @@ export class Physics {
         for (let z = minZ; z <= maxZ; z++) {
           const blockId = world.getBlock(x, y, z)?.id;
           if (isSolidBlockId(blockId)) {
-            const block = { x, y, z, top: y + (isBedBlock(blockId) ? BED_TOP : 0.5) };
+            const block = { x, y, z, top: y + blockTopOffset(blockId) };
             candidates.push(block);
             this.addCollisionHelper(block);
           }
@@ -212,9 +218,10 @@ export class Physics {
     for (let bx = minX; bx <= maxX; bx++) {
       for (let by = minY; by <= maxY; by++) {
         for (let bz = minZ; bz <= maxZ; bz++) {
-          if (!this.#isSolidBlock(world, bx, by, bz)) continue;
+          const blockId = world.getBlock(bx, by, bz)?.id;
+          if (!isSolidBlockId(blockId)) continue;
           const cx = Math.max(bx - 0.5, Math.min(x, bx + 0.5));
-          const cy = Math.max(by - 0.5, Math.min(centerY, by + 0.5));
+          const cy = Math.max(by - 0.5, Math.min(centerY, by + blockTopOffset(blockId)));
           const cz = Math.max(bz - 0.5, Math.min(z, bz + 0.5));
 
           const dx = cx - x;

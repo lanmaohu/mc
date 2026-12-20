@@ -1,3 +1,4 @@
+import { arenaCanEdit, arenaContains, arenaProtects } from './arenaRules.js';
 import { createTerrainParams } from './voxelTerrain.js';
 import * as THREE from 'three';
 import { WorldChunk } from './worldChunk';
@@ -8,6 +9,14 @@ const TERRAIN_CACHE_LIMIT = 24;
 
 export class World extends THREE.Group {
   doorBases = new Map();
+  arenaSite = null;
+  arenaRound = null;
+
+  canEditTerrain(x, y, z, position) {
+    if (arenaProtects(this.arenaSite, x, y, z)) return false;
+    if (!arenaCanEdit(this.arenaSite, x, y, z) || !position) return true;
+    return arenaContains(this.arenaSite, position.x, position.y, position.z);
+  }
 
   /**
    * Whether or not we want to load the chunks asynchronously
@@ -452,6 +461,7 @@ export class World extends THREE.Group {
    * @param {boolean} notify
    */
   addBlock(x, y, z, blockId, notify = true) {
+    if (notify && !this.canEditTerrain(x, y, z)) return;
     this.#terrainRevision++;
     this.doorBases.delete(`${x},${y},${z}`);
     const coords = this.worldToChunkCoords(x, y, z);
@@ -493,6 +503,7 @@ export class World extends THREE.Group {
    * @param {boolean} notify
    */
   removeBlock(x, y, z, notify = true) {
+    if (notify && !this.canEditTerrain(x, y, z)) return;
     this.doorBases.delete(`${x},${y},${z}`);
     const coords = this.worldToChunkCoords(x, y, z);
 

@@ -107,12 +107,16 @@ export class BlockEditOutbox {
     return this.#batches.values();
   }
 
-  pendingEdits() {
+  pendingEdits(include) {
     const edits = new Map();
     for (const batch of this.#batches.values()) {
-      for (const edit of batch.edits) edits.set(blockEditKey(edit), edit);
+      for (const edit of batch.edits) {
+        if (!include || include(edit)) edits.set(blockEditKey(edit), edit);
+      }
     }
-    for (const [key, edit] of this.#draft) edits.set(key, edit);
+    for (const [key, edit] of this.#draft) {
+      if (!include || include(edit)) edits.set(key, edit);
+    }
     return edits;
   }
 

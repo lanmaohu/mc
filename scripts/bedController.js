@@ -141,6 +141,9 @@ export class BedController {
     if ((place || action === 'break') && !this.#inventoryReceipt()) return;
     const state = readBedState(this.state);
     const bed = place ? { ...target, direction, owner: null, id: requestId } : findBed(state, target);
+    if (bedParts(bed).some(({ x, y, z }) => !this.world.canEditTerrain(x, y, z, this.player.position))) {
+      return this.#feedback(action, 'blocked');
+    }
     const terrain = bedTerrain(bed, this.#getBlock);
     if (action === 'claim') {
       if (claimBed(bed.owner, owner) !== owner) return this.#feedback(action, 'claimed');

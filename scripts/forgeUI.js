@@ -1,4 +1,5 @@
 import { CRAFTING_RECIPES, RESOURCE_NAMES } from './blocks';
+import { previewSalvage } from './craftingRules.js';
 import { WEAPON_TIERS } from './weaponTiers.js';
 
 const tierNames = ['普通', '一阶', '二阶', '三阶'];
@@ -11,11 +12,23 @@ const failureText = {
   timeout: '确认超时，请重试。'
 };
 
+const salvageFailureText = {
+  stock: '背包中的数量不足。',
+  empty: '没有可返还的材料。',
+  save_failed: '分解保存失败，请重试。',
+  not_ready: '请在存档同步完成后重试。',
+  disconnected: '请重连后再分解。',
+  timeout: '分解确认超时，请重试。'
+};
+
 /**
  * 制作工作台 & 西游神兵强化台 UI 控制器
  */
 export class ForgeUI {
   #isUpgrading = false;
+  #isSalvaging = false;
+  #inventoryMode = 'craft';
+  #lastSalvageOptions = null;
   #craftCards = new Map();
 
   constructor(player, mpClient) {
@@ -42,6 +55,15 @@ export class ForgeUI {
     this.craftGrid = document.getElementById('craft-grid');
     this.craftHint = document.getElementById('forge-craft-hint');
     this.btnGoBackpack = document.getElementById('btn-forge-go-backpack');
+    this.modeButtons = this.modal?.querySelectorAll('[data-forge-mode]') ?? [];
+    this.craftPanel = document.getElementById('forge-craft-panel');
+    this.salvagePanel = document.getElementById('forge-salvage-panel');
+    this.salvageItem = document.getElementById('forge-salvage-item');
+    this.salvageQuantity = document.getElementById('forge-salvage-quantity');
+    this.salvageSteps = this.salvagePanel?.querySelectorAll('[data-salvage-step]') ?? [];
+    this.salvagePreview = document.getElementById('forge-salvage-preview');
+    this.salvageResult = document.getElementById('forge-salvage-result');
+    this.btnSalvage = document.getElementById('btn-forge-salvage');
 
     this.weaponIcon = document.getElementById('forge-weapon-icon');
     this.weaponName = document.getElementById('forge-weapon-name');
@@ -133,6 +155,32 @@ export class ForgeUI {
       }
     });
 
+    for (const button of this.modeButtons) {
+      button.addEventListener('click', () => this.#setInventoryMode(button.dataset.forgeMode));
+    }
+    this.salvageItem?.addEventListener('change', () => {
+      this.salvageQuantity.value = '1';
+      this.salvageResult.textContent = '';
+      this.#renderSalvage(this.player.inventory);
+    });
+    this.salvageQuantity?.addEventListener('input', () => {
+      this.salvageResult.textContent = '';
+      this.#renderSalvage(this.player.inventory);
+    });
+    for (const button of this.salvageSteps) {
+      button.addEventListener('click', () => {
+        const stock = this.player.inventory[this.salvageItem.value] ?? 0;
+        const quantity = this.salvageQuantity.valueAsNumber;
+        const next = (Number.isSafeInteger(quantity) ? quantity : 0) + Number(button.dataset.salvageStep);
+        this.salvageQuantity.value = String(Math.max(1, Math.min(stock, next)));
+        this.salvageResult.textContent = '';
+        this.#renderSalvage(this.player.inventory);
+      });
+    }
+    this.btnSalvage?.addEventListener('click', () => {
+      void this.#salvageSelectedItem();
+    });
+
     this.player.toggleForgeModal = () => this.toggle();
     this.player.addInventoryListener?.((inv) => this.updateInventoryHUD(inv));
     document.addEventListener('keydown', (event) => {
@@ -152,6 +200,7 @@ export class ForgeUI {
 
     this.player.setInteractionModalOpen(true);
     if (this.upgradeResult && !this.#isUpgrading) this.upgradeResult.textContent = '';
+    if (this.salvageResult && !this.#isSalvaging) this.salvageResult.textContent = '';
     this.refreshModalContent();
     this.modal.classList.remove('forge-modal-hidden');
   }
@@ -176,6 +225,85 @@ export class ForgeUI {
     if (this.isOpen()) {
       this.refreshModalContent();
     }
+  }
+
+  #setInventoryMode(mode) {
+    if (mode !== 'craft' && mode !== 'salvage') return;
+    this.#inventoryMode = mode;
+    for (const button of this.modeButtons) {
+      button.setAttribute('aria-pressed', String(button.dataset.forgeMode === mode));
+    }
+    if (this.craftPanel) this.craftPanel.hidden = mode !== 'craft';
+    if (this.salvagePanel) this.salvagePanel.hidden = mode !== 'salvage';
+    this.refreshModalContent();
+  }
+
+  #renderSalvage(inv) {
+    if (!this.salvageItem) return;
+    const available = CRAFTING_RECIPES.filter(recipe => inv[recipe.key] > 0);
+    const optionsKey = available.map(recipe => `${recipe.key}:${inv[recipe.key]}`).join(',');
+    if (this.#lastSalvageOptions !== optionsKey) {
+      const selected = this.salvageItem.value;
+      this.#lastSalvageOptions = optionsKey;
+      this.salvageItem.replaceChildren();
+      if (available.length === 0) {
+        this.salvageItem.add(new Option('暂无可分解物品', ''));
+      }
+      for (const recipe of available) {
+        this.salvageItem.add(new Option(`${recipe.name} · 已有 ${inv[recipe.key]}`, recipe.key));
+      }
+      if (available.some(recipe => recipe.key === selected)) this.salvageItem.value = selected;
+      else this.salvageQuantity.value = '1';
+    }
+
+    const recipe = available.find(item => item.key === this.salvageItem.value);
+    const quantity = this.salvageQuantity.valueAsNumber;
+    const stock = recipe ? inv[recipe.key] : 0;
+    const validQuantity = Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= stock;
+    this.salvageQuantity.max = String(Math.max(1, stock));
+    const refunds = validQuantity ? previewSalvage(recipe, quantity) : null;
+    const returned = Object.entries(refunds ?? {}).map(([key, amount]) => `${RESOURCE_NAMES[key] ?? key} ×${amount}`);
+    this.salvageItem.disabled = !recipe || this.#isSalvaging;
+    this.salvageQuantity.disabled = !recipe || this.#isSalvaging;
+    for (const button of this.salvageSteps) {
+      const atLimit = button.dataset.salvageStep === '-1' ? quantity <= 1 : quantity >= stock;
+      button.disabled = this.salvageQuantity.disabled || atLimit;
+    }
+    this.btnSalvage.disabled = this.#isSalvaging || this.#isUpgrading ||
+      Boolean(this.mpClient.isWeaponUpgradePending?.()) || returned.length === 0;
+    this.btnSalvage.textContent = this.#isSalvaging ? '正在确认分解…'
+      : validQuantity ? `分解 ${quantity} 个` : '分解';
+    if (!recipe) this.salvagePreview.textContent = '只能分解背包里有配方的物品。';
+    else if (!validQuantity) this.salvagePreview.textContent = `请输入 1 到 ${stock} 之间的整数。`;
+    else if (returned.length === 0) this.salvagePreview.textContent = '按 70% 返还后，没有可返还的材料。可增加数量。';
+    else this.salvagePreview.textContent = `消耗 ${recipe.name} ×${quantity} · 返还 ${returned.join('、')}`;
+  }
+
+  async #salvageSelectedItem() {
+    this.#renderSalvage(this.player.inventory);
+    if (this.btnSalvage.disabled) return;
+    const key = this.salvageItem.value;
+    const quantity = this.salvageQuantity.valueAsNumber;
+    this.#isSalvaging = true;
+    this.salvageResult.textContent = '';
+    this.refreshModalContent();
+    let result;
+    try {
+      result = await this.player.salvageItem(key, quantity);
+    } catch {
+      result = { ok: false, reason: 'save_failed' };
+    } finally {
+      this.#isSalvaging = false;
+    }
+
+    if (result?.ok) {
+      this.player.sound?.playUiClick?.();
+      this.salvageQuantity.value = '1';
+      this.salvageResult.textContent = `已分解 ${RESOURCE_NAMES[key] ?? key} ×${quantity}，材料已放入背包。`;
+    } else {
+      this.salvageResult.textContent = salvageFailureText[result?.reason] ?? '分解未完成，请重试。';
+    }
+    this.refreshModalContent();
   }
 
   #ensureCraftingCards() {
@@ -220,7 +348,7 @@ export class ForgeUI {
   #renderCraftingGrid(inv) {
     if (!this.craftGrid) return;
     this.#ensureCraftingCards();
-    const pending = this.#isUpgrading || Boolean(this.mpClient.isWeaponUpgradePending?.());
+    const pending = this.#isUpgrading || this.#isSalvaging || Boolean(this.mpClient.isWeaponUpgradePending?.());
     for (const { recipe, ownedEl, costPills, button } of this.#craftCards.values()) {
       const owned = inv[recipe.key] ?? 0;
       const ownedText = `已有 ${owned}`;
@@ -237,7 +365,7 @@ export class ForgeUI {
 
       const canCraft = !pending && affordable;
       button.disabled = !canCraft;
-      const btnText = canCraft ? `🔨 制作 ${recipe.name} ×${recipe.outputCount}` : pending ? '升阶确认中' : '材料不足';
+      const btnText = canCraft ? `🔨 制作 ${recipe.name} ×${recipe.outputCount}` : pending ? '等待工作台确认' : '材料不足';
       if (button.textContent !== btnText) button.textContent = btnText;
     }
   }
@@ -253,6 +381,7 @@ export class ForgeUI {
     if (this.resBarIron) this.resBarIron.textContent = String(inv.iron ?? 0);
 
     this.#renderCraftingGrid(inv);
+    if (this.#inventoryMode === 'salvage') this.#renderSalvage(inv);
 
     const skin = this.player.currentSkinType || 'steve';
     const isWukong = skin === 'wukong';
@@ -295,9 +424,9 @@ export class ForgeUI {
 
     if (this.btnAwaken) {
       const canAfford = coal >= cost && iron >= cost;
-      const pending = this.#isUpgrading || this.mpClient.isWeaponUpgradePending?.();
+      const pending = this.#isUpgrading || this.#isSalvaging || this.mpClient.isWeaponUpgradePending?.();
       this.btnAwaken.disabled = !next || !canAfford || Boolean(pending);
-      if (pending) this.btnAwaken.textContent = '正在确认升阶…';
+      if (pending) this.btnAwaken.textContent = this.#isSalvaging ? '正在确认分解…' : '正在确认升阶…';
       else if (!next) this.btnAwaken.textContent = '已升至三阶';
       else if (!canAfford) this.btnAwaken.textContent = '材料不足';
       else this.btnAwaken.textContent = `升到${tierNames[tier + 1]} · 煤炭 ${cost} + 铁矿石 ${cost}`;

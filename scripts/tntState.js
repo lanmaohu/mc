@@ -7,7 +7,8 @@ export const TNT_DROP_LIFETIME_MS = 180000;
 export const TNT_DROP_REACH = 1.2;
 export const TNT_WORLD_HEIGHT = 32;
 export const TNT_DAMAGE_RADIUS = 5.5;
-export const TNT_MAX_DAMAGE = 65;
+export const TNT_MAX_DAMAGE = 50;
+const LEGACY_TNT_MAX_DAMAGE = 65;
 const cloudId = 9;
 const receiptLimit = 256;
 const itemTypes = [
@@ -55,7 +56,7 @@ export function readTntState(raw) {
     isTntId(value?.id) && validOwner(value.owner)).slice(-receiptLimit) : [];
   const effects = Array.isArray(raw?.effects) ? raw.effects.flatMap(value => {
     if (!isTntId(value?.fuse?.id) || !isTntCoordinate(value.fuse) || !validOwner(value.fuse.owner)) return [];
-    const hits = readTntDamage(value.hits);
+    const hits = readTntDamage(value.hits, LEGACY_TNT_MAX_DAMAGE);
     return hits.length ? [{ fuse: value.fuse, hits, hostId: value.hostId }] : [];
   }).slice(0, 1) : [];
   const seenPickups = new Set();
@@ -98,7 +99,7 @@ export function getTntBlastCells({ x, y, z }) {
   return cells;
 }
 
-export function prepareTntDetonation(state, fuse, cells, loot, nextId, now) {
+export function prepareTntDetonation(state, fuse, cells, loot, nextId, now, isProtected = () => false) {
   if (!state.fuses.includes(fuse) || now < fuse.dueAt) return null;
   const expected = getTntBlastCells(fuse);
   if (!Array.isArray(cells) || cells.length !== expected.length || !cells.every((cell, i) =>
@@ -110,18 +111,20 @@ export function prepareTntDetonation(state, fuse, cells, loot, nextId, now) {
     if (!entry || !itemTypes.includes(entry.type) || !Number.isFinite(entry.y) || entry.y < 0.72 ||
       !Number.isSafeInteger(entry.fromY) || entry.y > entry.fromY + 0.72 || !destroyed.some(cell =>
         cell.x === entry.x && cell.z === entry.z && cell.y === entry.fromY && cell.blockId !== TNT_BLOCK_ID)) return null;
+    if (isProtected({ x: entry.x, y: entry.fromY, z: entry.z })) continue;
     drops.push({ x: entry.x, y: entry.y, z: entry.z, type: entry.type, id: nextId(),
       owner: fuse.owner, expiresAt: now + TNT_DROP_LIFETIME_MS });
   }
   const fuses = state.fuses.filter(item => item.id !== fuse.id);
-  for (const cell of destroyed) {
+  const removable = destroyed.filter(cell => !isProtected(cell));
+  for (const cell of removable) {
     if (cell.blockId === TNT_BLOCK_ID && !fuses.some(item => sameCell(item, cell))) {
       fuses.push(makeTntFuse(nextId(), cell, fuse.owner, now, TNT_CHAIN_MS));
     }
   }
   return {
     state: { ...state, fuses, drops: [...state.drops.filter(item => item.expiresAt > now), ...drops] },
-    edits: destroyed.map(({ x, y, z }) => ({ x, y, z, blockId: 0 }))
+    edits: removable.map(({ x, y, z }) => ({ x, y, z, blockId: 0 }))
   };
 }
 
@@ -221,13 +224,13 @@ export function applyOfflineTntPickup(progress, claim, maxHealth = 100) {
   return { progress: next, receipt: pickup, applied: true };
 }
 
-export function readTntDamage(raw) {
+export function readTntDamage(raw, maximum = TNT_MAX_DAMAGE) {
   if (!Array.isArray(raw) || raw.length > 128) return [];
   const seen = new Set();
   return raw.filter(hit => {
     if (!(isTntId(hit?.id) || Number.isSafeInteger(hit?.id)) || !Number.isFinite(hit.hp) ||
         hit.hp <= 0 || hit.hp > 1000 || !Number.isSafeInteger(hit.damage) || hit.damage < 15 ||
-        hit.damage > TNT_MAX_DAMAGE || seen.has(hit.id)) return false;
+        hit.damage > maximum || seen.has(hit.id)) return false;
     seen.add(hit.id);
     return true;
   }).map(({ id, hp, damage }) => ({ id, hp, damage }));

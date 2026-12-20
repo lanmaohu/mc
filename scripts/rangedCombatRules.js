@@ -70,13 +70,20 @@ function traceBlocks(from, delta, solidAt, limit) {
     crossingTime(from[axis], delta[axis], cell[index], step[index])
   );
 
-  if (solidAt(cell[0], cell[1], cell[2])) {
-    return { x: cell[0], y: cell[1], z: cell[2], t: 0 };
-  }
-
   let entry = 0;
   while (true) {
     const crossing = Math.min(next[0], next[1], next[2]);
+    const [x, y, z] = cell;
+    const height = solidAt(x, y, z);
+    if (height && typeof height !== 'number') return { x, y, z, t: entry };
+    if (Number.isFinite(height) && height > 0) {
+      const t = targetEntryTime(from, delta, {
+        min: { x: x - 0.5, y: y - 0.5, z: z - 0.5 },
+        max: { x: x + 0.5, y: y - 0.5 + Math.min(1, height), z: z + 0.5 }
+      });
+      if (t !== null && t >= entry && t <= Math.min(crossing, limit)) return { x, y, z, t };
+    }
+
     if (!(crossing >= 0 && crossing <= limit)) return null;
 
     let moved = false;
@@ -98,9 +105,6 @@ function traceBlocks(from, delta, solidAt, limit) {
 
     if (!moved) return null;
     entry = normalizeZero(crossing);
-    if (solidAt(cell[0], cell[1], cell[2])) {
-      return { x: cell[0], y: cell[1], z: cell[2], t: entry };
-    }
   }
 }
 
@@ -129,6 +133,11 @@ function targetEntryTime(from, delta, target) {
   }
 
   return normalizeZero(entry);
+}
+
+export function segmentIntersectsBox(from, to, box) {
+  const delta = segmentDelta(from, to);
+  return delta !== null && targetEntryTime(from, delta, box) !== null;
 }
 
 function nearestTarget(from, delta, targets) {

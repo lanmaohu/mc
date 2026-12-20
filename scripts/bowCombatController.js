@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { BOW_CHARGE_MS, BOW_DAMAGE, BOW_SLOT, bowShotReady, consumeArrow } from './rangedCombatRules.js';
 import {
-  advanceArrowFlight, createArrowFlight, craftArrowInventory, readArrowCraftCount, reconcileArrowCraftMaterials
+  ARROW_RECIPE_OUTPUT, advanceArrowFlight, createArrowFlight, craftArrowInventory, readArrowCraftCount, reconcileArrowCraftMaterials
 } from './bowFlight.js';
-import { createMobArrow, isSolidBlockAt } from './mobs/voxelMob.js';
+import { CARPET_BLOCK_ID, CARPET_HEIGHT } from './carpetRules.js';
+import { createMobArrow } from './mobs/voxelMob.js';
+import { isSolidBlockId } from './voxelTerrain.js';
 
 const actionMessages = {
   materials: '需要 1 原木和 1 石头',
@@ -24,6 +26,7 @@ export class BowCombatController {
   #available = false;
   #name = null;
   teamDamage = false;
+  arenaInside = false;
   version = null;
   pvpDead = false;
 
@@ -37,9 +40,9 @@ export class BowCombatController {
 
     for (const button of this.buttons) {
       button.addEventListener('mousedown', (event) => event.stopPropagation());
-      button.addEventListener('click', () => mpClient.sendBowCommand({
-        type: 'combat_toggle', enabled: !this.teamDamage
-      }));
+      button.addEventListener('click', () => {
+        if (!this.arenaInside) mpClient.sendBowCommand({ type: 'combat_toggle', enabled: !this.teamDamage });
+      });
     }
     const cancel = () => this.release();
     window.addEventListener('blur', cancel);
@@ -59,11 +62,21 @@ export class BowCombatController {
     this.slot.setAttribute('aria-label', `弓 (V)，箭头 ${count}`);
   }
 
+  get effectiveTeamDamage() { return this.arenaInside || this.teamDamage; }
+
+  setArenaInside(inside) {
+    if (this.arenaInside === Boolean(inside)) return;
+    this.arenaInside = Boolean(inside);
+    this.#renderToggle();
+  }
+
   #renderToggle() {
     for (const button of this.buttons) {
-      button.disabled = !this.#available;
-      button.setAttribute('aria-pressed', String(this.teamDamage));
-      button.textContent = `互相伤害 · ${this.teamDamage ? '开' : '关'}`;
+      button.disabled = !this.#available || this.arenaInside;
+      button.dataset.arenaActive = String(this.arenaInside);
+      button.setAttribute('aria-pressed', String(this.effectiveTeamDamage));
+      const state = this.arenaInside ? '场内开启' : this.teamDamage ? '开' : '关';
+      button.textContent = `互相伤害 · ${state}`;
     }
   }
 
@@ -95,6 +108,7 @@ export class BowCombatController {
     this.#pending = null;
     this.#available = false;
     this.teamDamage = false;
+    this.arenaInside = false;
     this.version = null;
     this.#lastShotAt = null;
     for (const id of this.#arrows.keys()) this.removeArrow(id);
@@ -172,7 +186,7 @@ export class BowCombatController {
 
   #crafted() {
     this.player.sound?.playCraft?.();
-    this.hud.showToast('制作成功 · 箭头 ×1', 2000);
+    this.hud.showToast(`制作成功 · 箭头 ×${ARROW_RECIPE_OUTPUT}`, 2000);
   }
 
   receiveResult(msg) {
@@ -206,6 +220,14 @@ export class BowCombatController {
   receiveState(msg, initial = false) {
     if (!Number.isSafeInteger(msg.version) || (!initial && msg.version <= this.version)) return;
     this.version = msg.version;
+    if (typeof msg.arenaInside === 'boolean') this.setArenaInside(msg.arenaInside);
+    if (msg.healing === true && !initial) {
+      this.receiveToggle(msg.enabled);
+      if (Number.isFinite(msg.hp) && Number.isFinite(msg.previousHp)) {
+        this.player.heal(Math.max(0, msg.hp - msg.previousHp));
+      }
+      return;
+    }
     const wasRoomDead = this.pvpDead;
     this.pvpDead = msg.dead === true;
     this.receiveToggle(msg.enabled);
@@ -231,7 +253,7 @@ export class BowCombatController {
   }
 
   melee() {
-    if (!this.#available || !this.teamDamage) return;
+    if (!this.#available || !this.effectiveTeamDamage) return;
     this.mpClient.sendBowCommand({ type: 'combat_melee' }, true);
   }
 
@@ -277,6 +299,12 @@ export class BowCombatController {
     }
   }
 
+  #terrainHeight(x, y, z) {
+    if (y < 0) return true;
+    const blockId = this.world.getTerrainBlockId(x, y, z);
+    return blockId === CARPET_BLOCK_ID ? CARPET_HEIGHT : isSolidBlockId(blockId);
+  }
+
   update(dt) {
     if (this.#heldAt !== null) {
       if (!this.#canDraw()) this.release();
@@ -293,7 +321,7 @@ export class BowCombatController {
 
     for (const [id, arrow] of this.#arrows) {
       const hit = advanceArrowFlight(arrow, dt, arrow.offline ? this.mobManager.bowTargets() : [],
-        arrow.offline ? (x, y, z) => isSolidBlockAt(this.world, x, y, z) : () => false);
+        arrow.offline ? (x, y, z) => this.#terrainHeight(x, y, z) : () => false);
       if (hit) {
         if (hit.kind === 'target') this.mobManager.applyClientMobDamage({
           mobId: hit.id, damage: BOW_DAMAGE, knockback: 0,

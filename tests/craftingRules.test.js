@@ -1,0 +1,238 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { ARROW_RECIPE_COST } from '../scripts/bowFlight.js';
+import {
+  ARROW_RECIPE_OUTPUT,
+  CRAFTING_RECIPES,
+  getSalvageChange,
+  previewSalvage
+} from '../scripts/craftingRules.js';
+
+const recipe = (key) => CRAFTING_RECIPES.find((entry) => entry.key === key);
+
+test('the shared recipe catalog preserves the original recipes and adds carpet', () => {
+  assert.equal(CRAFTING_RECIPES.length, 9);
+  assert.deepEqual(CRAFTING_RECIPES.map(({ key }) => key), [
+    'arrow', 'bed', 'pollution', 'fist', 'ladder', 'torch', 'door', 'tnt', 'carpet'
+  ]);
+
+  assert.equal(ARROW_RECIPE_OUTPUT, 2);
+  assert.deepEqual(recipe('arrow'), {
+    key: 'arrow',
+    name: '箭头',
+    icon: '➶',
+    outputCount: 2,
+    cost: ARROW_RECIPE_COST,
+    desc: '选中弓并按住攻击键蓄力，每次发射消耗 1 支'
+  });
+  assert.equal(recipe('arrow').cost, ARROW_RECIPE_COST);
+  assert.deepEqual(recipe('bed'), {
+    key: 'bed',
+    name: '床',
+    icon: '🛏️',
+    outputCount: 1,
+    cost: { tree: 3, leaves: 2 },
+    desc: '横放两格，用武器击床设为重生点，晚上可睡觉'
+  });
+  assert.deepEqual(recipe('pollution'), {
+    key: 'pollution',
+    name: '污染方块',
+    icon: '🟪',
+    outputCount: 1,
+    cost: { dirt: 2, coal: 1 },
+    desc: '放置后会把接触处周围的普通方块变为同一种材料'
+  });
+  assert.deepEqual(recipe('fist'), {
+    key: 'fist',
+    name: '拳头方块',
+    icon: '✊',
+    outputCount: 1,
+    cost: { stone: 4, tree: 2 },
+    desc: '自动攻击 4.5 格内怪物的防御炮台，放好后用 9 号武器击打认主'
+  });
+  assert.deepEqual(recipe('ladder'), {
+    key: 'ladder',
+    name: '梯子',
+    icon: '🪜',
+    outputCount: 4,
+    cost: { tree: 2 },
+    desc: '贴墙摆放，靠近按 W / 空格攀爬矿洞与高墙'
+  });
+  assert.deepEqual(recipe('torch'), {
+    key: 'torch',
+    name: '火把',
+    icon: '🔥',
+    outputCount: 4,
+    cost: { tree: 1, coal: 1 },
+    desc: '插在地面或墙上，照亮黑夜与地下矿洞'
+  });
+  assert.deepEqual(recipe('door'), {
+    key: 'door',
+    name: '木门',
+    icon: '🚪',
+    outputCount: 1,
+    cost: { tree: 3 },
+    desc: '自动建造 2 格高门，右键或按 E 开关，关门挡怪'
+  });
+  assert.deepEqual(recipe('tnt'), {
+    key: 'tnt',
+    name: '炸药 TNT',
+    icon: '🧨',
+    outputCount: 2,
+    cost: { coal: 2, sand: 2 },
+    desc: '放好后右键或按 E 点燃，2.5 秒爆炸开矿炸怪'
+  });
+  assert.deepEqual(recipe('carpet'), {
+    key: 'carpet',
+    name: '地毯',
+    icon: '🟩',
+    outputCount: 1,
+    cost: { leaves: 1 },
+    desc: '铺在承重方块上，站稳后每秒恢复 1 点生命'
+  });
+  assert.equal(Object.isFrozen(CRAFTING_RECIPES), true);
+});
+
+test('salvage preview floors seventy percent independently for each material', () => {
+  assert.deepEqual(previewSalvage(recipe('arrow'), 10), { tree: 3, stone: 3 });
+  assert.deepEqual(previewSalvage(recipe('bed'), 2), { tree: 4, leaves: 2 });
+  assert.deepEqual(previewSalvage(recipe('pollution'), 1), { dirt: 1 });
+  assert.deepEqual(previewSalvage(recipe('fist'), 2), { stone: 5, tree: 2 });
+  assert.deepEqual(previewSalvage(recipe('ladder'), 10), { tree: 3 });
+  assert.deepEqual(previewSalvage(recipe('torch'), 10), { tree: 1, coal: 1 });
+  assert.deepEqual(previewSalvage(recipe('door'), 10), { tree: 21 });
+  assert.deepEqual(previewSalvage(recipe('tnt'), 10), { coal: 7, sand: 7 });
+  assert.deepEqual(previewSalvage(recipe('carpet'), 2), { leaves: 1 });
+});
+
+test('salvage preview represents zero and omits zero-valued materials', () => {
+  assert.deepEqual(previewSalvage(recipe('arrow'), 0), {});
+  assert.deepEqual(previewSalvage(recipe('arrow'), 1), {});
+  assert.deepEqual(previewSalvage(recipe('arrow'), 2), {});
+  assert.deepEqual(previewSalvage(recipe('ladder'), 2), {});
+  assert.deepEqual(previewSalvage(recipe('carpet'), 1), {});
+});
+
+test('salvage preview rejects malformed recipes, quantities, and non-safe costs', () => {
+  const valid = { outputCount: 1, cost: { tree: 1 } };
+  for (const candidate of [
+    null,
+    [],
+    { cost: { tree: 1 } },
+    { outputCount: 0, cost: { tree: 1 } },
+    { outputCount: -1, cost: { tree: 1 } },
+    { outputCount: 1.5, cost: { tree: 1 } },
+    { outputCount: Number.MAX_SAFE_INTEGER + 1, cost: { tree: 1 } },
+    { outputCount: 1, cost: null },
+    { outputCount: 1, cost: [] },
+    { outputCount: 1, cost: { tree: 0 } },
+    { outputCount: 1, cost: { tree: -1 } },
+    { outputCount: 1, cost: { tree: 1.5 } },
+    { outputCount: 1, cost: { tree: Number.MAX_SAFE_INTEGER + 1 } },
+    { outputCount: 1, cost: { '': 1 } }
+  ]) {
+    assert.equal(previewSalvage(candidate, 1), null);
+  }
+
+  for (const quantity of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1, '1', null]) {
+    assert.equal(previewSalvage(valid, quantity), null);
+  }
+});
+
+test('salvage arithmetic is exact across safe integer and overflow boundaries', () => {
+  const largeCost = {
+    outputCount: 1,
+    cost: { tree: Number.MAX_SAFE_INTEGER }
+  };
+  assert.deepEqual(previewSalvage(largeCost, 1), {
+    tree: 6305039478318693
+  });
+
+  const exactMaximum = {
+    outputCount: 7,
+    cost: { tree: Number.MAX_SAFE_INTEGER }
+  };
+  assert.deepEqual(previewSalvage(exactMaximum, 10), {
+    tree: Number.MAX_SAFE_INTEGER
+  });
+  assert.equal(previewSalvage(exactMaximum, 11), null);
+  assert.equal(previewSalvage({
+    outputCount: 1,
+    cost: { tree: Number.MAX_SAFE_INTEGER }
+  }, Number.MAX_SAFE_INTEGER), null);
+});
+
+test('a salvage change consumes stock and adds only the previewed refunds', () => {
+  const inventory = { arrow: 15, tree: 4, stone: 1, leaves: 7 };
+  const before = structuredClone(inventory);
+
+  assert.deepEqual(getSalvageChange(inventory, 'arrow', 10), {
+    ok: true,
+    delta: { tree: 3, stone: 3, arrow: -10 }
+  });
+  assert.deepEqual(getSalvageChange({ ...inventory, carpet: 2 }, 'carpet', 2), {
+    ok: true,
+    delta: { leaves: 1, carpet: -2 }
+  });
+  assert.deepEqual(inventory, before);
+});
+
+test('salvage changes report stock, empty, and invalid outcomes explicitly', () => {
+  assert.deepEqual(getSalvageChange({ arrow: 9 }, 'arrow', 10), {
+    ok: false,
+    reason: 'stock'
+  });
+  assert.deepEqual(getSalvageChange({}, 'arrow', 1), {
+    ok: false,
+    reason: 'stock'
+  });
+  assert.deepEqual(getSalvageChange({ arrow: 2 }, 'arrow', 2), {
+    ok: false,
+    reason: 'empty'
+  });
+  assert.deepEqual(getSalvageChange({ carpet: 1 }, 'carpet', 1), {
+    ok: false,
+    reason: 'empty'
+  });
+
+  for (const [inventory, key, quantity] of [
+    [null, 'arrow', 1],
+    [[], 'arrow', 1],
+    [{ arrow: 1 }, 'missing', 1],
+    [{ arrow: 1 }, 'arrow', 0],
+    [{ arrow: 1 }, 'arrow', -1],
+    [{ arrow: 1 }, 'arrow', 1.5],
+    [{ arrow: 1 }, 'arrow', Number.MAX_SAFE_INTEGER + 1],
+    [{ arrow: undefined }, 'arrow', 1],
+    [{ arrow: null }, 'arrow', 1],
+    [{ arrow: -1 }, 'arrow', 1],
+    [{ arrow: 1.5 }, 'arrow', 1],
+    [{ arrow: '1' }, 'arrow', 1],
+    [{ arrow: 10, tree: undefined }, 'arrow', 10],
+    [{ arrow: 10, tree: -1 }, 'arrow', 10]
+  ]) {
+    assert.deepEqual(getSalvageChange(inventory, key, quantity), {
+      ok: false,
+      reason: 'invalid'
+    });
+  }
+});
+
+test('salvage changes refuse material additions that leave the safe integer range', () => {
+  assert.deepEqual(getSalvageChange({
+    arrow: 10,
+    tree: Number.MAX_SAFE_INTEGER - 2,
+    stone: 0
+  }, 'arrow', 10), {
+    ok: false,
+    reason: 'invalid'
+  });
+  assert.deepEqual(getSalvageChange({
+    arrow: 10,
+    tree: Number.MAX_SAFE_INTEGER - 3,
+    stone: 0
+  }, 'arrow', 10), {
+    ok: true,
+    delta: { tree: 3, stone: 3, arrow: -10 }
+  });
+});

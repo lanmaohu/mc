@@ -1,6 +1,13 @@
 import { readArrowCraftCount, reconcileArrowCraftMaterials } from '../bowFlight.js';
 import { BOW_SLOT } from '../rangedCombatRules.js';
 import { createRoomCombat, readCombatReceipt } from './roomCombat.js';
+import { createRoomArena, readRoomArena, visibleArenaBlock } from './roomArena.js';
+import { naturalBlockId } from './combatTerrain.js';
+import { ARENA_LEAF_ID, arenaBlockId, arenaCanAffect, arenaCanEdit, arenaProtects } from '../arenaRules.js';
+import { CARPET_BLOCK_ID, carpetHealing, isCarpetSupport, isStandingOnCarpet } from '../carpetRules.js';
+import { isSolidBlockId } from '../voxelTerrain.js';
+import { createSalvageActions } from './salvageActions.js';
+import { readSalvageLedger, reconcileSalvageInventory } from '../salvageLedger.js';
 import crypto from 'node:crypto';
 import { reserveNightVanguard } from '../nightPacing.js';
 import fs from 'node:fs';
@@ -30,7 +37,7 @@ import { FIST_RANGE, isFistOwner } from '../fistRules.js';
 import { FIST_BLOCK_ID, INVENTORY_KEYS, normalizeHotbar, PLACEABLE_ITEM_KEYS } from '../inventoryModel.js';
 import {
   igniteTntState, isTntCoordinate, prepareTntDetonation, readTntCollected,
-  readTntState, readTntDamage, reconcileTntCollected, TNT_BLOCK_ID, TNT_DROP_REACH
+  readTntState, readTntDamage, reconcileTntCollected, TNT_BLOCK_ID, TNT_DROP_LIFETIME_MS, TNT_DROP_REACH
 } from '../tntState.js';
 import { readWeaponTier, WEAPON_TIERS } from '../weaponTiers.js';
 import {
@@ -82,7 +89,7 @@ const FALLBACK_COLORS = [0x10b981, 0xf59e0b, 0x8b5cf6, 0x06b6d4];
 const visibleBed = (block, player) => isBedBlock(block.blockId) && !player?.bedsSupported
   ? { ...block, blockId: 3 } : block;
 
-const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock', 'bed'];
+const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock', 'bed', 'carpet'];
 
 function pickColorForName(name, fallbackIndex = 0) {
   const upper = String(name ?? '').trim().toUpperCase();
@@ -186,6 +193,7 @@ function sanitizeProfileData(raw, fallbackName = '') {
     name: cleanName,
     inventory,
     arrowCraftCount: readArrowCraftCount(raw?.arrowCraftCount),
+    salvageLedger: readSalvageLedger(raw?.salvageLedger),
     tntCollected: readTntCollected(raw?.tntCollected),
     wildlifeHealing: readWildlifeHealing(raw?.wildlifeHealing),
     doorCollected: readDoorCollected(raw?.doorCollected),
@@ -228,6 +236,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   let wildlife = createWildlifeState();
   let castle = createCastleState();
   let largeCastle = null;
+  let arena = null;
   let tnt = readTntState();
   let beds = readBedState();
   let doorDrops = [];
@@ -240,7 +249,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
     if (!fs.existsSync(filePath)) {
       return {
         blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
-        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops, pollution, largeCastle, beds
+        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops, pollution, largeCastle, beds, arena
       };
     }
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
@@ -248,6 +257,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
     wildlife = createWildlifeState(raw?.wildlife);
     castle = createCastleState(raw?.castle);
     largeCastle = readLargeCastle(raw?.largeCastle);
+    arena = readRoomArena(raw?.arena);
     castleGuardDirty = castle.generated && !Array.isArray(raw?.castle?.guardHealth);
     tnt = readTntState(raw?.tnt);
     beds = readBedState(raw?.beds, { restore: true });
@@ -283,6 +293,12 @@ function loadRoomFromDisk(saveDir, roomKey) {
       if (isMonsterBlockRequestId(monsterBlockReceipt?.id) && Number.isSafeInteger(monsterBlockReceipt.sequence) &&
           monsterBlockReceipt.sequence > 0 && monsterBlockReceipt.sequence <= savedSequence) {
         loaded.monsterBlockReceipt = monsterBlockReceipt;
+      }
+      const salvage = session.salvageReceipt;
+      if (isRequestId(salvage?.id) && Number.isSafeInteger(salvage.sequence) &&
+          salvage.sequence > 0 && salvage.sequence <= savedSequence &&
+          INVENTORY_KEYS.includes(salvage.key) && Number.isSafeInteger(salvage.quantity) && salvage.quantity > 0) {
+        loaded.salvageReceipt = salvage;
       }
       profileSaveSessions.set(profileKey, loaded);
     }
@@ -394,7 +410,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   }
   return {
     blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
-    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops, pollution, largeCastle, beds
+    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops, pollution, largeCastle, beds, arena
   };
 }
 
@@ -434,6 +450,7 @@ function persistRoomNow(saveDir, room, scores = room) {
       wildlife: room.wildlife,
       castle: room.castle,
       largeCastle: room.largeCastle,
+      arena: room.arena,
       tnt: room.tnt,
       beds: room.beds,
       doorDrops: readDoorDrops(room.doorDrops),
@@ -489,13 +506,25 @@ function sendJson(socket, payload) {
   }
 }
 
+function visibleEditedBlock(block, player) {
+  return visibleArenaBlock(visibleMonsterBlock(
+    visibleLargeCastleBlock(visibleBed(block, player), player?.largeCastleSupported),
+    player?.monsterBlocksSupported
+  ), player?.arenaSupported, player?.carpetSupported);
+}
+
+function authoritativeEdit(room, cell) {
+  return room.blockChanges.get(blockEditKey(cell)) ?? {
+    x: cell.x, y: cell.y, z: cell.z,
+    blockId: arenaBlockId(room.arena?.site, cell.x, cell.y, cell.z) ?? naturalBlockId(cell.x, cell.y, cell.z)
+  };
+}
+
 function acknowledgeBlockBatch(room, socket, { writerId, sequence, edits }, player) {
   const corrected = [];
   for (const edit of edits) {
-    const accepted = room.blockChanges.get(blockEditKey(edit));
-    if (accepted && accepted.blockId !== edit.blockId) corrected.push(visibleMonsterBlock(
-      visibleLargeCastleBlock(visibleBed(accepted, player), player?.largeCastleSupported), player?.monsterBlocksSupported
-    ));
+    const accepted = visibleEditedBlock(authoritativeEdit(room, edit), player);
+    if (accepted.blockId !== edit.blockId) corrected.push(accepted);
   }
   sendJson(socket, { type: 'block_changes_ack', writerId, sequence, edits: corrected });
 }
@@ -547,6 +576,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const progress = sanitizeProfileData({
       ...payload, name, inventory, weaponTier, hotbar: payload.hotbar ?? previous?.hotbar
     }, name);
+    const salvageLedger = readSalvageLedger(previous?.salvageLedger);
+    const salvagePatch = reconcileSalvageInventory(progress.inventory,
+      payload.salvageLedger ? readSalvageLedger(payload.salvageLedger) : null, salvageLedger);
+    delete salvagePatch.arrow;
+    Object.assign(progress.inventory, salvagePatch);
+    progress.salvageLedger = salvageLedger;
     progress.arrowCraftCount = previous?.arrowCraftCount ?? 0;
     if (Object.hasOwn(payload, 'arrowCraftCount')) {
       Object.assign(progress.inventory, reconcileArrowCraftMaterials(
@@ -775,6 +810,23 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     logInterval.unref();
   }
 
+  const updateCarpetHealing = (room, player, now) => {
+    const standing = player.isActive && !player.isDead && !player.pvpDead &&
+      now - player.weatherUpdatedAt <= WEATHER_PLAYER_TIMEOUT_MS &&
+      isStandingOnCarpet((x, y, z) => room.blockChanges.get(blockEditKey({ x, y, z }))?.blockId,
+        player, PLAYER_HEIGHT);
+    if (!standing) {
+      player.carpetMs = 0;
+      player.carpetCheckedAt = null;
+      return;
+    }
+    const elapsed = player.carpetCheckedAt === null ? 0 : now - (player.carpetCheckedAt ?? now);
+    const healing = carpetHealing(player.carpetMs ?? 0, elapsed, true);
+    player.carpetMs = healing.remainingMs;
+    player.carpetCheckedAt = now;
+    if (healing.points) room.combatRuntime?.healPlayer(player, healing.points);
+  };
+
   let lastWeatherTick = performance.now();
   const weatherInterval = setInterval(() => {
     const now = performance.now();
@@ -785,6 +837,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       updateFeiyuTimers(room, Date.now());
       room.bedRuntime?.tick(Date.now());
       room.combatRuntime?.tick();
+      for (const player of room.players.values()) {
+        if (!player.carpetSupported || !player.joined) continue;
+        updateCarpetHealing(room, player, now);
+      }
       const weather = room.weather;
       if (!weather) continue;
 
@@ -862,6 +918,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         wildlife: loaded.wildlife,
         castle: loaded.castle,
         largeCastle: loaded.largeCastle,
+        arena: loaded.arena,
         largeCastleNextSearch: 0,
         castleGuardDirty: loaded.castleGuardDirty,
         tnt: loaded.tnt,
@@ -889,7 +946,6 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     yaw: p.yaw,
     pitch: p.pitch,
     slot: p.slot,
-    teamDamage: Boolean(p.teamDamage),
     combatSupported: Boolean(p.combatSupported),
     hp: p.hp,
     maxHp: p.maxHp,
@@ -897,6 +953,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     isActive: p.isActive,
     swingSeq: p.swingSeq,
     heldItemKey: p.heldItemKey,
+    teamDamage: Boolean(p.arenaInside || p.teamDamage),
     weaponTier: p.weaponTier ?? 0,
     weaponAwakened: (p.weaponTier ?? 0) > 0
   });
@@ -912,15 +969,26 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
     };
 
+    const arena = room.arenaRuntime ??= createRoomArena({ room, sendJson, broadcast, saveRoom, naturalBlockId });
+    const salvage = createSalvageActions({
+      room, sendJson, saveRoom: () => saveRoom(room),
+      activeOwner: (player) => getActiveOwnerKey(room, player),
+      ownsProfileWrite: (player, key, payload) => ownsProfileWrite(room, player, key, payload),
+      readProfileForSave: (key, payload, name) => readProfileForSave(room, key, payload, name)
+    });
     const largeCastle = room.largeCastleRuntime ??= createRoomLargeCastle({
       room, sendJson, saveRoom, now: options.largeCastleNow ?? (() => performance.now())
     });
-    const beds = room.bedRuntime ??= createBedActions({ room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave });
-    const doors = createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile, ownsProfileWrite });
-    const pollution = createRoomPollution({ room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave });
-    const monsterBlocks = createMonsterBlockActions({ room, sendJson, saveRoom, ownsProfileWrite, readProfileForSave });
+    const canEdit = (player, { x, y, z }, round) => arena.canEdit(player, x, y, z, round);
+    const canAffect = (cell, origin) => arenaCanAffect(room.arena?.site, origin, cell);
+    const beds = room.bedRuntime ??= createBedActions({ room, sendJson, broadcast, saveRoom, ownsProfileWrite,
+      readProfileForSave, canEdit });
+    const doors = createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile, ownsProfileWrite, canEdit });
+    const pollution = createRoomPollution({ room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave,
+      canEdit, canSpread: canAffect });
+    const monsterBlocks = createMonsterBlockActions({ room, sendJson, saveRoom, ownsProfileWrite, readProfileForSave, canEdit });
     const combat = room.combatRuntime ??= createRoomCombat({
-      room, sendJson, broadcast, now: options.combatNow,
+      room, sendJson, broadcast, arena, now: options.combatNow,
       saveRoom: () => saveRoom(room),
       activeOwner: (player) => getActiveOwnerKey(room, player),
       ownsProfileWrite: (player, key, payload) => ownsProfileWrite(room, player, key, payload),
@@ -930,6 +998,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     });
     const combatSnapshot = (player) => player.combatSupported ? {
       version: player.combatVersion, hp: player.hp, dead: player.pvpDead,
+      enabled: Boolean(player.teamDamage), arenaInside: arena.inArena(player),
       source: room.profiles.get(player.saveSession?.profileKey)?.pvpDeath,
       receipt: player.saveSession?.combatReceipt
     } : undefined;
@@ -972,9 +1041,26 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
     };
 
-    const applyBlockChange = (block, player, excludeSource) => {
+    const publishBlockChange = (block, fromId, excludeId) => {
+      for (const peer of room.players.values()) {
+        if (peer.id === excludeId) continue;
+        sendJson(peer.socket, { type: 'block_change', ...visibleEditedBlock(block, peer), fromId });
+      }
+    };
+
+    const applyBlockChange = (block, player, excludeSource, arenaRound) => {
       const key = blockEditKey(block);
       const previous = room.blockChanges.get(key);
+      const placingCarpet = block.blockId === CARPET_BLOCK_ID;
+      const editingCarpet = placingCarpet || previous?.blockId === CARPET_BLOCK_ID;
+      if (block.blockId === ARENA_LEAF_ID || !canEdit(player, block, arenaRound) ||
+          (editingCarpet && !player.carpetSupported) ||
+          (placingCarpet && !isCarpetSupport(authoritativeEdit(room, { ...block, y: block.y - 1 }).blockId, isSolidBlockId))) {
+        if (!excludeSource) sendJson(player.socket, {
+          type: 'block_change', ...visibleEditedBlock(authoritativeEdit(room, block), player)
+        });
+        return;
+      }
       if (isBedBlock(block.blockId) || isBedBlock(previous?.blockId)) {
         if (previous) sendJson(player.socket, { type: 'block_change', ...visibleBed(previous, player) });
         return;
@@ -997,8 +1083,15 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         retireFistClaim(key, previous?.fist);
         broadcast({ type: 'fist_state', block });
       }
-      broadcast({ type: 'block_change', ...block, fromId: player.id }, excludeSource ? player.id : null);
+      publishBlockChange(block, player.id, excludeSource ? player.id : null);
       beds.edit(block);
+
+      const above = { x: block.x, y: block.y + 1, z: block.z, blockId: 0 };
+      const carpetKey = blockEditKey(above);
+      if (!isCarpetSupport(block.blockId, isSolidBlockId) && room.blockChanges.get(carpetKey)?.blockId === CARPET_BLOCK_ID) {
+        room.blockChanges.set(carpetKey, above);
+        publishBlockChange(above);
+      }
     };
 
     const tntSnapshot = (player) => {
@@ -1007,7 +1100,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         serverNow: Date.now(),
         fuses: room.tnt.fuses,
         effects: room.tnt.effects,
-        drops: room.tnt.drops.filter(drop => drop.owner === owner && drop.expiresAt > Date.now()),
+        drops: room.tnt.drops.filter(drop => drop.owner === owner && drop.expiresAt > Date.now() &&
+          (player.carpetSupported || drop.type !== 'carpet')),
         collected: room.profiles.get(owner)?.tntCollected ?? {}
       };
     };
@@ -1018,7 +1112,30 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
     };
 
-    const commitTnt = (next, edits = [], guardUpdate) => {
+    const commitTnt = (next, edits = [], guardUpdate, owner) => {
+      if (edits.length && owner) {
+        const changes = new Map(edits.map(edit => [blockEditKey(edit), edit]));
+        const drops = [];
+        for (const edit of edits) {
+          const carpet = { x: edit.x, y: edit.y + 1, z: edit.z, blockId: 0 };
+          const key = blockEditKey(carpet);
+          if (changes.has(key) || arenaProtects(room.arena?.site, carpet.x, carpet.y, carpet.z) ||
+              room.blockChanges.get(key)?.blockId !== CARPET_BLOCK_ID) continue;
+          changes.set(key, carpet);
+          let floor = edit.y - 1;
+          for (; floor > 0; floor--) {
+            const cell = { ...carpet, y: floor };
+            const id = (changes.get(blockEditKey(cell)) ?? authoritativeEdit(room, cell)).blockId;
+            if (isCarpetSupport(id, isSolidBlockId)) break;
+          }
+          drops.push({ id: crypto.randomUUID(), owner, type: 'carpet', x: carpet.x, y: floor + 0.72,
+            z: carpet.z, expiresAt: Date.now() + TNT_DROP_LIFETIME_MS });
+        }
+        if (drops.length) {
+          edits = [...changes.values()];
+          next = { ...next, drops: [...next.drops, ...drops] };
+        }
+      }
       const previousTnt = room.tnt;
       const previousCastle = room.castle;
       const previousGuardDirty = room.castleGuardDirty;
@@ -1054,19 +1171,20 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       return true;
     };
 
-    const igniteRoomTnt = (player, { requestId, cell }) => {
+    const igniteRoomTnt = (player, { requestId, cell, arenaRound }) => {
       const owner = getActiveOwnerKey(room, player);
       if (!owner || !player.isActive || player.isDead || !isRequestId(requestId)) return;
       const result = (ok) => sendJson(player.socket, { type: 'tnt_ignite_result', requestId, ok });
       const id = requestId;
       if (room.tnt.ignitions.some(record => record.id === id && record.owner === owner)) return result(true);
-      if (!isTntCoordinate(cell) || Math.hypot(player.x - cell.x, player.y - cell.y, player.z - cell.z) > 5.1 ||
+      if (!isTntCoordinate(cell) || !canEdit(player, cell, arenaRound) ||
+          Math.hypot(player.x - cell.x, player.y - cell.y, player.z - cell.z) > 5.1 ||
           room.blockChanges.get(blockEditKey(cell))?.blockId !== TNT_BLOCK_ID) return result(false);
       const next = igniteTntState(room.tnt, id, cell, owner, Date.now());
       if (!next) return result(false);
       const hadProfile = room.profiles.has(owner);
       if (!hadProfile) room.profiles.set(owner, sanitizeProfileData(null, player.name));
-      const ok = commitTnt(next, [{ x: cell.x, y: cell.y, z: cell.z, blockId: 0 }]);
+      const ok = commitTnt(next, [{ x: cell.x, y: cell.y, z: cell.z, blockId: 0 }], undefined, owner);
       if (!ok && !hadProfile) room.profiles.delete(owner);
       result(ok);
     };
@@ -1107,14 +1225,21 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       if (!player.joined || player.id !== room.hostId || room.tnt.effects.length) return;
       const fuse = room.tnt.fuses.find(candidate => candidate.id === id);
       if (!fuse) return;
-      const blast = prepareTntDetonation(room.tnt, fuse, cells, loot, crypto.randomUUID, Date.now());
-      if (!blast || cells.some(cell => {
+      if (!Array.isArray(cells) || cells.some(cell => {
+        if (!cell) return true;
         const edit = room.blockChanges.get(blockEditKey(cell));
-        return edit && edit.blockId !== cell.blockId;
+        return edit && visibleEditedBlock(edit, player).blockId !== cell.blockId;
       })) return;
+      const terrain = player.carpetSupported ? cells : cells.map(cell => {
+        const edit = room.blockChanges.get(blockEditKey(cell));
+        return edit?.blockId === CARPET_BLOCK_ID ? { ...cell, blockId: CARPET_BLOCK_ID } : cell;
+      });
+      const blast = prepareTntDetonation(room.tnt, fuse, terrain, loot, crypto.randomUUID, Date.now(),
+        cell => !canAffect(cell, fuse));
+      if (!blast) return;
       const { liveHits, guardUpdate } = stageTntGuardDamage(fuse, readTntDamage(hits));
       if (liveHits.length) blast.state.effects = [{ fuse, hits: liveHits, hostId: player.id }];
-      if (commitTnt(blast.state, blast.edits, guardUpdate)) {
+      if (commitTnt(blast.state, blast.edits, guardUpdate, fuse.owner)) {
         broadcast({ type: 'tnt_exploded', fuse, hostId: player.id, ownerId: activeOwners(room).get(fuse.owner)?.id });
       }
     };
@@ -1122,7 +1247,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const pickUpTntDrop = (player, id) => {
       const owner = getActiveOwnerKey(room, player);
       if (!owner || !player.isActive || player.isDead) return;
-      const drop = room.tnt.drops.find(item => item.id === id && item.owner === owner && item.expiresAt > Date.now());
+      const drop = room.tnt.drops.find(item => item.id === id && item.owner === owner && item.expiresAt > Date.now() &&
+        (player.carpetSupported || item.type !== 'carpet'));
       if (!drop || Math.hypot(player.x - drop.x, player.y - 0.95 - drop.y, player.z - drop.z) > TNT_DROP_REACH) return;
 
       const previous = room.profiles.get(owner);
@@ -1374,6 +1500,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (player.joined) break;
           player.usesSaveSessions = msg.profileSaveSessions === true;
           player.combatSupported = player.usesSaveSessions && msg.combatSupported === true;
+          player.arenaSupported = player.combatSupported && msg.arenaSupported === true;
+          player.carpetSupported = player.combatSupported && msg.carpetSupported === true;
+          player.salvageSupported = player.usesSaveSessions && msg.salvageSupported === true;
           player.retrySafeSaveSessions = player.usesSaveSessions && msg.retrySafeSaveSessions === true;
           const claim = claimProfile(player, cleanName, msg.saveSession);
           if (!claim) break;
@@ -1394,6 +1523,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           largeCastle.upgrade();
           const savedProfile = room.profiles.get(claim.session.profileKey) || null;
           combat.loadPlayer(player, savedProfile);
+          arena.ensure(player);
+          arena.updatePresence(player);
 
           if (pruneWildlifeDrops(room.wildlife)) publishWildlife();
 
@@ -1407,6 +1538,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             saveSessionResumed: claim.resumed,
             doorReceipt: claim.session.doorReceipt,
             combat: combatSnapshot(player),
+            arena: player.arenaSupported ? arena.snapshot() : undefined,
+            salvageSupported: player.salvageSupported,
             beds: player.bedsSupported ? beds.snapshot() : undefined,
             bedReceipt: claim.session.bedReceipt,
             pollutionReceipt: claim.session.pollutionReceipt,
@@ -1417,9 +1550,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             players: Array.from(room.players.values())
               .filter((p) => p.id !== player.id && p.joined)
               .map(serializePlayer),
-            blocks: Array.from(room.blockChanges.values(), block => visibleMonsterBlock(
+            blocks: Array.from(room.blockChanges.values(), block => visibleArenaBlock(visibleMonsterBlock(
               visibleLargeCastleBlock(visibleBed(block, player), player.largeCastleSupported), player.monsterBlocksSupported
-            )),
+            ), player.arenaSupported, player.carpetSupported)),
             largeCastleSite: player.largeCastleSupported ? room.largeCastle?.site ?? null : undefined,
             largeCastleKingHealth: player.largeCastleSupported ? room.largeCastle?.kingHealth : undefined,
             largeCastleExhausted: player.largeCastleSupported
@@ -1445,6 +1578,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
         case 'player_update': {
           if (!player.joined) break;
+          const wasDead = player.isDead;
           if (Number.isFinite(msg.x)) player.x = msg.x;
           if (Number.isFinite(msg.y)) player.y = msg.y;
           if (Number.isFinite(msg.z)) player.z = msg.z;
@@ -1467,16 +1601,34 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           }
           if (acceptsHealth && typeof msg.isDead === 'boolean') player.isDead = msg.isDead;
           if (typeof msg.isActive === 'boolean') player.isActive = msg.isActive;
+          if (player.arenaSupported) {
+            if (!room.arena) arena.ensure(player);
+            arena.updatePresence(player);
+            if (!wasDead && player.isDead) {
+              const cleanup = arena.stageDeath(player, msg.arenaRound);
+              if (cleanup) {
+                if (saveRoom(room) === null) {
+                  cleanup.rollback();
+                  player.isDead = wasDead;
+                } else cleanup.commit();
+              }
+            }
+          }
           if (!player.isActive || player.isDead || msg.weatherActive === false) combat.clearDraw(player);
           player.weatherActive = player.isActive && msg.weatherActive !== false &&
             Math.abs(player.x) <= Number.MAX_SAFE_INTEGER - 3 &&
             Math.abs(player.z) <= Number.MAX_SAFE_INTEGER - 3;
           player.weatherUpdatedAt = performance.now();
+          if (player.carpetSupported) updateCarpetHealing(room, player, player.weatherUpdatedAt);
           if (room.largeCastle) largeCastle.refreshPresence();
           if (Number.isFinite(msg.swingSeq)) player.swingSeq = msg.swingSeq;
           broadcast({ type: 'player_state', player: serializePlayer(player) }, player.id);
           break;
         }
+
+        case 'craft_salvage':
+          if (player.joined) salvage(player, msg);
+          break;
 
         case 'combat_toggle':
         case 'combat_melee':
@@ -1626,12 +1778,13 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           sendJson(player.socket, {
             type: 'sync_snapshot',
             profileName: cleanName,
+            arena: player.arenaSupported ? arena.snapshot() : undefined,
             beds: player.bedsSupported ? beds.snapshot() : undefined,
             pollution: pollutionSnapshot(),
             doorDrops: player.durableDoorDrops ? doors.snapshot(player) : undefined,
-            blocks: Array.from(room.blockChanges.values(), block => visibleMonsterBlock(
+            blocks: Array.from(room.blockChanges.values(), block => visibleArenaBlock(visibleMonsterBlock(
               visibleLargeCastleBlock(visibleBed(block, player), player.largeCastleSupported), player.monsterBlocksSupported
-            )),
+            ), player.arenaSupported, player.carpetSupported)),
             savedProfile,
             dayNight: room.dayNight,
             weather: weatherSnapshot(room.weather),
@@ -1707,7 +1860,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             return;
           }
           const entry = { x: bx, y: by, z: bz, blockId };
-          applyBlockChange(entry, player, false);
+          applyBlockChange(entry, player, false, msg.arenaRound);
           scheduleRoomSave(room, 2500);
           break;
         }
@@ -1724,8 +1877,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (sequence > lastSequence) {
             room.blockEditSequences.set(writerId, sequence);
             room.dirty = true;
-            for (const edit of edits) {
-              applyBlockChange(edit, player, true);
+            for (const [index, edit] of edits.entries()) {
+              applyBlockChange(edit, player, true, msg.edits[index].arenaRound ?? msg.arenaRound);
             }
           } else if (room.blockAcks.length === 0) {
             acknowledgeBlockBatch(room, player.socket, batch, player);
@@ -1800,13 +1953,13 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const key = blockEditKey(msg);
           const block = room.blockChanges.get(key);
           const reach = WEAPON_TIERS[player.weaponTier ?? 0].reach;
-          if (!block?.fist || block.fist.epoch !== epoch ||
+          if (!block?.fist || block.fist.epoch !== epoch || !canEdit(player, block, msg.arenaRound) ||
               Math.hypot(player.x - block.x, player.y - block.y, player.z - block.z) > reach + 0.87 ||
               !Number.isFinite(player.yaw) || !Number.isFinite(player.pitch)) break;
 
           player.lastFistSwing = swingSeq;
           const id = crypto.randomUUID();
-          player.pendingFistClaim = { id, key, epoch, ownerKey, expires: Date.now() + 3000 };
+          player.pendingFistClaim = { id, key, epoch, ownerKey, arenaRound: msg.arenaRound, expires: Date.now() + 3000 };
           sendJson(host.socket, {
             type: 'fist_claim_check', id, targetId: player.id, block, reach,
             pose: { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch }
@@ -1822,7 +1975,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           target.pendingFistClaim = null;
           const block = room.blockChanges.get(request.key);
           if (msg.ok !== true || Date.now() > request.expires || block?.fist?.epoch !== request.epoch ||
-              getActiveOwnerKey(room, target) !== request.ownerKey) break;
+              !canEdit(target, block, request.arenaRound) || getActiveOwnerKey(room, target) !== request.ownerKey) break;
           if (block.fist.ownerKey === request.ownerKey) break;
           const previous = block.fist;
           block.fist = { epoch: previous.epoch, ownerKey: request.ownerKey, claimId: crypto.randomUUID() };
@@ -2043,6 +2196,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const layout = buildCastleLayout({ x, z, baseY });
           const edits = layout.blocks.map(({ id, ...edit }) => ({ ...edit, blockId: id }));
           if (edits.some((edit) => {
+            const site = room.arena?.site;
+            if (arenaProtects(site, edit.x, edit.y, edit.z) || arenaCanEdit(site, edit.x, edit.y, edit.z)) return true;
             const previous = room.blockChanges.get(blockEditKey(edit));
             return previous && (player.atomicCastleGeneration || previous.blockId !== edit.blockId);
           })) break;

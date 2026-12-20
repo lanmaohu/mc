@@ -1,3 +1,4 @@
+import { arenaCanAffect } from './arenaRules.js';
 import {
   igniteTntState, prepareTntDetonation, readTntState, settleOfflineTntPickup,
   stageOfflineTntPickup, TNT_DROP_REACH
@@ -48,7 +49,8 @@ export class TntController {
   }
 
   ignite(cell) {
-    if (!this.player.isActive || !this.saveManager.profileHydrated) return false;
+    if (!this.player.isActive || !this.saveManager.profileHydrated ||
+        this.world.canEditTerrain?.(cell.x, cell.y, cell.z, this.player.position) === false) return false;
     if (this.#usesRoom()) {
       if (!this.mpClient.connected) return false;
       const key = blockEditKey(cell);
@@ -232,7 +234,8 @@ export class TntController {
     const fuse = state.fuses.find(item => item.dueAt <= now);
     if (fuse && this.#allowRetry(fuse.id, now)) {
       const { cells, loot } = this.toolEffects.planTntExplosion(fuse);
-      const blast = prepareTntDetonation(state, fuse, cells, loot, () => this.#newId(), now);
+      const blast = prepareTntDetonation(state, fuse, cells, loot, () => this.#newId(), now,
+        cell => !arenaCanAffect(this.world.arenaSite, fuse, cell));
       if (blast && this.#commitOffline(blast.state, blast.edits)) {
         const ownsFuse = ownerKey(this.player.playerName) === fuse.owner;
         this.toolEffects.showTntExplosion(fuse, this.player, {

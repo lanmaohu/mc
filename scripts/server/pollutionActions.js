@@ -2,10 +2,14 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { blockEditKey } from '../multiplayer/blockEdits.js';
 import { LARGE_CASTLE_SPAWNER_ID } from '../largeCastleLayout.js';
 import { MONSTER_BLOCK_ID } from '../monsterBlockItems.js';
+import { ARENA_LEAF_ID } from '../arenaRules.js';
+import { CARPET_BLOCK_ID } from '../carpetRules.js';
+import { visibleArenaBlock } from './roomArena.js';
 import { POLLUTION_BLOCK_ID, isPollutionPosition, pollutionReadCells } from '../pollutionRules.js';
 import { isPollutionRequestId, newPollutionJob, settlePollutionJob } from '../pollutionState.js';
 
-export function createRoomPollution({ room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave }) {
+export function createRoomPollution({ room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave,
+  canEdit = () => true, canSpread = () => true }) {
   const requests = room.pollutionRequests ??= new Map();
   const blockAt = position => room.blockChanges.get(blockEditKey(position));
   const inReach = (player, pos) => Math.hypot(player.x - pos.x, player.y - pos.y, player.z - pos.z) <= 5.1;
@@ -51,7 +55,7 @@ export function createRoomPollution({ room, sendJson, broadcast, saveRoom, ownsP
     const place = action === 'place';
     const id = blockAt(position)?.blockId ?? naturalId;
     if (!ownsProfileWrite(room, player, owner, message) || session.savedSequence >= message.saveSequence ||
-        player.isDead || !player.isActive || !inReach(player, position) ||
+        player.isDead || !player.isActive || !inReach(player, position) || !canEdit(player, position, message.arenaRound) ||
         (place ? id !== 0 || occupied(position) : id !== POLLUTION_BLOCK_ID)) {
       respond(player, message, false);
       return;
@@ -97,7 +101,8 @@ export function createRoomPollution({ room, sendJson, broadcast, saveRoom, ownsP
         respond(player, message, true);
         return;
       }
-      if (!player.isActive || player.isDead || !inReach(player, position) || session.savedSequence >= saveSequence) {
+      if (!player.isActive || player.isDead || !inReach(player, position) ||
+          !canEdit(player, position, message.arenaRound) || session.savedSequence >= saveSequence) {
         respond(player, message, false);
         return;
       }
@@ -133,10 +138,13 @@ export function createRoomPollution({ room, sendJson, broadcast, saveRoom, ownsP
       for (let index = 0; index < cells.length; index++) {
         const position = expected[index];
         const id = cells[index];
-        if (!Number.isSafeInteger(id) || id < 0 || id > POLLUTION_BLOCK_ID && id !== MONSTER_BLOCK_ID && id !== LARGE_CASTLE_SPAWNER_ID) return;
+        if (!Number.isSafeInteger(id) || id < 0 || (id > POLLUTION_BLOCK_ID &&
+            ![MONSTER_BLOCK_ID, LARGE_CASTLE_SPAWNER_ID, CARPET_BLOCK_ID, ARENA_LEAF_ID].includes(id))) return;
         const edited = blockAt(position);
-        if (edited && edited.blockId !== id) return;
-        view.set(blockEditKey(position), edited?.blockId ?? id);
+        if (edited && visibleArenaBlock(edited, host.arenaSupported, host.carpetSupported).blockId !== id) return;
+        // Zero excludes fixed terrain and the opposite side of the arena boundary
+        // from both spreading and selecting a template for a new pollution job.
+        view.set(blockEditKey(position), canSpread(position, job.position) ? edited?.blockId ?? id : 0);
       }
       const chest = room.castle?.chest;
       const result = settlePollutionJob(room.pollution, job, (x, y, z) =>

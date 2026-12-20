@@ -1,3 +1,4 @@
+import { arenaCanEdit, arenaProtects } from './arenaRules.js';
 import { blockEditKey } from './multiplayer/blockEdits.js';
 import { POLLUTION_BLOCK_ID, isPollutionPosition, pollutionReadCells } from './pollutionRules.js';
 import { newPollutionJob, readPollutionState, settlePollutionJob } from './pollutionState.js';
@@ -89,7 +90,8 @@ export class PollutionController {
   }
 
   #actOffline(action, target) {
-    if (!this.mpClient.canUseOfflineTnt()) return false;
+    if (!this.mpClient.canUseOfflineTnt() ||
+        !this.world.canEditTerrain(target.x, target.y, target.z, this.player.position)) return false;
     const state = this.world.offlinePollution ?? empty;
     const owner = ownerOf(this.player.playerName);
     if (state.transactions.some(item => item.owner === owner)) return false;
@@ -141,7 +143,10 @@ export class PollutionController {
     return true;
   }
 
-  #readOffline(x, y, z) {
+  #readOffline(origin, x, y, z) {
+    const site = this.world.arenaSite;
+    if (arenaProtects(site, x, y, z) ||
+        arenaCanEdit(site, x, y, z) !== arenaCanEdit(site, origin.x, origin.y, origin.z)) return 5;
     const chest = this.mpClient.castleGuidanceState?.chest;
     if (chest?.x === x && chest.y === y && chest.z === z) return 5;
     return this.world.getTerrainBlockId(x, y, z);
@@ -173,7 +178,7 @@ export class PollutionController {
     const state = this.world.offlinePollution ?? empty;
     const job = state.jobs.find(item => item.dueAt <= now && !state.transactions.some(tx => tx.id === item.id));
     if (job) {
-      const step = settlePollutionJob(state, job, this.#readOffline.bind(this), now);
+      const step = settlePollutionJob(state, job, this.#readOffline.bind(this, job.position), now);
       this.#commitOffline(step.state, step.edits);
     }
   }

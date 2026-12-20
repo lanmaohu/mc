@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { arenaContains } from '../scripts/arenaRules.js';
+import { CARPET_HEIGHT } from '../scripts/carpetRules.js';
+import { sweepImpact } from '../scripts/rangedCombatRules.js';
+import { createRoomCombat } from '../scripts/server/roomCombat.js';
+
+function createCombatFixture() {
+  let time = 0;
+  let failSave = false;
+  const events = [];
+  const room = {
+    arena: { site: { x: 0, y: 24, z: 0 }, round: 1 },
+    players: new Map(),
+    blockChanges: new Map(),
+    profiles: new Map(),
+    personalScores: new Map(),
+  };
+  const arena = {
+    inArena(player) {
+      return player.arenaSupported && arenaContains(room.arena.site, player.x, player.y, player.z);
+    },
+    stageDeath(player, round) {
+      assert.equal(arena.inArena(player), true);
+      assert.equal(round, room.arena.round);
+      room.arena.round += 1;
+      return {
+        rollback() { room.arena.round -= 1; },
+        commit() { events.push({ type: 'arena_reset' }); }
+      };
+    }
+  };
+  const combat = createRoomCombat({
+    room, arena, now: () => time,
+    sendJson: (id, message) => events.push({ id, ...message }),
+    broadcast: message => events.push(message),
+    saveRoom: () => (failSave ? null : true),
+    ownsProfileWrite: () => true,
+    readProfileForSave: id => structuredClone(room.profiles.get(id)),
+    activeOwner: player => player.id,
+    publishScores: () => {},
+    publishPlayer: () => {}
+  });
+
+  function player(id, fields) {
+    const player = {
+      id, name: id, socket: id, x: 5, y: 32, z: 5,
+      arenaSupported: true, arenaGeneration: 1, combatSupported: true,
+      yaw: Math.PI / 2, pitch: 0, slot: 9, swingSeq: 0,
+      maxHp: 100, isActive: true, saveSession: { savedSequence: 0 }, ...fields
+    };
+    const profile = { health: 100, inventory: { arrow: 2 }, arrowCraftCount: 0 };
+    room.profiles.set(id, profile);
+    room.players.set(id, player);
+    combat.loadPlayer(player, profile);
+    return player;
+  }
+
+  function swing(actor, arenaRound = room.arena.round) {
+    actor.swingSeq += 1;
+    time += 300;
+    combat.handle(actor, { type: 'combat_melee', arenaRound });
+  }
+
+  function fire(actor, sequence = 1) {
+    actor.slot = 10;
+    combat.handle(actor, { type: 'bow_start' });
+    time += 1000;
+    combat.handle(actor, { type: 'bow_fire', id: `shot-${sequence}`,
+      saveSequence: sequence, arenaRound: room.arena.round });
+  }
+
+  function tick(elapsedMs) {
+    time += elapsedMs;
+    combat.tick();
+  }
+
+  return { combat, events, fire, player, room, swing, tick, failSave: value => { failSave = value; } };
+}
+
+test('arena forces melee without changing the personal toggle and rolls back incomplete deaths', () => {
+  const { combat, events, player, room, swing, failSave } = createCombatFixture();
+  const attacker = player('Attacker');
+  const victim = player('Victim', { x: 7 });
+  room.personalScores.set(victim.id, 100);
+  victim.hp = 20;
+  assert.equal(attacker.teamDamage, false);
+  assert.equal(combat.teamDamageEnabled(attacker), true);
+  combat.handle(attacker, { type: 'combat_toggle', enabled: true });
+  assert.equal(attacker.teamDamage, false);
+  swing(attacker, 0);
+  assert.equal(victim.hp, 20);
+
+  failSave(true);
+  swing(attacker);
+  assert.equal(victim.hp, 20);
+  assert.equal(room.arena.round, 1);
+  assert.equal(room.personalScores.get(victim.id), 100);
+  assert.equal(events.some(event => event.type === 'arena_reset'), false);
+
+  failSave(false);
+  swing(attacker);
+  assert.equal(victim.hp, 0);
+  assert.equal(room.arena.round, 2);
+  assert.equal(room.personalScores.get(victim.id), 90);
+  assert.equal(room.personalScores.get(attacker.id), 10);
+  assert.equal(events.filter(event => event.type === 'arena_reset').length, 1);
+  assert.deepEqual(events.find(event => event.type === 'combat_state'), {
+    id: victim.id, type: 'combat_state', version: 2, enabled: false, arenaInside: true,
+    hp: 0, dead: true, source: attacker.name, points: -10
+  });
+  attacker.x = -1;
+  assert.equal(combat.teamDamageEnabled(attacker), false);
+  combat.handle(attacker, { type: 'combat_toggle', enabled: true });
+  attacker.x = 5;
+  combat.handle(attacker, { type: 'combat_toggle', enabled: false });
+  attacker.x = -1;
+  assert.equal(combat.teamDamageEnabled(attacker), true);
+});
+
+test('a melee target across the arena boundary or on the legacy protocol is protected', () => {
+  const { combat, player, swing } = createCombatFixture();
+  const attacker = player('Attacker', { x: -0.75 });
+  combat.handle(attacker, { type: 'combat_toggle', enabled: true });
+  const victim = player('Victim', { x: 1.5 });
+  swing(attacker);
+  assert.equal(victim.hp, 100);
+  attacker.x = 0.7;
+  victim.arenaSupported = false;
+  swing(attacker);
+  assert.equal(victim.hp, 100);
+  victim.arenaSupported = true;
+  swing(attacker);
+  assert.equal(victim.hp, 70);
+});
+
+test('an outside arrow passing through an arena corner cannot hit another outside player', () => {
+  const { combat, events, fire, player, tick } = createCombatFixture();
+  const attacker = player('Attacker', { x: -0.2, z: 2, yaw: 3 * Math.PI / 4 });
+  const victim = player('Victim', { x: 2, z: -0.2 });
+  combat.handle(attacker, { type: 'combat_toggle', enabled: true });
+  fire(attacker);
+  tick(140);
+  assert.equal(victim.hp, 100);
+  assert.equal(events.find(event => event.type === 'bow_result')?.ok, true);
+});
+
+test('an inside arrow can hit another participant with their personal toggle off', () => {
+  const { fire, player, tick } = createCombatFixture();
+  const attacker = player('Attacker');
+  const victim = player('Victim', { x: 7 });
+  fire(attacker);
+  tick(100);
+  assert.equal(attacker.teamDamage, false);
+  assert.equal(victim.hp, 80);
+});
+
+test('inside arrows lose player damage after shooter re-entry or a round reset', () => {
+  const { events, fire, player, room, tick } = createCombatFixture();
+  const attacker = player('Attacker');
+  const victim = player('Victim', { x: 10 });
+  fire(attacker);
+  tick(100);
+  attacker.arenaGeneration += 2;
+  tick(100);
+  assert.equal(victim.hp, 100);
+
+  fire(attacker, 2);
+  tick(100);
+  room.arena.round += 1;
+  tick(100);
+  assert.equal(victim.hp, 100);
+  assert.equal(events.filter(event => event.type === 'bow_result' && event.ok).length, 2);
+});
+
+test('carpet health is clamped and published without an attack or revival', () => {
+  const { combat, events, player, room } = createCombatFixture();
+  const actor = player('Actor');
+  actor.hp = 98.5;
+  assert.equal(combat.healPlayer(actor, 1), true);
+  assert.equal(combat.healPlayer(actor, 1), true);
+  assert.equal(combat.healPlayer(actor, 1), false);
+  assert.equal(room.profiles.get(actor.id).health, 100);
+  assert.equal(actor.combatVersion, 3);
+  assert.equal(events.at(-1).healing, true);
+  assert.equal(events.at(-1).previousHp, 99.5);
+  assert.equal(events.at(-1).source, undefined);
+  actor.isDead = true;
+  actor.hp = 0;
+  assert.equal(combat.healPlayer(actor, 1), false);
+});
+
+test('a shallow block only intercepts the part of the projectile path within its geometry', () => {
+  const carpet = x => (x === 1 ? CARPET_HEIGHT : false);
+  const point = (x, y) => ({ x, y, z: 0 });
+  assert.equal(sweepImpact(point(0, 0), point(3, 0), [], carpet), null);
+  assert.deepEqual(sweepImpact(point(0, -0.4), point(3, -0.4), [], carpet), {
+    kind: 'block', x: 1, y: 0, z: 0, t: 1 / 6
+  });
+  const landing = sweepImpact(point(1, 0.25), point(1, -0.4), [], carpet);
+  assert.equal(landing?.kind, 'block');
+  assert.ok(Math.abs(landing.t - 0.55 / 0.65) < 1e-10);
+});

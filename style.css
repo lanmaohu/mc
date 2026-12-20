@@ -2223,3 +2223,145 @@ body.touch-mode #btn-team-damage {
 #btn-team-damage {
   pointer-events: auto;
 }
+
+#nearby-mobs:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#arena-status {
+  max-width: 100%;
+  padding: 5px 12px;
+  border: 1px solid #86b74e;
+  border-radius: 8px;
+  color: #f1ffd8;
+  background: rgba(40, 63, 28, 0.92);
+  font-size: clamp(12px, 2vw, 14px);
+  text-align: center;
+}
+
+[data-team-damage][data-arena-active="true"] {
+  opacity: 1;
+}
+
+.forge-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.forge-modes button,
+.salvage-stepper button,
+.salvage-options input,
+.salvage-options select {
+  min-height: 44px;
+  padding: 6px 9px;
+  border: 1px solid #475569;
+  border-radius: 6px;
+  color: #f8fafc;
+  background: #1e293b;
+  font: inherit;
+}
+
+.forge-modes button,
+.salvage-stepper button {
+  cursor: pointer;
+}
+
+.forge-modes button[aria-pressed="true"] {
+  border-color: #84b44f;
+  color: #f1ffd8;
+  background: #385225;
+}
+
+.forge-modes button:focus-visible,
+.salvage-options :is(select, input, button):focus-visible,
+#btn-forge-salvage:focus-visible {
+  outline: 2px solid #a3e635;
+  outline-offset: 2px;
+}
+
+.forge-inventory-panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.salvage-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 10px;
+}
+
+.salvage-options label,
+.salvage-quantity {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  font-size: 13px;
+  color: #cbd5e1;
+}
+
+.salvage-options select,
+.salvage-options input {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+}
+
+.salvage-options input[type="number"] {
+  appearance: textfield;
+  text-align: center;
+}
+
+.salvage-options input::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+.salvage-stepper {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 62px) 44px;
+  gap: 4px;
+}
+
+.salvage-stepper button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+#forge-salvage-preview,
+#forge-salvage-result {
+  margin: 0;
+  color: #d9ebb7;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+#forge-salvage-result:empty {
+  display: none;
+}
+
+#btn-forge-salvage {
+  min-height: 44px;
+}
+
+.carpet-item-icon {
+  display: grid;
+  place-items: center;
+}
+
+.carpet-item-icon::before {
+  content: "";
+  width: 72%;
+  height: 40%;
+  border: 1px solid #3b641f;
+  background: repeating-linear-gradient(90deg, #73ad3e 0 3px, #86bc4d 3px 6px);
+  box-shadow: 1px 2px 0 #35591c;
+}
+
+@media (max-width: 420px) {
+  .salvage-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

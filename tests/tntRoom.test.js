@@ -267,7 +267,7 @@ test('TNT commits a guard defeat and original attacker score together before cha
   const castle = {
     generated: true, x: 70, z: 32, baseY: 15,
     chest: { x: 70, y: 28, z: 32 }, guardSlots: [0, 1],
-    guardHealth: [60, 40, null, null, null, null]
+    guardHealth: [50, 40, null, null, null, null]
   };
   const room = setupRoom(t, { blocks: blockData, castle });
   const original = room.connect('Original');
@@ -280,7 +280,7 @@ test('TNT commits a guard defeat and original attacker score together before cha
   original.send('mob_assist_hit', { mobId: guard, ownerKey: 'NEXT', source: 'slot0' });
   now += TNT_FUSE_MS;
   const blast = getBlast(room.read(), fuse, [], [
-    { id: guard, hp: 60, damage: 65 },
+    { id: guard, hp: 50, damage: 50 },
     { id: 'castle_guard_70_32_15_1', hp: 40, damage: 20 }
   ]);
 
@@ -291,7 +291,7 @@ test('TNT commits a guard defeat and original attacker score together before cha
   assert.equal(original.last('tnt_exploded'), undefined);
   rmSync(room.saveDir);
   renameSync(hold, room.saveDir);
-  assert.deepEqual(room.read().castle.guardHealth.slice(0, 2), [60, 40]);
+  assert.deepEqual(room.read().castle.guardHealth.slice(0, 2), [50, 40]);
 
   original.send('tnt_detonate', blast);
   original.close();

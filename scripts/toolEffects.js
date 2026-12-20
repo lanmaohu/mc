@@ -93,10 +93,12 @@ export class ToolEffectsManager {
     const cells = getTntBlastCells(fuse).map(cell => ({
       ...cell, blockId: this.world.getTerrainBlockId(cell.x, cell.y, cell.z)
     }));
-    const blastArea = new Set(cells.map(blockEditKey));
+    const blastArea = new Set(cells.filter(({ x, y, z }) =>
+      this.world.canEditTerrain(x, y, z)).map(blockEditKey));
     const loot = [];
     for (const { x, y, z, blockId } of cells) {
-      if (!blockId || blockId === blocks.cloud.id || blockId === blocks.tnt.id) continue;
+      if (!blockId || blockId === blocks.cloud.id || blockId === blocks.tnt.id ||
+          !blastArea.has(blockEditKey({ x, y, z }))) continue;
       const drops = getBlockDrops(blockId, { natural: !hasWorldEdit(this.world, { x, y, z }) });
       if (drops.length === 0) continue;
       let floor = y - 1;
@@ -177,7 +179,7 @@ export class ToolEffectsManager {
   showTntExplosion(fuse, localPlayer, { damageMobs, damageSelf, attacker } = {}) {
     const center = new THREE.Vector3(fuse.x, fuse.y, fuse.z);
     this.#showExplosion(center, localPlayer, { damageMobs, damageSelf, attacker,
-      mobRadius: TNT_DAMAGE_RADIUS, mobDamage: TNT_MAX_DAMAGE, playerRadius: 4, playerDamage: 22, source: 'TNT 爆炸' });
+      mobRadius: TNT_DAMAGE_RADIUS, mobDamage: TNT_MAX_DAMAGE, playerRadius: 4, playerDamage: TNT_MAX_DAMAGE, source: 'TNT 爆炸' });
   }
 
   showBedExplosion(center, localPlayer, damageMobs) {

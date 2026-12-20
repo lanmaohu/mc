@@ -186,6 +186,7 @@ test('offline reload reconciles a saved terrain placement once after the profile
     const view = new Map(disk.terrain);
     const world = {
       offlinePollution: structuredClone(disk.state),
+      canEditTerrain: () => true,
       getTerrainBlockId(x, y, z) { return view.get(key({ x, y, z })) ?? 0; }
     };
     const player = { playerName:'Solo', isActive:true, inventory:{ pollution:disk.inventory } };
