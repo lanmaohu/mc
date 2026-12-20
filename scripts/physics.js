@@ -1,3 +1,4 @@
+import { crouchGapStep, inspectCrouchGap } from './crouchRules.js';
 import { CARPET_BLOCK_ID, CARPET_TOP } from './carpetRules.js';
 import * as THREE from 'three';
 import { blocks, isSolidBlockId } from './blocks';
@@ -29,6 +30,8 @@ export class Physics {
   stepSize = 1 / this.simulationRate;
   // Accumulator to keep track of leftover dt
   accumulator = 0;
+  #crouchOrigin = new THREE.Vector3();
+  #crouchCrossing = null;
 
   // 自动走上 1 格台阶（2 格及以上依然需要跳跃或搭方块）
   autoStep = true;
@@ -50,6 +53,10 @@ export class Physics {
     while (this.accumulator >= this.stepSize) {
       const onLadder = this.#isPlayerOnLadder(player, world);
       player.onLadder = onLadder;
+      const canCrossGap = player.isCrouching && player.isActive && (player.onGround || this.#crouchCrossing) &&
+        !onLadder && !player.holdingJump && player.velocity.y <= 0 &&
+        !(player.knockbackVelocity?.lengthSq() > 0.0001);
+      if (canCrossGap) this.#crouchOrigin.copy(player.position);
       if (onLadder) {
         if (player.holdingJump || player.input.z > 0.5) {
           player.velocity.y = 4.6;
@@ -62,9 +69,43 @@ export class Physics {
         player.velocity.y -= this.gravity * this.stepSize;
       }
       player.applyInputs(this.stepSize);
+      const crossing = canCrossGap ? this.#continueCrouchCrossing(player, world) : null;
+      this.#crouchCrossing = crossing;
       this.detectCollisions(player, world);
+      if (crossing) player.onGround = true;
       this.accumulator -= this.stepSize;
     }
+  }
+
+  #continueCrouchCrossing(player, world) {
+    const previous = this.#crouchOrigin;
+    const crossing = crouchGapStep(previous, player.position, this.#crouchCrossing);
+    if (!crossing) return null;
+
+    const readTop = (x, y, z) => {
+      const block = world.getBlock(x, y, z);
+      if (!block) return undefined;
+      return isSolidBlockId(block.id) ? y + blockTopOffset(block.id) : null;
+    };
+    const surface = inspectCrouchGap(crossing, readTop, previous.y - player.height);
+    if (surface === null) return null;
+
+    const eyeY = surface + player.height;
+    const { axis, start, direction } = crossing;
+    const gap = start + direction;
+    const farBank = gap + direction;
+    const next = player.position;
+    const gapX = axis === 'x' ? gap : next.x;
+    const gapZ = axis === 'z' ? gap : next.z;
+    const farX = axis === 'x' ? farBank : next.x;
+    const farZ = axis === 'z' ? farBank : next.z;
+    if (!this.#canPlayerFitAt(player, world, next.x, eyeY, next.z, true) ||
+        !this.#canPlayerFitAt(player, world, gapX, eyeY, gapZ, true) ||
+        !this.#canPlayerFitAt(player, world, farX, eyeY, farZ, true)) return null;
+
+    player.position.y = eyeY;
+    player.velocity.y = 0;
+    return crossing;
   }
 
   /**
@@ -206,7 +247,7 @@ export class Physics {
   /**
    * 检测玩家圆柱包围盒移动到 (x, posY, z) 时是否能容纳（无头顶/身体穿模阻挡）
    */
-  #canPlayerFitAt(player, world, x, posY, z) {
+  #canPlayerFitAt(player, world, x, posY, z, requireLoaded = false) {
     const minX = Math.floor(x - player.radius);
     const maxX = Math.ceil(x + player.radius);
     const minY = Math.floor(posY - player.height);
@@ -219,6 +260,7 @@ export class Physics {
       for (let by = minY; by <= maxY; by++) {
         for (let bz = minZ; bz <= maxZ; bz++) {
           const blockId = world.getBlock(bx, by, bz)?.id;
+          if (requireLoaded && blockId === undefined) return false;
           if (!isSolidBlockId(blockId)) continue;
           const cx = Math.max(bx - 0.5, Math.min(x, bx + 0.5));
           const cy = Math.max(by - 0.5, Math.min(centerY, by + blockTopOffset(blockId)));

@@ -1,3 +1,4 @@
+import { ARMOR_ITEMS } from './armorRules.js';
 import { CARPET_BLOCK_ID, CARPET_HEIGHT, CARPET_TOP } from './carpetRules.js';
 import { ARENA_LEAF_ID } from './arenaRules.js';
 import { CRAFTING_RECIPES } from './craftingRules.js';
@@ -309,6 +310,7 @@ export function isOpaqueBlockId(id) {
 }
 
 export const RESOURCE_NAMES = {
+  ...Object.fromEntries(ARMOR_ITEMS.map(({ key, name }) => [key, name])),
   arrow: '箭头',
   coal: '煤炭',
   iron: '铁矿石',

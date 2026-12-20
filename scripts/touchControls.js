@@ -64,6 +64,7 @@ export class TouchControls {
     this.joystickKnob = document.getElementById('touch-joystick-knob');
 
     this.btnJump = document.getElementById('btn-touch-jump');
+    this.btnCrouch = document.getElementById('btn-touch-crouch');
     this.btnAction = document.getElementById('btn-touch-action');
     this.btnPlace = document.getElementById('btn-touch-place');
 
@@ -80,6 +81,7 @@ export class TouchControls {
   }
 
   setEnabled(enabled) {
+    const wasEnabled = this.enabled;
     this.enabled = Boolean(enabled);
     document.body.classList.toggle('touch-mode', this.enabled);
     this.player.isTouchMode = this.enabled;
@@ -90,7 +92,9 @@ export class TouchControls {
       this.#holdingPlace = false;
       this.player.holdingJump = false;
       this.#lookTouchId = null;
+      if (wasEnabled) this.player.setCrouching(false);
     }
+    this.#updateCrouchButton();
   }
 
   #recordTouch() {
@@ -269,6 +273,14 @@ export class TouchControls {
     );
 
     // 顶部便捷按钮：入夜 / 白天 / 刷怪 / 菜单
+    this.#bindTapButton(this.btnCrouch, () => {
+      if (this.enabled && this.player.isActive && !this.player.isDead &&
+          !this.player.bedRest && !this.player.interactionModalOpen) {
+        this.player.setCrouching(!this.player.isCrouching);
+        this.#updateCrouchButton();
+      }
+    });
+
     this.#bindTapButton(this.btnNight, () => {
       this.dayNight.skipToNight(this.player.position);
     });
@@ -347,7 +359,7 @@ export class TouchControls {
     this.joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
     this.player.input.x = (dx / this.#maxRadius) * this.player.maxSpeed;
     this.player.input.z = (-dy / this.#maxRadius) * this.player.maxSpeed;
-    this.player.sprinting = dist > this.#maxRadius * 0.82;
+    this.player.sprinting = !this.player.isCrouching && dist > this.#maxRadius * 0.82;
   }
 
   #resetJoystick() {
@@ -401,11 +413,22 @@ export class TouchControls {
     }
   }
 
+  #updateCrouchButton() {
+    if (!this.btnCrouch) return;
+    const pressed = this.player.isCrouching ? 'true' : 'false';
+    if (this.btnCrouch.getAttribute('aria-pressed') !== pressed) {
+      this.btnCrouch.setAttribute('aria-pressed', pressed);
+    }
+    this.btnCrouch.disabled = !this.enabled || !this.player.isActive || this.player.isDead ||
+      Boolean(this.player.bedRest || this.player.interactionModalOpen);
+  }
+
   /**
    * 每帧处理长按连续跳跃 / 连续挖矿与挥砍 / 长按连续放置
    * @param {number} dt
    */
   update(dt) {
+    this.#updateCrouchButton();
     if (!this.enabled || !this.player.isActive || this.player.interactionModalOpen) {
       this.#holdingJump = false;
       this.#holdingAction = false;

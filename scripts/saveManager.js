@@ -695,6 +695,16 @@ export class SaveManager {
     return true;
   }
 
+  commitOfflineArmorInventory(change, armor) {
+    const name = this.player.playerName;
+    if (!this.#profileHydrated || this.mpClient.isProfileSaveBlocked(name)) return false;
+    const profile = { ...this.player.serializeProgress(), name, armor, updatedAt: Date.now() };
+    Object.assign(profile.inventory, change);
+    if (!this.#writeLocalProfile(name, profile)) return false;
+    this.player.applyArmorInventory(change, armor);
+    return true;
+  }
+
   stageOfflinePollution() {
     return this.stageOfflineWorldItem();
   }
@@ -884,7 +894,8 @@ export class SaveManager {
     this.#writeLocalWorld();
 
     if (this.mpClient.isWeaponUpgradePending() || this.mpClient.isDoorActionPending?.() ||
-        this.mpClient.bowCombat?.actionPending || this.mpClient.salvageController?.actionPending) return;
+        this.mpClient.bowCombat?.actionPending || this.mpClient.salvageController?.actionPending ||
+        this.mpClient.armorController?.actionPending) return;
     const cloudPayload = this.#prepareProfileSnapshot(payload);
     if (this.mpClient.connected) {
       this.mpClient.sendSaveProgress({ ...cloudPayload, manual: false });

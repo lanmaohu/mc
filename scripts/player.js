@@ -1,3 +1,5 @@
+import { ARMOR_ITEM_KEYS, armorDamage, normalizeArmor } from './armorRules.js';
+import { CROUCH_SPEED_MULTIPLIER } from './crouchRules.js';
 import { CARPET_BLOCK_ID, CARPET_TOP, isCarpetSupport } from './carpetRules.js';
 import { readSalvageLedger } from './salvageLedger.js';
 import { readArrowCraftCount } from './bowFlight.js';
@@ -62,6 +64,8 @@ export class Player {
 
   jumpSpeed = 11.5;
   sprinting = false;
+  isCrouching = false;
+  onCrouchChanged = null;
   holdingJump = false;
   onGround = false;
 
@@ -79,6 +83,7 @@ export class Player {
   weaponTier = 0;
   arrowCraftCount = 0;
   salvageLedger = {};
+  armor = normalizeArmor();
   #castleRewardId = null;
   #offlineCastleRewardId = null;
   offlineTntReceipts = [];
@@ -206,6 +211,10 @@ export class Player {
       this.#clearMoveKeys();
       this.holdingJump = false;
       this.sprinting = false;
+      this.setCrouching(false);
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.setCrouching(false);
     });
     document.addEventListener('mousemove', (e) => {
       if (
@@ -335,7 +344,16 @@ export class Player {
     }
   }
 
+  setCrouching(active) {
+    const next = Boolean(active && this.isActive && !this.interactionModalOpen && !this.bedRest);
+    if (next === this.isCrouching) return;
+    this.isCrouching = next;
+    if (next) this.sprinting = false;
+    this.onCrouchChanged?.(next);
+  }
+
   pauseGame() {
+    this.setCrouching(false);
     this.fallbackActive = false;
     this.input.set(0, 0, 0);
     this.sprinting = false;
@@ -408,6 +426,7 @@ export class Player {
   }
 
   onCameraUnlock() {
+    this.setCrouching(false);
     this.fallbackActive = this.interactionModalOpen;
     if (!this.debugCamera && !this.isDead && !this.interactionModalOpen) {
       const overlay = document.getElementById('overlay');
@@ -437,6 +456,7 @@ export class Player {
   setInteractionModalOpen(open) {
     this.interactionModalOpen = open;
     if (!open) return;
+    this.setCrouching(false);
     this.#clearMoveKeys();
     for (const key of Object.keys(this.lookKeys)) this.lookKeys[key] = false;
     this.sprinting = false;
@@ -649,7 +669,8 @@ export class Player {
    */
   applyInputs(dt) {
     if (this.isActive) {
-      const speedMultiplier = (this.sprinting ? 1.5 : 1) * this.weatherSpeedMultiplier;
+      const stanceSpeed = this.isCrouching ? CROUCH_SPEED_MULTIPLIER : (this.sprinting ? 1.5 : 1);
+      const speedMultiplier = stanceSpeed * this.weatherSpeedMultiplier;
       this.velocity.x = this.input.x * speedMultiplier;
       this.velocity.z = this.input.z * speedMultiplier;
       this.controls.moveRight(this.velocity.x * dt);
@@ -889,7 +910,18 @@ export class Player {
     this.#notifyInventoryChange();
   }
 
+  applyArmorInventory(change, armor, ledger = this.salvageLedger) {
+    this.armor = normalizeArmor(armor);
+    this.salvageLedger = readSalvageLedger(ledger);
+    Object.assign(this.inventory, change);
+    this.#notifyInventoryChange();
+  }
+
   craftTool(recipeKey) {
+    if (ARMOR_ITEM_KEYS.includes(recipeKey)) {
+      this.armorController?.request('craft', recipeKey);
+      return false;
+    }
     if (recipeKey === 'arrow' && this.bowCombat) {
       this.bowCombat.craft();
       return false;
@@ -1179,7 +1211,9 @@ export class Player {
     if (previous ? (previous.hits & arrow) !== 0 : this.hurtCooldown > 0) return;
     if (isVolley) this.#receivedVolleys.set(volleyId, { hits: (previous?.hits ?? 0) | arrow, expiresAt: now + 5000 });
 
-    this.health = Math.max(0, this.health - amount);
+    const damage = armorDamage(amount, this.armor);
+    if (!damage) return;
+    this.health = Math.max(0, this.health - damage);
     if (!previous) {
       this.hurtCooldown = 0.45;
       this.sound?.playPlayerHurt();
@@ -1193,7 +1227,7 @@ export class Player {
         hitAngle = forwardAngle - attackerAngle;
       }
       this.hud?.flashDamage(hitAngle);
-      this.addCameraShake(Math.min(0.24, 0.06 + amount * 0.005));
+      this.addCameraShake(Math.min(0.24, 0.06 + damage * 0.005));
     }
 
     if (!previous && knockbackDir && knockbackPower > 0) {
@@ -1209,6 +1243,7 @@ export class Player {
   #die(sourceName) {
     if (this.isDead) return;
     this.isDead = true;
+    this.setCrouching(false);
     this.bowCombat?.release();
     this.fallbackActive = false;
     this.input.set(0, 0, 0);
@@ -1235,6 +1270,7 @@ export class Player {
 
   setBedRest(pose) {
     if (pose) {
+      this.setCrouching(false);
       if (!this.bedRest) this.bedStandingPosition = this.position.clone();
       this.bedRest = pose;
       this.position.set(pose.x, pose.y + this.height * 0.5, pose.z);
@@ -1296,7 +1332,7 @@ export class Player {
 
   onKeyDown(event) {
     if (this.interactionModalOpen || event.key === '!') return;
-    const nonLockKeys = ['KeyU', 'KeyC', 'KeyF', 'KeyH', 'KeyI', 'F10', 'F1', 'F2', 'F5', 'KeyN', 'KeyG', 'KeyB', 'KeyM', 'Escape', 'Tab'];
+    const nonLockKeys = ['KeyU', 'KeyC', 'KeyF', 'KeyH', 'KeyI', 'F10', 'F1', 'F2', 'F5', 'KeyN', 'KeyG', 'KeyB', 'KeyM', 'KeyX', 'Escape', 'Tab'];
     if (!this.isActive && !this.isDead && !nonLockKeys.includes(event.code)) {
       this.startPlaying(true);
     }
@@ -1323,6 +1359,9 @@ export class Player {
       case 'F5':
         event.preventDefault();
         this.toggleViewMode();
+        break;
+      case 'KeyX':
+        if (!event.repeat) this.setCrouching(true);
         break;
       case 'KeyV':
         this.selectSlot(BOW_SLOT);
@@ -1375,7 +1414,7 @@ export class Player {
         break;
       case 'ShiftLeft':
       case 'ShiftRight':
-        this.sprinting = true;
+        this.sprinting = !this.isCrouching;
         break;
       case 'Space':
         this.holdingJump = true;
@@ -1387,6 +1426,7 @@ export class Player {
         }
         break;
       case 'F10':
+        this.setCrouching(false);
         this.debugCamera = true;
         this.fallbackActive = false;
         if (this.controls.isLocked) this.controls.unlock();
@@ -1396,6 +1436,9 @@ export class Player {
 
   onKeyUp(event) {
     switch (event.code) {
+      case 'KeyX':
+        this.setCrouching(false);
+        break;
       case 'KeyW':
         this.#moveKeys.w = false;
         this.#syncMoveInput();
@@ -1808,6 +1851,7 @@ export class Player {
       inventory: { ...this.inventory },
       arrowCraftCount: this.arrowCraftCount,
       salvageLedger: { ...this.salvageLedger },
+      armor: { ...this.armor },
       hotbar: [...this.hotbar],
       castleRewardId: this.#castleRewardId,
       offlineCastleRewardId: this.#offlineCastleRewardId,
@@ -1890,6 +1934,7 @@ export class Player {
     }
     this.arrowCraftCount = readArrowCraftCount(data.arrowCraftCount);
     this.salvageLedger = readSalvageLedger(data.salvageLedger);
+    this.armor = normalizeArmor(data.armor);
     this.hotbar = normalizeHotbar(data.hotbar);
     this.weaponTier = readWeaponTier(data);
     if (Number.isFinite(Number(data.health)) && Number(data.health) > 0) {
@@ -1935,6 +1980,8 @@ export class Player {
     this.weaponTier = 0;
     this.arrowCraftCount = 0;
     this.salvageLedger = {};
+    this.armor = normalizeArmor();
+    this.setCrouching(false);
     this.health = this.maxHealth;
     this.isDead = false;
     this.velocity.set(0, 0, 0);

@@ -1,3 +1,5 @@
+import { ARMOR_ITEM_KEYS, normalizeArmor } from '../armorRules.js';
+import { createArmorActions, readArmorReceipt } from './armorActions.js';
 import { readArrowCraftCount, reconcileArrowCraftMaterials } from '../bowFlight.js';
 import { BOW_SLOT } from '../rangedCombatRules.js';
 import { createRoomCombat, readCombatReceipt } from './roomCombat.js';
@@ -194,6 +196,7 @@ function sanitizeProfileData(raw, fallbackName = '') {
     inventory,
     arrowCraftCount: readArrowCraftCount(raw?.arrowCraftCount),
     salvageLedger: readSalvageLedger(raw?.salvageLedger),
+    armor: normalizeArmor(raw?.armor),
     tntCollected: readTntCollected(raw?.tntCollected),
     wildlifeHealing: readWildlifeHealing(raw?.wildlifeHealing),
     doorCollected: readDoorCollected(raw?.doorCollected),
@@ -300,6 +303,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
           INVENTORY_KEYS.includes(salvage.key) && Number.isSafeInteger(salvage.quantity) && salvage.quantity > 0) {
         loaded.salvageReceipt = salvage;
       }
+      loaded.armorReceipt = readArmorReceipt(session.armorReceipt, savedSequence);
       profileSaveSessions.set(profileKey, loaded);
     }
     if (Array.isArray(raw?.blocks)) {
@@ -566,6 +570,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   const readProfileForSave = (room, profileKey, payload, name) => {
     const previous = room.profiles.get(profileKey);
     const inventory = { ...payload.inventory, arrow: previous?.inventory?.arrow ?? 0 };
+    if (previous) {
+      for (const key of ARMOR_ITEM_KEYS) inventory[key] = previous.inventory[key];
+    }
     for (const key of NEW_INVENTORY_KEYS) {
       if (previous && !Object.hasOwn(inventory, key)) inventory[key] = previous.inventory[key];
     }
@@ -580,6 +587,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const salvagePatch = reconcileSalvageInventory(progress.inventory,
       payload.salvageLedger ? readSalvageLedger(payload.salvageLedger) : null, salvageLedger);
     delete salvagePatch.arrow;
+    if (previous) {
+      for (const key of ARMOR_ITEM_KEYS) delete salvagePatch[key];
+      progress.armor = previous.armor;
+    }
     Object.assign(progress.inventory, salvagePatch);
     progress.salvageLedger = salvageLedger;
     progress.arrowCraftCount = previous?.arrowCraftCount ?? 0;
@@ -951,6 +962,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     maxHp: p.maxHp,
     isDead: p.isDead,
     isActive: p.isActive,
+    isCrouching: Boolean(p.isCrouching && p.isActive && !p.isDead),
     swingSeq: p.swingSeq,
     heldItemKey: p.heldItemKey,
     teamDamage: Boolean(p.arenaInside || p.teamDamage),
@@ -970,12 +982,14 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     };
 
     const arena = room.arenaRuntime ??= createRoomArena({ room, sendJson, broadcast, saveRoom, naturalBlockId });
-    const salvage = createSalvageActions({
+    const inventoryContext = {
       room, sendJson, saveRoom: () => saveRoom(room),
       activeOwner: (player) => getActiveOwnerKey(room, player),
       ownsProfileWrite: (player, key, payload) => ownsProfileWrite(room, player, key, payload),
       readProfileForSave: (key, payload, name) => readProfileForSave(room, key, payload, name)
-    });
+    };
+    const salvage = createSalvageActions(inventoryContext);
+    const armorAction = createArmorActions(inventoryContext);
     const largeCastle = room.largeCastleRuntime ??= createRoomLargeCastle({
       room, sendJson, saveRoom, now: options.largeCastleNow ?? (() => performance.now())
     });
@@ -1503,6 +1517,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.arenaSupported = player.combatSupported && msg.arenaSupported === true;
           player.carpetSupported = player.combatSupported && msg.carpetSupported === true;
           player.salvageSupported = player.usesSaveSessions && msg.salvageSupported === true;
+          player.armorSupported = player.usesSaveSessions && msg.armorSupported === true;
+          player.crouchSupported = msg.crouchSupported === true;
           player.retrySafeSaveSessions = player.usesSaveSessions && msg.retrySafeSaveSessions === true;
           const claim = claimProfile(player, cleanName, msg.saveSession);
           if (!claim) break;
@@ -1540,6 +1556,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             combat: combatSnapshot(player),
             arena: player.arenaSupported ? arena.snapshot() : undefined,
             salvageSupported: player.salvageSupported,
+            armorSupported: player.armorSupported,
             beds: player.bedsSupported ? beds.snapshot() : undefined,
             bedReceipt: claim.session.bedReceipt,
             pollutionReceipt: claim.session.pollutionReceipt,
@@ -1601,6 +1618,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           }
           if (acceptsHealth && typeof msg.isDead === 'boolean') player.isDead = msg.isDead;
           if (typeof msg.isActive === 'boolean') player.isActive = msg.isActive;
+          player.isCrouching = player.crouchSupported && player.isActive && !player.isDead &&
+            msg.weatherActive !== false && msg.isCrouching === true;
           if (player.arenaSupported) {
             if (!room.arena) arena.ensure(player);
             arena.updatePresence(player);
@@ -1625,6 +1644,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           broadcast({ type: 'player_state', player: serializePlayer(player) }, player.id);
           break;
         }
+
+        case 'armor_action':
+          if (player.joined) armorAction(player, msg);
+          break;
 
         case 'craft_salvage':
           if (player.joined) salvage(player, msg);
@@ -1809,6 +1832,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (!keyReleased) room.profiles.delete(profileKey);
           player.weaponTier = 0;
           player.saveSession.weaponUpgradeReceipt = undefined;
+          player.saveSession.armorReceipt = undefined;
+          player.saveSession.salvageReceipt = undefined;
           player.saveSession.pollutionReceipt = undefined;
           player.saveSession.monsterBlockReceipt = undefined;
           const savedAt = keyReleased

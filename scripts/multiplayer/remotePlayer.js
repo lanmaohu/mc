@@ -27,6 +27,7 @@ export class RemotePlayer extends THREE.Group {
   hp = 100;
   maxHp = 100;
   isDead = false;
+  isCrouching = false;
   slot = 0;
   heldItemKey = null;
   weaponTier = 0;
@@ -293,6 +294,8 @@ export class RemotePlayer extends THREE.Group {
     if (typeof state.isDead === 'boolean') this.isDead = state.isDead;
     this.teamDamage = state.teamDamage === true;
     if (typeof state.isActive === 'boolean') this.isActive = state.isActive;
+    this.isCrouching = this.isActive && !this.isDead && state.isCrouching === true;
+    this.visible = !this.isCrouching;
 
     if (Number.isFinite(state.x) && Number.isFinite(state.y) && Number.isFinite(state.z)) {
       this.targetPos.set(state.x, state.y - this.height, state.z);

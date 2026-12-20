@@ -1,3 +1,4 @@
+import { armorDamage } from '../armorRules.js';
 import {
   BOW_DAMAGE, BOW_SLOT, bowShotReady, consumeArrow, scoreTransfer, segmentIntersectsBox, sweepImpact
 } from '../rangedCombatRules.js';
@@ -120,8 +121,8 @@ export function createRoomCombat({
     const attackerKey = activeOwner(attacker);
     const victimKey = activeOwner(victim);
     if (!attackerKey || !victimKey || attackerKey === victimKey || victim.isDead) return;
-    const hp = Math.max(0, victim.hp - damage);
     const previousProfile = room.profiles.get(victimKey);
+    const hp = Math.max(0, victim.hp - armorDamage(damage, previousProfile?.armor));
     const scoreBefore = room.personalScores;
     const victimScore = scoreBefore.get(victimKey) ?? 0;
     const attackerScore = scoreBefore.get(attackerKey) ?? 0;
@@ -153,7 +154,10 @@ export function createRoomCombat({
       return;
     }
     cleanup?.commit();
-    if (victim.isDead) clearDraw(victim);
+    if (victim.isDead) {
+      victim.isCrouching = false;
+      clearDraw(victim);
+    }
     sendState(victim, { source: attacker.name, points: hp === 0 ? -points : undefined });
     publishPlayer(victim);
     if (hp === 0) {

@@ -10,10 +10,11 @@ import {
 
 const recipe = (key) => CRAFTING_RECIPES.find((entry) => entry.key === key);
 
-test('the shared recipe catalog preserves the original recipes and adds carpet', () => {
-  assert.equal(CRAFTING_RECIPES.length, 9);
+test('the shared recipe catalog preserves the original recipes and includes carpet and armor', () => {
+  assert.equal(CRAFTING_RECIPES.length, 13);
   assert.deepEqual(CRAFTING_RECIPES.map(({ key }) => key), [
-    'arrow', 'bed', 'pollution', 'fist', 'ladder', 'torch', 'door', 'tnt', 'carpet'
+    'arrow', 'bed', 'pollution', 'fist', 'ladder', 'torch', 'door', 'tnt', 'carpet',
+    'ironHelmet', 'ironChestplate', 'ironLeggings', 'ironBoots'
   ]);
 
   assert.equal(ARROW_RECIPE_OUTPUT, 2);
@@ -90,6 +91,9 @@ test('the shared recipe catalog preserves the original recipes and adds carpet',
     cost: { leaves: 1 },
     desc: '铺在承重方块上，站稳后每秒恢复 1 点生命'
   });
+  assert.deepEqual(CRAFTING_RECIPES.slice(-4).map(({ outputCount, cost }) => [outputCount, cost.iron]),
+    [[1, 5], [1, 8], [1, 7], [1, 4]]);
+  assert.deepEqual(previewSalvage(recipe('ironHelmet'), 1), { iron: 3 });
   assert.equal(Object.isFrozen(CRAFTING_RECIPES), true);
 });
 

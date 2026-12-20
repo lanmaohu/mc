@@ -1,3 +1,4 @@
+import { ArmorController } from './armorController.js';
 import { carpetHealing, isStandingOnCarpet } from './carpetRules.js';
 import { SalvageController } from './salvageController.js';
 import { BowCombatController } from './bowCombatController.js';
@@ -212,6 +213,12 @@ player.bowCombat = mpClient.bowCombat = bowCombat;
 const salvage = new SalvageController(player, mpClient, saveManager);
 mpClient.salvageController = salvage;
 player.salvageItem = (key, quantity) => salvage.request(key, quantity);
+player.armorController = mpClient.armorController = new ArmorController(player, mpClient, saveManager);
+const crouchStatus = document.getElementById('crouch-status');
+player.onCrouchChanged = (active) => {
+  crouchStatus.hidden = !active;
+  mpClient.syncCrouchState();
+};
 let carpetMs = 0;
 let wasOnOfflineCarpet = false;
 const getTerrainId = world.getTerrainBlockId.bind(world);

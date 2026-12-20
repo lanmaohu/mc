@@ -1,3 +1,4 @@
+import { ARMOR_ITEMS } from './armorRules.js';
 import { ARROW_RECIPE_COST, ARROW_RECIPE_OUTPUT } from './bowFlight.js';
 export { ARROW_RECIPE_OUTPUT } from './bowFlight.js';
 
@@ -47,7 +48,11 @@ export const CRAFTING_RECIPES = Object.freeze([
   freezeRecipe({
     key: 'carpet', name: '地毯', icon: '🟩', outputCount: 1, cost: { leaves: 1 },
     desc: '铺在承重方块上，站稳后每秒恢复 1 点生命'
-  })
+  }),
+  ...ARMOR_ITEMS.map(({ key, name, iron, reduction }) => freezeRecipe({
+    key, name, icon: '🛡️', outputCount: 1, cost: { iron },
+    desc: `装备减伤 ${reduction}%`
+  }))
 ]);
 
 const RECIPES_BY_KEY = new Map(CRAFTING_RECIPES.map((recipe) => [recipe.key, recipe]));

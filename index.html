@@ -39,6 +39,7 @@
       <span class="divider" aria-hidden="true">|</span>
       <span id="phase-timer">2:00</span>
       <span id="weather-badge" data-phase="clear">晴天</span>
+      <span id="crouch-status" role="status" hidden>下蹲中</span>
       <span id="nearby-mobs" hidden>
         <span class="divider" aria-hidden="true">|</span>
         <span id="mob-counter"></span>
@@ -92,6 +93,7 @@
       </div>
 
       <div id="touch-actions">
+        <button type="button" class="touch-action-btn" id="btn-touch-crouch" aria-pressed="false">下蹲</button>
         <button type="button" class="touch-action-btn" id="btn-touch-place">🧱<br>放置</button>
         <button type="button" class="touch-action-btn" id="btn-touch-jump">⬆️<br>跳跃</button>
         <button type="button" class="touch-action-btn mode-pickaxe" id="btn-touch-action">⛏️<br>挖矿</button>
@@ -422,7 +424,7 @@
         </div>
       </div>
       <div class="controls-grid">
-        <div><span>WASD</span> 移动 &nbsp;|&nbsp; <span>SHIFT</span> 冲刺 &nbsp;|&nbsp; <span>SPACE</span> 跳跃 / 爬梯</div>
+        <div><span>WASD</span> 移动 &nbsp;|&nbsp; <span>SHIFT</span> 冲刺 &nbsp;|&nbsp; <span>SPACE</span> 跳跃 / 爬梯 &nbsp;|&nbsp; <span>X</span> 按住下蹲</div>
         <div><span>I / !</span> 背包 &nbsp;|&nbsp; <span>1–8</span> 自选材料 &nbsp;|&nbsp; <span>0</span> 铁镐 &nbsp;|&nbsp; <span>9</span> 神兵 &nbsp;|&nbsp; <span>V</span> 弓 &nbsp;|&nbsp; <span>Q</span> 快切</div>
         <div><span>C</span> 制作工作台 &nbsp;|&nbsp; <span>E / 右键</span> 木门 · TNT · 肥鱼商店 &nbsp;|&nbsp; <span>F5</span> 视角</div>
         <div><span>H / F</span> 召唤/问候肥鱼 &nbsp;|&nbsp; <span>T</span> 找队友 &nbsp;|&nbsp; <span>M</span> 静音 &nbsp;|&nbsp; <span>U</span> 调试</div>
@@ -545,9 +547,16 @@
 
   <dialog id="backpack-dialog" aria-labelledby="backpack-title" aria-describedby="backpack-instructions">
     <header class="backpack-header">
-      <h2 id="backpack-title">材料背包</h2>
+      <h2 id="backpack-title">背包</h2>
       <form method="dialog"><button type="submit" class="touch-pill" autofocus>关闭</button></form>
     </header>
+    <section class="backpack-armor" aria-labelledby="backpack-armor-title">
+      <div class="backpack-armor-heading">
+        <h3 id="backpack-armor-title">盔甲</h3>
+        <output id="backpack-armor-total" aria-live="polite">总减伤 0%</output>
+      </div>
+      <div id="backpack-armor-grid"></div>
+    </section>
     <p id="backpack-instructions">先选材料，再点 1–8 号格（双击快装）。0 号铁镐、9 号武器固定。</p>
     <div id="backpack-materials" class="backpack-materials" aria-label="可放置材料"></div>
     <p id="backpack-item-desc" class="backpack-item-desc"></p>

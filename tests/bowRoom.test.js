@@ -7,12 +7,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
 
-async function startRoom(t) {
+async function startRoom(t, profiles = {}) {
   const saveDir = await mkdtemp(join(tmpdir(), 'mc-bow-room-'));
   const save = join(saveDir, 'room_bow_test.json');
   await writeFile(save, JSON.stringify({
     personalScores: { GUEST: 127, SMALL: 8, HOST: 2 },
-    profiles: { HOST: { inventory: { tree: 8, stone: 8 } } },
+    profiles: { HOST: { inventory: { tree: 8, stone: 8 } }, ...profiles },
   }));
   const closed = new Set();
   const connections = new Set();
@@ -39,7 +39,7 @@ async function startRoom(t) {
   t.after(async () => { await stop(); await rm(saveDir, { recursive: true, force: true }); });
   await start();
 
-  async function connect(name, { token, legacy = false } = {}) {
+  async function connect(name, { token, legacy = false, crouch = false } = {}) {
     const socket = new WebSocket(address);
     connections.add(socket);
     const inbox = [];
@@ -47,7 +47,7 @@ async function startRoom(t) {
     socket.addEventListener('message', ({ data }) => inbox.push(JSON.parse(data)));
     await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }));
     send('join', { name, saveSession: token, profileSaveSessions: true,
-      retrySafeSaveSessions: true, combatSupported: !legacy });
+      retrySafeSaveSessions: true, combatSupported: !legacy, crouchSupported: crouch });
     let cursor = 0;
     const next = async (type, predicate = () => true, timeout = 2200) => {
       const deadline = Date.now() + timeout;
@@ -342,4 +342,55 @@ test('two arrows in flight across host handoff settle one death, and a single ar
   assert.equal(expired.hit, false);
   assert.ok(Math.hypot(expired.position.z - 420, expired.position.y - 40) <= 24);
   assert.ok(expired.position.z - 420 > 23);
+});
+
+test('melee and bows apply the saved armor once, including a hidden teammate, and death clears crouch', async t => {
+  const armor = {
+    head: 'ironHelmet', chest: 'ironChestplate', legs: 'ironLeggings', feet: 'ironBoots'
+  };
+  const room = await startRoom(t, { HOST: { inventory: { arrow: 1 } }, GUEST: { armor } });
+  const attacker = await room.connect('Host', { crouch: true });
+  const target = await room.connect('Guest', { crouch: true });
+  const legacy = await room.connect('Small', { legacy: true });
+  target.pose(401, 403, { isCrouching: true });
+  const hidden = msg => msg.player.id === target.init.selfId && msg.player.isCrouching;
+  assert.equal((await attacker.next('player_state', hidden)).player.x, 401);
+
+  legacy.pose(413, 407, { isCrouching: true });
+  const legacyState = await attacker.next('player_state', msg => msg.player.id === legacy.init.selfId);
+  assert.equal(legacyState.player.isCrouching, false);
+
+  await attacker.toggle(true);
+  attacker.pose(401, 401, { slot: 9, pitch: -0.2, swingSeq: 1 });
+  attacker.send('combat_melee');
+  assert.equal((await target.state()).hp, 82);
+  const afterMelee = await attacker.next('player_state', msg => hidden(msg) && msg.player.hp === 82);
+  assert.equal(afterMelee.player.isCrouching, true);
+
+  target.pose(401, 406, { isCrouching: true });
+  await attacker.next('player_state', msg => hidden(msg) && msg.player.z === 406);
+  attacker.pose(401, 400);
+  attacker.send('bow_start');
+  await delay(25);
+  room.charge();
+  const shot = await attacker.action('fire', 'armored-target', 1);
+  assert.equal(shot.ok, true);
+  assert.equal(shot.arrows, 0);
+  assert.equal((await target.state()).hp, 70);
+
+  target.pose(401, 403, { hp: 17, isCrouching: true });
+  await attacker.next('player_state', msg => hidden(msg) && msg.player.hp === 17);
+  attacker.pose(401, 401, { slot: 9, pitch: -0.2, swingSeq: 2 });
+  attacker.send('combat_melee');
+  assert.equal((await target.state(msg => msg.dead)).hp, 0);
+  const death = await attacker.next('player_state', msg => msg.player.id === target.init.selfId && msg.player.isDead);
+  assert.equal(death.player.isCrouching, false);
+  assert.deepEqual((await room.read()).profiles.GUEST.armor, armor);
+
+  await room.restart();
+  const restored = await room.connect('Guest', { token: target.init.saveSession, crouch: true });
+  assert.deepEqual(restored.init.savedProfile.armor, armor);
+  restored.send('combat_respawn');
+  assert.equal((await restored.state(msg => !msg.dead)).hp, 100);
+  assert.deepEqual((await room.read()).profiles.GUEST.armor, armor);
 });

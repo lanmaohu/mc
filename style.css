@@ -2365,3 +2365,140 @@ body.touch-mode #btn-team-damage {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+#crouch-status,
+#backpack-armor-total {
+  color: #ffdf95;
+  background: rgba(132, 94, 29, 0.22);
+  border: 1px solid #9b772e;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#btn-touch-crouch {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: 48px;
+  height: 48px;
+}
+
+#btn-touch-crouch[aria-pressed='true'] {
+  color: #ffe4a1;
+  border-color: #ebba54;
+  background: rgba(125, 79, 25, 0.9);
+}
+
+#btn-touch-crouch:disabled {
+  opacity: 0.5;
+}
+
+.backpack-armor {
+  margin: 0.85rem 0;
+}
+
+.backpack-armor-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.backpack-armor-heading h3 {
+  margin: 0;
+}
+
+#backpack-armor-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.backpack-armor-card {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  padding: 8px;
+  border: 1px dashed #506175;
+  border-radius: 8px;
+  background: #101c2b;
+}
+
+.backpack-armor-card.is-equipped {
+  border-style: solid;
+  border-color: #a48139;
+  background: #182438;
+}
+
+.backpack-armor-copy {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.backpack-armor-copy strong,
+.backpack-armor-copy small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.backpack-armor-copy small {
+  color: #ffda7f;
+}
+
+.backpack-armor-meta {
+  font-size: 12px;
+  color: #adc0d5;
+}
+
+.backpack-armor-action {
+  min-height: 44px;
+  min-width: 0;
+  border: 1px solid #50758d;
+  border-radius: 6px;
+  color: #f2f7ff;
+  background: #244058;
+  font: inherit;
+}
+
+.backpack-armor-action:not(:disabled):hover {
+  background: #35566a;
+}
+
+.backpack-armor-action:disabled {
+  opacity: 0.45;
+}
+
+.backpack-armor-icon {
+  display: inline-block;
+  flex: none;
+  width: 23px;
+  height: 23px;
+  background: linear-gradient(135deg, #eef6ff 20%, #b3c6d5 45%, #718c9f 74%, #4e6478);
+}
+
+.backpack-armor-icon[data-armor-item='ironHelmet'] {
+  clip-path: polygon(25% 5%,75% 5%,75% 15%,90% 15%,90% 87%,70% 87%,70% 56%,30% 56%,30% 87%,10% 87%,10% 15%,25% 15%);
+}
+
+.backpack-armor-icon[data-armor-item='ironChestplate'] {
+  clip-path: polygon(0% 8%,32% 8%,32% 21%,68% 21%,68% 8%,100% 8%,100% 51%,80% 51%,80% 92%,20% 92%,20% 51%,0% 51%);
+}
+
+.backpack-armor-icon[data-armor-item='ironLeggings'] {
+  clip-path: polygon(14% 7%,86% 7%,86% 98%,56% 98%,56% 45%,44% 45%,44% 98%,14% 98%);
+}
+
+.backpack-armor-icon[data-armor-item='ironBoots'] {
+  clip-path: polygon(8% 23%,43% 23%,43% 88%,0% 88%,0% 63%,8% 63%,8% 23%,57% 23%,92% 23%,92% 63%,100% 63%,100% 88%,57% 88%,57% 23%);
+}
+
+@media (max-width: 600px) {
+  #backpack-armor-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

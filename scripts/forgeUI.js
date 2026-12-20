@@ -1,3 +1,4 @@
+import { ARMOR_ITEM_KEYS } from './armorRules.js';
 import { CRAFTING_RECIPES, RESOURCE_NAMES } from './blocks';
 import { previewSalvage } from './craftingRules.js';
 import { WEAPON_TIERS } from './weaponTiers.js';
@@ -27,6 +28,7 @@ const salvageFailureText = {
 export class ForgeUI {
   #isUpgrading = false;
   #isSalvaging = false;
+  #isCraftingArmor = false;
   #inventoryMode = 'craft';
   #lastSalvageOptions = null;
   #craftCards = new Map();
@@ -132,6 +134,10 @@ export class ForgeUI {
       if (!btn || btn.disabled || this.#isUpgrading || this.mpClient.isWeaponUpgradePending?.()) return;
       e.preventDefault();
       const key = btn.getAttribute('data-craft-key');
+      if (ARMOR_ITEM_KEYS.includes(key)) {
+        void this.#craftArmor(key);
+        return;
+      }
       if (this.player.craftTool?.(key)) {
         this.player.sound?.playUiClick?.();
         let placedSlot = this.player.hotbar?.indexOf(key) ?? -1;
@@ -269,8 +275,9 @@ export class ForgeUI {
       const atLimit = button.dataset.salvageStep === '-1' ? quantity <= 1 : quantity >= stock;
       button.disabled = this.salvageQuantity.disabled || atLimit;
     }
-    this.btnSalvage.disabled = this.#isSalvaging || this.#isUpgrading ||
-      Boolean(this.mpClient.isWeaponUpgradePending?.()) || returned.length === 0;
+    this.btnSalvage.disabled = this.#isSalvaging || this.#isUpgrading || this.#isCraftingArmor ||
+      Boolean(this.mpClient.isWeaponUpgradePending?.()) ||
+      returned.length === 0;
     this.btnSalvage.textContent = this.#isSalvaging ? '正在确认分解…'
       : validQuantity ? `分解 ${quantity} 个` : '分解';
     if (!recipe) this.salvagePreview.textContent = '只能分解背包里有配方的物品。';
@@ -306,6 +313,32 @@ export class ForgeUI {
     this.refreshModalContent();
   }
 
+  async #craftArmor(key) {
+    if (this.#isCraftingArmor) return;
+    this.#isCraftingArmor = true;
+    if (this.craftHint) this.craftHint.textContent = '';
+    if (this.btnGoBackpack) this.btnGoBackpack.hidden = true;
+    this.refreshModalContent();
+    let result;
+    try {
+      result = await this.player.armorController?.request('craft', key);
+    } catch {
+      result = { ok: false, reason: 'save_failed' };
+    } finally {
+      this.#isCraftingArmor = false;
+    }
+    if (result?.ok) {
+      this.player.sound?.playUiClick?.();
+      if (this.craftHint) this.craftHint.textContent = `已放入背包：${RESOURCE_NAMES[key]}`;
+      if (this.btnGoBackpack) this.btnGoBackpack.hidden = false;
+    } else if (this.craftHint) {
+      this.craftHint.textContent = result?.reason === 'materials'
+        ? '铁矿石不足。'
+        : result?.reason === 'save_failed' ? '盔甲制作保存失败，请重试。' : '待存档同步后再制作盔甲。';
+    }
+    this.refreshModalContent();
+  }
+
   #ensureCraftingCards() {
     if (!this.craftGrid || this.#craftCards.size > 0) return;
     for (const recipe of CRAFTING_RECIPES) {
@@ -316,7 +349,15 @@ export class ForgeUI {
       top.className = 'craft-card-top';
       const title = document.createElement('div');
       title.className = 'craft-card-title';
-      title.textContent = `${recipe.icon} ${recipe.name} ×${recipe.outputCount}`;
+      if (ARMOR_ITEM_KEYS.includes(recipe.key)) {
+        const icon = document.createElement('span');
+        icon.className = 'backpack-armor-icon';
+        icon.dataset.armorItem = recipe.key;
+        icon.setAttribute('aria-hidden', 'true');
+        title.append(icon, ` ${recipe.name} ×${recipe.outputCount}`);
+      } else {
+        title.textContent = `${recipe.icon} ${recipe.name} ×${recipe.outputCount}`;
+      }
       const ownedEl = document.createElement('span');
       ownedEl.className = 'craft-owned';
       top.append(title, ownedEl);
@@ -348,7 +389,8 @@ export class ForgeUI {
   #renderCraftingGrid(inv) {
     if (!this.craftGrid) return;
     this.#ensureCraftingCards();
-    const pending = this.#isUpgrading || this.#isSalvaging || Boolean(this.mpClient.isWeaponUpgradePending?.());
+    const pending = this.#isUpgrading || this.#isSalvaging || this.#isCraftingArmor ||
+      Boolean(this.mpClient.isWeaponUpgradePending?.());
     for (const { recipe, ownedEl, costPills, button } of this.#craftCards.values()) {
       const owned = inv[recipe.key] ?? 0;
       const ownedText = `已有 ${owned}`;
@@ -424,9 +466,10 @@ export class ForgeUI {
 
     if (this.btnAwaken) {
       const canAfford = coal >= cost && iron >= cost;
-      const pending = this.#isUpgrading || this.#isSalvaging || this.mpClient.isWeaponUpgradePending?.();
+      const pending = this.#isUpgrading || this.#isSalvaging || this.#isCraftingArmor ||
+        this.mpClient.isWeaponUpgradePending?.();
       this.btnAwaken.disabled = !next || !canAfford || Boolean(pending);
-      if (pending) this.btnAwaken.textContent = this.#isSalvaging ? '正在确认分解…' : '正在确认升阶…';
+      if (pending) this.btnAwaken.textContent = '等待工作台确认';
       else if (!next) this.btnAwaken.textContent = '已升至三阶';
       else if (!canAfford) this.btnAwaken.textContent = '材料不足';
       else this.btnAwaken.textContent = `升到${tierNames[tier + 1]} · 煤炭 ${cost} + 铁矿石 ${cost}`;

@@ -315,6 +315,7 @@ export class MultiplayerClient {
       wildlifeHealing: this.player.wildlifeHealing ?? 0,
       maxHp: this.player.maxHealth,
       isDead: this.player.isDead,
+      isCrouching: this.player.isCrouching === true,
       arenaRound: this.arenaController.round,
       isActive: this.player.isActive,
       weatherActive: this.player.isActive && !document.hidden,
@@ -342,13 +343,14 @@ export class MultiplayerClient {
     }
 
     const selfUpper = String(this.player.playerName || '').trim().toUpperCase();
-    const rp =
-      (targetId && this.remotePlayersMap.get(targetId)) ||
-      Array.from(this.remotePlayersMap.values()).find(
-        (r) => String(r.name || '').trim().toUpperCase() !== selfUpper
-      ) ||
-      this.remotePlayersMap.values().next().value;
-    if (!rp) return false;
+    const visible = [...this.remotePlayersMap.values()].filter(r => !r.isCrouching);
+    const rp = targetId ? this.remotePlayersMap.get(targetId) : (
+      visible.find(r => String(r.name || '').trim().toUpperCase() !== selfUpper) ?? visible[0]
+    );
+    if (!rp || rp.isCrouching) {
+      this.hud.showBanner('暂无可汇合的队友', '', 'info', 1800);
+      return false;
+    }
 
     const spot = findTeammateTeleportSpot(
       (x, y, z) => this.world.getTerrainBlockId(x, y, z),
@@ -557,7 +559,7 @@ export class MultiplayerClient {
       targets.push({ id: 'castle-large', label: '🏯', x: largeSite.x, z: largeSite.z, kind: 'large-castle' });
     }
     for (const [id, rp] of this.remotePlayersMap.entries()) {
-      if (rp.isDead) continue;
+      if (rp.isDead || rp.isCrouching) continue;
       targets.push({ id: `tm-${id}`, label: `★${rp.name}`, x: rp.position.x, z: rp.position.z, kind: 'teammate' });
     }
     return targets;
@@ -1539,7 +1541,8 @@ export class MultiplayerClient {
 
   isBlockInventoryActionPending() {
     return Boolean(this.pollutionController?.actionPending || this.monsterBlockController?.actionPending ||
-      this.bedController?.actionPending || this.bowCombat?.actionPending || this.salvageController?.actionPending);
+      this.bedController?.actionPending || this.bowCombat?.actionPending || this.salvageController?.actionPending ||
+      this.armorController?.actionPending);
   }
 
   isMonsterBlockRoomReady() {
@@ -1564,6 +1567,10 @@ export class MultiplayerClient {
 
   sendBowCommand(message, sendPosition = false) {
     this.sendTntAction(message, sendPosition);
+  }
+
+  syncCrouchState() {
+    if (this.#blockEditsReady) this.#sendPlayerUpdate();
   }
 
   syncArenaDeath() {
@@ -1662,6 +1669,8 @@ export class MultiplayerClient {
         combatSupported: true,
         arenaSupported: true,
         salvageSupported: true,
+        armorSupported: true,
+        crouchSupported: true,
         carpetSupported: true,
         roomDoorActions: true,
         durableDoorDrops: true,
@@ -1707,6 +1716,8 @@ export class MultiplayerClient {
       this.tntController?.onDisconnect();
       this.bowCombat?.disconnect();
       this.salvageController?.disconnect();
+      this.armorController?.disconnect();
+      this.player.setCrouching?.(false);
       this.arenaController.disconnect();
       this.#requestedVanguardDay = 0;
       this.#sentBlockBatches.clear();
@@ -1975,6 +1986,7 @@ export class MultiplayerClient {
         const initRes = this.onInitReceived?.(msg, { isReconnect });
         this.bowCombat?.initialize(msg.combat, msg.savedProfile, msg.profileName);
         this.salvageController?.initialize(msg.salvageSupported, msg.savedProfile);
+        this.armorController?.initialize(msg.armorSupported, msg.savedProfile);
         this.pollutionController?.onInit(msg);
         this.monsterBlockController?.onInit(msg);
         this.pollutionController?.receiveSnapshot(msg.pollution);
@@ -1995,7 +2007,7 @@ export class MultiplayerClient {
           this.remotePlayersMap.size > 0 &&
           Math.hypot(this.player.position.x - 32, this.player.position.z - 32) < 4
         ) {
-          const firstTeammate = this.remotePlayersMap.values().next().value;
+          const firstTeammate = [...this.remotePlayersMap.values()].find(rp => !rp.isCrouching);
           if (firstTeammate) {
             this.#spawnNearTeammate(firstTeammate);
             this.#sendPlayerUpdate();
@@ -2009,6 +2021,8 @@ export class MultiplayerClient {
       case 'kicked_duplicate': {
         this.bowCombat?.disconnect();
         this.salvageController?.disconnect();
+        this.armorController?.disconnect();
+        this.player.setCrouching?.(false);
         this.arenaController.disconnect();
         const profileKey = normalizeProfileKey(msg.name || this.player.playerName);
         this.#displacedProfile = profileKey;
@@ -2077,6 +2091,7 @@ export class MultiplayerClient {
         this.onProfileData?.(msg);
         this.bowCombat?.initialize(msg.combat, msg.profile, msg.name);
         this.salvageController?.reconcile(msg.profile);
+        this.armorController?.reconcile(msg.profile);
         this.#receiveDoorDrops(msg.doorDrops);
         this.tntController?.receiveSnapshot(msg.tnt);
         this.#applyFeiyuSnapshot(msg.feiyu);
@@ -2092,6 +2107,7 @@ export class MultiplayerClient {
         this.onSyncSnapshot?.({ ...msg, blocks: edits });
         this.bowCombat?.reconcileInventory(msg.savedProfile);
         this.salvageController?.reconcile(msg.savedProfile);
+        this.armorController?.reconcile(msg.savedProfile);
         this.bedController?.receiveSnapshot({ state: msg.beds });
         this.pollutionController?.receiveSnapshot(msg.pollution);
         this.#receiveDoorDrops(msg.doorDrops);
@@ -2131,6 +2147,7 @@ export class MultiplayerClient {
       case 'bow_shot': this.bowCombat?.addArrow(msg); break;
       case 'bow_impact': this.bowCombat?.receiveImpact(msg); break;
       case 'salvage_result': this.salvageController?.receive(msg); break;
+      case 'armor_result': this.armorController?.receive(msg); break;
 
       case 'arena_state':
       case 'arena_presence': {
@@ -2159,6 +2176,7 @@ export class MultiplayerClient {
         const res = this.#upsertRemotePlayer(msg.player);
         if (res?.isNew) {
           if (
+            !res.rp.isCrouching &&
             Math.hypot(this.player.position.x - 32, this.player.position.z - 32) < 12 &&
             Math.hypot(
               res.rp.position.x - this.player.position.x,
@@ -2649,7 +2667,8 @@ export class MultiplayerClient {
     const el = document.getElementById('mp-status');
     const tpBtn = document.getElementById('btn-tp-teammate');
     if (tpBtn) {
-      tpBtn.classList.toggle('solo', !this.connected || this.remotePlayersMap.size === 0);
+      tpBtn.classList.toggle('solo', !this.connected ||
+        ![...this.remotePlayersMap.values()].some(rp => !rp.isCrouching));
     }
     if (!el) return;
 
@@ -2657,8 +2676,8 @@ export class MultiplayerClient {
     if (this.connected) {
       const parts = [this.player.playerName];
       for (const rp of this.remotePlayersMap.values()) {
-        const dist = Math.round(this.player.position.distanceTo(rp.targetPosition));
-        parts.push(`${rp.name} (距你 ${dist}m)`);
+        const distance = rp.isCrouching ? '' : ` (距你 ${Math.round(this.player.position.distanceTo(rp.targetPosition))}m)`;
+        parts.push(rp.name + distance);
       }
       nextText = `🟢 联机 (${parts.length}人): ${parts.join(' + ')}`;
     }
@@ -2706,7 +2725,7 @@ export class MultiplayerClient {
     for (const [id, rp] of this.remotePlayersMap.entries()) {
       const el = this.#getOrCreateMarker(id);
       const distMeters = Math.round(this.player.position.distanceTo(rp.targetPosition));
-      if (distMeters < 10) {
+      if (rp.isCrouching || distMeters < 10) {
         if (el.style.display !== 'none') el.style.display = 'none';
         continue;
       }

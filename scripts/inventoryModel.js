@@ -1,3 +1,5 @@
+import { ARMOR_ITEM_KEYS } from './armorRules.js';
+
 export const TORCH_BLOCK_ID = 16;
 export const FIST_BLOCK_ID = 20;
 
@@ -10,7 +12,7 @@ export const PLACEABLE_ITEM_KEYS = Object.freeze([
 ]);
 
 export const INVENTORY_KEYS = Object.freeze([
-  'coal', 'iron', ...PLACEABLE_ITEM_KEYS, 'castleKey', 'arrow',
+  'coal', 'iron', ...PLACEABLE_ITEM_KEYS, 'castleKey', 'arrow', ...ARMOR_ITEM_KEYS,
 ]);
 
 const placeableItems = new Set(PLACEABLE_ITEM_KEYS);

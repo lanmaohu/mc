@@ -1,3 +1,4 @@
+import { ARMOR_ITEMS, ARMOR_ITEM_KEYS, armorReduction, normalizeArmor } from './armorRules.js';
 import { RESOURCE_NAMES } from './blocks.js';
 import { DEFAULT_HOTBAR, INVENTORY_KEYS, PLACEABLE_ITEM_KEYS } from './inventoryModel.js';
 
@@ -84,6 +85,8 @@ export class BackpackUI {
   #materials = [];
   #resources = [];
   #slots = [];
+  #armorCards = [];
+  #armorPending = false;
 
   constructor(player) {
     this.player = player;
@@ -93,6 +96,10 @@ export class BackpackUI {
     this.dialog.addEventListener('close', () => {
       if (!this.isOpen()) this.player.setInteractionModalOpen(false);
     });
+
+    const armorGrid = document.getElementById('backpack-armor-grid');
+    this.armorTotal = document.getElementById('backpack-armor-total');
+    if (armorGrid) this.#buildArmorCards(armorGrid);
 
     const materials = document.getElementById('backpack-materials');
     for (const key of [...PLACEABLE_ITEM_KEYS, null]) {
@@ -129,7 +136,7 @@ export class BackpackUI {
     }
 
     const resources = document.getElementById('backpack-resources');
-    for (const key of INVENTORY_KEYS.filter((item) => !PLACEABLE_ITEM_KEYS.includes(item))) {
+    for (const key of INVENTORY_KEYS.filter(item => !PLACEABLE_ITEM_KEYS.includes(item) && !ARMOR_ITEM_KEYS.includes(item))) {
       const row = document.createElement('div');
       const name = document.createElement('dt');
       const count = document.createElement('dd');
@@ -180,6 +187,80 @@ export class BackpackUI {
     if (this.isOpen()) this.dialog.close();
   }
 
+  #buildArmorCards(grid) {
+    for (const item of ARMOR_ITEMS) {
+      const card = document.createElement('div');
+      card.className = 'backpack-armor-card';
+      card.dataset.armorSlot = item.slot;
+      const copy = document.createElement('div');
+      copy.className = 'backpack-armor-copy';
+      const icon = document.createElement('span');
+      icon.className = 'backpack-armor-icon';
+      icon.dataset.armorItem = item.key;
+      icon.setAttribute('aria-hidden', 'true');
+      const title = document.createElement('strong');
+      title.textContent = item.name;
+      const reduction = document.createElement('small');
+      reduction.textContent = `减伤 ${item.reduction}%`;
+      const description = document.createElement('div');
+      description.append(title, reduction);
+      copy.append(icon, description);
+
+      const meta = document.createElement('div');
+      meta.className = 'backpack-armor-meta';
+      const status = document.createElement('span');
+      const count = document.createElement('span');
+      meta.append(status, ' · ', count);
+
+      const button = document.createElement('button');
+      button.className = 'backpack-armor-action';
+      button.type = 'button';
+      button.addEventListener('click', () => void this.#changeArmor(button.dataset.armorAction, item));
+      card.append(copy, meta, button);
+      grid.append(card);
+      this.#armorCards.push({ item, card, status, count, button });
+    }
+  }
+
+  #renderArmor() {
+    const armor = normalizeArmor(this.player.armor);
+    if (this.armorTotal) writeText(this.armorTotal, `总减伤 ${armorReduction(armor)}%`);
+    for (const { item, card, status, count, button } of this.#armorCards) {
+      const equipped = armor[item.slot] === item.key;
+      const available = this.player.inventory[item.key] ?? 0;
+      const action = equipped ? '脱下' : '穿上';
+      card.classList.toggle('is-equipped', equipped);
+      writeText(status, equipped ? '已装备' : '空槽');
+      writeText(count, `库存 ${available}`);
+      writeText(button, action);
+      button.setAttribute('aria-label', `${action}${item.name}`);
+      button.dataset.armorAction = equipped ? 'unequip' : 'equip';
+      button.disabled = this.#armorPending || (!equipped && available < 1);
+    }
+  }
+
+  async #changeArmor(action, item) {
+    if (this.#armorPending) return;
+    this.#armorPending = true;
+    this.#renderArmor();
+    writeText(this.result, '');
+    let result;
+    try {
+      result = await this.player.armorController?.request(action, item.key);
+    } catch {
+      result = { ok: false, reason: 'save_failed' };
+    } finally {
+      this.#armorPending = false;
+    }
+    if (result?.ok) {
+      this.player.sound?.playUiClick?.();
+      writeText(this.result, `已${action === 'unequip' ? '脱下' : '穿上'}${item.name}。`);
+    } else {
+      writeText(this.result, result?.reason === 'save_failed' ? '穿戴保存失败，请重试。' : '穿戴未完成，请重试。');
+    }
+    this.#renderArmor();
+  }
+
   #select(key) {
     this.#selection = key;
     this.player.sound?.playUiClick?.();
@@ -221,6 +302,7 @@ export class BackpackUI {
   }
 
   #render() {
+    this.#renderArmor();
     const awaiting = this.#selection !== undefined;
     for (const { key, button, count, badge } of this.#materials) {
       const qty = key ? (this.player.inventory[key] ?? 0) : 1;
