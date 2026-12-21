@@ -5,6 +5,8 @@ import { BOW_SLOT } from '../rangedCombatRules.js';
 import { createRoomCombat, readCombatReceipt } from './roomCombat.js';
 import { createRoomArena, readRoomArena, visibleArenaBlock } from './roomArena.js';
 import { naturalBlockId } from './combatTerrain.js';
+import { readNoticeState } from '../noticeRules.js';
+import { createRoomNotice } from './roomNotice.js';
 import { ARENA_LEAF_ID, arenaBlockId, arenaCanAffect, arenaCanEdit, arenaProtects } from '../arenaRules.js';
 import { CARPET_BLOCK_ID, carpetHealing, isCarpetSupport, isStandingOnCarpet } from '../carpetRules.js';
 import { isSolidBlockId } from '../voxelTerrain.js';
@@ -240,6 +242,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   let castle = createCastleState();
   let largeCastle = null;
   let arena = null;
+  let notice = readNoticeState();
   let tnt = readTntState();
   let beds = readBedState();
   let doorDrops = [];
@@ -252,7 +255,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
     if (!fs.existsSync(filePath)) {
       return {
         blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
-        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops, pollution, largeCastle, beds, arena
+        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops, pollution, largeCastle, beds, arena, notice
       };
     }
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
@@ -261,6 +264,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
     castle = createCastleState(raw?.castle);
     largeCastle = readLargeCastle(raw?.largeCastle);
     arena = readRoomArena(raw?.arena);
+    notice = readNoticeState(raw?.notice);
     castleGuardDirty = castle.generated && !Array.isArray(raw?.castle?.guardHealth);
     tnt = readTntState(raw?.tnt);
     beds = readBedState(raw?.beds, { restore: true });
@@ -414,7 +418,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   }
   return {
     blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
-    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops, pollution, largeCastle, beds, arena
+    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops, pollution, largeCastle, beds, arena, notice
   };
 }
 
@@ -455,6 +459,7 @@ function persistRoomNow(saveDir, room, scores = room) {
       castle: room.castle,
       largeCastle: room.largeCastle,
       arena: room.arena,
+      notice: room.notice,
       tnt: room.tnt,
       beds: room.beds,
       doorDrops: readDoorDrops(room.doorDrops),
@@ -930,6 +935,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         castle: loaded.castle,
         largeCastle: loaded.largeCastle,
         arena: loaded.arena,
+        notice: loaded.notice,
         largeCastleNextSearch: 0,
         castleGuardDirty: loaded.castleGuardDirty,
         tnt: loaded.tnt,
@@ -988,6 +994,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       ownsProfileWrite: (player, key, payload) => ownsProfileWrite(room, player, key, payload),
       readProfileForSave: (key, payload, name) => readProfileForSave(room, key, payload, name)
     };
+    const notice = createRoomNotice({ room, sendJson, saveRoom, activeOwner: inventoryContext.activeOwner });
     const salvage = createSalvageActions(inventoryContext);
     const armorAction = createArmorActions(inventoryContext);
     const largeCastle = room.largeCastleRuntime ??= createRoomLargeCastle({
@@ -1515,6 +1522,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.usesSaveSessions = msg.profileSaveSessions === true;
           player.combatSupported = player.usesSaveSessions && msg.combatSupported === true;
           player.arenaSupported = player.combatSupported && msg.arenaSupported === true;
+          player.arenaLayoutSupported = player.arenaSupported && msg.arenaLayoutSupported === true;
+          player.arenaNoticeSupported = player.arenaLayoutSupported && msg.arenaNoticeSupported === true;
           player.carpetSupported = player.combatSupported && msg.carpetSupported === true;
           player.salvageSupported = player.usesSaveSessions && msg.salvageSupported === true;
           player.armorSupported = player.usesSaveSessions && msg.armorSupported === true;
@@ -1554,7 +1563,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             saveSessionResumed: claim.resumed,
             doorReceipt: claim.session.doorReceipt,
             combat: combatSnapshot(player),
-            arena: player.arenaSupported ? arena.snapshot() : undefined,
+            arena: player.arenaSupported ? arena.snapshot(player) : undefined,
+            arenaNotice: notice.snapshot(player),
             salvageSupported: player.salvageSupported,
             armorSupported: player.armorSupported,
             beds: player.bedsSupported ? beds.snapshot() : undefined,
@@ -1596,9 +1606,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         case 'player_update': {
           if (!player.joined) break;
           const wasDead = player.isDead;
-          if (Number.isFinite(msg.x)) player.x = msg.x;
-          if (Number.isFinite(msg.y)) player.y = msg.y;
-          if (Number.isFinite(msg.z)) player.z = msg.z;
+          if (player.arenaPositionRound === undefined || msg.arenaRound >= player.arenaPositionRound) {
+            player.arenaPositionRound = undefined;
+            if (Number.isFinite(msg.x)) player.x = msg.x;
+            if (Number.isFinite(msg.y)) player.y = msg.y;
+            if (Number.isFinite(msg.z)) player.z = msg.z;
+          }
           if (Number.isFinite(msg.yaw)) player.yaw = msg.yaw;
           if (Number.isFinite(msg.pitch)) player.pitch = msg.pitch;
           if (Number.isInteger(msg.slot) && msg.slot >= 0 && msg.slot <= BOW_SLOT) {
@@ -1621,7 +1634,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.isCrouching = player.crouchSupported && player.isActive && !player.isDead &&
             msg.weatherActive !== false && msg.isCrouching === true;
           if (player.arenaSupported) {
-            if (!room.arena) arena.ensure(player);
+            arena.ensure(player);
             arena.updatePresence(player);
             if (!wasDead && player.isDead) {
               const cleanup = arena.stageDeath(player, msg.arenaRound);
@@ -1801,7 +1814,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           sendJson(player.socket, {
             type: 'sync_snapshot',
             profileName: cleanName,
-            arena: player.arenaSupported ? arena.snapshot() : undefined,
+            arena: player.arenaSupported ? arena.snapshot(player) : undefined,
+            arenaNotice: notice.snapshot(player),
             beds: player.bedsSupported ? beds.snapshot() : undefined,
             pollution: pollutionSnapshot(),
             doorDrops: player.durableDoorDrops ? doors.snapshot(player) : undefined,
@@ -1872,6 +1886,16 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
         case 'tnt_pickup': {
           pickUpTntDrop(player, msg.id);
+          break;
+        }
+
+        case 'arena_notice_post': {
+          notice.post(player, msg);
+          break;
+        }
+
+        case 'arena_cover_break': {
+          arena.breakCover(player, msg);
           break;
         }
 

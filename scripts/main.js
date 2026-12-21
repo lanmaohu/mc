@@ -427,6 +427,7 @@ mobManager.onMobKilled = (mob, attackerName, fist) => {
 
 player.onDeath = (killerName) => {
   mpClient.arenaController?.onDeath();
+  mpClient.noticeBoard?.close();
   beds.death();
   backpack.close();
   forgeUI.close();

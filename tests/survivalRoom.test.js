@@ -127,7 +127,7 @@ test('two players build and fight in the arena, clear rounds once and preserve w
   assert.equal(legacy.init.blocks.some(edit => edit.blockId === wallId || edit.blockId === CARPET_BLOCK_ID), false);
   assert.ok(alice.init.blocks.some(edit => edit.blockId === wallId));
 
-  const inA = { x: site.x + 12, y: site.y + 2.25, z: site.z + 10 };
+  const inA = { x: site.x + 15, y: site.y + 2.25, z: site.z + 10 };
   const inB = { ...inA, z: inA.z + 2 };
   const wall = { x: site.x, y: site.y + 1, z: site.z + 3 };
   const buildA = { x: inA.x + 3, y: site.y + 1, z: inA.z, blockId: 3 };

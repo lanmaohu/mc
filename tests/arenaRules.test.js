@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import {
-  ARENA_LEAF_ID, arenaBlockId, arenaCanAffect, arenaCanEdit, arenaContains, arenaProtects, buildArenaEdits,
+  ARENA_LAYOUT_VERSION, ARENA_LEAF_ID, arenaCoverEdits, arenaCoverId, arenaPlayerOverlaps, arenaBlockId, arenaCanAffect, arenaCanEdit, arenaContains, arenaProtects, buildArenaEdits,
   createArenaSite, getArenaBounds, readArenaSite
 } from '../scripts/arenaRules.js';
 import { bedParts } from '../scripts/bedState.js';
@@ -25,12 +25,12 @@ const at = (x, y, z) => ({ x: site.x + x, y: site.y + y, z: site.z + z });
 const key = (x, y, z) => blockEditKey(at(x, y, z));
 const point = (x, y, z) => [site.x + x, site.y + y, site.z + z];
 
-test('32 by 24 arena has a fixed floor and four-block-high leaf walls with two three-by-three gate openings', () => {
+test('arena has a solid roof, twelve-block leaf walls, hedges, routes and two 3x3 gates', () => {
   const edits = buildArenaEdits(site);
   const ids = new Map(edits.map(edit => [blockEditKey(edit), edit.blockId]));
   assert.equal(ids.size, edits.length, 'no duplicate coordinates');
   assert.equal(ids.size, 34 * 26 * 18);
-  assert.equal(edits.filter(edit => edit.blockId === ARENA_LEAF_ID).length, (34 * 2 + 24 * 2) * 4 - 18);
+  assert.equal(edits.filter(edit => edit.blockId === ARENA_LEAF_ID).length, (34 * 2 + 24 * 2) * 12 - 18 + 16 * 6);
   assert.equal(ids.get(key(1, 0, 1)), 3);
   assert.equal(ids.get(key(32, 7, 24)), 0);
   for (const x of [0, 33]) {
@@ -44,7 +44,33 @@ test('32 by 24 arena has a fixed floor and four-block-high leaf walls with two t
     assert.equal(ids.get(key(x, 2, 10)), ARENA_LEAF_ID);
     assert.equal(ids.get(key(x, 2, 14)), ARENA_LEAF_ID);
   }
-  assert.equal(buildArenaEdits(site, flat).length, 446);
+  for (let x = 0; x <= 33; x++) {
+    for (let z = 0; z <= 25; z++) assert.equal(ids.get(key(x, 13, z)), 3);
+  }
+  for (let x = 1; x <= 32; x++) {
+    for (const z of [8, 9, 10, 15, 16, 17]) {
+      for (const y of [1, 2]) assert.equal(ids.get(key(x, y, z)), 0, 'both routes have headroom');
+    }
+  }
+  assert.equal(ids.get(key(8, 6, 1)), ARENA_LEAF_ID);
+  assert.equal(ids.get(key(8, 7, 1)), 0);
+  const remaining = new Set(arenaCoverEdits(site).map(edit => blockEditKey(edit)));
+  const heights = [];
+  while (remaining.size) {
+    const pending = [remaining.values().next().value];
+    let height = 0;
+    while (pending.length) {
+      const cell = pending.pop();
+      if (!remaining.delete(cell)) continue;
+      const [x, y, z] = cell.split(',').map(Number);
+      height = Math.max(height, y - site.y);
+      for (const [dx, dy, dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) {
+        pending.push(blockEditKey({ x: x + dx, y: y + dy, z: z + dz }));
+      }
+    }
+    heights.push(height);
+  }
+  assert.deepEqual(heights.sort((a, b) => a - b), [2,2,3,3,3,3,4,4,5,6]);
 });
 
 test('arena camera bounds, fixed structure and temporary build volume are consistent', () => {
@@ -52,8 +78,8 @@ test('arena camera bounds, fixed structure and temporary build volume are consis
   assert.equal(arenaContains(site, ...point(0.5, 2, 12)), true);
   assert.equal(arenaContains(site, ...point(32.499, 2, 12)), true);
   assert.equal(arenaContains(site, ...point(32.5, 2, 12)), false);
-  assert.equal(arenaContains(site, ...point(12, 11.99, 12)), true);
-  assert.equal(arenaContains(site, ...point(12, 12, 12)), false);
+  assert.equal(arenaContains(site, ...point(12, 12.49, 12)), true);
+  assert.equal(arenaContains(site, ...point(12, 12.5, 12)), false);
   assert.equal(arenaCanEdit(site, ...point(1, 1, 1)), true);
   assert.equal(arenaCanEdit(site, ...point(32, 7, 24)), true);
   assert.equal(arenaCanEdit(site, ...point(32, 8, 24)), false);
@@ -136,12 +162,12 @@ test('arena construction is committed before publication and sends legacy client
   assert.deepEqual(f.messages, []);
   f.fail(false);
   f.clock(11000);
-  assert.deepEqual(f.arena.ensure(f.player), { site, round: 1 });
+  assert.deepEqual(f.arena.ensure(f.player), { site, round: 1, version: ARENA_LAYOUT_VERSION });
   assert.equal(f.saved(), 1);
   const legacyBlocks = f.messages.find(([socket, data]) => socket === f.legacy.socket && data.type === 'tnt_blocks');
   assert.ok(legacyBlocks[1].edits.some(edit => edit.blockId === 7));
   assert.ok(legacyBlocks[1].edits.every(edit => edit.blockId !== ARENA_LEAF_ID));
-  assert.deepEqual(f.arena.ensure(f.rival), { site, round: 1 });
+  assert.deepEqual(f.arena.ensure(f.rival), { site, round: 1, version: ARENA_LAYOUT_VERSION });
   assert.equal(f.saved(), 1, 'reconnect does not regenerate the arena');
 });
 
@@ -151,11 +177,11 @@ test('arena presence is a separate generation from the manual toggle and old epo
   assert.equal(arena.updatePresence(player), true);
   assert.equal(player.arenaGeneration, 1);
   assert.equal(player.teamDamage, false);
-  assert.equal(arena.canEdit(player, ...point(5, 1, 4), 1), true);
-  assert.equal(arena.canEdit(player, ...point(5, 1, 4), 0), false);
-  assert.equal(arena.canEdit(player, ...point(5, 1, 4)), false);
-  assert.equal(arena.canEdit(rival, ...point(5, 1, 4), 1), false);
-  assert.equal(arena.canEdit(legacy, ...point(5, 1, 4), 1), false);
+  assert.equal(arena.canEdit(player, ...point(4, 1, 4), 1), true);
+  assert.equal(arena.canEdit(player, ...point(4, 1, 4), 0), false);
+  assert.equal(arena.canEdit(player, ...point(4, 1, 4)), false);
+  assert.equal(arena.canEdit(rival, ...point(4, 1, 4), 1), false);
+  assert.equal(arena.canEdit(legacy, ...point(4, 1, 4), 1), false);
   assert.equal(arena.canEdit(player, ...point(0, 1, 12), 1), false);
   assert.equal(arena.canEdit(legacy, ...point(-1, 1, 12)), true);
   arena.updatePresence(player);
@@ -227,6 +253,55 @@ test('an arena death clears both players’ builds and associated jobs atomicall
   arena.stageDeath(player, 2).commit();
   assert.equal(room.arena.round, 3);
   assert.equal(room.blockChanges.get(key(2, 1, 2)).blockId, 0);
+});
+
+test('old arena migrates in place, preserves unrelated builds, and retries failed persistence', () => {
+  const f = fixture();
+  const cover = at(5, 1, 3);
+  const outside = at(-1, 5, 10);
+  const build = at(4, 1, 4);
+  for (const cell of [outside, build, cover]) {
+    f.room.blockChanges.set(blockEditKey(cell), { ...cell, blockId: 2 });
+  }
+  const before = f.room.blockChanges;
+  f.fail(true);
+  assert.equal(f.arena.ensure(f.player).version, undefined);
+  assert.equal(f.room.blockChanges, before);
+  assert.deepEqual(f.messages, []);
+  f.fail(false);
+  f.clock(11000);
+  assert.deepEqual(f.arena.ensure(f.player), { site, round: 1, version: ARENA_LAYOUT_VERSION });
+  assert.equal(f.room.blockChanges.get(blockEditKey(cover)).blockId, 3);
+  assert.equal(f.room.blockChanges.get(blockEditKey(outside)).blockId, 2);
+  assert.equal(f.room.blockChanges.get(blockEditKey(build)).blockId, 2);
+});
+
+test('only a current-round iron pickaxe breaks cover; reset restores it and moves an overlapping survivor', () => {
+  const f = fixture({ arena: { site, round: 1, version: ARENA_LAYOUT_VERSION } });
+  const cell = at(5, 1, 3);
+  Object.assign(f.player, at(4, 2, 3), { arenaLayoutSupported: true, slot: 9 });
+  assert.equal(arenaCoverId(site, cell.x, cell.y, cell.z), 3);
+  assert.equal(f.arena.canEdit(f.player, cell.x, cell.y, cell.z, 1), false);
+  assert.equal(arenaCanAffect(site, at(4, 1, 3), cell), false);
+  assert.equal(f.arena.breakCover(f.player, { ...cell, arenaRound: 1 }), false);
+  f.player.slot = 0;
+  assert.equal(f.arena.breakCover(f.player, { ...cell, arenaRound: 0 }), false);
+  f.fail(true);
+  assert.equal(f.arena.breakCover(f.player, { ...cell, arenaRound: 1 }), false);
+  assert.equal(f.room.blockChanges.has(blockEditKey(cell)), false);
+  f.fail(false);
+  assert.equal(f.arena.breakCover(f.player, { ...cell, arenaRound: 1 }), true);
+  assert.equal(f.arena.breakCover(f.player, { ...cell, arenaRound: 1 }), false);
+  assert.equal(f.arena.ensure(f.player).round, 1);
+  assert.equal(f.room.blockChanges.get(blockEditKey(cell)).blockId, 0);
+  assert.equal(f.arena.stageDeath(f.rival), null);
+  Object.assign(f.rival, at(5, 2, 3));
+  assert.equal(arenaPlayerOverlaps(f.rival, cell), true);
+  f.arena.stageDeath(f.player, 1).commit();
+  assert.equal(f.room.blockChanges.get(blockEditKey(cell)).blockId, 3);
+  assert.equal(arenaPlayerOverlaps(f.rival, cell), false);
+  assert.ok(f.messages.some(([socket, message]) => socket === f.rival.socket &&
+    message.type === 'arena_reset' && message.position && message.round === 2));
 });
 
 test('legacy arena and carpet fallbacks follow independent capabilities', () => {
@@ -360,4 +435,77 @@ test('room WebSocket rejects mixed-round arena edits and preserves old-client co
   assert.equal(blocks.get(blockEditKey(fresh)), 3);
   assert.equal(blocks.get(blockEditKey(outside)), 3);
   assert.equal(blocks.get(blockEditKey(stale)), undefined);
+});
+
+test('room notice syncs exactly once, survives arena death and a server restart, and stays in the room', t => {
+  const saveDir = mkdtempSync(join(tmpdir(), 'mc-arena-notice-'));
+  const file = join(saveDir, 'room_notice-a.json');
+  const savedArena = { site, round: 1, version: ARENA_LAYOUT_VERSION };
+  for (const room of ['notice-a', 'notice-b']) {
+    writeFileSync(join(saveDir, 'room_' + room + '.json'), JSON.stringify({ arena: savedArena }));
+  }
+  let server;
+  let sockets;
+  function startServer() {
+    server = new EventEmitter();
+    sockets = [];
+    attachMultiplayerWebSocket(server, { saveDir });
+  }
+  function closeServer() {
+    for (const socket of sockets) {
+      socket.writable = false;
+      socket.emit('close');
+    }
+    sockets = [];
+    server.emit('close');
+  }
+  startServer();
+  t.after(() => {
+    closeServer();
+    rmSync(saveDir, { recursive: true, force: true });
+  });
+  const nearby = { ...at(2, 2, 14), isActive: true, hp: 100, isDead: false, arenaRound: 1 };
+  function connect(name, room, position = nearby, session) {
+    const socket = new RoomSocket();
+    sockets.push(socket);
+    server.emit('upgrade', {
+      url: '/mp-ws?room=' + room, headers: { 'sec-websocket-key': 'test' }
+    }, socket, Buffer.alloc(0));
+    socket.send('join', {
+      name, profileSaveSessions: true, retrySafeSaveSessions: true, combatSupported: true, arenaSupported: true,
+      arenaLayoutSupported: true, arenaNoticeSupported: true, ...position, saveSession: session
+    });
+    socket.send('player_update', { ...position, combatVersion: socket.last('init').combat.version });
+    return socket;
+  }
+
+  const author = connect('小羽', 'notice-a');
+  const reader = connect('阿远', 'notice-a');
+  const elsewhere = connect('小河', 'notice-b');
+  const request = { requestId: 'note-1', text: ' 我从东门绕过去 ' };
+  author.send('arena_notice_post', request);
+  assert.equal(author.last('arena_notice_result').ok, true);
+  const initialNotice = reader.last('arena_notice_state').notice;
+  assert.deepEqual(initialNotice, {
+    revision: 1, messages: [{ id: 1, authorName: '小羽', text: '我从东门绕过去' }]
+  });
+  assert.equal(elsewhere.last('arena_notice_state'), undefined);
+  author.send('arena_notice_post', request);
+  assert.equal(reader.messages.filter(msg => msg.type === 'arena_notice_state').length, 1);
+
+  reader.send('player_update', { ...nearby, ...at(25, 2, 14), combatVersion: reader.last('init').combat.version });
+  reader.send('arena_notice_post', { requestId: 'note-2', text: '太远了' });
+  assert.equal(reader.last('arena_notice_result').reason, 'out_of_range');
+
+  author.send('player_update', { ...nearby, hp: 0, isDead: true, combatVersion: author.last('init').combat.version });
+  assert.equal(reader.last('arena_reset').round, 2);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).notice.messages.length, 1);
+  const token = author.last('init').saveSession;
+  closeServer();
+  startServer();
+  const reconnect = connect('小羽', 'notice-a', { ...nearby, arenaRound: 2 }, token);
+  assert.deepEqual(reconnect.last('init').arenaNotice, initialNotice);
+  reconnect.send('arena_notice_post', request);
+  assert.equal(reconnect.last('arena_notice_result').ok, true);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).notice.messages.length, 1);
 });

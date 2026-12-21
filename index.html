@@ -18,6 +18,10 @@
   <div id="damage-arc" aria-hidden="true"></div>
   <div id="center-prompts">
     <div id="bed-prompt" hidden></div>
+    <div id="notice-hint" hidden>
+      <span>按 <kbd>E</kbd> 查看告示牌</span>
+      <button type="button" id="notice-touch" class="touch-pill">交互 · 告示牌</button>
+    </div>
     <div id="feiyu-greet-hint" hidden>肥鱼 · 按 <kbd>F</kbd> 打招呼 · 按 <kbd>E</kbd>/右键 开商店</div>
     <div id="feiyu-touch-actions">
       <button type="button" class="touch-pill" id="btn-feiyu-greet" aria-label="和肥鱼打招呼" hidden>打招呼</button>
@@ -454,6 +458,19 @@
   </div>
 
   <!-- 制作工作台 & 神兵强化弹窗 -->
+  <dialog id="notice-dialog" aria-labelledby="notice-title">
+    <h2 id="notice-title">公用告示牌</h2>
+    <ol id="notice-history" aria-label="最近 6 条留言"></ol>
+    <label for="notice-text">留言</label>
+    <textarea id="notice-text" rows="2" placeholder="给同房间的玩家留言"></textarea>
+    <div class="notice-actions">
+      <span id="notice-count">0 / 60</span>
+      <button type="button" id="notice-close">关闭</button>
+      <button type="button" id="notice-publish">发布</button>
+    </div>
+    <div id="notice-status" role="status"></div>
+  </dialog>
+
   <div id="forge-modal" class="forge-modal-hidden">
     <div class="forge-modal-content">
       <div class="forge-header">

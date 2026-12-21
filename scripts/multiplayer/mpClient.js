@@ -3,6 +3,7 @@ import { getDoorPlacement, isDoorBlock, isWithinDoorDropReach } from '../doorRul
 import { isPollutionPosition } from '../pollutionRules.js';
 import { isMonsterBlockPosition } from '../monsterBlockTransactions.js';
 import { ArenaController } from '../arenaController.js';
+import { NoticeBoard } from '../noticeBoard.js';
 import { arenaCanEdit, arenaProtects } from '../arenaRules.js';
 import { blocks, isSolidBlockId } from '../blocks';
 import { FIST_BLOCK_ID } from '../inventoryModel.js';
@@ -192,6 +193,9 @@ export class MultiplayerClient {
     this.#gameplayRequestNamespace = writerId;
     this.#blockEdits = new BlockEditOutbox(localStorage, 'default', writerId);
     this.arenaController = new ArenaController(world, player, this, hud);
+    player.onArenaCoverBreak = cell => this.arenaController.tryBreakCover(cell);
+    this.noticeBoard = document.getElementById('notice-dialog') ? new NoticeBoard(scene, world, player, this) : null;
+    if (this.noticeBoard) player.onNoticeInteract = () => this.noticeBoard.openIfTargeted();
 
     this.#markersContainer = document.getElementById('teammate-markers');
     this.#initPlayerNameUI();
@@ -639,6 +643,8 @@ export class MultiplayerClient {
     this.#offlineCastle = true;
     const snapshot = readOfflineWorld();
     this.arenaController.restoreOffline(snapshot?.arena);
+    this.world.offlineNotice = snapshot?.notice;
+    this.noticeBoard?.useOffline(snapshot?.notice);
     this.#largeCastle.restoreOffline(snapshot?.largeCastle);
     const savedCastle = snapshot ? snapshot.castle : readLegacyOfflineCastle();
     const castle = createCastleState(savedCastle);
@@ -1510,6 +1516,8 @@ export class MultiplayerClient {
   resetOfflineCastle() {
     clearOfflineWorld();
     this.arenaController.restoreOffline(null);
+    this.world.offlineNotice = undefined;
+    this.noticeBoard?.useOffline();
     this.world.offlineFists?.clear();
     this.world.doorBases?.clear();
     this.world.offlineTnt = undefined;
@@ -1559,6 +1567,13 @@ export class MultiplayerClient {
     const key = normalizeProfileKey(this.player.playerName);
     return this.connected && this.#blockEditsReady && this.#readyProfileKey === key &&
       this.#saveSession?.profileKey === key;
+  }
+
+  sendArenaNotice({ requestId, text }) {
+    if (!this.isPollutionProfileReady() || this.socket?.readyState !== WebSocket.OPEN) return false;
+    this.#sendPlayerUpdate();
+    this.#send({ type: 'arena_notice_post', requestId, text });
+    return true;
   }
 
   sendPollutionAction(message, sendPosition = false) {
@@ -1668,6 +1683,8 @@ export class MultiplayerClient {
         bedsSupported: true,
         combatSupported: true,
         arenaSupported: true,
+        arenaLayoutSupported: true,
+        arenaNoticeSupported: true,
         salvageSupported: true,
         armorSupported: true,
         crouchSupported: true,
@@ -1719,6 +1736,7 @@ export class MultiplayerClient {
       this.armorController?.disconnect();
       this.player.setCrouching?.(false);
       this.arenaController.disconnect();
+      this.noticeBoard?.disconnect();
       this.#requestedVanguardDay = 0;
       this.#sentBlockBatches.clear();
       this.weather?.useOffline();
@@ -1947,6 +1965,7 @@ export class MultiplayerClient {
           this.mobManager.animalsAuthoritative = this.isHost;
         }
         this.arenaController.receiveRoom(msg.arena);
+        this.noticeBoard?.useRoom(this.#gameplayRoomKey, msg.arenaNotice);
         this.#replaceRoomWorld(msg.blocks || []);
         this.#replaceRoomFists(msg.blocks ?? []);
         this.#largeCastleJoined = Object.hasOwn(msg, 'largeCastleSite');
@@ -1984,6 +2003,7 @@ export class MultiplayerClient {
         this.#restoreDoorAction(msg);
         this.bedController?.onInit(msg);
         const initRes = this.onInitReceived?.(msg, { isReconnect });
+        this.arenaController.resolvePosition();
         this.bowCombat?.initialize(msg.combat, msg.savedProfile, msg.profileName);
         this.salvageController?.initialize(msg.salvageSupported, msg.savedProfile);
         this.armorController?.initialize(msg.armorSupported, msg.savedProfile);
@@ -2024,6 +2044,7 @@ export class MultiplayerClient {
         this.armorController?.disconnect();
         this.player.setCrouching?.(false);
         this.arenaController.disconnect();
+        this.noticeBoard?.disconnect();
         const profileKey = normalizeProfileKey(msg.name || this.player.playerName);
         this.#displacedProfile = profileKey;
         this.#readyProfileKey = null;
@@ -2101,6 +2122,7 @@ export class MultiplayerClient {
       case 'sync_snapshot': {
         this.onGameplaySnapshot?.();
         this.arenaController.receiveRoom(msg.arena);
+        this.noticeBoard?.useRoom(this.#gameplayRoomKey, msg.arenaNotice);
         this.#replaceRoomFists(msg.blocks ?? []);
         const edits = [...(msg.blocks || []), ...this.#pendingBlockEdits().values()];
         this.#replaceDoorBases(edits);
@@ -2149,9 +2171,22 @@ export class MultiplayerClient {
       case 'salvage_result': this.salvageController?.receive(msg); break;
       case 'armor_result': this.armorController?.receive(msg); break;
 
+      case 'arena_notice_state':
+        this.noticeBoard?.receive(msg.notice);
+        break;
+
+      case 'arena_notice_result':
+        this.noticeBoard?.receiveResult(msg);
+        break;
+
       case 'arena_state':
       case 'arena_presence': {
         this.arenaController.receiveRoom(msg);
+        break;
+      }
+
+      case 'arena_relocate': {
+        if (msg.arenaRound >= this.arenaController.round) this.arenaController.moveTo(msg.position);
         break;
       }
 
@@ -2165,6 +2200,7 @@ export class MultiplayerClient {
           }
         }
         for (const edit of msg.edits ?? []) edits.set(blockEditKey(edit), edit);
+        this.arenaController.moveTo(msg.position);
         this.applyArenaEdits([...edits.values()]);
         if (msg.beds) this.bedController?.receiveSnapshot({ state: msg.beds });
         this.tntController?.receiveSnapshot(msg.tnt);
@@ -2805,6 +2841,7 @@ export class MultiplayerClient {
     this.#updateDoorDrops(dt);
     this.#updateCastle(dt);
     if (!this.connected || this.#blockEditsReady) this.arenaController.update();
+    this.noticeBoard?.update();
     if (this.connected && this.#largeCastleJoined && this.isHost && this.#blockEditsReady) {
       this.#largeCastle.updateRoomHost(dt, message => this.#send(message));
     } else if (this.#offlineCastle && !this.connected) {

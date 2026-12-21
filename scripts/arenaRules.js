@@ -1,12 +1,17 @@
 import { CASTLE_BLOCK, CASTLE_SPAWN } from './castleBuilder.js';
 import { FEIYU_LANDMARK_SITES } from './feiyuLandmarkLayout.js';
+import { bedParts } from './bedState.js';
 
 export const ARENA_LEAF_ID = 34;
 export const ARENA_WIDTH = 32;
 export const ARENA_DEPTH = 24;
-export const ARENA_WALL_HEIGHT = 4;
+export const ARENA_LAYOUT_VERSION = 2;
+export const ARENA_WALL_HEIGHT = 12;
+export const ARENA_ROOF_HEIGHT = ARENA_WALL_HEIGHT + 1;
+export const ARENA_HEDGE_HEIGHT = 6;
+export const ARENA_INTERACTION_REACH = 4.5;
 export const ARENA_BUILD_HEIGHT = 7;
-export const ARENA_PRESENCE_TOP = ARENA_BUILD_HEIGHT + 5;
+export const ARENA_PRESENCE_TOP = ARENA_ROOF_HEIGHT - 0.5;
 
 const WORLD_HEIGHT = 32;
 const FOUNDATION_DEPTH = 2;
@@ -26,12 +31,77 @@ const LANDMARK_CLEARANCE = 14;
 // Its 22-block half width leaves the spawn-side square through 57 untouched.
 const LARGE_CASTLE_SAFE_HALF = 57;
 
+// Coordinates are relative to the floor. The north and south routes are
+// rows 8–10 and 15–17, with clear turning space beside both gates.
+const COVER_LAYOUT = [
+  ['wall', 5, 3, 3, 3, 2], ['wall', 26, 3, 3, 3, 3],
+  ['wall', 5, 20, 3, 3, 3], ['wall', 26, 20, 3, 3, 2],
+  ['hut', 11, 3, 4, 4, 4], ['hut', 19, 3, 4, 4, 3],
+  ['hut', 11, 19, 4, 4, 3], ['hut', 19, 19, 4, 4, 4],
+  ['deck', 9, 11, 5, 4, 5], ['deck', 19, 11, 6, 4, 6]
+];
+const blockKey = (x, y, z) => x + ',' + y + ',' + z;
+const coverBlocks = new Map();
+for (const [type, x, z, width, depth, height] of COVER_LAYOUT) {
+  for (let dx = 0; dx < width; dx++) {
+    for (let dz = 0; dz < depth; dz++) {
+      const top = type === 'deck' ? (x < ARENA_WIDTH / 2 ? dx + 1 : width - dx) : height;
+      for (let y = 1; y <= top; y++) {
+        if (type === 'hut' && y < top) {
+          const endWall = dx === 0 || dx === width - 1;
+          if (endWall ? (dz === 1 && y <= 2) : (dz > 0 && dz < depth - 1)) continue;
+        }
+        const cell = { x: x + dx, y, z: z + dz, blockId: type === 'hut' ? 6 : CASTLE_BLOCK.stone };
+        coverBlocks.set(blockKey(cell.x, cell.y, cell.z), cell);
+      }
+    }
+  }
+}
+
+export function arenaCoverId(site, x, y, z) {
+  if (!site || y <= site.y || y > site.y + 6) return undefined;
+  return coverBlocks.get(blockKey(x - site.x, y - site.y, z - site.z))?.blockId;
+}
+
+export function arenaCoverEdits(site, getBlockId) {
+  const edits = [];
+  for (const relative of coverBlocks.values()) {
+    const cell = { x: site.x + relative.x, y: site.y + relative.y, z: site.z + relative.z };
+    if (getBlockId?.(cell.x, cell.y, cell.z) !== relative.blockId) edits.push({ ...cell, blockId: relative.blockId });
+  }
+  return edits;
+}
+
+export function arenaSignAnchor(site) {
+  return site ? { x: site.x + 1, y: site.y + 2, z: site.z + 14 } : null;
+}
+
+export function arenaInReach(position, target, distance = ARENA_INTERACTION_REACH) {
+  return Boolean(position && target) && Math.hypot(position.x - target.x, position.y - target.y, position.z - target.z) <= distance;
+}
+
+function isSignClearance(site, x, y, z) {
+  return x === site.x + 1 && z === site.z + 14 && (y === site.y + 1 || y === site.y + 2);
+}
+
+function isHedge(site, x, y, z) {
+  const dx = x - site.x;
+  return y > site.y && y <= site.y + ARENA_HEDGE_HEIGHT &&
+    (z === site.z + 1 || z === site.z + ARENA_DEPTH) && ((dx >= 8 && dx <= 11) || (dx >= 22 && dx <= 25));
+}
+
+function isArenaLight(site, x, y, z) {
+  if (z !== site.z + 6 && z !== site.z + 18) return false;
+  return (y === site.y + 5 && (x === site.x + 1 || x === site.x + ARENA_WIDTH)) ||
+    (y === site.y + 12 && (x === site.x + 8 || x === site.x + 16 || x === site.x + 24));
+}
+
 export function readArenaSite(raw) {
   const { x, y, z } = raw ?? {};
   if (![x, y, z].every(Number.isSafeInteger) ||
       x >= Number.MAX_SAFE_INTEGER - ARENA_WIDTH - 1 ||
       z >= Number.MAX_SAFE_INTEGER - ARENA_DEPTH - 1 ||
-      y - FOUNDATION_DEPTH < 1 || y + ARENA_BUILD_HEIGHT >= WORLD_HEIGHT) return null;
+      y - FOUNDATION_DEPTH < 1 || y + ARENA_ROOF_HEIGHT >= WORLD_HEIGHT) return null;
   return { x, y, z };
 }
 
@@ -54,7 +124,9 @@ export function arenaContains(site, x, y, z) {
 export function arenaCanEdit(site, x, y, z) {
   return Boolean(site) && Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(z) &&
     x > site.x && x <= site.x + ARENA_WIDTH && z > site.z && z <= site.z + ARENA_DEPTH &&
-    y > site.y && y <= site.y + ARENA_BUILD_HEIGHT;
+    y > site.y && y <= site.y + ARENA_BUILD_HEIGHT &&
+    arenaCoverId(site, x, y, z) === undefined && !isHedge(site, x, y, z) &&
+    !isSignClearance(site, x, y, z) && !isArenaLight(site, x, y, z);
 }
 
 function insideFootprint(site, x, z) {
@@ -84,15 +156,18 @@ export function arenaCanAffect(site, origin, { x, y, z }) {
 // Undefined means the arena does not replace the natural cell. Air still belongs to the
 // arena, so a round reset can restore a build site without consulting terrain.
 export function arenaBlockId(site, x, y, z) {
-  if (arenaCanEdit(site, x, y, z)) return CASTLE_BLOCK.empty;
-  if (!arenaProtects(site, x, y, z) || y < site.y - FOUNDATION_DEPTH ||
-      y > site.y + CLEARANCE_HEIGHT) return undefined;
-  if (y <= site.y) return CASTLE_BLOCK.stone;
-  if (y > site.y + ARENA_WALL_HEIGHT ||
-      (westOrEastEdge(site, x) && gateLane(site, z) && y <= site.y + GATE_HEIGHT)) {
-    return CASTLE_BLOCK.empty;
-  }
-  return ARENA_LEAF_ID;
+  if (!site || !insideFootprint(site, x, z) || y < site.y - FOUNDATION_DEPTH ||
+      y > Math.min(site.y + CLEARANCE_HEIGHT, WORLD_HEIGHT - 1)) return undefined;
+  if (y <= site.y || y === site.y + ARENA_ROOF_HEIGHT) return CASTLE_BLOCK.stone;
+  const cover = arenaCoverId(site, x, y, z);
+  if (cover !== undefined) return cover;
+  if (isArenaLight(site, x, y, z)) return CASTLE_BLOCK.torch;
+  if (isHedge(site, x, y, z)) return ARENA_LEAF_ID;
+  const westOrEast = westOrEastEdge(site, x);
+  const boundary = westOrEast || z === site.z || z === site.z + ARENA_DEPTH + 1;
+  if (boundary && y <= site.y + ARENA_WALL_HEIGHT &&
+      !(westOrEast && gateLane(site, z) && y <= site.y + GATE_HEIGHT)) return ARENA_LEAF_ID;
+  return CASTLE_BLOCK.empty;
 }
 
 export function buildArenaEdits(rawSite, getBlockId) {
@@ -109,6 +184,75 @@ export function buildArenaEdits(rawSite, getBlockId) {
     }
   }
   return blocks;
+}
+
+export function buildArenaUpgradeEdits(site, getBlockId) {
+  return buildArenaEdits(site, getBlockId).filter(({ x, y, z, blockId }) =>
+    isSignClearance(site, x, y, z) || (blockId !== CASTLE_BLOCK.empty && y > site.y &&
+      (y > site.y + 4 || arenaCoverId(site, x, y, z) !== undefined || isHedge(site, x, y, z))));
+}
+
+export function prepareArenaUpgrade(site, getBlockId, beds, tnt, pollution) {
+  const edits = buildArenaUpgradeEdits(site, getBlockId);
+  const keys = new Set(edits.map(({ x, y, z }) => blockKey(x, y, z)));
+  const replaced = cell => keys.has(blockKey(cell.x, cell.y, cell.z));
+  if (beds) {
+    const keptBeds = beds.beds.filter(bed => {
+      const parts = bedParts(bed);
+      if (!parts.some(replaced)) return true;
+      for (const cell of parts) {
+        if (replaced(cell) || !arenaCanEdit(site, cell.x, cell.y, cell.z)) continue;
+        edits.push({ x: cell.x, y: cell.y, z: cell.z, blockId: 0 });
+        keys.add(blockKey(cell.x, cell.y, cell.z));
+      }
+      return false;
+    });
+    const ids = new Set(keptBeds.map(bed => bed.id));
+    beds = { ...beds, beds: keptBeds, claims: beds.claims.filter(claim => ids.has(claim.bed)) };
+  }
+  if (tnt) {
+    tnt = { ...tnt, fuses: tnt.fuses.filter(fuse => !replaced(fuse)),
+      effects: tnt.effects.filter(effect => !replaced(effect.fuse)) };
+  }
+  if (pollution) {
+    const transactions = pollution.transactions?.filter(entry => entry.delta > 0 || !replaced(entry.position));
+    pollution = { ...pollution, jobs: pollution.jobs.filter(job => !replaced(job.position)),
+      ...(transactions ? { transactions } : {}) };
+  }
+  return { edits, beds, tnt, pollution };
+}
+
+const PLAYER_HEIGHT = 1.75;
+const PLAYER_RADIUS = 0.5;
+
+export function arenaPlayerOverlaps(position, cell) {
+  const dx = Math.max(0, Math.abs(position.x - cell.x) - 0.5);
+  const dz = Math.max(0, Math.abs(position.z - cell.z) - 0.5);
+  return Math.hypot(dx, dz) < PLAYER_RADIUS && position.y > cell.y - 0.5 &&
+    position.y - PLAYER_HEIGHT < cell.y + 0.5;
+}
+
+export function findArenaSafePosition(site, position, getBlockId, occupied = []) {
+  let nearest = null;
+  let nearestDistance = Infinity;
+  // The two corridors provide reliable standing space after a round reset.
+  // During a migration, retain open columns around any surviving player builds.
+  for (let x = site.x + 1; x <= site.x + ARENA_WIDTH; x++) {
+    for (let z = site.z + 1; z <= site.z + ARENA_DEPTH; z++) {
+      const distance = Math.hypot(position.x - x, position.z - z);
+      if (distance >= nearestDistance) continue;
+      for (let floor = site.y; floor < site.y + ARENA_ROOF_HEIGHT - 2; floor++) {
+        if (!getBlockId(x, floor, z) || getBlockId(x, floor + 1, z) || getBlockId(x, floor + 2, z)) continue;
+        const candidate = { x, y: floor + PLAYER_HEIGHT + 0.51, z };
+        if (occupied.some(other => Math.abs(other.y - candidate.y) < PLAYER_HEIGHT &&
+            Math.hypot(other.x - x, other.z - z) < PLAYER_RADIUS * 2)) continue;
+        nearest = candidate;
+        nearestDistance = distance;
+        break;
+      }
+    }
+  }
+  return nearest;
 }
 
 function naturalGround(getBlockId, x, z) {

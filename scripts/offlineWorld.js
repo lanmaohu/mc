@@ -38,7 +38,7 @@ export function readOfflineArena(raw) {
       temporary.set(blockEditKey(cell), { x, y, z });
     }
   }
-  return { site, round: raw.round, temporary };
+  return { site, round: raw.round, version: raw.version, temporary };
 }
 
 export function trackArenaEdit(arena, { x, y, z, id, blockId }) {
@@ -152,6 +152,7 @@ export function saveOfflineWorld(world, castle, edits = []) {
     fists, doors, tnt: world.offlineTnt, pollution: world.offlinePollution,
     beds: world.offlineBeds ?? readOfflineWorld()?.beds,
     monsterBlocks: world.offlineMonsterBlocks ?? readOfflineWorld()?.monsterBlocks,
+    notice: world.offlineNotice ?? readOfflineWorld()?.notice,
     arena
   });
   if (saved && offlineArena !== undefined) world.offlineArena = editedArena;

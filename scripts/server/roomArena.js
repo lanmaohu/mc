@@ -1,16 +1,20 @@
 import {
-  ARENA_LEAF_ID, arenaCanEdit, arenaContains, arenaProtects, buildArenaEdits, createArenaSite, readArenaSite
+  ARENA_LAYOUT_VERSION, ARENA_LEAF_ID, arenaBlockId, arenaCanEdit, arenaContains, arenaCoverEdits,
+  arenaCoverId, arenaInReach, arenaPlayerOverlaps, arenaProtects, buildArenaEdits,
+  createArenaSite, findArenaSafePosition, prepareArenaUpgrade, readArenaSite
 } from '../arenaRules.js';
 import { bedParts } from '../bedState.js';
 import { isWithinCastleVolume } from '../castleBuilder.js';
 import { CARPET_BLOCK_ID } from '../carpetRules.js';
 import { blockEditKey } from '../multiplayer/blockEdits.js';
+import { isSolidBlockId } from '../voxelTerrain.js';
 
 const SEARCH_RETRY_MS = 10000;
 
 export function readRoomArena(raw) {
   const site = readArenaSite(raw?.site);
-  return site && Number.isSafeInteger(raw.round) && raw.round > 0 ? { site, round: raw.round } : null;
+  if (!site || !Number.isSafeInteger(raw.round) || raw.round < 1) return null;
+  return { site, round: raw.round, ...(raw.version === ARENA_LAYOUT_VERSION ? { version: raw.version } : {}) };
 }
 
 export function visibleArenaBlock(edit, arenaSupported, carpetSupported = arenaSupported) {
@@ -28,19 +32,44 @@ export function createRoomArena({
 }) {
   let nextSearchAt = 0;
 
-  function snapshot() {
-    return room.arena ? { ...room.arena } : null;
+  function snapshot(player) {
+    if (!room.arena) return null;
+    const { site, round, version } = room.arena;
+    return { site, round, ...(version !== undefined && (!player || player.arenaLayoutSupported) ? { version } : {}) };
+  }
+
+  function currentBlockId(x, y, z) {
+    const site = room.arena?.site;
+    return room.blockChanges.get(blockEditKey({ x, y, z }))?.blockId ??
+      arenaBlockId(site, x, y, z) ?? naturalBlockId(x, y, z);
+  }
+
+  function relocatePlayers(edits, exclude = null) {
+    const site = room.arena.site;
+    const active = [...room.players.values()].filter(player => player !== exclude && player.joined && !player.isDead);
+    const relocations = new Map();
+    const solids = edits.filter(edit => isSolidBlockId(edit.blockId));
+    for (const player of active) {
+      if (!solids.some(cell => arenaPlayerOverlaps(player, cell))) continue;
+      const position = findArenaSafePosition(site, player, currentBlockId, active.filter(other => other !== player));
+      if (!position) continue;
+      Object.assign(player, position);
+      if (player.arenaLayoutSupported) player.arenaPositionRound = room.arena.round;
+      relocations.set(player.id, position);
+    }
+    return relocations;
   }
 
   function ensure(player) {
-    if (room.arena || !player?.arenaSupported) return snapshot();
+    if (!player?.arenaSupported || room.arena?.version === ARENA_LAYOUT_VERSION) return snapshot();
     const requestedAt = now();
-    if (requestedAt < nextSearchAt) return null;
+    if (requestedAt < nextSearchAt) return snapshot();
     nextSearchAt = requestedAt + SEARCH_RETRY_MS;
 
     const before = room.blockChanges;
+    const previous = room.arena;
     const active = [...room.players.values()].filter(actor => actor.joined && actor.isActive && !actor.isDead);
-    const site = createArenaSite({
+    const site = previous?.site ?? createArenaSite({
       getBlockId: naturalBlockId,
       isEdited: (x, y, z) => before.has(blockEditKey({ x, y, z })),
       isReserved: (x, y, z) => isReserved(x, y, z) || isWithinCastleVolume(room.castle, { x, y, z }) || active.some(actor =>
@@ -48,24 +77,28 @@ export function createRoomArena({
         y >= actor.y - 2 && y <= actor.y + 1)
     });
     if (!site) return null;
-    const edits = buildArenaEdits(site, naturalBlockId);
-    const previousArena = room.arena;
-    room.arena = { site, round: 1 };
+    const baseId = (x, y, z) => before.get(blockEditKey({ x, y, z }))?.blockId ?? naturalBlockId(x, y, z);
+    const { beds, tnt, pollution } = room;
+    const upgrade = previous ? prepareArenaUpgrade(site, baseId, beds, tnt, pollution) : null;
+    const edits = upgrade?.edits ?? buildArenaEdits(site, naturalBlockId);
+    if (upgrade) Object.assign(room, { beds: upgrade.beds, tnt: upgrade.tnt, pollution: upgrade.pollution });
+    room.arena = { site, round: previous?.round ?? 1, version: ARENA_LAYOUT_VERSION };
     room.blockChanges = new Map(before);
     for (const edit of edits) room.blockChanges.set(blockEditKey(edit), edit);
     if (saveRoom(room) === null) {
-      room.arena = previousArena;
-      room.blockChanges = before;
-      return null;
+      Object.assign(room, { arena: previous, blockChanges: before, beds, tnt, pollution });
+      return snapshot();
     }
+    const moves = relocatePlayers(edits);
     for (const peer of room.players.values()) {
       if (!peer.joined) continue;
-      if (peer.arenaSupported) {
-        sendJson(peer.socket, { type: 'arena_state', ...snapshot() });
-        sendJson(peer.socket, { type: 'tnt_blocks', edits });
-      } else {
-        sendJson(peer.socket, { type: 'tnt_blocks', edits: edits.map(edit => visibleArenaBlock(edit, false)) });
-      }
+      if (peer.arenaSupported) sendJson(peer.socket, { type: 'arena_state', ...snapshot(peer) });
+      const position = moves.get(peer.id);
+      if (position) sendJson(peer.socket, { type: 'arena_relocate', arenaRound: room.arena.round, position });
+      sendJson(peer.socket, {
+        type: 'tnt_blocks',
+        edits: edits.map(edit => visibleArenaBlock(edit, peer.arenaSupported, peer.carpetSupported))
+      });
     }
     return snapshot();
   }
@@ -80,6 +113,26 @@ export function createRoomArena({
     return inArena(player) && player.isActive && !player.isDead && round === room.arena.round;
   }
 
+  function breakCover(player, message) {
+    const { x, y, z, arenaRound } = message;
+    if (!player.joined || !player.arenaLayoutSupported || !player.isActive || player.isDead || player.slot !== 0 ||
+        !inArena(player) || room.arena?.version !== ARENA_LAYOUT_VERSION || arenaRound !== room.arena.round ||
+        ![x, y, z].every(Number.isSafeInteger) || !arenaInReach(player, { x, y, z })) return false;
+    const id = arenaCoverId(room.arena.site, x, y, z);
+    if (id === undefined || currentBlockId(x, y, z) !== id) return false;
+    const edit = { x, y, z, blockId: 0 };
+    const key = blockEditKey(edit);
+    const previous = room.blockChanges.get(key);
+    room.blockChanges.set(key, edit);
+    if (saveRoom(room) === null) {
+      if (previous) room.blockChanges.set(key, previous);
+      else room.blockChanges.delete(key);
+      return false;
+    }
+    broadcast({ type: 'block_change', ...edit, fromId: player.id });
+    return true;
+  }
+
   function updatePresence(player) {
     if (!player) return false;
     const inside = inArena(player);
@@ -87,7 +140,7 @@ export function createRoomArena({
       player.arenaInside = inside;
       player.arenaGeneration = (player.arenaGeneration ?? 0) + 1;
       if (player.joined && player.arenaSupported) {
-        sendJson(player.socket, { type: 'arena_presence', ...snapshot(), inside });
+        sendJson(player.socket, { type: 'arena_presence', ...snapshot(player), inside });
       }
     }
     return inside;
@@ -113,7 +166,7 @@ export function createRoomArena({
     const previousBeds = room.beds;
     const previousTnt = room.tnt;
     const previousPollution = room.pollution;
-    const { site } = previousArena;
+    const { site, version } = previousArena;
     const edits = [];
     const removedFists = [];
     room.blockChanges = new Map(previousBlocks);
@@ -123,6 +176,12 @@ export function createRoomArena({
       room.blockChanges.set(key, edit);
       edits.push(edit);
       if (block.fist) removedFists.push(edit);
+    }
+
+    const covers = version === ARENA_LAYOUT_VERSION ? arenaCoverEdits(site, currentBlockId) : [];
+    for (const edit of covers) {
+      room.blockChanges.set(blockEditKey(edit), edit);
+      edits.push(edit);
     }
 
     if (previousBeds) {
@@ -141,7 +200,7 @@ export function createRoomArena({
       room.pollution = { ...previousPollution, jobs };
     }
 
-    room.arena = { site, round: expectedRound + 1 };
+    room.arena = { ...previousArena, round: expectedRound + 1 };
     let pending = true;
     return {
       commit() {
@@ -149,12 +208,13 @@ export function createRoomArena({
         pending = false;
         const beds = room.beds ? { beds: room.beds.beds, claims: room.beds.claims } : undefined;
         const pollution = room.pollution ? { jobs: room.pollution.jobs, serverNow: now() } : undefined;
+        const moves = relocatePlayers(covers, player);
         for (const block of removedFists) broadcast({ type: 'fist_state', block });
         for (const peer of room.players.values()) {
           if (!peer.joined) continue;
           const tnt = tntSnapshot(peer);
           if (peer.arenaSupported) {
-            sendJson(peer.socket, { type: 'arena_reset', ...snapshot(), edits, beds, tnt, pollution });
+            sendJson(peer.socket, { type: 'arena_reset', ...snapshot(peer), edits, beds, tnt, pollution, position: moves.get(peer.id) });
           } else {
             if (edits.length) sendJson(peer.socket, { type: 'tnt_blocks', edits });
             if (beds && peer.bedsSupported) sendJson(peer.socket, { type: 'bed_state', state: beds, now: now() });
@@ -175,5 +235,5 @@ export function createRoomArena({
     };
   }
 
-  return { ensure, snapshot, canEdit, inArena, updatePresence, stageDeath };
+  return { ensure, snapshot, canEdit, breakCover, inArena, updatePresence, stageDeath };
 }

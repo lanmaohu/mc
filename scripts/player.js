@@ -1492,6 +1492,7 @@ export class Player {
 
   interactTargetBlock({ doors = true, tnt = true } = {}) {
     if (!this.isActive || this.bedRest) return false;
+    if (doors && this.onNoticeInteract?.()) return true;
     this.#interactRaycaster.setFromCamera(CENTER_SCREEN, this.camera);
     const intersections = this.#interactRaycaster.intersectObject(this.world, true);
     if (intersections.length === 0) return false;
@@ -1578,7 +1579,17 @@ export class Player {
 
       if (this.selectedCoords) {
         const { x, y, z } = this.selectedCoords;
-        if (y <= 0 || !this.world.canEditTerrain(x, y, z, this.position)) return;
+        if (y <= 0) return;
+        const coverTargetId = this.world.getBlock(x, y, z)?.id;
+        if (this.onArenaCoverBreak?.({ x, y, z })) {
+          if (coverTargetId) {
+            this.toolEffects?.spawnBlockBreakParticles?.(x, y, z, coverTargetId);
+            this.sound?.playBlockBreak(coverTargetId);
+          }
+          this.#triggerToolSwing();
+          return;
+        }
+        if (!this.world.canEditTerrain(x, y, z, this.position)) return;
 
         // 镐子点中宝箱时走开箱交互，绝不能把宝箱挖掉
         if (
