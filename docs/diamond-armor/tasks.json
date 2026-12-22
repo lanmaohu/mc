@@ -1,0 +1,26 @@
+{
+  "ore": {
+    "owner": "deepseek",
+    "scope": "DeepSeek · deepseek-flash · high。无前置，和装备规则并行。仅负责 voxelTerrain.js 中钻石矿的标识、确定性深层石头替换及独立地形测试，不改掉落与房间文件。按 DA-01 对比多种子样本、矿层、煤铁保留与重复生成。无自动备用。"
+  },
+  "armor": {
+    "owner": "gpt",
+    "scope": "GPT 主控 · gpt-6.3-astra · high。无前置。共享装备规则、库存键、铁甲配方边界、换装和升级纯逻辑。按 DA-05/06 测全套、混穿、换装守恒、非法输入和取整。无自动备用。"
+  },
+  "world": {
+    "owner": "gpt",
+    "scope": "GPT 主控 · gpt-6.3-astra · high。依赖 ore、armor。矿石纹理、挖矿掉落、单机存档与联机开采及强化事务、回执和重连。DA-01/02/05/11 验旧档、抢矿、重发、拒绝及写入失败。无自动备用。"
+  },
+  "effects": {
+    "owner": "gpt",
+    "scope": "GPT 主控 · gpt-6.3-astra · high。依赖 armor，与 world 串行合入共享文件。天气、移动与服务端反击，击飞、积分和死亡事务。DA-06 至 DA-10 验概率边界、双死、回滚、跳高及位移实测。无自动备用。"
+  },
+  "forge": {
+    "owner": "gpt",
+    "scope": "GPT 主控 · gpt-6.3-astra · high。依赖 armor、world 接口。按视觉稿实现强化页、背包、可用状态、键鼠和触控。DA-03 至 DA-06、DA-11 验武器升阶、预览、空槽、穿脱、重复点击与失败重试。无自动备用。"
+  },
+  "integration": {
+    "owner": "gpt",
+    "scope": "GPT 主控 · gpt-6.3-astra · high。依赖以上全部。审查实际差异、整合文档与代码，node --test、npm run build、桌面与模拟触屏试玩、离线和双客户端 WebSocket 全链路，提交 DA-01 至 DA-11 证据给 gemini-4-neon-high 验收。全部通过后按现有流程发布 GitHub main 及 mc.huyufei.cn 并核验。无自动备用。"
+  }
+}

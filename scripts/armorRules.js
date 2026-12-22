@@ -5,21 +5,29 @@ const armorItems = [
   { key: 'ironBoots', slot: 'feet', name: '铁靴', iron: 4, reduction: 5 }
 ];
 
-export const ARMOR_ITEMS = Object.freeze(
+export const IRON_ARMOR = Object.freeze(
   armorItems.map((item) => Object.freeze({ ...item }))
 );
+export const DIAMOND_ARMOR = Object.freeze([
+  { key: 'diamondHelmet', slot: 'head', name: '钻石头盔', reduction: 15, effect: '免疫天气落雷伤害' },
+  { key: 'diamondChestplate', slot: 'chest', name: '钻石胸甲', reduction: 20,
+    effect: '被其他玩家近战或弓箭命中时，有 10% 的几率击飞攻击者，并扣除对方 10 点生命。' },
+  { key: 'diamondLeggings', slot: 'legs', name: '钻石护腿', reduction: 15, effect: '跳跃高度 +20%' },
+  { key: 'diamondBoots', slot: 'feet', name: '钻石靴子', reduction: 10, effect: '地面移动速度 +20%，包括冲刺' }
+].map(Object.freeze));
+export const ARMOR_ITEMS = Object.freeze([...IRON_ARMOR, ...DIAMOND_ARMOR]);
 export const ARMOR_ITEM_KEYS = Object.freeze(
   ARMOR_ITEMS.map((item) => item.key)
 );
 export const ARMOR_SLOTS = Object.freeze(
-  ARMOR_ITEMS.map((item) => item.slot)
+  IRON_ARMOR.map((item) => item.slot)
 );
 
 const ITEMS_BY_KEY = new Map(
   ARMOR_ITEMS.map((item) => [item.key, item])
 );
-const ITEMS_BY_SLOT = new Map(
-  ARMOR_ITEMS.map((item) => [item.slot, item])
+const UPGRADES = new Map(
+  DIAMOND_ARMOR.map((item) => [item.slot, item])
 );
 
 function isRecord(value) {
@@ -44,11 +52,10 @@ export function normalizeArmor(raw) {
   const source = isRecord(raw) ? raw : null;
 
   for (const slot of ARMOR_SLOTS) {
-    const expectedKey = ITEMS_BY_SLOT.get(slot).key;
     armor[slot] = source
       && Object.hasOwn(source, slot)
-      && source[slot] === expectedKey
-      ? expectedKey
+      && ITEMS_BY_KEY.get(source[slot])?.slot === slot
+      ? source[slot]
       : null;
   }
 
@@ -81,7 +88,7 @@ export function armorDamage(rawDamage, armor) {
 export function getArmorChange(inventory, armor, action, key) {
   const item = typeof key === 'string' ? ITEMS_BY_KEY.get(key) : null;
   if (
-    !['craft', 'equip', 'unequip'].includes(action)
+    !['craft', 'equip', 'unequip', 'upgrade'].includes(action)
     || !item
     || !hasValidCounts(inventory)
   ) {
@@ -91,7 +98,18 @@ export function getArmorChange(inventory, armor, action, key) {
   const normalized = normalizeArmor(armor);
   const itemCount = countOf(inventory, item.key);
 
+  const worn = normalized[item.slot];
+  if (action === 'upgrade') {
+    if (!item.iron || worn !== item.key) return { ok: false, reason: 'not_worn' };
+    if (countOf(inventory, 'diamond') < 1) return { ok: false, reason: 'materials' };
+    return {
+      ok: true, delta: { diamond: -1 },
+      armor: { ...normalized, [item.slot]: UPGRADES.get(item.slot).key }
+    };
+  }
+
   if (action === 'craft') {
+    if (!item.iron) return { ok: false, reason: 'invalid' };
     if (countOf(inventory, 'iron') < item.iron) {
       return { ok: false, reason: 'materials' };
     }
@@ -114,14 +132,17 @@ export function getArmorChange(inventory, armor, action, key) {
       return { ok: false, reason: 'stock' };
     }
 
+    if (worn && countOf(inventory, worn) >= Number.MAX_SAFE_INTEGER) {
+      return { ok: false, reason: 'overflow' };
+    }
     return {
       ok: true,
-      delta: { [item.key]: -1 },
+      delta: worn ? { [item.key]: -1, [worn]: 1 } : { [item.key]: -1 },
       armor: { ...normalized, [item.slot]: item.key }
     };
   }
 
-  if (normalized[item.slot] === null) {
+  if (worn !== item.key) {
     return { ok: false, reason: 'empty' };
   }
   if (itemCount >= Number.MAX_SAFE_INTEGER) {

@@ -230,7 +230,8 @@ export class BackpackUI {
       const available = this.player.inventory[item.key] ?? 0;
       const action = equipped ? '脱下' : '穿上';
       card.classList.toggle('is-equipped', equipped);
-      writeText(status, equipped ? '已装备' : '空槽');
+      card.hidden = !equipped && !available && Boolean(item.effect || armor[item.slot]);
+      writeText(status, equipped ? '已装备' : armor[item.slot] ? '可换装' : '空槽');
       writeText(count, `库存 ${available}`);
       writeText(button, action);
       button.setAttribute('aria-label', `${action}${item.name}`);

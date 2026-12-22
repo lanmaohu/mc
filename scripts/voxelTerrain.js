@@ -9,6 +9,7 @@ export const terrainBlocks = {
   stone: { id: 3 },
   coalOre: { id: 4, scale: { x: 8, y: 6, z: 8 }, scarcity: 0.42 },
   ironOre: { id: 5, scale: { x: 7, y: 6, z: 7 }, scarcity: 0.50 },
+  diamondOre: { id: 35, rarity: 0.996 },
   tree: { id: 6 },
   leaves: { id: 7 },
   sand: { id: 8 },
@@ -22,6 +23,17 @@ export const terrainBlocks = {
   torch: { id: TORCH_BLOCK_ID },
   doorOpen: { id: 18 },
 };
+
+function getCoordinateHash(seed, x, y, z) {
+  let hash = seed >>> 0;
+  hash = Math.imul(hash ^ (x | 0), 0x85ebca6b);
+  hash = Math.imul(hash ^ (y | 0), 0xc2b2ae35);
+  hash = Math.imul(hash ^ (z | 0), 0x27d4eb2f);
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x7feb352d);
+  hash ^= hash >>> 15;
+  return (hash >>> 0) / 4294967296;
+}
 
 const NON_SOLID_IDS = new Set([
   terrainBlocks.empty.id, terrainBlocks.cloud.id, terrainBlocks.ladder.id,
@@ -184,7 +196,7 @@ export class VoxelTerrain {
   /**
    * 按离地表的深度分层生成地下材质：
    * - 浅表 1~3 格：泥土（沙漠或水下为沙子）
-   * - 4 格及以下：岩石层（石头为主，镶嵌煤矿脉和深层铁矿脉）
+   * - 4 格及以下：岩石层（石头为主，镶嵌煤矿、铁矿和深层钻石矿）
    * @param {SimplexNoise} simplex
    * @param {number} x
    * @param {number} y
@@ -223,6 +235,20 @@ export class VoxelTerrain {
       if (ironValue > ironThreshold) {
         blockId = terrainBlocks.ironOre.id;
       }
+    }
+
+    if (
+      blockId === terrainBlocks.stone.id &&
+      depthFromSurface >= 8 &&
+      y >= 1 &&
+      getCoordinateHash(
+        this.params.seed,
+        this.position.x + x,
+        this.position.y + y,
+        this.position.z + z
+      ) > terrainBlocks.diamondOre.rarity
+    ) {
+      blockId = terrainBlocks.diamondOre.id;
     }
 
     this.setBlockId(x, y, z, blockId);

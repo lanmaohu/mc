@@ -92,7 +92,11 @@ export class WeatherController {
     if (impact && queued.hasNotice && exposure === 'exposed' &&
         distanceSquared(position, impact) <= LIGHTNING_RADIUS ** 2 &&
         Number.isFinite(getWeatherSurfaceY(this.world, impact.x, impact.z))) {
-      this.player.takeDamage(LIGHTNING_DAMAGE, null, 0, '雷击');
+      if (this.player.armor?.head === 'diamondHelmet') {
+        this.player.hud?.showToast?.('钻石头盔 · 免疫落雷', 1600);
+      } else {
+        this.player.takeDamage(LIGHTNING_DAMAGE, null, 0, '雷击');
+      }
     }
 
     return {

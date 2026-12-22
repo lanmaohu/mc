@@ -5,7 +5,7 @@ import { CARPET_HEIGHT } from '../scripts/carpetRules.js';
 import { sweepImpact } from '../scripts/rangedCombatRules.js';
 import { createRoomCombat } from '../scripts/server/roomCombat.js';
 
-function createCombatFixture() {
+function createCombatFixture(random) {
   let time = 0;
   let failSave = false;
   const events = [];
@@ -31,7 +31,7 @@ function createCombatFixture() {
     }
   };
   const combat = createRoomCombat({
-    room, arena, now: () => time,
+    room, arena, random, now: () => time,
     sendJson: (id, message) => events.push({ id, ...message }),
     broadcast: message => events.push(message),
     saveRoom: () => (failSave ? null : true),
@@ -200,4 +200,49 @@ test('a shallow block only intercepts the part of the projectile path within its
   const landing = sweepImpact(point(1, 0.25), point(1, -0.4), [], carpet);
   assert.equal(landing?.kind, 'block');
   assert.ok(Math.abs(landing.t - 0.55 / 0.65) < 1e-10);
+});
+
+for (const attack of ['melee', 'arrow']) {
+  for (const roll of [0.099, 0.10]) {
+    test(`diamond counter resolves once for ${attack} at ${roll}`, () => {
+      let rolls = 0;
+      const { events, player, room, fire, tick, swing } = createCombatFixture(() => { rolls++; return roll; });
+      const a = player('A');
+      const b = player('B', { x: 7 });
+      room.profiles.get('A').armor = { head: 'diamondHelmet', chest: 'diamondChestplate',
+        legs: 'diamondLeggings', feet: 'diamondBoots' };
+      room.profiles.get('B').armor = { chest: 'diamondChestplate' };
+      swing(a, 0);
+      assert.equal(rolls, 0);
+      if (attack === 'melee') swing(a);
+      else { fire(a); tick(100); }
+      assert.equal(rolls, 1);
+      assert.equal(b.hp, attack === 'melee' ? 76 : 84);
+      assert.equal(a.hp, roll < 0.1 ? 90 : 100);
+      assert.deepEqual(events.find(e => e.counter)?.counter, roll < 0.1 ? { x: -1, z: 0 } : undefined);
+    });
+  }
+}
+
+test('diamond retaliation rolls back both deaths and commits one arena reset', () => {
+  const { combat, events, player, room, swing, failSave } = createCombatFixture(() => 0);
+  const a = player('A');
+  const b = player('B', { x: 7 });
+  room.profiles.get('B').armor = { chest: 'diamondChestplate' };
+  room.personalScores.set('A', 30);
+  room.personalScores.set('B', 100);
+  a.hp = b.hp = 10;
+  failSave(true);
+  swing(a);
+  assert.deepEqual([a.hp, b.hp, room.arena.round, room.personalScores.get('A')], [10, 10, 1, 30]);
+  assert.equal(events.some(e => e.type === 'combat_state'), false);
+  failSave(false);
+  swing(a);
+  assert.deepEqual([a.hp, b.hp, room.personalScores.get('A'), room.personalScores.get('B')], [0, 0, 37, 93]);
+  assert.equal(room.profiles.get('A').pvpDeath, 'B');
+  assert.equal(events.filter(e => e.type === 'arena_reset').length, 1);
+  for (const actor of [a, b]) {
+    combat.handle(actor, { type: 'combat_respawn' });
+    assert.equal(actor.hp, 100);
+  }
 });

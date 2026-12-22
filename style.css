@@ -2247,7 +2247,7 @@ body.touch-mode #btn-team-damage {
 
 .forge-modes {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -2481,22 +2481,6 @@ body.touch-mode #btn-team-damage {
   background: linear-gradient(135deg, #eef6ff 20%, #b3c6d5 45%, #718c9f 74%, #4e6478);
 }
 
-.backpack-armor-icon[data-armor-item='ironHelmet'] {
-  clip-path: polygon(25% 5%,75% 5%,75% 15%,90% 15%,90% 87%,70% 87%,70% 56%,30% 56%,30% 87%,10% 87%,10% 15%,25% 15%);
-}
-
-.backpack-armor-icon[data-armor-item='ironChestplate'] {
-  clip-path: polygon(0% 8%,32% 8%,32% 21%,68% 21%,68% 8%,100% 8%,100% 51%,80% 51%,80% 92%,20% 92%,20% 51%,0% 51%);
-}
-
-.backpack-armor-icon[data-armor-item='ironLeggings'] {
-  clip-path: polygon(14% 7%,86% 7%,86% 98%,56% 98%,56% 45%,44% 45%,44% 98%,14% 98%);
-}
-
-.backpack-armor-icon[data-armor-item='ironBoots'] {
-  clip-path: polygon(8% 23%,43% 23%,43% 88%,0% 88%,0% 63%,8% 63%,8% 23%,57% 23%,92% 23%,92% 63%,100% 63%,100% 88%,57% 88%,57% 23%);
-}
-
 @media (max-width: 600px) {
   #backpack-armor-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2573,3 +2557,59 @@ body.touch-mode #notice-touch { display: block; pointer-events: auto; min-height
 #notice-publish { background: #e4c17c; color: #2b210e; font-weight: 700; }
 #notice-publish:disabled { opacity: 0.6; }
 #notice-status { min-height: 1.35em; margin-top: 6px; color: #f0cba7; }
+
+/* Shared pixel equipment art in the forge and backpack. */
+.backpack-armor-icon[data-armor-item] { background: center / contain no-repeat; }
+.backpack-armor-icon[data-armor-item$="Helmet"] { background-image: url('/textures/armor-head.svg'); }
+.backpack-armor-icon[data-armor-item$="Chestplate"] { background-image: url('/textures/armor-chest.svg'); }
+.backpack-armor-icon[data-armor-item$="Leggings"] { background-image: url('/textures/armor-legs.svg'); }
+.backpack-armor-icon[data-armor-item$="Boots"] { background-image: url('/textures/armor-feet.svg'); }
+.backpack-armor-icon[data-armor-item^="iron"] { filter: grayscale(1); }
+.backpack-armor-card[hidden], #forge-modal [hidden] { display: none; }
+.forge-modal-content {
+  background: linear-gradient(150deg, #172b44, #0f1b30);
+  border: 1px solid #304867;
+  border-top: 3px solid #edbc56;
+  max-height: 92dvh;
+}
+.forge-header { padding: 4px 12px 4px 18px; }
+.forge-header h2 { font-size: clamp(14px, 4vw, 17px); color: #ffda83; }
+.forge-gems { margin-left: auto; color: #9ff9ff; font-weight: bold; font-size: 14px; }
+.forge-close-btn { width: 44px; height: 44px; }
+.forge-modes { gap: 0; }
+.forge-modes button, .forge-modes button[aria-pressed="true"] {
+  border: none; border-bottom: 2px solid #314258; border-radius: 0; background: transparent;
+}
+.forge-modes button[aria-pressed="true"] { border-color: #ffcd69; color: #ffde87; font-weight: bold; }
+.forge-targets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.forge-targets button {
+  min-height: 44px; padding: 0; font: inherit; font-size: 15px; cursor: pointer;
+  background: #1c324b; border: 1px solid #36506a; color: #dceaff; border-radius: 7px;
+}
+.forge-targets [aria-pressed="true"] { background: #453827; border-color: #e6bb5d; color: #ffde87; }
+#forge-modal button:focus-visible { outline: 2px solid #38e8ff; outline-offset: 2px; }
+.armor-preview { color: #c2d3e7; background: #0a1729; border: 1px solid #273d56; padding: 14px; border-radius: 9px; }
+#armor-art {
+  display: flex; align-items: center; justify-content: center; gap: 9%; text-align: center;
+  font-size: 16px; font-weight: bold; padding: 6px 0 14px;
+  background: radial-gradient(ellipse, #22436166, transparent 80%);
+}
+#armor-art span:last-child, .armor-stat b { color: #38e8ff; }
+#armor-art i { display: block; width: 96px; height: clamp(62px, 12vh, 90px); margin: 0 auto 7px; }
+.armor-stat { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid #24344b; font-size: 15px; }
+.armor-stat strong { color: white; font-size: 18px; }
+#armor-effect { background: #103243; color: #c2f2f4; font-size: 14px; line-height: 1.6; padding: 10px 12px; border-left: 3px solid #37e0eb; margin: 6px 0 0; }
+#armor-hint, #armor-feedback { margin: 9px 0 0; color: #ffda83; text-align: center; font-size: 14px; }
+#armor-hint:empty, #armor-feedback:empty { display: none; }
+#forge-enhance-panel .forge-btn-awaken { min-height: 48px; margin-top: 14px; }
+#forge-enhance-panel .forge-btn-awaken:not(:disabled) { background: #ffcf73; color: #382709; border-color: #ffe1a3; box-shadow: inset 0 -4px #c9923e; }
+#forge-enhance-panel .forge-btn-awaken:disabled { color: #c4d0df; }
+#forge-enhance-panel .forge-btn-awaken.complete { background: #123836; color: #7bf7be; border-color: #26775e; }
+@media (max-width: 460px) {
+  .forge-body { padding: 10px; }
+  .forge-header { padding: 3px 2px 3px 10px; }
+  .forge-gems { font-size: 12px; }
+  .armor-preview { padding: 10px; }
+  #armor-art i { width: 72px; height: 66px; }
+  #armor-art { font-size: 14px; }
+}

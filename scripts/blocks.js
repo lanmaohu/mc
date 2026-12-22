@@ -31,6 +31,7 @@ const textures = {
   grass: loadTexture('textures/grass.png'),
   grassSide: loadTexture('textures/grass_side.png'),
   coalOre: loadTexture('textures/coal_ore.png'),
+  diamondOre: loadTexture('textures/diamond_ore.svg'),
   ironOre: loadTexture('textures/iron_ore.png'),
   jungleTreeSide: loadTexture('textures/jungle_tree_side.png'),
   jungleTreeTop: loadTexture('textures/jungle_tree_top.png'),
@@ -106,6 +107,11 @@ export const blocks = {
     ...terrainBlocks.coalOre,
     name: 'coal_ore',
     material: new THREE.MeshLambertMaterial({ map: textures.coalOre })
+  },
+  diamondOre: {
+    ...terrainBlocks.diamondOre,
+    name: 'diamond_ore',
+    material: new THREE.MeshLambertMaterial({ map: textures.diamondOre })
   },
   ironOre: {
     ...terrainBlocks.ironOre,
@@ -314,6 +320,7 @@ export const RESOURCE_NAMES = {
   arrow: '箭头',
   coal: '煤炭',
   iron: '铁矿石',
+  diamond: '钻石',
   dirt: '泥土',
   tree: '原木',
   stone: '石头',

@@ -1,4 +1,4 @@
-import { ARMOR_ITEM_KEYS } from './armorRules.js';
+import { ARMOR_ITEM_KEYS, DIAMOND_ARMOR, IRON_ARMOR, armorReduction } from './armorRules.js';
 import { CRAFTING_RECIPES, RESOURCE_NAMES } from './blocks';
 import { previewSalvage } from './craftingRules.js';
 import { WEAPON_TIERS } from './weaponTiers.js';
@@ -27,6 +27,7 @@ const salvageFailureText = {
  */
 export class ForgeUI {
   #isUpgrading = false;
+  #target = 'weapon';
   #isSalvaging = false;
   #isCraftingArmor = false;
   #inventoryMode = 'craft';
@@ -67,6 +68,10 @@ export class ForgeUI {
     this.salvageResult = document.getElementById('forge-salvage-result');
     this.btnSalvage = document.getElementById('btn-forge-salvage');
 
+    this.enhancePanel = document.getElementById('forge-enhance-panel');
+    this.targets = this.enhancePanel.querySelectorAll('[data-target]');
+    this.armorButton = document.getElementById('btn-armor-upgrade');
+    this.armorFeedback = document.getElementById('armor-feedback');
     this.weaponIcon = document.getElementById('forge-weapon-icon');
     this.weaponName = document.getElementById('forge-weapon-name');
     this.statDamage = document.getElementById('forge-stat-damage');
@@ -118,6 +123,14 @@ export class ForgeUI {
       }
     });
 
+    for (const target of this.targets) {
+      target.addEventListener('click', () => {
+        this.#target = target.dataset.target;
+        this.armorFeedback.textContent = '';
+        this.refreshModalContent();
+      });
+    }
+    this.armorButton.addEventListener('click', () => void this.#upgradeArmor());
     this.btnAwaken?.addEventListener('click', (e) => {
       e.preventDefault();
       void this.#upgradeWeapon();
@@ -205,10 +218,12 @@ export class ForgeUI {
     if (!this.modal || this.player.isDead || this.player.interactionModalOpen) return;
 
     this.player.setInteractionModalOpen(true);
+    if (!this.#isUpgrading) this.armorFeedback.textContent = '';
     if (this.upgradeResult && !this.#isUpgrading) this.upgradeResult.textContent = '';
     if (this.salvageResult && !this.#isSalvaging) this.salvageResult.textContent = '';
     this.refreshModalContent();
     this.modal.classList.remove('forge-modal-hidden');
+    this.modal.querySelector('.forge-modes [aria-pressed="true"]')?.focus();
   }
 
   close() {
@@ -234,7 +249,10 @@ export class ForgeUI {
   }
 
   #setInventoryMode(mode) {
-    if (mode !== 'craft' && mode !== 'salvage') return;
+    if (!['craft', 'salvage', 'enhance'].includes(mode)) return;
+    this.enhancePanel.hidden = mode !== 'enhance';
+    this.modal.querySelector('.forge-res-bar').hidden = mode === 'enhance';
+    this.armorFeedback.textContent = '';
     this.#inventoryMode = mode;
     for (const button of this.modeButtons) {
       button.setAttribute('aria-pressed', String(button.dataset.forgeMode === mode));
@@ -422,6 +440,8 @@ export class ForgeUI {
     if (this.resBarCoal) this.resBarCoal.textContent = String(inv.coal ?? 0);
     if (this.resBarIron) this.resBarIron.textContent = String(inv.iron ?? 0);
 
+    document.getElementById('forge-diamond').textContent = inv.diamond ?? 0;
+    this.#renderEnhancement(inv);
     this.#renderCraftingGrid(inv);
     if (this.#inventoryMode === 'salvage') this.#renderSalvage(inv);
 
@@ -473,6 +493,86 @@ export class ForgeUI {
       else if (!next) this.btnAwaken.textContent = '已升至三阶';
       else if (!canAfford) this.btnAwaken.textContent = '材料不足';
       else this.btnAwaken.textContent = `升到${tierNames[tier + 1]} · 煤炭 ${cost} + 铁矿石 ${cost}`;
+    }
+  }
+
+  #renderEnhancement(inv) {
+    const slot = this.#target;
+    const weapon = slot === 'weapon';
+    document.getElementById('forge-weapon').hidden = !weapon;
+    document.getElementById('forge-armor').hidden = weapon;
+    const pending = this.#isUpgrading || this.#isCraftingArmor || this.#isSalvaging ||
+      Boolean(this.mpClient.isWeaponUpgradePending?.());
+    for (const button of this.targets) {
+      button.setAttribute('aria-pressed', String(button.dataset.target === slot));
+      button.disabled = pending;
+    }
+    if (weapon || this.enhancePanel.hidden) return;
+
+    const armor = this.player.armor;
+    const iron = IRON_ARMOR.find(item => item.slot === slot);
+    const target = DIAMOND_ARMOR.find(item => item.slot === slot);
+    const done = armor[slot] === target.key;
+    const empty = !armor[slot];
+    const missing = !inv.diamond;
+    const art = document.getElementById('armor-art');
+    const figure = item => {
+      const label = document.createElement('span');
+      const icon = document.createElement('i');
+      icon.className = 'backpack-armor-icon';
+      icon.dataset.armorItem = item.key;
+      label.append(icon, item.name);
+      return label;
+    };
+    art.replaceChildren(...(done ? [] : [figure(iron), '→']), figure(target));
+    const stat = (id, before, after) => {
+      const value = document.createElement('b');
+      value.textContent = after + '%';
+      document.getElementById(id).replaceChildren(done || before === after ? '' : before + '% → ', value);
+    };
+    stat('armor-single', iron.reduction, target.reduction);
+    const total = armorReduction(armor);
+    stat('armor-total', total, empty ? total : armorReduction({ ...armor, [slot]: target.key }));
+    document.getElementById('armor-effect').textContent =
+      (done ? '已生效 · ' : '强化后 · ') + target.effect;
+    document.getElementById('armor-hint').textContent = empty ? '请先穿戴' + iron.name + '，图示为强化所需装备。'
+      : !done && missing ? '到地表下第 8 格或更深处，用铁镐挖钻石矿。' : '';
+    this.armorButton.disabled = pending || done || (!empty && missing);
+    this.armorButton.classList.toggle('complete', done);
+    this.armorButton.textContent = pending ? '强化中…' : done ? '✓ 已强化 · 已穿戴'
+      : empty ? '去背包装备' : missing ? '钻石不足 · 还差 1 颗' : '◆ 消耗 1 颗钻石强化';
+  }
+
+  async #upgradeArmor() {
+    if (this.#isUpgrading || this.armorButton.disabled) return;
+    const key = this.player.armor[this.#target];
+    this.armorFeedback.textContent = '';
+    if (!key) {
+      this.close();
+      this.onOpenBackpack?.();
+      return;
+    }
+    this.#isUpgrading = true;
+    this.refreshModalContent();
+    try {
+      const result = await this.player.armorController.request('upgrade', key);
+      if (result.ok) {
+        this.player.sound?.playUiClick?.();
+        this.armorFeedback.textContent = '强化成功';
+      } else {
+        this.armorFeedback.textContent = ({
+          save_failed: '保存失败，未扣钻石，请重试。',
+          timeout: '确认超时，重连后请检查装备。',
+          disconnected: '连接已断开，请重连后检查装备。',
+          not_ready: '等待存档同步，请稍后重试。',
+          materials: '钻石不足，请重新检查库存。'
+        })[result.reason] ?? '装备已变化，请检查后重试。';
+      }
+    } catch {
+      this.armorFeedback.textContent = '未收到强化结果，请检查装备后重试。';
+    } finally {
+      this.#isUpgrading = false;
+      this.refreshModalContent();
     }
   }
 

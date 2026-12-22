@@ -120,6 +120,7 @@ export class ToolEffectsManager {
       [blocks.dirt.id]: [0x7c5a3c, 0x62442c, 0x8f6b47],
       [blocks.stone.id]: [0x8b8f94, 0x6b7075, 0xa2a7ad],
       [blocks.coalOre.id]: [0x6b7075, 0x26292e, 0x8b8f94],
+      [blocks.diamondOre.id]: [0x25dee2, 0x8effff, 0x617189],
       [blocks.ironOre.id]: [0x8b8f94, 0xd8c3a5, 0xa2a7ad],
       [blocks.tree.id]: [0x7a5230, 0x5c3c22, 0x9c6e44],
       [blocks.jungleTree.id]: [0x6e4f32, 0x523923],

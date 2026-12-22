@@ -1,4 +1,5 @@
-import { ARMOR_ITEM_KEYS, normalizeArmor } from '../armorRules.js';
+import { terrainBlocks } from '../voxelTerrain.js';
+import { ARMOR_ITEM_KEYS, DIAMOND_ARMOR, normalizeArmor } from '../armorRules.js';
 import { createArmorActions, readArmorReceipt } from './armorActions.js';
 import { readArrowCraftCount, reconcileArrowCraftMaterials } from '../bowFlight.js';
 import { BOW_SLOT } from '../rangedCombatRules.js';
@@ -575,8 +576,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   const readProfileForSave = (room, profileKey, payload, name) => {
     const previous = room.profiles.get(profileKey);
     const inventory = { ...payload.inventory, arrow: previous?.inventory?.arrow ?? 0 };
+    inventory.diamond = previous?.inventory.diamond ?? 0;
+    // Keep legacy iron gear on first import. Diamond items come from room transactions.
     if (previous) {
       for (const key of ARMOR_ITEM_KEYS) inventory[key] = previous.inventory[key];
+    } else {
+      for (const item of DIAMOND_ARMOR) inventory[item.key] = 0;
     }
     for (const key of NEW_INVENTORY_KEYS) {
       if (previous && !Object.hasOwn(inventory, key)) inventory[key] = previous.inventory[key];
@@ -592,9 +597,13 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const salvagePatch = reconcileSalvageInventory(progress.inventory,
       payload.salvageLedger ? readSalvageLedger(payload.salvageLedger) : null, salvageLedger);
     delete salvagePatch.arrow;
-    if (previous) {
-      for (const key of ARMOR_ITEM_KEYS) delete salvagePatch[key];
-      progress.armor = previous.armor;
+    delete salvagePatch.diamond;
+    for (const key of ARMOR_ITEM_KEYS) delete salvagePatch[key];
+    if (previous) progress.armor = previous.armor;
+    else {
+      for (const item of DIAMOND_ARMOR) {
+        if (progress.armor[item.slot] === item.key) progress.armor[item.slot] = null;
+      }
     }
     Object.assign(progress.inventory, salvagePatch);
     progress.salvageLedger = salvageLedger;
@@ -996,7 +1005,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     };
     const notice = createRoomNotice({ room, sendJson, saveRoom, activeOwner: inventoryContext.activeOwner });
     const salvage = createSalvageActions(inventoryContext);
-    const armorAction = createArmorActions(inventoryContext);
+    const armorAction = createArmorActions({
+      ...inventoryContext,
+      canMine: (player, cell, round) => canEdit(player, cell, round) &&
+        authoritativeEdit(room, cell).blockId === terrainBlocks.diamondOre.id,
+      publishMine: edit => publishBlockChange(edit)
+    });
     const largeCastle = room.largeCastleRuntime ??= createRoomLargeCastle({
       room, sendJson, saveRoom, now: options.largeCastleNow ?? (() => performance.now())
     });
@@ -1074,7 +1088,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       const previous = room.blockChanges.get(key);
       const placingCarpet = block.blockId === CARPET_BLOCK_ID;
       const editingCarpet = placingCarpet || previous?.blockId === CARPET_BLOCK_ID;
-      if (block.blockId === ARENA_LEAF_ID || !canEdit(player, block, arenaRound) ||
+      if (block.blockId === terrainBlocks.diamondOre.id || block.blockId === ARENA_LEAF_ID || !canEdit(player, block, arenaRound) ||
           (editingCarpet && !player.carpetSupported) ||
           (placingCarpet && !isCarpetSupport(authoritativeEdit(room, { ...block, y: block.y - 1 }).blockId, isSolidBlockId))) {
         if (!excludeSource) sendJson(player.socket, {

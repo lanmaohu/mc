@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  ARMOR_ITEMS,
+  IRON_ARMOR, DIAMOND_ARMOR, ARMOR_ITEMS,
   ARMOR_ITEM_KEYS,
   ARMOR_SLOTS,
   armorDamage,
@@ -25,14 +25,15 @@ const FULL_ARMOR = {
 };
 
 test('armor catalog and keys are fixed and frozen', () => {
-  assert.deepEqual(ARMOR_ITEMS, [
+  assert.deepEqual(IRON_ARMOR, [
     { key: 'ironHelmet', slot: 'head', name: '铁头盔', iron: 5, reduction: 10 },
     { key: 'ironChestplate', slot: 'chest', name: '铁胸甲', iron: 8, reduction: 15 },
     { key: 'ironLeggings', slot: 'legs', name: '铁护腿', iron: 7, reduction: 10 },
     { key: 'ironBoots', slot: 'feet', name: '铁靴', iron: 4, reduction: 5 }
   ]);
   assert.deepEqual(ARMOR_ITEM_KEYS, [
-    'ironHelmet', 'ironChestplate', 'ironLeggings', 'ironBoots'
+    'ironHelmet', 'ironChestplate', 'ironLeggings', 'ironBoots',
+    'diamondHelmet', 'diamondChestplate', 'diamondLeggings', 'diamondBoots'
   ]);
   assert.deepEqual(ARMOR_SLOTS, ['head', 'chest', 'legs', 'feet']);
   assert.equal(Object.isFrozen(ARMOR_ITEMS), true);
@@ -236,4 +237,28 @@ test('malformed inventory, actions, and keys are invalid without mutation', () =
     }
   );
   assert.deepEqual(inventory, before);
+});
+
+test('diamond upgrades consume only a gem, stay worn, and swap without loss', () => {
+  let armor = FULL_ARMOR;
+  for (const item of DIAMOND_ARMOR) {
+    const iron = FULL_ARMOR[item.slot];
+    const change = getArmorChange({ diamond: 1 }, armor, 'upgrade', iron);
+    assert.deepEqual(change.delta, { diamond: -1 });
+    assert.equal(change.armor[item.slot], item.key);
+    assert.equal(armorReduction(change.armor), armorReduction(armor) + 5);
+    assert.equal(getArmorChange({}, armor, 'upgrade', iron).ok, false);
+    assert.equal(getArmorChange({ diamond: 2 }, {}, 'upgrade', iron).ok, false);
+    armor = change.armor;
+    assert.equal(getArmorChange({ diamond: 2 }, armor, 'upgrade', iron).ok, false);
+    assert.equal(getArmorChange({}, armor, 'unequip', iron).ok, false);
+    const off = getArmorChange({}, armor, 'unequip', item.key);
+    assert.deepEqual(off.delta, { [item.key]: 1 });
+    assert.deepEqual(getArmorChange(off.delta, off.armor, 'equip', item.key).armor, armor);
+    assert.deepEqual(getArmorChange({ [iron]: 1 }, armor, 'equip', iron).delta,
+      { [iron]: -1, [item.key]: 1 });
+  }
+  assert.equal(armorDamage(100, armor), 40);
+  assert.equal(armorDamage(1, armor), 1);
+  assert.equal(armorDamage(100, { ...FULL_ARMOR, head: armor.head, legs: armor.legs }), 50);
 });

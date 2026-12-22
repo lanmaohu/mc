@@ -339,7 +339,8 @@ export class Player {
 
   jump() {
     if (this.isActive && this.onGround) {
-      this.velocity.y = this.jumpSpeed;
+      // Ballistic height scales with the square of the launch speed.
+      this.velocity.y = this.jumpSpeed * (this.armor.legs === 'diamondLeggings' ? Math.sqrt(1.2) : 1);
       this.onGround = false;
     }
   }
@@ -670,7 +671,8 @@ export class Player {
   applyInputs(dt) {
     if (this.isActive) {
       const stanceSpeed = this.isCrouching ? CROUCH_SPEED_MULTIPLIER : (this.sprinting ? 1.5 : 1);
-      const speedMultiplier = stanceSpeed * this.weatherSpeedMultiplier;
+      const boots = this.onGround && !this.onLadder && this.armor.feet === 'diamondBoots';
+      const speedMultiplier = stanceSpeed * this.weatherSpeedMultiplier * (boots ? 1.2 : 1);
       this.velocity.x = this.input.x * speedMultiplier;
       this.velocity.z = this.input.z * speedMultiplier;
       this.controls.moveRight(this.velocity.x * dt);
@@ -1614,6 +1616,19 @@ export class Player {
         }
         if (isDoorBlock(targetBlock?.id)) {
           this.#actOnDoor('break', this.selectedCoords);
+          return;
+        }
+        if (targetBlock?.id === blocks.diamondOre.id) {
+          this.#triggerToolSwing();
+          void this.armorController.mineDiamond({ x, y, z }).then(result => {
+            if (!result.ok) {
+              this.hud?.showToast?.('未确认开采，请检查连接与矿石位置', 1800);
+              return;
+            }
+            this.toolEffects?.spawnBlockBreakParticles?.(x, y, z, blocks.diamondOre.id);
+            this.sound?.playBlockBreak(blocks.diamondOre.id);
+            this.hud?.showToast?.('💎 钻石 +1', 1500);
+          });
           return;
         }
         if (targetBlock?.id === blocks.pollution.id) {

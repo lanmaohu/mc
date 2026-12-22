@@ -120,3 +120,13 @@ test('TNT can drop leaves from both sources, and only natural leaves can also dr
   const { loot } = effects.planTntExplosion({ x: 8, y: 5, z: 8 });
   assert.deepEqual(loot.map(({ x, type }) => [x, type]), [[7, 'leaves'], [7, 'apple'], [9, 'leaves']]);
 });
+
+test('diamond ore is distinct from existing blocks and has no second generic pickup path', () => {
+  const id = blocks.diamondOre.id;
+  assert.equal(Object.values(blocks).filter(block => block.id === id).length, 1);
+  assert.deepEqual(getBlockDrops(id), []);
+  assert.ok(INVENTORY_KEYS.includes('diamond'));
+  assert.ok(!PLACEABLE_ITEM_KEYS.includes('diamond'));
+  assert.ok(!CRAFTING_RECIPES.some(recipe => recipe.key.startsWith('diamond')));
+  assert.equal(normalizeHotbar(['diamond'])[0], null);
+});

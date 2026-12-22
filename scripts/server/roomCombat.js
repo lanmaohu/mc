@@ -21,7 +21,7 @@ export function readCombatReceipt(receipt, savedSequence) {
 
 export function createRoomCombat({
   room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave, activeOwner, publishScores,
-  publishPlayer, arena, now = () => performance.now()
+  publishPlayer, arena, random = Math.random, now = () => performance.now()
 }) {
   const solidAt = createCombatTerrainReader(() => room.blockChanges);
   const arrows = new Map();
@@ -121,49 +121,73 @@ export function createRoomCombat({
     const attackerKey = activeOwner(attacker);
     const victimKey = activeOwner(victim);
     if (!attackerKey || !victimKey || attackerKey === victimKey || victim.isDead) return;
-    const previousProfile = room.profiles.get(victimKey);
-    const hp = Math.max(0, victim.hp - armorDamage(damage, previousProfile?.armor));
-    const scoreBefore = room.personalScores;
-    const victimScore = scoreBefore.get(victimKey) ?? 0;
-    const attackerScore = scoreBefore.get(attackerKey) ?? 0;
-    const wanted = hp === 0 ? scoreTransfer(victimScore) : 0;
-    const points = Math.min(wanted, Number.MAX_SAFE_INTEGER - attackerScore);
-    const previous = {
-      hp: victim.hp, isDead: victim.isDead, pvpDead: victim.pvpDead, combatVersion: victim.combatVersion
-    };
-    const profile = previousProfile ?? readProfileForSave(victimKey, {
-      health: victim.hp, activeSlot: victim.slot,
-      position: { x: victim.x, y: victim.y, z: victim.z }
-    }, victim.name);
+    const armor = room.profiles.get(victimKey)?.armor;
+    const counter = armor?.chest === 'diamondChestplate' && !attacker.isDead && attacker.hp > 0 && random() < 0.1;
+    const hits = [];
+    const scores = room.personalScores;
 
-    Object.assign(victim, { hp, isDead: hp === 0, pvpDead: hp === 0, combatVersion: previous.combatVersion + 1 });
-    room.profiles.set(victimKey, { ...profile, health: hp || victim.maxHp, pvpDeath: hp === 0 ? attacker.name : null });
-    if (points) {
-      room.personalScores = new Map(scoreBefore);
-      room.personalScores.set(attackerKey, attackerScore + points);
-      room.personalScores.set(victimKey, victimScore - points);
+    // Both deaths use pre-hit balances. Save and broadcast the pair as a single outcome.
+    function stage(target, key, source, sourceKey, amount, impulse) {
+      const previous = {
+        hp: target.hp, isDead: target.isDead, pvpDead: target.pvpDead, combatVersion: target.combatVersion
+      };
+      const before = room.profiles.get(key);
+      const profile = before ?? readProfileForSave(key, {
+        health: target.hp, activeSlot: target.slot, position: { x: target.x, y: target.y, z: target.z }
+      }, target.name);
+      const hp = Math.max(0, target.hp - amount);
+      const points = hp === 0 ? Math.min(scoreTransfer(scores.get(key) ?? 0),
+        Number.MAX_SAFE_INTEGER - (scores.get(sourceKey) ?? 0)) : 0;
+      Object.assign(target, { hp, isDead: hp === 0, pvpDead: hp === 0, combatVersion: previous.combatVersion + 1 });
+      room.profiles.set(key, { ...profile, health: hp || target.maxHp, pvpDeath: hp === 0 ? source.name : null });
+      hits.push({ target, key, source, sourceKey, previous, before, points, impulse });
     }
-    const cleanup = hp === 0 ? arena?.stageDeath(victim, arenaRound) : null;
+
+    stage(victim, victimKey, attacker, attackerKey, armorDamage(damage, armor));
+    if (counter) {
+      const dx = attacker.x - victim.x;
+      const dz = attacker.z - victim.z;
+      const distance = Math.hypot(dx, dz);
+      stage(attacker, attackerKey, victim, victimKey, 10, distance
+        ? { x: dx / distance, z: dz / distance }
+        : { x: -Math.sin(attacker.yaw), z: -Math.cos(attacker.yaw) });
+    }
+    const deaths = hits.filter(hit => hit.target.isDead);
+    const changed = deaths.some(hit => hit.points > 0);
+    if (changed) {
+      const next = new Map(scores);
+      for (const { key, sourceKey, points } of deaths) {
+        next.set(key, (next.get(key) ?? 0) - points);
+        next.set(sourceKey, (next.get(sourceKey) ?? 0) + points);
+      }
+      room.personalScores = next;
+    }
+    const cleanup = deaths.length ? arena?.stageDeath(deaths[0].target, arenaRound) : null;
     if (saveRoom(room) === null) {
       cleanup?.rollback();
-      Object.assign(victim, previous);
-      room.personalScores = scoreBefore;
-      if (previousProfile) room.profiles.set(victimKey, previousProfile);
-      else room.profiles.delete(victimKey);
+      room.personalScores = scores;
+      for (const { target, previous, key, before } of hits) {
+        Object.assign(target, previous);
+        if (before) room.profiles.set(key, before);
+        else room.profiles.delete(key);
+      }
       sendJson(attacker.socket, { type: 'combat_notice', reason: 'save_failed' });
       return;
     }
     cleanup?.commit();
-    if (victim.isDead) {
-      victim.isCrouching = false;
-      clearDraw(victim);
+    for (const { target, source, points, impulse } of hits) {
+      if (target.isDead) {
+        target.isCrouching = false;
+        clearDraw(target);
+      }
+      sendState(target, { source: source.name, points: target.isDead ? -points : undefined,
+        ...(impulse && !target.isDead ? { counter: impulse } : {}) });
+      publishPlayer(target);
     }
-    sendState(victim, { source: attacker.name, points: hp === 0 ? -points : undefined });
-    publishPlayer(victim);
-    if (hp === 0) {
-      sendJson(attacker.socket, { type: 'combat_notice', points, victim: victim.name });
-      if (points) publishScores();
+    for (const { target, source, points } of deaths) {
+      sendJson(source.socket, { type: 'combat_notice', points, victim: target.name });
     }
+    if (changed) publishScores();
   }
 
   function healPlayer(player, amount) {

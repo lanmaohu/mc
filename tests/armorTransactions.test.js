@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { ArmorController } from '../scripts/armorController.js';
-import { ARMOR_ITEMS, ARMOR_ITEM_KEYS, armorReduction, normalizeArmor } from '../scripts/armorRules.js';
+import { IRON_ARMOR, ARMOR_ITEM_KEYS, armorReduction, normalizeArmor } from '../scripts/armorRules.js';
 import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
 
 async function makeRoom(t) {
@@ -40,7 +40,7 @@ async function makeRoom(t) {
   });
   await start();
 
-  async function connect({ saveSession, legacy = false } = {}) {
+  async function connect({ saveSession, legacy = false, name = 'Alice' } = {}) {
     const socket = new WebSocket(`ws://127.0.0.1:${server.address().port}/mp-ws?room=armor_test`);
     sockets.add(socket);
     const messages = [];
@@ -60,7 +60,7 @@ async function makeRoom(t) {
       }
       assert.fail(`Missing ${type}: ${JSON.stringify(messages.slice(-5)).slice(0, 800)}`);
     }
-    send('join', { name: 'Alice', saveSession, profileSaveSessions: true, retrySafeSaveSessions: true,
+    send('join', { name, saveSession, profileSaveSessions: true, retrySafeSaveSessions: true,
       combatSupported: true, salvageSupported: true, ...(legacy ? {} : { armorSupported: true }) });
     const init = await next('init');
     return { init, send, next };
@@ -114,7 +114,7 @@ test('actions use the canonical stock and slots across craft, equip, salvage, re
   assert.equal(onDisk.profiles.ALICE.inventory[helmet], 1);
 
   // Deliberately send the original 24-iron snapshot for every new transaction.
-  for (const [i, item] of ARMOR_ITEMS.slice(1).entries()) {
+  for (const [i, item] of IRON_ARMOR.slice(1).entries()) {
     const sequence = i + 2;
     assert.equal((await armor(`piece-${sequence}`, sequence, 'craft', item.key)).ok, true);
   }
@@ -122,9 +122,9 @@ test('actions use the canonical stock and slots across craft, equip, salvage, re
   assert.deepEqual(competing.map(result => result.reason), ['materials', 'materials']);
   onDisk = await room.read();
   assert.equal(onDisk.profiles.ALICE.inventory.iron, 0);
-  assert.deepEqual(ARMOR_ITEM_KEYS.map(key => onDisk.profiles.ALICE.inventory[key]), [1, 1, 1, 1]);
+  assert.deepEqual(ARMOR_ITEM_KEYS.map(key => onDisk.profiles.ALICE.inventory[key]), [1, 1, 1, 1, 0, 0, 0, 0]);
 
-  for (const [i, item] of ARMOR_ITEMS.entries()) {
+  for (const [i, item] of IRON_ARMOR.entries()) {
     const sequence = i + 7;
     assert.equal((await armor(`equip-${sequence}`, sequence, 'equip', item.key)).ok, true);
   }
@@ -132,7 +132,7 @@ test('actions use the canonical stock and slots across craft, equip, salvage, re
   assert.equal((await salvage('wrong-salvage', 12, helmet)).reason, 'stock');
   onDisk = await room.read();
   assert.equal(armorReduction(onDisk.profiles.ALICE.armor), 40);
-  assert.deepEqual(ARMOR_ITEM_KEYS.map(key => onDisk.profiles.ALICE.inventory[key]), [0, 0, 0, 0]);
+  assert.deepEqual(ARMOR_ITEM_KEYS.map(key => onDisk.profiles.ALICE.inventory[key]), [0, 0, 0, 0, 0, 0, 0, 0]);
 
   const failedUnequip = await room.failWrites(() => armor('remove', 13, 'unequip', boots));
   assert.equal(failedUnequip.reason, 'save_failed');
@@ -216,4 +216,61 @@ test('lost armor reply is recovered from the canonical profile without a second 
   controller.initialize(true, canonical);
   controller.reconcile(canonical);
   assert.deepEqual(player.inventory, { iron: 0, ironHelmet: 1 });
+});
+
+test('two miners share one gem, stale saves cannot mint stock, upgrade survives replay and restart', async t => {
+  const room = await makeRoom(t);
+  const cell = { x: -63, y: 2, z: 62 };
+  const players = await Promise.all(['Alice', 'Bob'].map(async name => {
+    const c = await room.connect({ name });
+    c.send('player_update', { ...cell, y: 4, slot: 0, isActive: true });
+    const act = (n, action, key, extra = {}) => {
+      c.send('armor_action', { name, saveSession: c.init.saveSession, saveSequence: n, id: 'a' + n,
+        inventory: { iron: 8, diamond: 99 }, cell, action, key, ...extra });
+      return c.next('armor_result', m => m.id === 'a' + n);
+    };
+    return { act, name, c };
+  }));
+  const mine = p => p.act(1, 'mine', 'diamond');
+  assert.equal((await room.failWrites(() => mine(players[0]))).reason, 'save_failed');
+  const results = await Promise.all(players.map(mine));
+  assert.equal(results.filter(r => r.ok).length, 1);
+  const winner = players[results.findIndex(r => r.ok)];
+  assert.equal((await mine(winner)).armorStock.diamond, 1);
+  for (const { c } of players) await c.next('block_change', m => m.x === cell.x && m.blockId === 0);
+  const key = 'ironChestplate';
+  assert.equal((await winner.act(2, 'craft', key)).ok, true);
+  assert.equal((await winner.act(3, 'equip', key)).ok, true);
+  const upgrade = () => winner.act(4, 'upgrade', key);
+  const failed = await room.failWrites(upgrade);
+  assert.equal(failed.armorStock.diamond, 1);
+  assert.equal(failed.armor.chest, key);
+  assert.equal((await upgrade()).armor.chest, 'diamondChestplate');
+  assert.equal((await upgrade()).armorStock.diamond, 0);
+  assert.equal((await winner.act(5, 'upgrade', key)).ok, false);
+  await room.restart();
+  const { init } = await room.connect({ name: winner.name, saveSession: winner.c.init.saveSession });
+  assert.equal(init.savedProfile.inventory.diamond, 0);
+  assert.equal(init.savedProfile.armor.chest, 'diamondChestplate');
+  assert.ok(init.blocks.some(b => b.x === cell.x && b.y === cell.y && b.z === cell.z && b.blockId === 0));
+});
+
+test('offline mining stages the world first, restores on write failure and rejects a second hit', async () => {
+  const { player, controller, mp, failSave } = makeController();
+  const { terrainBlocks } = await import('../scripts/voxelTerrain.js');
+  let block = terrainBlocks.diamondOre.id;
+  const cell = { x: 2, y: 2, z: 2 };
+  player.activeSlot = 0;
+  player.inventory.diamond = 0;
+  player.world = { getBlock: () => ({ id: block }), removeBlock: () => { block = 0; } };
+  let persisted = block;
+  mp.saveLocalCastleWorld = edits => { persisted = edits?.[0].blockId ?? block; return true; };
+  assert.ok((await controller.mineDiamond(cell)).ok);
+  assert.equal((await controller.mineDiamond(cell)).ok, false);
+  assert.deepEqual([block, persisted, player.inventory.diamond], [0, 0, 1]);
+  block = terrainBlocks.diamondOre.id;
+  failSave();
+  assert.equal((await controller.mineDiamond(cell)).reason, 'save_failed');
+  assert.equal(persisted, terrainBlocks.diamondOre.id);
+  assert.equal(player.inventory.diamond, 1);
 });

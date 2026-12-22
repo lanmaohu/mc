@@ -474,8 +474,9 @@
   <div id="forge-modal" class="forge-modal-hidden">
     <div class="forge-modal-content">
       <div class="forge-header">
-        <h2>🔨 制作工作台 &amp; 西游神兵炉</h2>
-        <button type="button" class="forge-close-btn" id="btn-forge-close">✕</button>
+        <h2>制作工作台 · 西游神兵炉</h2>
+        <span class="forge-gems">◆ 钻石 × <strong id="forge-diamond">0</strong></span>
+        <button type="button" aria-label="关闭" class="forge-close-btn" id="btn-forge-close">✕</button>
       </div>
       <div class="forge-body">
         <div class="forge-res-bar">
@@ -491,6 +492,7 @@
         <div class="forge-modes" role="group" aria-label="工作台操作">
           <button type="button" data-forge-mode="craft" aria-controls="forge-craft-panel" aria-pressed="true">制作</button>
           <button type="button" data-forge-mode="salvage" aria-controls="forge-salvage-panel" aria-pressed="false">分解</button>
+          <button type="button" data-forge-mode="enhance" aria-controls="forge-enhance-panel" aria-pressed="false">强化</button>
         </div>
         <section id="forge-craft-panel" class="forge-inventory-panel" aria-label="制作">
           <div class="forge-section-title">🛠️ 实用生存工具制作（空槽自动装备，也可在背包分配）</div>
@@ -519,45 +521,66 @@
           <p id="forge-salvage-result" role="status"></p>
         </section>
 
-        <div class="forge-section-title">🔥 西游神兵觉醒强化</div>
-        <div class="forge-weapon-preview">
-          <div class="forge-weapon-icon" id="forge-weapon-icon">🐒</div>
-          <div class="forge-weapon-info">
-            <h3 id="forge-weapon-name">如意金箍棒</h3>
-            <div class="forge-stat-line">
-              <span>攻击力:</span>
-              <strong id="forge-stat-damage">30</strong>
-              <span id="forge-stat-arrow"> ➡️ </span>
-              <strong class="forge-stat-upgraded" id="forge-stat-next-damage">52 (+50% 觉醒)</strong>
+        <section id="forge-enhance-panel" class="forge-inventory-panel" aria-label="装备强化" hidden>
+          <div class="forge-targets" role="group" aria-label="强化目标">
+            <button type="button" data-target="weapon" aria-pressed="true">武器</button>
+            <button type="button" data-target="head">头盔</button>
+            <button type="button" data-target="chest">胸甲</button>
+            <button type="button" data-target="legs">护腿</button>
+            <button type="button" data-target="feet">靴子</button>
+          </div>
+          <div id="forge-armor" hidden>
+            <div class="armor-preview">
+              <div id="armor-art"></div>
+              <div class="armor-stat">单件减伤 <strong id="armor-single"></strong></div>
+              <div class="armor-stat">总减伤 <strong id="armor-total"></strong></div>
+              <p id="armor-effect"></p>
             </div>
-            <div class="forge-stat-desc" id="forge-stat-desc">
-              觉醒后棍身附带金色神光光环，击中怪物爆裂金色暴击星芒！
+            <p id="armor-hint"></p>
+            <button type="button" class="forge-btn-awaken" id="btn-armor-upgrade"></button>
+            <p id="armor-feedback" role="status"></p>
+          </div>
+          <div id="forge-weapon">
+            <div class="forge-weapon-preview">
+              <div class="forge-weapon-icon" id="forge-weapon-icon">🐒</div>
+              <div class="forge-weapon-info">
+                <h3 id="forge-weapon-name">如意金箍棒</h3>
+                <div class="forge-stat-line">
+                  <span>攻击力:</span>
+                  <strong id="forge-stat-damage">30</strong>
+                  <span id="forge-stat-arrow"> ➡️ </span>
+                  <strong class="forge-stat-upgraded" id="forge-stat-next-damage">52 (+50% 觉醒)</strong>
+                </div>
+                <div class="forge-stat-desc" id="forge-stat-desc">
+                  觉醒后棍身附带金色神光光环，击中怪物爆裂金色暴击星芒！
+                </div>
+              </div>
+            </div>
+
+            <div class="forge-cost-box">
+              <div class="forge-cost-title">强化所需材料：</div>
+              <div class="forge-cost-items">
+                <div class="cost-item" id="cost-coal-item">
+                  <span class="cost-icon">⬛</span>
+                  <span>煤炭:</span>
+                  <strong id="cost-coal-text">0 / 6</strong>
+                </div>
+                <div class="cost-item" id="cost-iron-item">
+                  <span class="cost-icon">⚪</span>
+                  <span>铁矿:</span>
+                  <strong id="cost-iron-text">0 / 6</strong>
+                </div>
+              </div>
+            </div>
+
+            <div class="forge-actions">
+              <button type="button" class="forge-btn-awaken" id="btn-forge-awaken">
+                ✨ 立即觉醒神兵 (消耗 6煤 + 6铁)
+              </button>
+              <p id="forge-upgrade-result" role="status"></p>
             </div>
           </div>
-        </div>
-
-        <div class="forge-cost-box">
-          <div class="forge-cost-title">强化所需材料：</div>
-          <div class="forge-cost-items">
-            <div class="cost-item" id="cost-coal-item">
-              <span class="cost-icon">⬛</span>
-              <span>煤炭:</span>
-              <strong id="cost-coal-text">0 / 6</strong>
-            </div>
-            <div class="cost-item" id="cost-iron-item">
-              <span class="cost-icon">⚪</span>
-              <span>铁矿:</span>
-              <strong id="cost-iron-text">0 / 6</strong>
-            </div>
-          </div>
-        </div>
-
-        <div class="forge-actions">
-          <button type="button" class="forge-btn-awaken" id="btn-forge-awaken">
-            ✨ 立即觉醒神兵 (消耗 6煤 + 6铁)
-          </button>
-          <p id="forge-upgrade-result" role="status"></p>
-        </div>
+        </section>
       </div>
     </div>
   </div>

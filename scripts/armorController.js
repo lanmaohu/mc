@@ -1,4 +1,5 @@
-import { getArmorChange, normalizeArmor } from './armorRules.js';
+import { terrainBlocks } from './voxelTerrain.js';
+import { ARMOR_ITEM_KEYS, getArmorChange, normalizeArmor } from './armorRules.js';
 import { readSalvageLedger, reconcileSalvageInventory } from './salvageLedger.js';
 
 export class ArmorController {
@@ -26,20 +27,46 @@ export class ArmorController {
     const ledger = readSalvageLedger(profile.salvageLedger);
     const patch = reconcileSalvageInventory(this.player.inventory, this.player.salvageLedger, ledger);
     delete patch.arrow;
+    const inventory = profile.inventory ?? profile.armorStock;
+    if (inventory) {
+      for (const key of ['diamond', ...ARMOR_ITEM_KEYS]) {
+        if (Number.isSafeInteger(inventory[key])) patch[key] = inventory[key];
+      }
+    }
     this.player.applyArmorInventory(patch, armor, ledger);
   }
 
-  request(action, key) {
+  async mineDiamond(cell) {
+    return this.request('mine', 'diamond', cell);
+  }
+
+  request(action, key, cell) {
     const { player, mpClient: mp, saveManager } = this;
     if (player.isDead || this.actionPending || mp.isBlockInventoryActionPending() ||
         mp.isDoorActionPending() || mp.isWeaponUpgradePending()) return { ok: false, reason: 'not_ready' };
-    const change = getArmorChange(player.inventory, player.armor, action, key);
+    const mining = action === 'mine';
+    if (mining && (key !== 'diamond' || !cell || player.activeSlot !== 0 ||
+        player.world.getBlock(cell.x, cell.y, cell.z)?.id !== terrainBlocks.diamondOre.id ||
+        !Number.isSafeInteger(player.inventory.diamond + 1))) {
+      return { ok: false, reason: 'invalid' };
+    }
+    const change = mining
+      ? { ok: true, delta: { diamond: 1 }, armor: player.armor }
+      : getArmorChange(player.inventory, player.armor, action, key);
     if (!change.ok) return change;
     if (!mp.connected && !mp.hasSharedWorld && mp.canUseOfflineTnt()) {
       const patch = Object.fromEntries(Object.entries(change.delta).map(([item, delta]) =>
         [item, (player.inventory[item] ?? 0) + delta]));
-      return saveManager.commitOfflineArmorInventory(patch, change.armor)
-        ? { ok: true } : { ok: false, reason: 'save_failed' };
+      if (mining && !mp.saveLocalCastleWorld([{ ...cell, blockId: 0 }])) {
+        return { ok: false, reason: 'save_failed' };
+      }
+      if (!saveManager.commitOfflineArmorInventory(patch, change.armor)) {
+        // World edits have only been staged on disk. Re-save the unchanged live world.
+        if (mining) mp.saveLocalCastleWorld();
+        return { ok: false, reason: 'save_failed' };
+      }
+      if (mining) player.world.removeBlock(cell.x, cell.y, cell.z, false);
+      return { ok: true };
     }
     if (!this.#supported || !mp.isPollutionProfileReady()) return { ok: false, reason: 'not_ready' };
 
@@ -53,7 +80,7 @@ export class ArmorController {
         this.#finish({ ok: false, reason: 'timeout' });
         if (mp.socket === socket) socket?.close();
       }, 4000) };
-      mp.sendBowCommand({ ...payload, type: 'armor_action', id, action, key }, true);
+      mp.sendBowCommand({ ...payload, type: 'armor_action', id, action, key, cell }, true);
     });
   }
 

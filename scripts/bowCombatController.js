@@ -236,6 +236,14 @@ export class BowCombatController {
     } else {
       this.player.applyRoomCombatHealth(msg.hp, this.pvpDead, msg.source, initial);
     }
+    if (!initial && !this.pvpDead && msg.counter && Number.isFinite(msg.counter.x) &&
+        Number.isFinite(msg.counter.z)) {
+      this.player.knockbackVelocity.x += msg.counter.x * 18;
+      this.player.knockbackVelocity.z += msg.counter.z * 18;
+      this.player.velocity.y = 7;
+      this.player.onGround = false;
+      this.hud.showToast('受到钻石胸甲反击 · −10 生命', 1600);
+    }
     if (msg.points < 0) this.hud.showToast(`被 ${msg.source} 击败 · 个人积分 ${msg.points}`, 2400);
   }
 
