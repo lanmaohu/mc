@@ -9,7 +9,7 @@ export const terrainBlocks = {
   stone: { id: 3 },
   coalOre: { id: 4, scale: { x: 8, y: 6, z: 8 }, scarcity: 0.42 },
   ironOre: { id: 5, scale: { x: 7, y: 6, z: 7 }, scarcity: 0.50 },
-  diamondOre: { id: 35, rarity: 0.996 },
+  diamondOre: { id: 35, rarity: 0.992 },
   tree: { id: 6 },
   leaves: { id: 7 },
   sand: { id: 8 },
