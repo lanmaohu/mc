@@ -180,7 +180,8 @@ export class ToolEffectsManager {
   showTntExplosion(fuse, localPlayer, { damageMobs, damageSelf, attacker } = {}) {
     const center = new THREE.Vector3(fuse.x, fuse.y, fuse.z);
     this.#showExplosion(center, localPlayer, { damageMobs, damageSelf, attacker,
-      mobRadius: TNT_DAMAGE_RADIUS, mobDamage: TNT_MAX_DAMAGE, playerRadius: 4, playerDamage: TNT_MAX_DAMAGE, source: 'TNT 爆炸' });
+      mobRadius: TNT_DAMAGE_RADIUS, mobDamage: TNT_MAX_DAMAGE, playerRadius: 4,
+      playerDamage: TNT_MAX_DAMAGE, minimumDamage: 1, source: 'TNT 爆炸' });
   }
 
   showBedExplosion(center, localPlayer, damageMobs) {

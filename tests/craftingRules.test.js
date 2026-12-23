@@ -124,7 +124,7 @@ test('the shared recipe catalog preserves the original recipes and includes carp
     icon: '🧨',
     outputCount: 2,
     cost: { coal: 2, sand: 2 },
-    desc: '放好后右键或按 E 点燃，2.5 秒爆炸开矿炸怪'
+    desc: '右键或按 E 点燃，2.5 秒后爆炸，会炸伤队友'
   });
   assert.deepEqual(recipe('carpet'), {
     key: 'carpet',

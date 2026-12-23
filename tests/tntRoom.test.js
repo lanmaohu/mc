@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { Scene, Texture, TextureLoader, Vector3 } from 'three';
 import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
 import { getTntBlastCells, TNT_FUSE_MS, TNT_CHAIN_MS } from '../scripts/tntState.js';
 import { TntController } from '../scripts/tntController.js';
@@ -100,6 +101,57 @@ function getBlast(saved, fuse, loot = [], hits = []) {
     loot, hits
   };
 }
+
+test('TNT clears a five-block sphere, including diagonal boundaries but not the world floor or ceiling', () => {
+  const cells = getTntBlastCells(start);
+  const keys = new Set(cells.map(key));
+  assert.equal(cells.length, 515);
+  assert.equal(keys.size, cells.length);
+  for (const { x, y, z } of cells) assert.ok(Math.hypot(x - start.x, y - start.y, z - start.z) <= 5);
+  assert.ok(keys.has(key({ ...start, x: start.x + 3, z: start.z - 4 })));
+  assert.ok(!keys.has(key({ ...start, x: start.x + 5, z: start.z + 1 })));
+  for (const y of [1, 31]) {
+    assert.ok(getTntBlastCells({ ...start, y }).every(cell => cell.y > 0 && cell.y < 32));
+  }
+});
+
+test('room TNT hits each nearby player once regardless of ownership or team damage setting', async t => {
+  t.mock.method(TextureLoader.prototype, 'load', () => new Texture());
+  const { ToolEffectsManager } = await import('../scripts/toolEffects.js');
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const edge = { ...start, x: start.x + 5 };
+  const beyond = { ...edge, z: edge.z + 1 };
+  const room = setupRoom(t, { blocks: [[32, 11, 34, 19], [37, 11, 34, 3], [37, 11, 35, 3]] });
+  const owner = room.connect('Igniter');
+  const mate = room.connect('Mate');
+  owner.send('tnt_ignite', { requestId: 'radius', cell: start });
+  const fuse = owner.last('tnt_state').tnt.fuses[0];
+  now += TNT_FUSE_MS;
+  owner.send('tnt_detonate', getBlast(room.read(), fuse));
+  assert.equal(blockAt(room.read(), edge), 0);
+  assert.equal(blockAt(room.read(), beyond), 3);
+  const explosion = mate.last('tnt_exploded');
+  assert.equal(explosion.ownerId, owner.last('init').selfId);
+  for (const [socket, enabled, distance, expected] of [
+    [owner, false, 0, 50], [mate, false, 0, 50], [mate, true, 0, 50],
+    [mate, false, 2, 25], [mate, false, 3.99, 1], [mate, true, 4, 0], [mate, false, 5, 0]
+  ]) {
+    const hits = [];
+    const player = {
+      playerName: socket === owner ? 'Igniter' : 'Mate', bowCombat: { teamDamage: enabled },
+      height: 1.75, position: new Vector3(start.x + distance, start.y + 0.875, start.z),
+      takeDamage(amount) { hits.push(amount); }
+    };
+    const toolEffects = new ToolEffectsManager(new Scene(), {}, null, null, null);
+    const controller = new TntController({
+      player, toolEffects, mpClient: { selfId: socket.last('init').selfId }, saveManager: {}
+    });
+    controller.receiveExplosion(explosion);
+    controller.receiveExplosion(explosion);
+    assert.deepEqual(hits, expected ? [expected] : []);
+  }
+});
 
 test('confirmed TNT transfers to the remaining host and chains exactly once across empty room and restart', t => {
   let now = 10_000;

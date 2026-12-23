@@ -44,7 +44,7 @@ export const CRAFTING_RECIPES = Object.freeze([
   }),
   freezeRecipe({
     key: 'tnt', name: '炸药 TNT', icon: '🧨', outputCount: 2, cost: { coal: 2, sand: 2 },
-    desc: '放好后右键或按 E 点燃，2.5 秒爆炸开矿炸怪'
+    desc: '右键或按 E 点燃，2.5 秒后爆炸，会炸伤队友'
   }),
   freezeRecipe({
     key: 'carpet', name: '地毯', icon: '🟩', outputCount: 1, cost: { leaves: 1 },

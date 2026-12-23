@@ -6,6 +6,7 @@ export const TNT_CHAIN_MS = 350;
 export const TNT_DROP_LIFETIME_MS = 180000;
 export const TNT_DROP_REACH = 1.2;
 export const TNT_WORLD_HEIGHT = 32;
+export const TNT_BLAST_RADIUS = 5;
 export const TNT_DAMAGE_RADIUS = 5.5;
 export const TNT_MAX_DAMAGE = 50;
 const LEGACY_TNT_MAX_DAMAGE = 65;
@@ -88,11 +89,13 @@ export function igniteTntState(state, id, cell, owner, now) {
 
 export function getTntBlastCells({ x, y, z }) {
   const cells = [];
-  for (let dx = -2; dx <= 2; dx += 1) {
-    for (let dy = -2; dy <= 2; dy += 1) {
-      for (let dz = -2; dz <= 2; dz += 1) {
+  const radius = TNT_BLAST_RADIUS;
+  for (let dx = -radius; dx <= radius; dx += 1) {
+    for (let dy = -radius; dy <= radius; dy += 1) {
+      for (let dz = -radius; dz <= radius; dz += 1) {
+        if (dx * dx + dy * dy + dz * dz > radius * radius) continue;
         const cell = { x: x + dx, y: y + dy, z: z + dz };
-        if (dx * dx + dy * dy + dz * dz <= 6.5 && isTntCoordinate(cell)) cells.push(cell);
+        if (isTntCoordinate(cell)) cells.push(cell);
       }
     }
   }

@@ -88,13 +88,12 @@ export class TntController {
     }
   }
 
-  receiveExplosion({ fuse, ownerId }) {
+  receiveExplosion({ fuse }) {
     if (!fuse || this.#seen.has(fuse.id)) return;
     this.#seen.add(fuse.id);
     if (this.#seen.size > MAX_SEEN_EXPLOSIONS) this.#seen.delete(this.#seen.values().next().value);
-    this.toolEffects.showTntExplosion(fuse, this.player, {
-      damageSelf: this.mpClient.selfId === ownerId && ownerKey(this.player.playerName) === fuse.owner
-    });
+    // Each client resolves its own blast exposure, independent of ownership and PvP.
+    this.toolEffects.showTntExplosion(fuse, this.player, { damageSelf: true });
   }
 
   onDisconnect() {
