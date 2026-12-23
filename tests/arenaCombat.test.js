@@ -155,6 +155,45 @@ test('an inside arrow can hit another participant with their personal toggle off
   assert.equal(victim.hp, 80);
 });
 
+test('resistance reduces melee after armor, including retaliation, and clears on death', () => {
+  const { player, swing, room, events, combat } = createCombatFixture(() => 0);
+  const a = player('A');
+  const b = player('B', { x: 7 });
+  const until = Date.now() + 60000;
+  for (const profile of room.profiles.values()) profile.potionEffects = { resistancePotion: until };
+  room.profiles.get('B').armor = { chest: 'diamondChestplate' };
+  swing(a);
+  assert.equal(b.hp, 86); // 30 -> 24 after armor -> 14
+  assert.equal(a.hp, 94);
+  assert.equal(events.find(e => e.counter).counterDamage, 6);
+  b.hp = 10;
+  swing(a);
+  assert.ok(b.isDead);
+  combat.handle(b, { type: 'combat_respawn' });
+  assert.deepEqual(room.profiles.get('B').potionEffects, {});
+  swing(a);
+  assert.equal(b.hp, 76);
+});
+
+test('fire arrows check resistance on impact and again for each burn tick', t => {
+  let now = 10000;
+  t.mock.method(Date, 'now', () => now);
+  const { player, room, fire, tick } = createCombatFixture();
+  const a = player('A');
+  const b = player('B', { x: 7 });
+  room.profiles.get('A').bowTier = 3;
+  fire(a);
+  room.profiles.get('B').potionEffects = { resistancePotion: now + 2000 };
+  tick(100);
+  assert.equal(b.hp, 81);
+  now += 1000;
+  tick(1000);
+  assert.equal(b.hp, 78);
+  now += 1000;
+  tick(1000);
+  assert.equal(b.hp, 73);
+});
+
 test('inside arrows lose player damage after shooter re-entry or a round reset', () => {
   const { events, fire, player, room, tick } = createCombatFixture();
   const attacker = player('Attacker');

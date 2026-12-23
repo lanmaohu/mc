@@ -1,4 +1,4 @@
-import { PotionController } from '../scripts/potions.js';
+import { PotionController, POTION_KEYS, readPotionEffects, damageAfterResistance } from '../scripts/potions.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ARROW_RECIPE_COST } from '../scripts/bowFlight.js';
@@ -15,7 +15,7 @@ test('one log makes two signs and each potion takes one leaf and one ingredient'
   assert.deepEqual(recipe('sign').cost, { tree: 1 });
   assert.equal(recipe('sign').outputCount, 2);
   const ingredients = { healthPotion: 'stone', jumpPotion: 'tree', speedPotion: 'sand', doubleJumpPotion: 'dirt',
-    invisibilityPotion: 'door', attackPotion: 'torch' };
+    invisibilityPotion: 'door', attackPotion: 'torch', resistancePotion: 'iron' };
   for (const [key, ingredient] of Object.entries(ingredients)) {
     assert.deepEqual(recipe(key).cost, { leaves: 1, [ingredient]: 1 });
     assert.equal(recipe(key).outputCount, 1);
@@ -76,11 +76,43 @@ test('stealth and strength consume one bottle after three seconds and refresh se
   assert.deepEqual(potions.effects, {});
 });
 
+test('every timed potion lasts exactly 60 seconds and refreshing never adds remaining time', () => {
+  for (const key of POTION_KEYS.filter(k => k !== 'healthPotion')) {
+    const potions = new PotionController();
+    const player = { inventory: { [key]: 2 }, spendResource(k) { return this.inventory[k]-- > 0; } };
+    for (const start of [0, 10000]) {
+      assert.ok(potions.start(key, player, start));
+      const count = player.inventory[key];
+      potions.update(player, start + 2999);
+      assert.equal(player.inventory[key], count);
+      assert.equal(potions.update(player, start + 3000), key);
+      assert.equal(player.inventory[key], count - 1);
+      assert.equal(potions.effects[key], start + 63000);
+      assert.ok(potions.active(key, start + 62999));
+      assert.equal(potions.active(key, start + 63000), false);
+    }
+    assert.deepEqual(readPotionEffects(potions.effects, 72000), { [key]: 73000 });
+    assert.deepEqual(readPotionEffects(potions.effects, 73000), {});
+    assert.deepEqual(readPotionEffects({ [key]: 999999 }, 1000), { [key]: 61000 });
+  }
+  assert.deepEqual(readPotionEffects({ healthPotion: 999999 }, 1000), {});
+});
+
+test('resistance rounds remaining damage and expires even without a HUD update', () => {
+  const effects = { resistancePotion: 63000 };
+  assert.equal(damageAfterResistance(100, effects, 62999), 60);
+  assert.equal(damageAfterResistance(100, effects, 63000), 100);
+  assert.equal(damageAfterResistance(60, effects, 62999), 36);
+  assert.equal(damageAfterResistance(18, effects, 62999), 11);
+  assert.equal(damageAfterResistance(1, effects, 62999), 1);
+  assert.equal(damageAfterResistance(0, effects, 62999), 0);
+});
+
 test('the shared recipe catalog preserves the original recipes and includes carpet and armor', () => {
-  assert.equal(CRAFTING_RECIPES.length, 20);
+  assert.equal(CRAFTING_RECIPES.length, 21);
   assert.deepEqual(CRAFTING_RECIPES.map(({ key }) => key), [
     'arrow', 'bed', 'pollution', 'fist', 'ladder', 'torch', 'door', 'tnt', 'carpet',
-    'sign', 'healthPotion', 'jumpPotion', 'speedPotion', 'doubleJumpPotion', 'invisibilityPotion', 'attackPotion',
+    'sign', 'healthPotion', 'jumpPotion', 'speedPotion', 'doubleJumpPotion', 'invisibilityPotion', 'attackPotion', 'resistancePotion',
     'ironHelmet', 'ironChestplate', 'ironLeggings', 'ironBoots'
   ]);
 

@@ -1,4 +1,4 @@
-import { directAttackDamage, hasAttackPotion } from '../potions.js';
+import { directAttackDamage, hasAttackPotion, damageAfterResistance } from '../potions.js';
 import { armorDamage } from '../armorRules.js';
 import {
   BOW_SLOT, bowShotReady, consumeArrow, scoreTransfer, segmentIntersectsBox, sweepImpact
@@ -139,13 +139,14 @@ export function createRoomCombat({
       const profile = before ?? readProfileForSave(key, {
         health: target.hp, activeSlot: target.slot, position: { x: target.x, y: target.y, z: target.z }
       }, target.name);
-      const hp = Math.max(0, target.hp - amount);
+      const received = damageAfterResistance(amount, profile.potionEffects);
+      const hp = Math.max(0, target.hp - received);
       const points = hp === 0 ? Math.min(scoreTransfer(scores.get(key) ?? 0),
         Number.MAX_SAFE_INTEGER - (scores.get(sourceKey) ?? 0)) : 0;
       Object.assign(target, { hp, isDead: hp === 0, pvpDead: hp === 0, combatVersion: previous.combatVersion + 1 });
       room.profiles.set(key, { ...profile, health: hp || target.maxHp,
         ...(hp === 0 ? { potionEffects: {} } : {}), pvpDeath: hp === 0 ? source.name : null });
-      hits.push({ target, key, source, sourceKey, previous, before, points, impulse });
+      hits.push({ target, key, source, sourceKey, previous, before, points, impulse, received });
     }
 
     stage(victim, victimKey, attacker, attackerKey, burning ? damage : armorDamage(damage, armor));
@@ -180,14 +181,14 @@ export function createRoomCombat({
       return;
     }
     cleanup?.commit();
-    for (const { target, source, points, impulse } of hits) {
+    for (const { target, source, points, impulse, received } of hits) {
       if (target.isDead) {
         burns.delete(target);
         target.isCrouching = false;
         clearDraw(target);
       }
       sendState(target, { source: source.name, points: target.isDead ? -points : undefined,
-        ...(impulse && !target.isDead ? { counter: impulse } : {}) });
+        ...(impulse && !target.isDead ? { counter: impulse, counterDamage: received } : {}) });
       publishPlayer(target);
     }
     for (const { target, source, points } of deaths) {

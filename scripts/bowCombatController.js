@@ -244,13 +244,13 @@ export class BowCombatController {
       this.player.knockbackVelocity.z += msg.counter.z * 18;
       this.player.velocity.y = 7;
       this.player.onGround = false;
-      this.hud.showToast('受到钻石胸甲反击 · −10 生命', 1600);
+      this.hud.showToast(`受到钻石胸甲反击 · −${msg.counterDamage ?? 10} 生命`, 1600);
     }
     if (msg.points < 0) this.hud.showToast(`被 ${msg.source} 击败 · 个人积分 ${msg.points}`, 2400);
   }
 
   receiveNotice(msg) {
-    if (msg.burning) this.hud.showToast('🔥 被火箭点燃，每秒失去 5 点生命', 2200);
+    if (msg.burning) this.hud.showToast('🔥 被火箭点燃，持续受到燃烧伤害', 2200);
     else if (msg.reason) this.#warn(msg.reason);
     else if (Number.isSafeInteger(msg.points)) {
       this.hud.showToast(`击败 ${msg.victim} · 个人积分 +${msg.points}`, 2400);

@@ -36,7 +36,7 @@ import { renderHotbar } from './backpackUI.js';
 import { getDoorCells, getDoorPlacement, isDoorBlock } from './doorRules.js';
 import { blockEditKey } from './multiplayer/blockEdits.js';
 import { hasWorldEdit } from './offlineWorld.js';
-import { PotionController, readPotionEffects } from './potions.js';
+import { PotionController, readPotionEffects, damageAfterResistance } from './potions.js';
 import { BOW_TIERS, readBowTier, WEAPON_TIERS, getWeaponStats, readWeaponTier } from './weaponTiers.js';
 import { readOfflineTntReceipts } from './tntState.js';
 import { readPollutionLedger, pollutionLedgerDelta, isPollutionRequestId } from './pollutionState.js';
@@ -1240,7 +1240,7 @@ export class Player {
     if (previous ? (previous.hits & arrow) !== 0 : this.hurtCooldown > 0) return;
     if (isVolley) this.#receivedVolleys.set(volleyId, { hits: (previous?.hits ?? 0) | arrow, expiresAt: now + 5000 });
 
-    const damage = armorDamage(amount, this.armor);
+    const damage = damageAfterResistance(armorDamage(amount, this.armor), this.potions.effects);
     if (!damage) return;
     this.health = Math.max(0, this.health - damage);
     if (!previous) {
