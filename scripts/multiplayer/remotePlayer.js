@@ -1,3 +1,4 @@
+import { attachAvatarArmor } from '../avatarArmor.js';
 import { BOW_SLOT } from '../rangedCombatRules.js';
 import { createBowModel } from '../bowModel.js';
 import * as THREE from 'three';
@@ -107,6 +108,7 @@ export class RemotePlayer extends THREE.Group {
       this.bodyGroup = new THREE.Group();
       this.add(this.bodyGroup);
     } else {
+      this.avatarArmor.dispose();
       this.#disposeTrackedMaterials(this.bodyGroup);
       this.bodyGroup.clear();
     }
@@ -132,6 +134,8 @@ export class RemotePlayer extends THREE.Group {
       child.frustumCulled = false;
     });
     this.#trackMaterialsFrom(this.bodyGroup);
+    this.avatarArmor = attachAvatarArmor(this.bodyGroup, joints, this.skinType);
+    this.avatarArmor.update(this.armorAppearance);
 
     this.#updateHeldItem();
   }
@@ -275,6 +279,11 @@ export class RemotePlayer extends THREE.Group {
   }
 
   applyNetworkState(state, snap = false) {
+    // A partial update may omit equipment. A full legacy snapshot means no armor.
+    if (snap || Object.hasOwn(state, 'armorAppearance')) {
+      this.armorAppearance = state.armorAppearance ?? null;
+      this.avatarArmor.update(this.armorAppearance);
+    }
     if (typeof state.name === 'string' && state.name) {
       const oldSkin = this.skinType;
       this.name = state.name;
@@ -389,6 +398,7 @@ export class RemotePlayer extends THREE.Group {
   }
 
   dispose() {
+    this.avatarArmor.dispose();
     for (const mat of this.#materials) {
       mat.dispose();
     }

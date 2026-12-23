@@ -273,6 +273,7 @@ export function buildWukongAvatar(modelGroup) {
   modelGroup.add(rightArmPivot);
   joints.rightArmPivot = rightArmPivot;
   joints.handMount = handMount;
+  joints.coveredByArmor = { head: [bandFront, bandBack, bandLeft, bandRight], chest: [cape, mirror, tigerSkirt, stripe1, stripe2] };
 
   return joints;
 }
@@ -354,6 +355,7 @@ export function buildBajieAvatar(modelGroup) {
   const rPupil = makeBox(0.05, 0.05, 0.035, eyePupilMat, 0.11, 0.08, 0.24);
 
   headGroup.add(head, cap, capTop, leftEar, rightEar, snout, lNostril, rNostril, lWhite, rWhite, lPupil, rPupil);
+  joints.coveredByArmor = { head: [cap, capTop], chest: [fatBelly, leftFlap, rightFlap, sash] };
   modelGroup.add(headGroup);
   joints.headGroup = headGroup;
 
@@ -428,6 +430,7 @@ export function buildSteveAvatar(modelGroup, armorColor = 0xe11d48) {
   const lPupil = makeBox(0.05, 0.05, 0.035, eyeMat, -0.1, 0.02, 0.228);
   const rPupil = makeBox(0.05, 0.05, 0.035, eyeMat, 0.1, 0.02, 0.228);
   headGroup.add(head, hairTop, hairBack, lWhite, rWhite, lPupil, rPupil);
+  joints.coveredByArmor = { head: [hairTop, hairBack] };
   modelGroup.add(headGroup);
   joints.headGroup = headGroup;
 

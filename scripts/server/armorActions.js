@@ -25,7 +25,7 @@ function snapshot(profile) {
   return { armor: normalizeArmor(profile?.armor), salvageLedger: profile?.salvageLedger ?? {}, armorStock };
 }
 
-export function createArmorActions({ room, activeOwner, ownsProfileWrite, readProfileForSave, saveRoom, sendJson, canMine, publishMine }) {
+export function createArmorActions({ room, activeOwner, ownsProfileWrite, readProfileForSave, saveRoom, sendJson, canMine, publishMine, publishArmor }) {
   return (player, msg) => {
     const { id, action, key, saveSequence } = msg;
     if (!isArmorRequestId(id)) return;
@@ -91,6 +91,7 @@ export function createArmorActions({ room, activeOwner, ownsProfileWrite, readPr
     }
 
     if (edit) publishMine(edit);
+    if (['equip', 'unequip', 'upgrade'].includes(action)) publishArmor(player);
     respond({ ok: true, ...snapshot(profile) });
   };
 }

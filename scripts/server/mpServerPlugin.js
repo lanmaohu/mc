@@ -1,3 +1,4 @@
+import { armorAppearance } from '../armorAppearance.js';
 import { terrainBlocks } from '../voxelTerrain.js';
 import { ARMOR_ITEM_KEYS, DIAMOND_ARMOR, normalizeArmor } from '../armorRules.js';
 import { createArmorActions, readArmorReceipt } from './armorActions.js';
@@ -962,10 +963,11 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     return room;
   };
 
-  const serializePlayer = (p) => ({
+  const serializePlayer = (room, p) => ({
     id: p.id,
     name: p.name,
     color: p.color,
+    armorAppearance: armorAppearance(room.profiles.get(getActiveOwnerKey(room, p))?.armor),
     x: p.x,
     y: p.y,
     z: p.z,
@@ -1005,7 +1007,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     };
     const notice = createRoomNotice({ room, sendJson, saveRoom, activeOwner: inventoryContext.activeOwner });
     const salvage = createSalvageActions(inventoryContext);
+    const publishPlayer = player => broadcast({ type: 'player_state', player: serializePlayer(room, player) }, player.id);
     const armorAction = createArmorActions({
+      publishArmor: publishPlayer,
       ...inventoryContext,
       canMine: (player, cell, round) => canEdit(player, cell, round) &&
         authoritativeEdit(room, cell).blockId === terrainBlocks.diamondOre.id,
@@ -1029,7 +1033,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       ownsProfileWrite: (player, key, payload) => ownsProfileWrite(room, player, key, payload),
       readProfileForSave: (key, payload, name) => readProfileForSave(room, key, payload, name),
       publishScores: () => publishFeiyu(room),
-      publishPlayer: (player) => broadcast({ type: 'player_state', player: serializePlayer(player) }, player.id)
+      publishPlayer
     });
     const combatSnapshot = (player) => player.combatSupported ? {
       version: player.combatVersion, hp: player.hp, dead: player.pvpDead,
@@ -1590,7 +1594,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             doorDrops: player.durableDoorDrops ? doors.snapshot(player) : undefined,
             players: Array.from(room.players.values())
               .filter((p) => p.id !== player.id && p.joined)
-              .map(serializePlayer),
+              .map(p => serializePlayer(room, p)),
             blocks: Array.from(room.blockChanges.values(), block => visibleArenaBlock(visibleMonsterBlock(
               visibleLargeCastleBlock(visibleBed(block, player), player.largeCastleSupported), player.monsterBlocksSupported
             ), player.arenaSupported, player.carpetSupported)),
@@ -1611,7 +1615,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             savedProfile
           });
 
-          broadcast({ type: 'player_join', player: serializePlayer(player) }, player.id);
+          broadcast({ type: 'player_join', player: serializePlayer(room, player) }, player.id);
           publishFeiyu(room);
           console.log(`[MP-JOIN] ${player.name}(${player.ip || '?'}) -> ${formatRoomSummary(room)}`);
           break;
@@ -1668,7 +1672,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (player.carpetSupported) updateCarpetHealing(room, player, player.weatherUpdatedAt);
           if (room.largeCastle) largeCastle.refreshPresence();
           if (Number.isFinite(msg.swingSeq)) player.swingSeq = msg.swingSeq;
-          broadcast({ type: 'player_state', player: serializePlayer(player) }, player.id);
+          publishPlayer(player);
           break;
         }
 
@@ -1767,7 +1771,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           }
           player.weaponTier = targetTier;
           respond({ ok: true, weaponTier: targetTier, cost, savedAt });
-          broadcast({ type: 'player_state', player: serializePlayer(player) }, player.id);
+          publishPlayer(player);
           break;
         }
 
@@ -1775,11 +1779,22 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const targetName = String(msg.name || player.name || '').trim().slice(0, 16) || player.name;
           const profileKey = normalizeProfileKey(targetName);
           if (!ownsProfileWrite(room, player, profileKey, msg)) break;
+          const importing = !room.profiles.has(profileKey);
+          const previousSequence = player.saveSession.savedSequence;
           const sanitized = applyProfileSave(room, profileKey, player.saveSession, msg, targetName);
           if (!sanitized) break;
-          player.weaponTier = sanitized.weaponTier;
+          // A legacy player's first save may bring equipped iron pieces.
+          // Commit that import before making it visible, even on an autosave.
+          const importsArmor = importing && Object.values(sanitized.armor).some(Boolean);
+          const savedAt = msg.manual || importsArmor ? saveRoom(room) : undefined;
+          if (importsArmor && savedAt === null) {
+            room.profiles.delete(profileKey);
+            player.saveSession.savedSequence = previousSequence;
+          } else {
+            player.weaponTier = sanitized.weaponTier;
+            if (importsArmor) publishPlayer(player);
+          }
           if (msg.manual) {
-            const savedAt = saveRoom(room);
             sendJson(player.socket, {
               type: 'save_ack',
               manual: true,
@@ -1788,7 +1803,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
               profileName: targetName,
               blockCount: room.blockChanges.size
             });
-          } else {
+          } else if (!importsArmor) {
             scheduleRoomSave(room, 2500);
           }
           break;
@@ -1803,7 +1818,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const profile = room.profiles.get(claim.session.profileKey) || null;
           if (cleanName !== previousName) {
             combat.loadPlayer(player, profile);
-            broadcast({ type: 'player_state', player: serializePlayer(player) }, player.id);
+            publishPlayer(player);
           }
           sendJson(player.socket, {
             type: 'profile_data',
@@ -1857,6 +1872,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (msg.saveSequence !== undefined) player.saveSession.savedSequence = msg.saveSequence;
           const castle = createCastleState(room.castle);
           const keyReleased = releaseCastleKey(castle, profileKey);
+          const previous = room.profiles.get(profileKey);
           if (!keyReleased) room.profiles.delete(profileKey);
           player.weaponTier = 0;
           player.saveSession.weaponUpgradeReceipt = undefined;
@@ -1867,6 +1883,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const savedAt = keyReleased
             ? (commitCastle(castle, profileKey, null) ? room.savedAt : null)
             : saveRoom(room);
+          if (savedAt !== null) publishPlayer(player);
+          else if (previous) room.profiles.set(profileKey, previous);
           sendJson(player.socket, {
             type: 'profile_reset_ack',
             name: cleanName,

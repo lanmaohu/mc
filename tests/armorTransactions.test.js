@@ -9,10 +9,10 @@ import { ArmorController } from '../scripts/armorController.js';
 import { IRON_ARMOR, ARMOR_ITEM_KEYS, armorReduction, normalizeArmor } from '../scripts/armorRules.js';
 import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
 
-async function makeRoom(t) {
+async function makeRoom(t, profile = { inventory: { iron: 24 } }) {
   const dir = await mkdtemp(join(tmpdir(), 'mc-armor-'));
   const file = join(dir, 'room_armor_test.json');
-  await writeFile(file, JSON.stringify({ profiles: { ALICE: { inventory: { iron: 24 } } } }));
+  await writeFile(file, JSON.stringify({ profiles: { ALICE: profile } }));
   const sockets = new Set();
   let server;
 
@@ -273,4 +273,72 @@ test('offline mining stages the world first, restores on write failure and rejec
   assert.equal((await controller.mineDiamond(cell)).reason, 'save_failed');
   assert.equal(persisted, terrainBlocks.diamondOre.id);
   assert.equal(player.inventory.diamond, 1);
+});
+
+test('stationary peers see committed equipment, never private inventory or rejected changes', async t => {
+  const room = await makeRoom(t, { inventory: { ironChestplate: 2, diamond: 1 } });
+  const observer = await room.connect({ name: 'Bob' });
+  const alice = await room.connect();
+  const empty = { head: null, chest: null, legs: null, feet: null };
+  const joined = (await observer.next('player_join')).player;
+  assert.deepEqual(joined.armorAppearance, empty);
+  for (const key of ['inventory', 'armorStock', 'saveSession', 'salvageLedger']) {
+    assert.ok(!Object.hasOwn(joined, key));
+  }
+  const act = async (n, action, key = 'ironChestplate') => {
+    alice.send('armor_action', { id: 'wear-' + n, name: 'Alice', inventory: {},
+      saveSession: alice.init.saveSession, saveSequence: n, action, key });
+    return alice.next('armor_result', m => m.id === 'wear-' + n);
+  };
+  const state = async (chest) => {
+    const msg = await observer.next('player_state', m => m.player.id === joined.id);
+    assert.deepEqual(msg.player.armorAppearance, { ...empty, chest });
+  };
+  const start = performance.now();
+  assert.equal((await act(1, 'equip')).ok, true);
+  await state('iron');
+  assert.ok(performance.now() - start < 1000);
+  assert.equal((await room.failWrites(() => act(2, 'upgrade'))).reason, 'save_failed');
+  assert.equal((await act(2, 'equip')).ok, false);
+  // Send a movement packet as an ordering barrier, also attempting to spoof equipment.
+  alice.send('player_update', { swingSeq: 14, armorAppearance: { chest: 'diamond' } });
+  const packet = await observer.next('player_state');
+  assert.equal(packet.player.swingSeq, 14);
+  assert.equal(packet.player.armorAppearance.chest, 'iron');
+  assert.equal((await act(3, 'upgrade')).ok, true);
+  await state('diamond');
+  const late = await room.connect({ name: 'Charlie' });
+  assert.equal(late.init.players.find(p => p.id === joined.id).armorAppearance.chest, 'diamond');
+  assert.equal((await act(4, 'equip')).ok, true);
+  await state('iron');
+  assert.equal((await act(5, 'unequip')).ok, true);
+  await state(null);
+  assert.equal((await act(6, 'equip', 'diamondChestplate')).ok, true);
+  await state('diamond');
+  await room.restart();
+  const resumed = await room.connect({ saveSession: alice.init.saveSession });
+  const peer = await room.connect({ name: 'Bob', saveSession: observer.init.saveSession });
+  assert.equal(peer.init.players[0].armorAppearance.chest, 'diamond');
+  resumed.send('reset_profile', { name: 'Alice', saveSequence: 7, saveSession: resumed.init.saveSession });
+  assert.equal((await resumed.next('profile_reset_ack')).ok, true);
+  assert.deepEqual((await peer.next('player_state')).player.armorAppearance, empty);
+});
+
+test('first iron import is broadcast only after a successful save', async t => {
+  const room = await makeRoom(t);
+  const observer = await room.connect();
+  const newcomer = await room.connect({ name: 'Bob' });
+  const save = () => {
+    newcomer.send('save_progress', { name: 'Bob', saveSession: newcomer.init.saveSession,
+      saveSequence: 1, manual: true, inventory: {}, armor: { head: 'ironHelmet', chest: 'diamondChestplate' } });
+    return newcomer.next('save_ack');
+  };
+  assert.equal((await room.failWrites(save)).ok, false);
+  newcomer.send('player_update', { swingSeq: 9 });
+  const before = (await observer.next('player_state')).player;
+  assert.equal(before.swingSeq, 9);
+  assert.equal(before.armorAppearance.head, null);
+  assert.equal((await save()).ok, true);
+  assert.deepEqual((await observer.next('player_state')).player.armorAppearance,
+    { head: 'iron', chest: null, legs: null, feet: null });
 });

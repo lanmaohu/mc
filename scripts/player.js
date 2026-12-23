@@ -1,3 +1,5 @@
+import { armorAppearance } from './armorAppearance.js';
+import { attachAvatarArmor } from './avatarArmor.js';
 import { ARMOR_ITEM_KEYS, armorDamage, normalizeArmor } from './armorRules.js';
 import { CROUCH_SPEED_MULTIPLIER } from './crouchRules.js';
 import { CARPET_BLOCK_ID, CARPET_TOP, isCarpetSupport } from './carpetRules.js';
@@ -914,6 +916,7 @@ export class Player {
 
   applyArmorInventory(change, armor, ledger = this.salvageLedger) {
     this.armor = normalizeArmor(armor);
+    this.avatarArmor?.update(armorAppearance(this.armor));
     this.salvageLedger = readSalvageLedger(ledger);
     Object.assign(this.inventory, change);
     this.#notifyInventoryChange();
@@ -963,6 +966,7 @@ export class Player {
       this.avatarGroup = new THREE.Group();
       this.scene.add(this.avatarGroup);
     } else {
+      this.avatarArmor?.dispose();
       this.avatarGroup.clear();
     }
 
@@ -977,6 +981,8 @@ export class Player {
     }
 
     this.avatarJoints = joints;
+    this.avatarArmor = attachAvatarArmor(this.avatarGroup, joints, skin);
+    this.avatarArmor.update(armorAppearance(this.armor));
     this.avatarGroup.traverse((child) => {
       child.frustumCulled = false;
     });
@@ -1071,7 +1077,8 @@ export class Player {
     // 1. 头身位置与水平朝向
     const euler = new THREE.Euler(0, 0, 0, 'YXZ').setFromQuaternion(this.camera.quaternion);
     this.avatarGroup.position.set(this.position.x, this.position.y - this.height, this.position.z);
-    this.avatarGroup.rotation.y = euler.y;
+    // The camera looks down -Z, while the shared character faces +Z.
+    this.avatarGroup.rotation.y = euler.y + Math.PI;
 
     if (this.avatarJoints?.headGroup) {
       this.avatarJoints.headGroup.rotation.x = -euler.x;
@@ -1103,9 +1110,11 @@ export class Player {
     // 3. 第三人称摄像机追随与障碍物防穿模检测（对齐体素中心并检查最终抬升高度）
     const headPos = new THREE.Vector3(this.position.x, this.position.y - 0.2, this.position.z);
     const backDir = new THREE.Vector3(0, 0, 1).applyEuler(euler);
-    let targetDist = 3.2;
+    // Leave room for boots above the hotbar, including the touch controls.
+    const followDistance = 4.1;
+    let targetDist = followDistance;
 
-    for (let d = 0.6; d <= 3.2; d += 0.25) {
+    for (let d = 0.6; d <= followDistance; d += 0.25) {
       const checkPos = headPos.clone().addScaledVector(backDir, d);
       const bx = Math.round(checkPos.x);
       const by = Math.round(checkPos.y);
@@ -1127,7 +1136,8 @@ export class Player {
     if (!ceilBlock || !isSolidBlockId(ceilBlock.id)) {
       this.thirdPersonCamera.position.y = raisedY;
     }
-    this.thirdPersonCamera.lookAt(headPos.x, headPos.y + 0.1, headPos.z);
+    const framingOffset = 0.32 * targetDist / followDistance;
+    this.thirdPersonCamera.lookAt(headPos.x, headPos.y - framingOffset, headPos.z);
   }
 
   selectSlot(slot) {
