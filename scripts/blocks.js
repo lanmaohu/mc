@@ -6,7 +6,8 @@ export { CRAFTING_RECIPES } from './craftingRules.js';
 import { terrainBlocks } from './voxelTerrain.js';
 import * as THREE from 'three';
 import { createToolMaterials } from './toolTextures.js';
-import { FIST_BLOCK_ID, PLACEABLE_ITEM_KEYS } from './inventoryModel.js';
+import { POTIONS } from './potions.js';
+import { FIST_BLOCK_ID, SIGN_BLOCK_ID, PLACEABLE_ITEM_KEYS } from './inventoryModel.js';
 import { POLLUTION_BLOCK_ID } from './pollutionRules.js';
 import { LARGE_CASTLE_SPAWNER_ID } from './largeCastleLayout.js';
 import { MONSTER_BLOCK_ID } from './monsterBlockItems.js';
@@ -284,6 +285,11 @@ export const blocks = {
     geometry: carpetGeometry,
     material: new THREE.MeshLambertMaterial({ map: createCarpetTexture() })
   },
+  sign: {
+    id: SIGN_BLOCK_ID,
+    name: '告示牌',
+    material: new THREE.MeshLambertMaterial({ map: loadTexture('textures/sign.svg') })
+  },
   arenaLeaf: {
     id: ARENA_LEAF_ID,
     name: '竞技场叶墙',
@@ -317,6 +323,8 @@ export function isOpaqueBlockId(id) {
 
 export const RESOURCE_NAMES = {
   ...Object.fromEntries(ARMOR_ITEMS.map(({ key, name }) => [key, name])),
+  sign: '告示牌',
+  ...Object.fromEntries(POTIONS.map(({ key, name }) => [key, name])),
   arrow: '箭头',
   coal: '煤炭',
   iron: '铁矿石',
@@ -370,6 +378,7 @@ const BLOCK_DROP_MAP = {
   [blocks.tnt.id]: 'tnt',
   [blocks.fist.id]: 'fist',
   [blocks.pollution.id]: 'pollution',
+  [blocks.sign.id]: 'sign',
   [blocks.carpet.id]: 'carpet'
 };
 

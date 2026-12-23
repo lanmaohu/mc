@@ -47,7 +47,7 @@ async function startRoom(t, profiles = {}) {
     socket.addEventListener('message', ({ data }) => inbox.push(JSON.parse(data)));
     await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }));
     send('join', { name, saveSession: token, profileSaveSessions: true,
-      retrySafeSaveSessions: true, combatSupported: !legacy, crouchSupported: crouch });
+      retrySafeSaveSessions: true, combatSupported: !legacy, crouchSupported: crouch, signsSupported: !legacy });
     let cursor = 0;
     const next = async (type, predicate = () => true, timeout = 2200) => {
       const deadline = Date.now() + timeout;
@@ -101,6 +101,74 @@ async function startRoom(t, profiles = {}) {
     restart: async () => { await stop(); await start(); }
   };
 }
+
+test('bow upgrades persist independently, speed up the shot and burn a teammate four times', async t => {
+  const room = await startRoom(t, { HOST: { inventory: { arrow: 1, coal: 36, iron: 36 } } });
+  const host = await room.connect('Host');
+  const guest = await room.connect('Guest');
+  let stock = 36;
+  const upgrade = async (tier, amount) => {
+    const requestId = 'bow-upgrade-' + tier;
+    host.send('weapon_upgrade', {
+      requestId, targetTier: tier, bow: true, name: 'Host', inventory: { coal: amount, iron: amount },
+      saveSequence: tier, saveSession: host.init.saveSession
+    });
+    return host.next('weapon_upgrade_result', msg => msg.requestId === requestId);
+  };
+  for (const tier of [1, 2, 3]) {
+    assert.equal((await upgrade(tier, stock)).cost, tier * 6);
+    assert.equal((await upgrade(tier, stock)).ok, true);
+    stock -= tier * 6;
+    const profile = (await room.read()).profiles.HOST;
+    assert.equal(profile.bowTier, tier);
+    assert.equal(profile.weaponTier, 0);
+    assert.equal(profile.inventory.coal, stock);
+    assert.equal(profile.inventory.iron, stock);
+  }
+  assert.equal((await upgrade(4, 50)).reason, 'invalid_tier');
+  guest.pose(401, 406);
+  host.pose(401, 400);
+  await host.toggle(true);
+  host.send('bow_start');
+  await delay(50);
+  room.charge();
+  assert.equal((await host.action('fire', 'burn', 5)).arrows, 0);
+  assert.equal((await host.next('bow_shot')).velocity.z, 36.4);
+  assert.equal((await guest.state()).hp, 68);
+  for (const hp of [63, 58, 53, 48]) {
+    room.charge();
+    assert.equal((await guest.state()).hp, hp);
+  }
+  await room.restart();
+  const rejoined = await room.connect('Host');
+  assert.equal(rejoined.init.savedProfile.bowTier, 3);
+});
+
+test('sign text syncs, survives restart, and a stale editor cannot overwrite a replacement', async t => {
+  const room = await startRoom(t);
+  const owner = await room.connect('Host');
+  const guest = await room.connect('Guest');
+  const cell = { x: 401, y: 22, z: 403 };
+  owner.pose(401, 401, { y: 22 });
+  owner.send('block_changes', { writerId: 'a'.repeat(32), sequence: 1, edits: [{ ...cell, blockId: 36 }] });
+  const [sign] = (await owner.next('block_changes_ack')).edits;
+  const message = { ...cell, signId: sign.signId, original: '', text: '矿洞入口 →' };
+  owner.send('sign_write', message);
+  assert.equal((await owner.next('sign_result')).ok, true);
+  assert.equal((await guest.next('block_change', msg => msg.text === message.text)).signId, sign.signId);
+  owner.send('sign_write', { ...message, text: '旧草稿' });
+  assert.equal((await owner.next('sign_result')).conflict, true);
+  await room.restart();
+  const client = await room.connect('Host');
+  assert.equal(client.init.blocks.find(item => item.signId === sign.signId).text, message.text);
+  client.pose(401, 401, { y: 22 });
+  client.send('block_changes', { writerId: 'a'.repeat(32), sequence: 2, edits: [{ ...cell, blockId: 36 }] });
+  const [replacement] = (await client.next('block_changes_ack')).edits;
+  assert.notEqual(replacement.signId, sign.signId);
+  assert.equal(replacement.text, '');
+  client.send('sign_write', message);
+  assert.equal((await client.next('sign_result')).ok, false);
+});
 
 test('room crafting and bow use stay atomic and versioned across retry, reconnect and restart', async t => {
   const room = await startRoom(t);

@@ -30,10 +30,10 @@ export function combatTarget(id, { x, y, z }, radius, height) {
   };
 }
 
-export function createArrowFlight(position, direction) {
+export function createArrowFlight(position, direction, speed = BOW_SPEED) {
   return {
     position: { x: position.x, y: position.y, z: position.z },
-    velocity: translate({ x: 0, y: 0, z: 0 }, direction, BOW_SPEED),
+    velocity: translate({ x: 0, y: 0, z: 0 }, direction, speed),
     remaining: BOW_RANGE
   };
 }

@@ -8,7 +8,7 @@ import { isWithinCastleVolume } from '../castleBuilder.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { blocks, isSolidBlockId } from '../blocks';
 import { canSpawnOnFloor, getSpawnBodyBounds, getSpawnFloorY } from '../spawnTerrain.js';
-import { getWeaponStats } from '../weaponTiers.js';
+import { BOW_TIERS, readBowTier, getWeaponStats } from '../weaponTiers.js';
 import { createIndoorSpawnSearch, canSpawnInNightTerrain, INDOOR_SPAWN_MAX_DISTANCE, INDOOR_SPAWN_MAX_HEIGHT_DIFF,
   INDOOR_SPAWN_MIN_DISTANCE } from './indoorSpawn.js';
 import { MOB_TYPES } from './mobRegistry';
@@ -719,7 +719,7 @@ export class MobManager {
   /**
    * 房主收到队友客户端发来的打怪请求后应用伤害
    */
-  applyClientMobDamage({ mobId, damage, knockX, knockZ, knockback, weapon, weaponTier, assistSource,
+  applyClientMobDamage({ mobId, damage, knockX, knockZ, knockback, weapon, weaponTier, bowTier, assistSource,
     attackerName, attackerId, attackerProfileKey }, hostPlayer) {
     if (!this.isHost) return;
     const mob = this.animals.get(mobId) ?? this.mobs.find((m) => m.mobId === mobId);
@@ -735,6 +735,7 @@ export class MobManager {
     );
     const stats = weapon === 'slot9' && Number.isInteger(weaponTier)
       ? getWeaponStats(weaponTier)
+      : weapon === 'bow' ? { ...BOW_TIERS[readBowTier({ bowTier })], knockback: 0 }
       : { damage, knockback: knockback ?? 6 };
     const meleePosition = attackerId && (weapon === 'slot9' || assistSource === 'slot0')
       ? this.remotePlayers.find((player) => player.playerId === attackerId)?.targetPos

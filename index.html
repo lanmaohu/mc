@@ -458,6 +458,18 @@
   </div>
 
   <!-- 制作工作台 & 神兵强化弹窗 -->
+  <dialog id="sign-dialog" aria-labelledby="sign-title">
+    <form>
+      <h2 id="sign-title">编辑告示牌</h2>
+      <input id="sign-text" aria-label="告示牌文字" placeholder="在这里写字…" autocomplete="off" maxlength="120">
+      <footer>
+        <span id="sign-status" role="status"></span>
+        <button id="sign-cancel" type="button">取消</button>
+        <button id="sign-save" type="submit">保存</button>
+      </footer>
+    </form>
+  </dialog>
+  <div id="potion-hud" hidden></div>
   <dialog id="notice-dialog" aria-labelledby="notice-title">
     <h2 id="notice-title">公用告示牌</h2>
     <ol id="notice-history" aria-label="最近 6 条留言"></ol>
@@ -524,6 +536,7 @@
         <section id="forge-enhance-panel" class="forge-inventory-panel" aria-label="装备强化" hidden>
           <div class="forge-targets" role="group" aria-label="强化目标">
             <button type="button" data-target="weapon" aria-pressed="true">武器</button>
+            <button type="button" data-target="bow">弓</button>
             <button type="button" data-target="head">头盔</button>
             <button type="button" data-target="chest">胸甲</button>
             <button type="button" data-target="legs">护腿</button>
@@ -596,6 +609,10 @@
         <output id="backpack-armor-total" aria-live="polite">总减伤 0%</output>
       </div>
       <div id="backpack-armor-grid"></div>
+    </section>
+    <section id="potion-shelf" hidden>
+      <h3>药水 · 饮用需 3 秒</h3>
+      <div id="potion-list"></div>
     </section>
     <p id="backpack-instructions">先选材料，再点 1–8 号格（双击快装）。0 号铁镐、9 号武器固定。</p>
     <div id="backpack-materials" class="backpack-materials" aria-label="可放置材料"></div>

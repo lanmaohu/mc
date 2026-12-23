@@ -152,6 +152,9 @@ export function saveOfflineWorld(world, castle, edits = []) {
     fists, doors, tnt: world.offlineTnt, pollution: world.offlinePollution,
     beds: world.offlineBeds ?? readOfflineWorld()?.beds,
     monsterBlocks: world.offlineMonsterBlocks ?? readOfflineWorld()?.monsterBlocks,
+    signs: [...(world.signs?.entries.values() ?? [])].filter(sign =>
+      world.getTerrainBlockId(sign.x, sign.y, sign.z) === sign.blockId &&
+      !edits.some(edit => blockEditKey(edit) === blockEditKey(sign))),
     notice: world.offlineNotice ?? readOfflineWorld()?.notice,
     arena
   });

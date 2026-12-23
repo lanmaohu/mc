@@ -437,10 +437,6 @@ export class TouchControls {
       return;
     }
 
-    if (this.#holdingJump) {
-      this.player.jump();
-    }
-
     if (this.#holdingAction && this.player.activeSlot !== BOW_SLOT) {
       this.#actionRepeatTimer -= dt;
       if (this.#actionRepeatTimer <= 0) {

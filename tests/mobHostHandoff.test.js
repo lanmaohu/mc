@@ -131,6 +131,24 @@ test('legacy awakened weapons are tier one and tier two launches a monster', asy
   assert.ok(tierTwoFlyingHit.position.y > oldFlyingHit.position.y + 0.4);
 });
 
+test('bow damage uses the shot tier and only the final bow ignites monsters', async t => {
+  const MobManager = await loadMobManager(t);
+  const { manager, player } = createWeaponFixture(MobManager);
+  for (const [bowTier, damage] of [20, 24, 28, 32].entries()) {
+    const mob = manager.spawnMobAtPosition('castleKing', new Vector3(6, 5.5, 9));
+    const hp = mob.hp;
+    manager.applyClientMobDamage({ mobId: mob.mobId, weapon: 'bow', bowTier }, player);
+    assert.equal(mob.hp, hp - damage);
+    assert.equal(Boolean(mob.weaponBurn), bowTier === 3);
+    if (bowTier === 3) {
+      for (let tick = 1; tick <= 4; tick++) {
+        manager.update(1, player, night);
+        assert.equal(mob.hp, hp - damage - 5 * tick);
+      }
+    }
+  }
+});
+
 test('tier three ignites for four five-point ticks and refreshing it preserves the next tick', async (t) => {
   const MobManager = await loadMobManager(t);
   const { manager, player } = createWeaponFixture(MobManager);

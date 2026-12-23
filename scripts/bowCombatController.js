@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { BOW_CHARGE_MS, BOW_DAMAGE, BOW_SLOT, bowShotReady, consumeArrow } from './rangedCombatRules.js';
+import { BOW_TIERS, readBowTier } from './weaponTiers.js';
+import { BOW_CHARGE_MS, BOW_SLOT, bowShotReady, consumeArrow } from './rangedCombatRules.js';
 import {
   ARROW_RECIPE_OUTPUT, advanceArrowFlight, createArrowFlight, craftArrowInventory, readArrowCraftCount, reconcileArrowCraftMaterials
 } from './bowFlight.js';
@@ -59,7 +60,8 @@ export class BowCombatController {
     const count = this.player.inventory.arrow ?? 0;
     this.ammo.textContent = String(count);
     this.slot.classList.toggle('slot-empty', count === 0);
-    this.slot.setAttribute('aria-label', `弓 (V)，箭头 ${count}`);
+    this.slot.title = `弓 · 第 ${readBowTier(this.player) + 1} 档 (V)，箭头 ${count}`;
+    this.slot.setAttribute('aria-label', this.slot.title);
   }
 
   get effectiveTeamDamage() { return this.arenaInside || this.teamDamage; }
@@ -248,7 +250,8 @@ export class BowCombatController {
   }
 
   receiveNotice(msg) {
-    if (msg.reason) this.#warn(msg.reason);
+    if (msg.burning) this.hud.showToast('🔥 被火箭点燃，每秒失去 5 点生命', 2200);
+    else if (msg.reason) this.#warn(msg.reason);
     else if (Number.isSafeInteger(msg.points)) {
       this.hud.showToast(`击败 ${msg.victim} · 个人积分 +${msg.points}`, 2400);
     }
@@ -265,12 +268,12 @@ export class BowCombatController {
     this.mpClient.sendBowCommand({ type: 'combat_melee' }, true);
   }
 
-  addArrow({ id, shooter, position, velocity, remaining }, offline = false) {
+  addArrow({ id, shooter, position, velocity, remaining, bowTier }, offline = false) {
     if (this.#arrows.has(id)) return;
     const mesh = createMobArrow();
     mesh.position.copy(position);
     this.scene.add(mesh);
-    this.#arrows.set(id, { mesh, position, velocity, remaining, offline });
+    this.#arrows.set(id, { mesh, position, velocity, remaining, offline, bowTier });
     if (offline || shooter === this.mpClient.selfId) this.player.sound?.playSwing();
   }
 
@@ -300,7 +303,9 @@ export class BowCombatController {
     }
     this.#lastShotAt = time;
     this.player.camera.getWorldDirection(this.#direction);
-    this.addArrow({ id: `local-${++this.#sequence}`, ...createArrowFlight(this.player.position, this.#direction) }, true);
+    const bowTier = readBowTier(this.player);
+    const flight = createArrowFlight(this.player.position, this.#direction, BOW_TIERS[bowTier].speed);
+    this.addArrow({ id: `local-${++this.#sequence}`, bowTier, ...flight }, true);
     if (count === 0) {
       this.#warn('empty');
       this.release();
@@ -332,7 +337,7 @@ export class BowCombatController {
         arrow.offline ? (x, y, z) => this.#terrainHeight(x, y, z) : () => false);
       if (hit) {
         if (hit.kind === 'target') this.mobManager.applyClientMobDamage({
-          mobId: hit.id, damage: BOW_DAMAGE, knockback: 0,
+          mobId: hit.id, weapon: 'bow', bowTier: arrow.bowTier, knockback: 0,
           attackerId: 'local', attackerName: this.player.playerName
         }, this.player);
         this.receiveImpact({ id, position: arrow.position, hit: arrow.offline && hit.kind !== 'range' });

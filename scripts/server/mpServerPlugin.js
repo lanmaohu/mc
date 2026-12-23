@@ -7,9 +7,9 @@ import { BOW_SLOT } from '../rangedCombatRules.js';
 import { createRoomCombat, readCombatReceipt } from './roomCombat.js';
 import { createRoomArena, readRoomArena, visibleArenaBlock } from './roomArena.js';
 import { naturalBlockId } from './combatTerrain.js';
-import { readNoticeState } from '../noticeRules.js';
+import { NOTICE_MAX_LENGTH, readNoticeState } from '../noticeRules.js';
 import { createRoomNotice } from './roomNotice.js';
-import { ARENA_LEAF_ID, arenaBlockId, arenaCanAffect, arenaCanEdit, arenaProtects } from '../arenaRules.js';
+import { ARENA_LEAF_ID, arenaInReach, arenaBlockId, arenaCanAffect, arenaCanEdit, arenaProtects } from '../arenaRules.js';
 import { CARPET_BLOCK_ID, carpetHealing, isCarpetSupport, isStandingOnCarpet } from '../carpetRules.js';
 import { isSolidBlockId } from '../voxelTerrain.js';
 import { createSalvageActions } from './salvageActions.js';
@@ -40,12 +40,13 @@ import { buildCastleLayout, CASTLE_GUARD_TYPES, isCastleSite } from '../castleBu
 import { BLOCK_EDIT_BATCH_SIZE, blockEditKey, isBlockBatchId, isBlockEdit } from '../multiplayer/blockEdits.js';
 import { WeatherSchedule, pickLightningSpot } from '../weatherSchedule.js';
 import { FIST_RANGE, isFistOwner } from '../fistRules.js';
-import { FIST_BLOCK_ID, INVENTORY_KEYS, normalizeHotbar, PLACEABLE_ITEM_KEYS } from '../inventoryModel.js';
+import { POTION_KEYS, readPotionEffects } from '../potions.js';
+import { SIGN_BLOCK_ID, FIST_BLOCK_ID, INVENTORY_KEYS, normalizeHotbar, PLACEABLE_ITEM_KEYS } from '../inventoryModel.js';
 import {
   igniteTntState, isTntCoordinate, prepareTntDetonation, readTntCollected,
   readTntState, readTntDamage, reconcileTntCollected, TNT_BLOCK_ID, TNT_DROP_LIFETIME_MS, TNT_DROP_REACH
 } from '../tntState.js';
-import { readWeaponTier, WEAPON_TIERS } from '../weaponTiers.js';
+import { BOW_TIERS, readBowTier, readWeaponTier, WEAPON_TIERS } from '../weaponTiers.js';
 import {
   expireFeiyuMode,
   FEIYU_GUARD_RANGE,
@@ -95,7 +96,7 @@ const FALLBACK_COLORS = [0x10b981, 0xf59e0b, 0x8b5cf6, 0x06b6d4];
 const visibleBed = (block, player) => isBedBlock(block.blockId) && !player?.bedsSupported
   ? { ...block, blockId: 3 } : block;
 
-const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock', 'bed', 'carpet'];
+const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock', 'bed', 'carpet', 'sign', ...POTION_KEYS];
 
 function pickColorForName(name, fallbackIndex = 0) {
   const upper = String(name ?? '').trim().toUpperCase();
@@ -210,6 +211,8 @@ function sanitizeProfileData(raw, fallbackName = '') {
     offlineCastleRewardId: typeof raw?.offlineCastleRewardId === 'string' &&
       raw.offlineCastleRewardId.length <= 64 ? raw.offlineCastleRewardId : null,
     weaponTier,
+    bowTier: readBowTier(raw),
+    potionEffects: readPotionEffects(raw?.potionEffects),
     isWeaponAwakened: weaponTier > 0,
     hotbar: normalizeHotbar(raw?.hotbar),
     health,
@@ -314,11 +317,11 @@ function loadRoomFromDisk(saveDir, roomKey) {
     }
     if (Array.isArray(raw?.blocks)) {
       for (const item of raw.blocks) {
-        let bx, by, bz, blockId, savedFist;
+        let bx, by, bz, blockId, metadata;
         if (Array.isArray(item) && item.length >= 4) {
-          [bx, by, bz, blockId, savedFist] = item;
+          [bx, by, bz, blockId, metadata] = item;
         } else if (item && typeof item === 'object') {
-          savedFist = item.fist;
+          metadata = item.fist;
           bx = item.x;
           by = item.y;
           bz = item.z;
@@ -335,15 +338,20 @@ function loadRoomFromDisk(saveDir, roomKey) {
           Number.isFinite(blockId)
         ) {
           const block = { x: bx, y: by, z: bz, blockId };
+          if (blockId === SIGN_BLOCK_ID) {
+            const sign = metadata ?? item;
+            block.signId = isRequestId(sign.signId) ? sign.signId : crypto.randomUUID();
+            block.text = typeof sign.text === 'string' ? Array.from(sign.text).slice(0, NOTICE_MAX_LENGTH).join('') : '';
+          }
           if (blockId === FIST_BLOCK_ID) {
             block.fist = {
               epoch: crypto.randomUUID(),
-              ...(isFistOwner(savedFist?.ownerKey) ? {
-                ownerKey: savedFist.ownerKey, claimId: crypto.randomUUID()
+              ...(isFistOwner(metadata?.ownerKey) ? {
+                ownerKey: metadata.ownerKey, claimId: crypto.randomUUID()
               } : {})
             };
           }
-          const doorBase = readDoorBase(block, savedFist ?? item);
+          const doorBase = readDoorBase(block, metadata ?? item);
           if (doorBase !== undefined) block.doorBase = doorBase;
           blockChanges.set(blockEditKey(block), block);
         }
@@ -466,11 +474,13 @@ function persistRoomNow(saveDir, room, scores = room) {
       beds: room.beds,
       doorDrops: readDoorDrops(room.doorDrops),
       pollution: room.pollution,
-      blocks: Array.from(room.blockChanges.values(), (block) => block.fist
-        ? [block.x, block.y, block.z, block.blockId, { ownerKey: block.fist.ownerKey }]
-        : block.doorBase !== undefined
-          ? [block.x, block.y, block.z, block.blockId, { doorBase: block.doorBase }]
-          : [block.x, block.y, block.z, block.blockId]),
+      blocks: Array.from(room.blockChanges.values(), block => {
+        const cell = [block.x, block.y, block.z, block.blockId];
+        if (block.fist) cell.push({ ownerKey: block.fist.ownerKey });
+        else if (block.doorBase !== undefined) cell.push({ doorBase: block.doorBase });
+        else if (block.blockId === SIGN_BLOCK_ID) cell.push({ signId: block.signId, text: block.text });
+        return cell;
+      }),
       blockEditSequences: Object.fromEntries(room.blockEditSequences),
       profileSaveSessions: Object.fromEntries(room.profileSaveSessions),
       profiles: Object.fromEntries(room.profiles.entries())
@@ -518,6 +528,9 @@ function sendJson(socket, payload) {
 }
 
 function visibleEditedBlock(block, player) {
+  if (block.blockId === SIGN_BLOCK_ID && !player?.signsSupported) {
+    return { x: block.x, y: block.y, z: block.z, blockId: terrainBlocks.tree.id };
+  }
   return visibleArenaBlock(visibleMonsterBlock(
     visibleLargeCastleBlock(visibleBed(block, player), player?.largeCastleSupported),
     player?.monsterBlocksSupported
@@ -535,7 +548,7 @@ function acknowledgeBlockBatch(room, socket, { writerId, sequence, edits }, play
   const corrected = [];
   for (const edit of edits) {
     const accepted = visibleEditedBlock(authoritativeEdit(room, edit), player);
-    if (accepted.blockId !== edit.blockId) corrected.push(accepted);
+    if (accepted.blockId !== edit.blockId || accepted.blockId === SIGN_BLOCK_ID) corrected.push(accepted);
   }
   sendJson(socket, { type: 'block_changes_ack', writerId, sequence, edits: corrected });
 }
@@ -592,7 +605,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       ? Math.max(readWeaponTier(previous), Number(legacyAwakened))
       : readWeaponTier(payload);
     const progress = sanitizeProfileData({
-      ...payload, name, inventory, weaponTier, hotbar: payload.hotbar ?? previous?.hotbar
+      ...payload, name, inventory, weaponTier, bowTier: readBowTier(previous),
+      potionEffects: payload.potionEffects ?? previous?.potionEffects,
+      hotbar: payload.hotbar ?? previous?.hotbar
     }, name);
     const salvageLedger = readSalvageLedger(previous?.salvageLedger);
     const salvagePatch = reconcileSalvageInventory(progress.inventory,
@@ -1114,6 +1129,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         });
         return;
       }
+      if (block.blockId === SIGN_BLOCK_ID) {
+        block.signId = crypto.randomUUID();
+        block.text = '';
+      }
       if (block.blockId === FIST_BLOCK_ID) block.fist = { epoch: crypto.randomUUID() };
       room.blockChanges.set(key, block);
       // A new accepted edit is a fresh placement even if the outbox merged a
@@ -1541,6 +1560,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.combatSupported = player.usesSaveSessions && msg.combatSupported === true;
           player.arenaSupported = player.combatSupported && msg.arenaSupported === true;
           player.arenaLayoutSupported = player.arenaSupported && msg.arenaLayoutSupported === true;
+          player.signsSupported = msg.signsSupported === true;
           player.arenaNoticeSupported = player.arenaLayoutSupported && msg.arenaNoticeSupported === true;
           player.carpetSupported = player.combatSupported && msg.carpetSupported === true;
           player.salvageSupported = player.usesSaveSessions && msg.salvageSupported === true;
@@ -1595,9 +1615,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             players: Array.from(room.players.values())
               .filter((p) => p.id !== player.id && p.joined)
               .map(p => serializePlayer(room, p)),
-            blocks: Array.from(room.blockChanges.values(), block => visibleArenaBlock(visibleMonsterBlock(
-              visibleLargeCastleBlock(visibleBed(block, player), player.largeCastleSupported), player.monsterBlocksSupported
-            ), player.arenaSupported, player.carpetSupported)),
+            blocks: Array.from(room.blockChanges.values(), block => visibleEditedBlock(block, player)),
             largeCastleSite: player.largeCastleSupported ? room.largeCastle?.site ?? null : undefined,
             largeCastleKingHealth: player.largeCastleSupported ? room.largeCastle?.kingHealth : undefined,
             largeCastleExhausted: player.largeCastleSupported
@@ -1728,11 +1746,13 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             break;
           }
           const previous = room.profiles.get(profileKey);
-          const tier = readWeaponTier(previous);
+          const bow = msg.bow === true;
+          const tier = bow ? readBowTier(previous) : readWeaponTier(previous);
           const receipt = session.weaponUpgradeReceipt;
-          const cost = WEAPON_TIERS[targetTier]?.cost;
+          const cost = (bow ? BOW_TIERS : WEAPON_TIERS)[targetTier]?.cost;
           if (receipt?.requestId === requestId) {
-            if (receipt.saveSequence === saveSequence && receipt.weaponTier === targetTier && tier >= targetTier) {
+            if (Boolean(receipt.bow) === bow && receipt.saveSequence === saveSequence &&
+                receipt.weaponTier === targetTier && tier >= targetTier) {
               respond({ ok: true, weaponTier: targetTier, cost, savedAt: room.savedAt });
             } else {
               respond({ ok: false, reason: 'stale' });
@@ -1752,13 +1772,16 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             respond({ ok: false, reason: 'insufficient_materials' });
             break;
           }
-          saved.weaponTier = targetTier;
-          saved.isWeaponAwakened = true;
+          if (bow) saved.bowTier = targetTier;
+          else {
+            saved.weaponTier = targetTier;
+            saved.isWeaponAwakened = true;
+          }
           saved.inventory.coal -= cost;
           saved.inventory.iron -= cost;
           const previousSequence = session.savedSequence;
           session.savedSequence = saveSequence;
-          session.weaponUpgradeReceipt = { requestId, saveSequence, weaponTier: targetTier };
+          session.weaponUpgradeReceipt = { requestId, saveSequence, weaponTier: targetTier, bow };
           room.profiles.set(profileKey, saved);
           const savedAt = saveRoom(room);
           if (savedAt === null) {
@@ -1769,7 +1792,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             respond({ ok: false, reason: 'save_failed' });
             break;
           }
-          player.weaponTier = targetTier;
+          if (!bow) player.weaponTier = targetTier;
           respond({ ok: true, weaponTier: targetTier, cost, savedAt });
           publishPlayer(player);
           break;
@@ -1848,9 +1871,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             beds: player.bedsSupported ? beds.snapshot() : undefined,
             pollution: pollutionSnapshot(),
             doorDrops: player.durableDoorDrops ? doors.snapshot(player) : undefined,
-            blocks: Array.from(room.blockChanges.values(), block => visibleArenaBlock(visibleMonsterBlock(
-              visibleLargeCastleBlock(visibleBed(block, player), player.largeCastleSupported), player.monsterBlocksSupported
-            ), player.arenaSupported, player.carpetSupported)),
+            blocks: Array.from(room.blockChanges.values(), block => visibleEditedBlock(block, player)),
             savedProfile,
             dayNight: room.dayNight,
             weather: weatherSnapshot(room.weather),
@@ -1918,6 +1939,38 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
         case 'tnt_pickup': {
           pickUpTntDrop(player, msg.id);
+          break;
+        }
+
+        case 'sign_write': {
+          const { x, y, z, signId, text, original } = msg;
+          if (!isRequestId(signId) || ![x, y, z].every(Number.isSafeInteger)) break;
+          const reply = (ok, conflict = false) => sendJson(player.socket, {
+            type: 'sign_result', signId, ok, conflict
+          });
+          const key = blockEditKey(msg);
+          const old = room.blockChanges.get(key);
+          if (!player.signsSupported || !inventoryContext.activeOwner(player) || player.isDead || !player.isActive ||
+              !arenaInReach(player, msg, 5.1) || !canEdit(player, msg, msg.arenaRound) ||
+              typeof text !== 'string' || Array.from(text).length > NOTICE_MAX_LENGTH ||
+              /[\r\n]/.test(text) || old?.blockId !== SIGN_BLOCK_ID || old.signId !== signId) {
+            reply(false);
+            break;
+          }
+          if (old.text !== original && old.text !== text) {
+            sendJson(player.socket, { type: 'block_change', ...old });
+            reply(false, true);
+            break;
+          }
+          const updated = { ...old, text: text.trim() };
+          room.blockChanges.set(key, updated);
+          if (saveRoom(room) === null) {
+            room.blockChanges.set(key, old);
+            reply(false);
+            break;
+          }
+          publishBlockChange(updated, player.id);
+          reply(true);
           break;
         }
 

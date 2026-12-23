@@ -1,3 +1,4 @@
+import { PotionController } from '../scripts/potions.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ARROW_RECIPE_COST } from '../scripts/bowFlight.js';
@@ -10,10 +11,52 @@ import {
 
 const recipe = (key) => CRAFTING_RECIPES.find((entry) => entry.key === key);
 
+test('one log makes two signs and each potion takes one leaf and one ingredient', () => {
+  assert.deepEqual(recipe('sign').cost, { tree: 1 });
+  assert.equal(recipe('sign').outputCount, 2);
+  const ingredients = { healthPotion: 'stone', jumpPotion: 'tree', speedPotion: 'sand', doubleJumpPotion: 'dirt' };
+  for (const [key, ingredient] of Object.entries(ingredients)) {
+    assert.deepEqual(recipe(key).cost, { leaves: 1, [ingredient]: 1 });
+    assert.equal(recipe(key).outputCount, 1);
+  }
+});
+
+test('a three-second drink consumes one bottle, effects coexist and refresh, death cancels', () => {
+  const potions = new PotionController();
+  const player = {
+    health: 45, inventory: { healthPotion: 1, speedPotion: 2, jumpPotion: 1, doubleJumpPotion: 1 },
+    spendResource(key) { return this.inventory[key]-- > 0; },
+    heal(amount) { this.health += amount; }
+  };
+  assert.equal(potions.start('healthPotion', player, 0), true);
+  assert.equal(potions.start('jumpPotion', player, 500), false);
+  potions.update(player, 2999);
+  assert.equal(player.health, 45);
+  assert.equal(player.inventory.healthPotion, 1);
+  potions.update(player, 3000);
+  assert.equal(player.health, 75);
+  assert.equal(player.inventory.healthPotion, 0);
+  for (const [index, key] of ['speedPotion', 'jumpPotion', 'speedPotion'].entries()) {
+    const start = (index + 1) * 4000;
+    assert.ok(potions.start(key, player, start));
+    potions.update(player, start + 3000);
+  }
+  assert.ok(potions.active('speedPotion', 70000));
+  assert.ok(potions.active('jumpPotion', 70000));
+  assert.equal(potions.active('jumpPotion', 71000), false);
+  assert.equal(potions.active('speedPotion', 75000), false);
+  potions.start('doubleJumpPotion', player, 76000);
+  player.isDead = true;
+  potions.update(player, 79000);
+  assert.equal(player.inventory.doubleJumpPotion, 1);
+  assert.equal(potions.drinking, null);
+});
+
 test('the shared recipe catalog preserves the original recipes and includes carpet and armor', () => {
-  assert.equal(CRAFTING_RECIPES.length, 13);
+  assert.equal(CRAFTING_RECIPES.length, 18);
   assert.deepEqual(CRAFTING_RECIPES.map(({ key }) => key), [
     'arrow', 'bed', 'pollution', 'fist', 'ladder', 'torch', 'door', 'tnt', 'carpet',
+    'sign', 'healthPotion', 'jumpPotion', 'speedPotion', 'doubleJumpPotion',
     'ironHelmet', 'ironChestplate', 'ironLeggings', 'ironBoots'
   ]);
 

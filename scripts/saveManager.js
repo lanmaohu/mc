@@ -7,7 +7,7 @@ import { applyOfflineTntPickup, readTntState } from './tntState.js';
 import { readPollutionLedger, readPollutionState } from './pollutionState.js';
 import { readBedState } from './bedState.js';
 import { readMonsterBlockLedger, readOfflineMonsterBlocks } from './monsterBlockTransactions.js';
-import { readWeaponTier } from './weaponTiers.js';
+import { readBowTier, readWeaponTier } from './weaponTiers.js';
 
 const PROFILE_STORAGE_PREFIX = 'mc_save_profile_';
 const TAB_PROFILE_STORAGE_PREFIX = 'mc_tab_profile_';
@@ -107,7 +107,7 @@ export class SaveManager {
 
   #hasMeaningfulProfile(data) {
     if (!data || typeof data !== 'object') return false;
-    if (readWeaponTier(data) > 0) return true;
+    if (readWeaponTier(data) > 0 || readBowTier(data) > 0) return true;
     if (normalizeHotbar(data.hotbar).some((item, index) => item !== DEFAULT_HOTBAR[index])) return true;
     if (data.inventory && typeof data.inventory === 'object') {
       for (const v of Object.values(data.inventory)) {

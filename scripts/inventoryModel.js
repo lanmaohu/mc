@@ -1,5 +1,7 @@
 import { ARMOR_ITEM_KEYS } from './armorRules.js';
+import { POTION_KEYS } from './potions.js';
 
+export const SIGN_BLOCK_ID = 36;
 export const TORCH_BLOCK_ID = 16;
 export const FIST_BLOCK_ID = 20;
 
@@ -8,11 +10,11 @@ export const DEFAULT_HOTBAR = Object.freeze([
 ]);
 
 export const PLACEABLE_ITEM_KEYS = Object.freeze([
-  ...DEFAULT_HOTBAR, 'grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock', 'bed', 'carpet',
+  ...DEFAULT_HOTBAR, 'grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock', 'bed', 'carpet', 'sign',
 ]);
 
 export const INVENTORY_KEYS = Object.freeze([
-  'coal', 'iron', 'diamond', ...PLACEABLE_ITEM_KEYS, 'castleKey', 'arrow', ...ARMOR_ITEM_KEYS,
+  'coal', 'iron', 'diamond', ...PLACEABLE_ITEM_KEYS, 'castleKey', 'arrow', ...POTION_KEYS, ...ARMOR_ITEM_KEYS,
 ]);
 
 const placeableItems = new Set(PLACEABLE_ITEM_KEYS);

@@ -1,7 +1,8 @@
 import { ARMOR_ITEM_KEYS, DIAMOND_ARMOR, IRON_ARMOR, armorReduction } from './armorRules.js';
 import { CRAFTING_RECIPES, RESOURCE_NAMES } from './blocks';
 import { previewSalvage } from './craftingRules.js';
-import { WEAPON_TIERS } from './weaponTiers.js';
+import { POTION_KEYS } from './potions.js';
+import { BOW_TIERS, WEAPON_TIERS } from './weaponTiers.js';
 
 const tierNames = ['普通', '一阶', '二阶', '三阶'];
 const tierEffects = ['基础攻击', '提高攻击力', '命中时向后顶飞', '命中附火 4 秒，每秒扣 5 点生命'];
@@ -126,6 +127,7 @@ export class ForgeUI {
     for (const target of this.targets) {
       target.addEventListener('click', () => {
         this.#target = target.dataset.target;
+        this.upgradeResult.textContent = '';
         this.armorFeedback.textContent = '';
         this.refreshModalContent();
       });
@@ -154,7 +156,8 @@ export class ForgeUI {
       if (this.player.craftTool?.(key)) {
         this.player.sound?.playUiClick?.();
         let placedSlot = this.player.hotbar?.indexOf(key) ?? -1;
-        if (placedSlot === -1) {
+        const potion = POTION_KEYS.includes(key);
+        if (!potion && placedSlot === -1) {
           const emptyIdx = this.player.hotbar?.findIndex((entry) => entry === null) ?? -1;
           if (emptyIdx >= 0) {
             this.player.assignHotbar(emptyIdx + 1, key);
@@ -166,8 +169,12 @@ export class ForgeUI {
             this.craftHint.textContent = `已装备在快捷栏 ${placedSlot + 1} 号格`;
             if (this.btnGoBackpack) this.btnGoBackpack.hidden = true;
           } else {
-            this.craftHint.textContent = `已放入背包：${RESOURCE_NAMES[key] ?? key}（快捷栏已满）`;
-            if (this.btnGoBackpack) this.btnGoBackpack.hidden = false;
+            this.craftHint.textContent = potion ? `已放入背包，点击饮用${RESOURCE_NAMES[key]}`
+              : `已放入背包：${RESOURCE_NAMES[key] ?? key}（快捷栏已满）`;
+            if (this.btnGoBackpack) {
+              this.btnGoBackpack.textContent = potion ? '去背包饮用' : '去背包装备';
+              this.btnGoBackpack.hidden = false;
+            }
           }
         }
         this.refreshModalContent();
@@ -449,16 +456,19 @@ export class ForgeUI {
     const isWukong = skin === 'wukong';
     const isBajie = skin === 'bajie';
 
+    const bow = this.#target === 'bow';
+    const names = bow ? ['一档', '二档', '三档', '四档'] : tierNames;
     if (this.weaponIcon) {
-      this.weaponIcon.textContent = isWukong ? '🐒' : isBajie ? '🐷' : '⚔️';
+      this.weaponIcon.textContent = bow ? '🏹' : isWukong ? '🐒' : isBajie ? '🐷' : '⚔️';
     }
 
-    const baseName = isWukong ? '如意金箍棒' : isBajie ? '九齿钉耙' : '铁剑';
-    const tier = this.player.weaponTier;
-    const current = WEAPON_TIERS[tier];
-    const next = WEAPON_TIERS[tier + 1];
+    const baseName = bow ? '弓' : isWukong ? '如意金箍棒' : isBajie ? '九齿钉耙' : '铁剑';
+    const tier = bow ? this.player.bowTier : this.player.weaponTier;
+    const tiers = bow ? BOW_TIERS : WEAPON_TIERS;
+    const current = tiers[tier];
+    const next = tiers[tier + 1];
     if (this.weaponName) {
-      this.weaponName.textContent = `${baseName} · ${tierNames[tier]}`;
+      this.weaponName.textContent = `${baseName} · ${names[tier]}`;
     }
 
     const increasesDamage = Boolean(next && next.damage !== current.damage);
@@ -468,7 +478,10 @@ export class ForgeUI {
       this.statNextDamage.hidden = !increasesDamage;
       this.statNextDamage.textContent = increasesDamage ? String(next.damage) : '';
     }
-    if (this.statDesc) {
+    if (bow) {
+      const describe = stats => `箭速 ${stats.speed} 格/秒${stats.fireDuration ? '，点燃 4 秒，每秒扣 5 点生命' : ''}`;
+      this.statDesc.textContent = describe(current) + (next ? ' → ' + describe(next) : '');
+    } else if (this.statDesc) {
       const currentEffects = [tier >= 2 ? tierEffects[2] : '', tier === 3 ? tierEffects[3] : ''].filter(Boolean);
       const active = currentEffects.length > 0 ? currentEffects.join(' · ') : '直接伤害';
       this.statDesc.textContent = next ? `${active}。升到${tierNames[tier + 1]}后${tierEffects[tier + 1]}。` : active;
@@ -490,15 +503,15 @@ export class ForgeUI {
         this.mpClient.isWeaponUpgradePending?.();
       this.btnAwaken.disabled = !next || !canAfford || Boolean(pending);
       if (pending) this.btnAwaken.textContent = '等待工作台确认';
-      else if (!next) this.btnAwaken.textContent = '已升至三阶';
+      else if (!next) this.btnAwaken.textContent = bow ? '已升至四档' : '已升至三阶';
       else if (!canAfford) this.btnAwaken.textContent = '材料不足';
-      else this.btnAwaken.textContent = `升到${tierNames[tier + 1]} · 煤炭 ${cost} + 铁矿石 ${cost}`;
+      else this.btnAwaken.textContent = `升到${names[tier + 1]} · 煤炭 ${cost} + 铁矿石 ${cost}`;
     }
   }
 
   #renderEnhancement(inv) {
     const slot = this.#target;
-    const weapon = slot === 'weapon';
+    const weapon = slot === 'weapon' || slot === 'bow';
     document.getElementById('forge-weapon').hidden = !weapon;
     document.getElementById('forge-armor').hidden = weapon;
     const pending = this.#isUpgrading || this.#isCraftingArmor || this.#isSalvaging ||
@@ -578,18 +591,19 @@ export class ForgeUI {
 
   async #upgradeWeapon() {
     if (this.#isUpgrading || this.btnAwaken.disabled) return;
-    const targetTier = this.player.weaponTier + 1;
+    const bow = this.#target === 'bow';
+    const targetTier = (bow ? this.player.bowTier : this.player.weaponTier) + 1;
     this.#isUpgrading = true;
     if (this.upgradeResult) this.upgradeResult.textContent = '';
     this.refreshModalContent();
     let result;
     try {
       if (this.mpClient.connected) {
-        result = await this.mpClient.requestWeaponUpgrade(targetTier);
+        result = await this.mpClient.requestWeaponUpgrade(targetTier, bow);
       } else if (this.mpClient.hasSharedWorld) {
         result = { ok: false, reason: 'disconnected' };
       } else {
-        result = { ok: this.player.applyWeaponUpgrade(targetTier, WEAPON_TIERS[targetTier].cost) };
+        result = { ok: this.player.applyWeaponUpgrade(targetTier, (bow ? BOW_TIERS : WEAPON_TIERS)[targetTier].cost, bow) };
       }
     } catch {
       result = { ok: false, reason: 'save_failed' };
@@ -598,7 +612,7 @@ export class ForgeUI {
       this.refreshModalContent();
     }
     if (this.upgradeResult) {
-      this.upgradeResult.textContent = result.ok ? `已升到${tierNames[targetTier]}。`
+      this.upgradeResult.textContent = result.ok ? `已升到${bow ? '第 ' + (targetTier + 1) + ' 档' : tierNames[targetTier]}。`
         : failureText[result.reason] ?? '升阶未完成，请重试。';
     }
   }

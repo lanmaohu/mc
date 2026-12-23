@@ -1,4 +1,5 @@
 import { ARMOR_ITEMS, ARMOR_ITEM_KEYS, armorReduction, normalizeArmor } from './armorRules.js';
+import { POTIONS, POTION_KEYS } from './potions.js';
 import { RESOURCE_NAMES } from './blocks.js';
 import { DEFAULT_HOTBAR, INVENTORY_KEYS, PLACEABLE_ITEM_KEYS } from './inventoryModel.js';
 
@@ -14,6 +15,7 @@ const textureFiles = {
   pollution: 'pollution.png',
   monsterBlock: 'monster_block.png',
   bed: 'bed.png',
+  sign: 'sign.svg',
 };
 
 function createItemIcon(key, className) {
@@ -69,6 +71,7 @@ export function renderHotbar(player) {
 }
 
 const ITEM_DESCRIPTIONS = {
+  sign: '放置后点击写字，也可以右键或按 E 编辑。用铁镐挖下回收。',
   carpet: '铺在承重方块上，厚度为 1/5 格。站在上面每完整一秒恢复 1 点生命。',
   bed: '横占两格；拿 9 号武器击床认主设重生点，夜晚可跳过黑夜（沙地上会爆炸）。',
   fist: '自动攻击 4.5 格内怪物的防御炮台；放置后拿 9 号武器击打认主。',
@@ -86,6 +89,7 @@ export class BackpackUI {
   #resources = [];
   #slots = [];
   #armorCards = [];
+  #potions = [];
   #armorPending = false;
 
   constructor(player) {
@@ -135,8 +139,30 @@ export class BackpackUI {
       this.#materials.push({ key, button, count, badge });
     }
 
+    this.shelf = document.getElementById('potion-shelf');
+    this.potionHud = document.getElementById('potion-hud');
+    const list = document.getElementById('potion-list');
+    for (const potion of POTIONS) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.potion = potion.key;
+      const title = document.createElement('strong');
+      const detail = document.createElement('small');
+      detail.textContent = potion.effect + (potion.key === 'healthPotion' ? '' : ' · 60 秒');
+      const action = document.createElement('span');
+      action.textContent = '饮用';
+      button.append(title, detail, action);
+      button.addEventListener('click', () => {
+        if (!this.player.potions.start(potion.key, this.player)) return;
+        this.close();
+        this.updatePotions();
+      });
+      list.append(button);
+      this.#potions.push({ ...potion, button, title });
+    }
+
     const resources = document.getElementById('backpack-resources');
-    for (const key of INVENTORY_KEYS.filter(item => !PLACEABLE_ITEM_KEYS.includes(item) && !ARMOR_ITEM_KEYS.includes(item))) {
+    for (const key of INVENTORY_KEYS.filter(item => !PLACEABLE_ITEM_KEYS.includes(item) && !ARMOR_ITEM_KEYS.includes(item) && !POTION_KEYS.includes(item))) {
       const row = document.createElement('div');
       const name = document.createElement('dt');
       const count = document.createElement('dd');
@@ -302,8 +328,38 @@ export class BackpackUI {
     this.#render();
   }
 
+  updatePotions() {
+    const { potions } = this.player;
+    const now = Date.now();
+    const finished = potions.update(this.player, now);
+    if (finished) {
+      this.player.hud?.showToast?.(`${RESOURCE_NAMES[finished]}已生效`, 1600);
+      if (this.isOpen()) this.#render();
+    }
+    const captions = [];
+    for (const { key, name, icon } of POTIONS) {
+      if (potions.drinking?.key === key) {
+        const time = Math.ceil((potions.drinking.endsAt - now) / 100) / 10;
+        captions.push(`正在喝${name} · ${time.toFixed(1)} 秒`);
+      }
+      if (potions.active(key, now)) {
+        const seconds = Math.ceil((potions.effects[key] - now) / 1000);
+        captions.push(`${icon} ${name.replace('药水', '')} ${seconds}s`);
+      }
+    }
+    this.potionHud.hidden = captions.length === 0;
+    writeText(this.potionHud, captions.join('  ·  '));
+  }
+
   #render() {
     this.#renderArmor();
+    this.shelf.hidden = !this.#potions.some(({ key }) => this.player.inventory[key] > 0);
+    for (const { key, name, icon, button, title } of this.#potions) {
+      const quantity = this.player.inventory[key] ?? 0;
+      button.hidden = quantity === 0;
+      button.disabled = Boolean(this.player.potions.drinking || this.player.bedRest);
+      writeText(title, `${icon} ${name} ×${quantity}`);
+    }
     const awaiting = this.#selection !== undefined;
     for (const { key, button, count, badge } of this.#materials) {
       const qty = key ? (this.player.inventory[key] ?? 0) : 1;

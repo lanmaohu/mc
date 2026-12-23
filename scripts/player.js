@@ -36,7 +36,8 @@ import { renderHotbar } from './backpackUI.js';
 import { getDoorCells, getDoorPlacement, isDoorBlock } from './doorRules.js';
 import { blockEditKey } from './multiplayer/blockEdits.js';
 import { hasWorldEdit } from './offlineWorld.js';
-import { WEAPON_TIERS, getWeaponStats, readWeaponTier } from './weaponTiers.js';
+import { PotionController, readPotionEffects } from './potions.js';
+import { BOW_TIERS, readBowTier, WEAPON_TIERS, getWeaponStats, readWeaponTier } from './weaponTiers.js';
 import { readOfflineTntReceipts } from './tntState.js';
 import { readPollutionLedger, pollutionLedgerDelta, isPollutionRequestId } from './pollutionState.js';
 import { isMonsterBlockRequestId, monsterBlockLedgerDelta, readMonsterBlockLedger } from './monsterBlockTransactions.js';
@@ -83,6 +84,8 @@ export class Player {
   inventory = Object.fromEntries(INVENTORY_KEYS.map((key) => [key, 0]));
   hotbar = [...DEFAULT_HOTBAR];
   weaponTier = 0;
+  bowTier = 0;
+  potions = new PotionController();
   arrowCraftCount = 0;
   salvageLedger = {};
   armor = normalizeArmor();
@@ -340,11 +343,15 @@ export class Player {
   }
 
   jump() {
-    if (this.isActive && this.onGround) {
-      // Ballistic height scales with the square of the launch speed.
-      this.velocity.y = this.jumpSpeed * (this.armor.legs === 'diamondLeggings' ? Math.sqrt(1.2) : 1);
-      this.onGround = false;
-    }
+    if (!this.isActive || this.bedRest || this.interactionModalOpen || this.onLadder) return;
+    const extra = this.potions.active('doubleJumpPotion');
+    if (!this.onGround && !(extra && this.potions.canJumpAgain)) return;
+    this.potions.canJumpAgain = this.onGround && extra;
+    // Ballistic height scales with the square of the launch speed.
+    const height = (this.armor.legs === 'diamondLeggings' ? 1.2 : 1) *
+      (this.potions.active('jumpPotion') ? 1.2 : 1);
+    this.velocity.y = this.jumpSpeed * Math.sqrt(height);
+    this.onGround = false;
   }
 
   setCrouching(active) {
@@ -497,6 +504,7 @@ export class Player {
       }
     }
 
+    if (this.onGround || this.onLadder) this.potions.canJumpAgain = false;
     if (this.holdingJump && this.onGround) {
       this.jump();
     }
@@ -674,7 +682,8 @@ export class Player {
     if (this.isActive) {
       const stanceSpeed = this.isCrouching ? CROUCH_SPEED_MULTIPLIER : (this.sprinting ? 1.5 : 1);
       const boots = this.onGround && !this.onLadder && this.armor.feet === 'diamondBoots';
-      const speedMultiplier = stanceSpeed * this.weatherSpeedMultiplier * (boots ? 1.2 : 1);
+      const speedMultiplier = stanceSpeed * this.weatherSpeedMultiplier * (boots ? 1.2 : 1) *
+        (this.potions.active('speedPotion') ? 1.3 : 1);
       this.velocity.x = this.input.x * speedMultiplier;
       this.velocity.z = this.input.z * speedMultiplier;
       this.controls.moveRight(this.velocity.x * dt);
@@ -874,12 +883,20 @@ export class Player {
     return gained;
   }
 
-  applyWeaponUpgrade(tier, cost) {
-    if (tier !== this.weaponTier + 1 || WEAPON_TIERS[tier]?.cost !== cost ||
+  applyWeaponUpgrade(tier, cost, bow = false) {
+    const tiers = bow ? BOW_TIERS : WEAPON_TIERS;
+    if (tier !== (bow ? this.bowTier : this.weaponTier) + 1 || tiers[tier]?.cost !== cost ||
         !Number.isSafeInteger(cost) || this.inventory.coal < cost || this.inventory.iron < cost) return false;
 
     this.inventory.coal -= cost;
     this.inventory.iron -= cost;
+    if (bow) {
+      this.bowTier = tier;
+      this.#notifyInventoryChange();
+      this.sound?.playUpgrade?.();
+      this.hud?.showToast?.(`弓已升至第 ${tier + 1} 档 · 伤害 ${tiers[tier].damage}`, 2200);
+      return true;
+    }
     this.weaponTier = tier;
     this.refreshSkinAndWeapons();
     this.#notifyInventoryChange();
@@ -1255,6 +1272,7 @@ export class Player {
   #die(sourceName) {
     if (this.isDead) return;
     this.isDead = true;
+    this.potions.reset();
     this.setCrouching(false);
     this.bowCombat?.release();
     this.fallbackActive = false;
@@ -1430,7 +1448,7 @@ export class Player {
         break;
       case 'Space':
         this.holdingJump = true;
-        this.jump();
+        if (!event.repeat) this.jump();
         break;
       case 'Escape':
         if (this.fallbackActive && !this.controls.isLocked) {
@@ -1493,9 +1511,13 @@ export class Player {
    * 尝试与准星正对的功能方块交互（开关木门 / 点燃 TNT）
    */
   lookupBedTarget(reach) {
+    return this.lookupTarget(reach, isBedBlock);
+  }
+
+  lookupTarget(reach, matches) {
     this.#interactRaycaster.setFromCamera(CENTER_SCREEN, this.camera);
     const [hit] = this.#interactRaycaster.intersectObject(this.world, true);
-    if (!hit || hit.distance > reach || !isBedBlock(hit.object.name)) return null;
+    if (!hit || hit.distance > reach || !matches(hit.object.name)) return null;
     const matrix = new THREE.Matrix4();
     hit.object.getMatrixAt(hit.instanceId, matrix);
     const local = new THREE.Vector3().setFromMatrixPosition(matrix).add(hit.object.parent.position);
@@ -1525,6 +1547,11 @@ export class Player {
     // 城堡宝箱优先于一切方块自带交互（宝箱本体是铁矿石块，靠坐标识别）
     if (this.onChestInteract?.(hx, hy, hz)) return true;
 
+    if (doors && block.id === blocks.sign.id) {
+      this.onSignInteract?.({ x: hx, y: hy, z: hz });
+      return true;
+    }
+
     if (doors && isBedBlock(block.id)) {
       if (hit.distance <= BED_ACTION_REACH) this.onBedAction?.('sleep', { x: hx, y: hy, z: hz });
       return true;
@@ -1548,6 +1575,10 @@ export class Player {
   primaryAction() {
     if (!this.isActive || this.interactionModalOpen || this.bedRest) return;
 
+    if (this.activeSlot !== 0 && this.world.signs?.entries.size) {
+      const sign = this.lookupTarget(4.2, id => id === blocks.sign.id);
+      if (sign) return this.onSignInteract?.(sign);
+    }
     if (this.activeSlot === BOW_SLOT) {
       this.bowCombat?.press();
       return;
@@ -1902,6 +1933,8 @@ export class Player {
       pickupRoom: this.pickupRoom ?? null,
       offlineTntReceipts: readOfflineTntReceipts(this.offlineTntReceipts),
       weaponTier: this.weaponTier,
+      bowTier: this.bowTier,
+      potionEffects: readPotionEffects(this.potions.effects),
       isWeaponAwakened: this.isWeaponAwakened,
       health: Math.max(1, Math.min(this.maxHealth, Math.round(this.health))),
       activeSlot: this.activeSlot,
@@ -1973,6 +2006,8 @@ export class Player {
     this.armor = normalizeArmor(data.armor);
     this.hotbar = normalizeHotbar(data.hotbar);
     this.weaponTier = readWeaponTier(data);
+    this.bowTier = readBowTier(data);
+    this.potions.reset(data.potionEffects);
     if (Number.isFinite(Number(data.health)) && Number(data.health) > 0) {
       this.health = Math.min(this.maxHealth, Math.max(1, Number(data.health)));
       this.isDead = false;
@@ -2014,6 +2049,8 @@ export class Player {
     this.offlineTntReceipts = [];
     this.hotbar = [...DEFAULT_HOTBAR];
     this.weaponTier = 0;
+    this.bowTier = 0;
+    this.potions.reset();
     this.arrowCraftCount = 0;
     this.salvageLedger = {};
     this.armor = normalizeArmor();

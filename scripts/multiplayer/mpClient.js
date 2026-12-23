@@ -3,6 +3,7 @@ import { getDoorPlacement, isDoorBlock, isWithinDoorDropReach } from '../doorRul
 import { isPollutionPosition } from '../pollutionRules.js';
 import { isMonsterBlockPosition } from '../monsterBlockTransactions.js';
 import { ArenaController } from '../arenaController.js';
+import { Signs } from '../signs.js';
 import { NoticeBoard } from '../noticeBoard.js';
 import { arenaCanEdit, arenaProtects } from '../arenaRules.js';
 import { blocks, isSolidBlockId } from '../blocks';
@@ -21,7 +22,7 @@ import {
 } from '../wildlifeState.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { findForwardAnimalSpawn } from '../animalSpawn.js';
-import { readWeaponTier, WEAPON_TIERS } from '../weaponTiers.js';
+import { BOW_TIERS, readBowTier, readWeaponTier, WEAPON_TIERS } from '../weaponTiers.js';
 import { findTeammateTeleportSpot } from '../teleportHelper.js';
 import {
   castleGuardId,
@@ -194,6 +195,7 @@ export class MultiplayerClient {
     this.#blockEdits = new BlockEditOutbox(localStorage, 'default', writerId);
     this.arenaController = new ArenaController(world, player, this, hud);
     player.onArenaCoverBreak = cell => this.arenaController.tryBreakCover(cell);
+    if (document.getElementById('sign-dialog')) world.signs = new Signs(scene, world, player, this);
     this.noticeBoard = document.getElementById('notice-dialog') ? new NoticeBoard(scene, world, player, this) : null;
     if (this.noticeBoard) player.onNoticeInteract = () => this.noticeBoard.openIfTargeted();
 
@@ -643,6 +645,7 @@ export class MultiplayerClient {
     this.#offlineCastle = true;
     const snapshot = readOfflineWorld();
     this.arenaController.restoreOffline(snapshot?.arena);
+    this.world.signs?.replace(snapshot?.signs);
     this.world.offlineNotice = snapshot?.notice;
     this.noticeBoard?.useOffline(snapshot?.notice);
     this.#largeCastle.restoreOffline(snapshot?.largeCastle);
@@ -1423,7 +1426,7 @@ export class MultiplayerClient {
     return this.#pendingWeaponUpgrade?.profileKey === normalizeProfileKey(name);
   }
 
-  requestWeaponUpgrade(targetTier) {
+  requestWeaponUpgrade(targetTier, bow = false) {
     const name = this.player.playerName;
     const profileKey = normalizeProfileKey(name);
     if (!this.connected || this.#readyProfileKey !== profileKey ||
@@ -1431,11 +1434,12 @@ export class MultiplayerClient {
         this.isBlockInventoryActionPending()) {
       return Promise.resolve({ ok: false, reason: 'not_ready' });
     }
-    if (targetTier !== this.player.weaponTier + 1 || !WEAPON_TIERS[targetTier]) {
+    const current = bow ? this.player.bowTier : this.player.weaponTier;
+    if (targetTier !== current + 1 || !(bow ? BOW_TIERS : WEAPON_TIERS)[targetTier]) {
       return Promise.resolve({ ok: false, reason: 'invalid_tier' });
     }
     const payload = {
-      type: 'weapon_upgrade',
+      type: 'weapon_upgrade', bow,
       requestId: this.#nextGameplayRequestId(),
       targetTier,
       ...this.prepareProfileSave({ ...this.player.serializeProgress(), name, updatedAt: Date.now() })
@@ -1468,14 +1472,15 @@ export class MultiplayerClient {
   #restorePendingWeaponUpgrade(name, profile) {
     const pending = this.#pendingWeaponUpgrade;
     if (!pending) return;
-    const { targetTier } = pending.payload;
-    const cost = WEAPON_TIERS[targetTier].cost;
-    if (pending.profileKey !== normalizeProfileKey(name) || readWeaponTier(profile) < targetTier) {
+    const { targetTier, bow } = pending.payload;
+    const cost = (bow ? BOW_TIERS : WEAPON_TIERS)[targetTier].cost;
+    const savedTier = bow ? readBowTier(profile) : readWeaponTier(profile);
+    if (pending.profileKey !== normalizeProfileKey(name) || savedTier < targetTier) {
       this.#finishWeaponUpgrade({ ok: false, reason: 'not_ready' });
       return;
     }
-    if (this.isWeaponUpgradePending() && this.player.weaponTier < targetTier &&
-        !this.player.applyWeaponUpgrade(targetTier, cost)) {
+    if (this.isWeaponUpgradePending() && (bow ? this.player.bowTier : this.player.weaponTier) < targetTier &&
+        !this.player.applyWeaponUpgrade(targetTier, cost, bow)) {
       this.player.restoreProgress(profile, { restorePosition: false });
     }
     this.#finishWeaponUpgrade({ ok: true, weaponTier: targetTier, cost });
@@ -1516,6 +1521,7 @@ export class MultiplayerClient {
   resetOfflineCastle() {
     clearOfflineWorld();
     this.arenaController.restoreOffline(null);
+    this.world.signs?.replace([]);
     this.world.offlineNotice = undefined;
     this.noticeBoard?.useOffline();
     this.world.offlineFists?.clear();
@@ -1569,6 +1575,13 @@ export class MultiplayerClient {
       this.#saveSession?.profileKey === key;
   }
 
+  sendSignText(message) {
+    if (!this.isPollutionProfileReady() || this.socket?.readyState !== WebSocket.OPEN) return false;
+    this.#sendPlayerUpdate();
+    this.#send({ ...message, type: 'sign_write', arenaRound: this.arenaController.round });
+    return true;
+  }
+
   sendArenaNotice({ requestId, text }) {
     if (!this.isPollutionProfileReady() || this.socket?.readyState !== WebSocket.OPEN) return false;
     this.#sendPlayerUpdate();
@@ -1614,6 +1627,7 @@ export class MultiplayerClient {
     if (!edits.length) return;
     for (const edit of edits) {
       this.#rememberDoorBase(edit);
+      this.world.signs?.receive(edit);
       this.world.offlineFists?.delete(blockEditKey(edit));
     }
     this.world.applyStructureEdits(edits);
@@ -1685,6 +1699,7 @@ export class MultiplayerClient {
         arenaSupported: true,
         arenaLayoutSupported: true,
         arenaNoticeSupported: true,
+        signsSupported: true,
         salvageSupported: true,
         armorSupported: true,
         crouchSupported: true,
@@ -1830,12 +1845,15 @@ export class MultiplayerClient {
     else bases.delete(key);
   }
 
-  #replaceDoorBases(edits) {
+  #replaceBlockMetadata(edits) {
+    this.world.signs?.replace(edits);
     this.world.doorBases?.clear();
     for (const edit of edits ?? []) this.#rememberDoorBase(edit);
   }
 
-  #applyBlockEdit({ x, y, z, blockId, doorBase }) {
+  #applyBlockEdit(edit) {
+    const { x, y, z, blockId, doorBase } = edit;
+    this.world.signs?.receive(edit);
     if (blockId === blocks.empty.id) {
       this.world.removeBlock(x, y, z, false);
     } else {
@@ -1856,7 +1874,7 @@ export class MultiplayerClient {
     this.world.dataStore.clear();
     const width = this.world.chunkSize.width;
     const edits = [...blocks, ...this.#pendingBlockEdits().values()];
-    this.#replaceDoorBases(edits);
+    this.#replaceBlockMetadata(edits);
     for (const edit of edits) {
       const { chunk, block } = this.world.worldToChunkCoords(edit.x, edit.y, edit.z);
       this.world.dataStore.set(chunk.x * width, chunk.z * width, block.x, block.y, block.z, edit.blockId);
@@ -2094,9 +2112,11 @@ export class MultiplayerClient {
           break;
         }
         const tier = pending.payload.targetTier;
-        if (msg.weaponTier !== tier || msg.cost !== WEAPON_TIERS[tier].cost) break;
-        if (this.isWeaponUpgradePending() && this.player.weaponTier < tier &&
-            !this.player.applyWeaponUpgrade(tier, msg.cost)) {
+        const bow = pending.payload.bow;
+        const current = bow ? this.player.bowTier : this.player.weaponTier;
+        if (msg.weaponTier !== tier || msg.cost !== (bow ? BOW_TIERS : WEAPON_TIERS)[tier].cost) break;
+        if (this.isWeaponUpgradePending() && current < tier &&
+            !this.player.applyWeaponUpgrade(tier, msg.cost, bow)) {
           clearTimeout(pending.timer);
           this.socket.close();
           break;
@@ -2125,7 +2145,7 @@ export class MultiplayerClient {
         this.noticeBoard?.useRoom(this.#gameplayRoomKey, msg.arenaNotice);
         this.#replaceRoomFists(msg.blocks ?? []);
         const edits = [...(msg.blocks || []), ...this.#pendingBlockEdits().values()];
-        this.#replaceDoorBases(edits);
+        this.#replaceBlockMetadata(edits);
         this.onSyncSnapshot?.({ ...msg, blocks: edits });
         this.bowCombat?.reconcileInventory(msg.savedProfile);
         this.salvageController?.reconcile(msg.savedProfile);
@@ -2173,6 +2193,10 @@ export class MultiplayerClient {
 
       case 'arena_notice_state':
         this.noticeBoard?.receive(msg.notice);
+        break;
+
+      case 'sign_result':
+        this.world.signs?.result(msg);
         break;
 
       case 'arena_notice_result':
@@ -2841,6 +2865,7 @@ export class MultiplayerClient {
     this.#updateDoorDrops(dt);
     this.#updateCastle(dt);
     if (!this.connected || this.#blockEditsReady) this.arenaController.update();
+    this.world.signs?.update();
     this.noticeBoard?.update();
     if (this.connected && this.#largeCastleJoined && this.isHost && this.#blockEditsReady) {
       this.#largeCastle.updateRoomHost(dt, message => this.#send(message));

@@ -427,6 +427,7 @@ mobManager.onMobKilled = (mob, attackerName, fist) => {
 
 player.onDeath = (killerName) => {
   mpClient.arenaController?.onDeath();
+  if (world.signs?.dialog.open) world.signs.dialog.close();
   mpClient.noticeBoard?.close();
   beds.death();
   backpack.close();
@@ -620,6 +621,7 @@ function animate() {
   wasOnOfflineCarpet = onOfflineCarpet;
   carpetMs = carpet.remainingMs;
   if (carpet.points) player.heal(carpet.points);
+  backpack.updatePotions();
   bowCombat.update(dt);
   tnt.update(dt);
   pollution.update();

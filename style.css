@@ -2499,6 +2499,22 @@ body.touch-mode #btn-team-damage {
 body.touch-mode #notice-hint span { display: none; }
 body.touch-mode #notice-touch { display: block; pointer-events: auto; min-height: 40px; }
 
+#sign-dialog {
+  box-sizing: border-box; width: min(430px, 92vw); padding: 20px;
+  color: #f5e6cc; background: #29251e; border: 2px solid #bb935c; border-radius: 10px;
+}
+#sign-dialog::backdrop { background: #111710a8; }
+#sign-title { font-size: 18px; margin: 0 0 14px; }
+#sign-text {
+  box-sizing: border-box; width: 100%; border: 3px solid #935b32; padding: 16px 10px;
+  background: #edbf7a; color: #42291a; font-size: 18px; text-align: center; user-select: text;
+}
+#sign-text::placeholder { color: #76512e; }
+#sign-dialog footer { margin-top: 15px; display: flex; gap: 8px; align-items: center; }
+#sign-status { flex: 1; font-size: 13px; }
+#sign-dialog button { font-size: 15px; border: 0; border-radius: 5px; padding: 10px 16px; cursor: pointer; }
+#sign-save { background: #ffce76; color: #362310; font-weight: bold; }
+#sign-save:disabled { opacity: .55; }
 #notice-dialog {
   box-sizing: border-box;
   width: min(calc(100% - 24px), 450px);
@@ -2581,7 +2597,26 @@ body.touch-mode #notice-touch { display: block; pointer-events: auto; min-height
   border: none; border-bottom: 2px solid #314258; border-radius: 0; background: transparent;
 }
 .forge-modes button[aria-pressed="true"] { border-color: #ffcd69; color: #ffde87; font-weight: bold; }
-.forge-targets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.forge-targets { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+@media (max-width: 520px) {
+  .forge-targets { grid-template-columns: repeat(3, 1fr); }
+}
+#potion-shelf h3 { margin: 12px 0 6px; font-size: 14px; }
+#potion-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr)); gap: 6px; }
+#potion-list button:not([hidden]) {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; text-align: left;
+  padding: 9px 12px; gap: 4px; border: 1px solid #72988b;
+  border-radius: 7px; background: #19332f; color: #ecfff4;
+}
+#potion-list small { grid-column: 1; color: #bad9cb; }
+#potion-list span { grid-column: 2; grid-row: 1 / 3; color: #ffe39c; font-weight: bold; }
+#potion-list button:disabled { opacity: .6; }
+#potion-hud {
+  position: fixed; z-index: 12; left: 50%; bottom: 19%; transform: translateX(-50%);
+  width: max-content; max-width: 80vw; padding: 6px 12px; pointer-events: none;
+  background: #112521de; color: #cafadf; border: 1px solid #92cdac80;
+  border-radius: 6px; text-align: center; font: bold 13px/1.6 system-ui;
+}
 .forge-targets button {
   min-height: 44px; padding: 0; font: inherit; font-size: 15px; cursor: pointer;
   background: #1c324b; border: 1px solid #36506a; color: #dceaff; border-radius: 7px;

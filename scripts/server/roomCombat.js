@@ -1,6 +1,6 @@
 import { armorDamage } from '../armorRules.js';
 import {
-  BOW_DAMAGE, BOW_SLOT, bowShotReady, consumeArrow, scoreTransfer, segmentIntersectsBox, sweepImpact
+  BOW_SLOT, bowShotReady, consumeArrow, scoreTransfer, segmentIntersectsBox, sweepImpact
 } from '../rangedCombatRules.js';
 import {
   PLAYER_COMBAT_HEIGHT, PLAYER_COMBAT_RADIUS, MOB_COMBAT_HEIGHT, MOB_COMBAT_RADIUS,
@@ -8,7 +8,7 @@ import {
 } from '../bowFlight.js';
 import { ARENA_DEPTH, ARENA_PRESENCE_TOP, ARENA_WIDTH, arenaContains } from '../arenaRules.js';
 import { MOB_TYPES } from '../mobs/mobRegistry.js';
-import { getWeaponStats, readWeaponTier } from '../weaponTiers.js';
+import { BOW_TIERS, readBowTier, getWeaponStats, readWeaponTier } from '../weaponTiers.js';
 import { createCombatTerrainReader } from './combatTerrain.js';
 
 export function readCombatReceipt(receipt, savedSequence) {
@@ -25,6 +25,7 @@ export function createRoomCombat({
 }) {
   const solidAt = createCombatTerrainReader(() => room.blockChanges);
   const arrows = new Map();
+  const burns = new Map();
   let mobTargets = [];
   let sequence = 0;
 
@@ -67,6 +68,7 @@ export function createRoomCombat({
   function loadPlayer(player, profile) {
     if (!player.combatSupported) return;
     clearDraw(player);
+    burns.delete(player);
     setEnabled(player, false);
     player.bowLastShotAt = null;
     player.combatVersion = (player.combatVersion ?? 0) + 1;
@@ -117,12 +119,12 @@ export function createRoomCombat({
     }
   }
 
-  function damagePlayer(attacker, victim, damage, arenaRound) {
+  function damagePlayer(attacker, victim, damage, arenaRound, burning = false) {
     const attackerKey = activeOwner(attacker);
     const victimKey = activeOwner(victim);
     if (!attackerKey || !victimKey || attackerKey === victimKey || victim.isDead) return;
     const armor = room.profiles.get(victimKey)?.armor;
-    const counter = armor?.chest === 'diamondChestplate' && !attacker.isDead && attacker.hp > 0 && random() < 0.1;
+    const counter = !burning && armor?.chest === 'diamondChestplate' && !attacker.isDead && attacker.hp > 0 && random() < 0.1;
     const hits = [];
     const scores = room.personalScores;
 
@@ -143,7 +145,7 @@ export function createRoomCombat({
       hits.push({ target, key, source, sourceKey, previous, before, points, impulse });
     }
 
-    stage(victim, victimKey, attacker, attackerKey, armorDamage(damage, armor));
+    stage(victim, victimKey, attacker, attackerKey, burning ? damage : armorDamage(damage, armor));
     if (counter) {
       const dx = attacker.x - victim.x;
       const dz = attacker.z - victim.z;
@@ -177,6 +179,7 @@ export function createRoomCombat({
     cleanup?.commit();
     for (const { target, source, points, impulse } of hits) {
       if (target.isDead) {
+        burns.delete(target);
         target.isCrouching = false;
         clearDraw(target);
       }
@@ -188,6 +191,7 @@ export function createRoomCombat({
       sendJson(source.socket, { type: 'combat_notice', points, victim: target.name });
     }
     if (changed) publishScores();
+    return true;
   }
 
   function healPlayer(player, amount) {
@@ -287,10 +291,11 @@ export function createRoomCombat({
     if (action !== 'fire') return;
 
     player.bowLastShotAt = time;
-    const flight = createArrowFlight(player, aimDirection(player.yaw, player.pitch));
+    const bowTier = readBowTier(saved);
+    const flight = createArrowFlight(player, aimDirection(player.yaw, player.pitch), BOW_TIERS[bowTier].speed);
     const shotId = `${player.id}-${++sequence}`;
     arrows.set(shotId, {
-      ...flight, player, ownerKey: key, time,
+      ...flight, player, ownerKey: key, time, bowTier,
       friendly: teamDamageEnabled(player),
       teamDamageGeneration: player.teamDamageGeneration,
       arenaGeneration: player.arenaGeneration,
@@ -312,6 +317,23 @@ export function createRoomCombat({
   }
 
   function tick(time = now()) {
+    for (const [victim, burn] of burns) {
+      const { attacker, arenaRound } = burn;
+      if (!validActor(victim) || activeOwner(attacker) !== burn.ownerKey ||
+          activeOwner(victim) !== burn.victimKey || !teamDamageEnabled(attacker) ||
+          attacker.teamDamageGeneration !== burn.generation ||
+          victim.arenaGeneration !== burn.victimArena || attacker.arenaGeneration !== burn.attackerArena ||
+          (arenaSpace(victim) && room.arena.round !== arenaRound)) {
+        burns.delete(victim);
+        continue;
+      }
+      while (time >= burn.next && burn.remaining > 0 && !victim.isDead) {
+        if (!damagePlayer(attacker, victim, burn.damage, arenaRound, true)) break;
+        burn.next += 1000;
+        burn.remaining--;
+      }
+      if (burn.remaining === 0) burns.delete(victim);
+    }
     for (const [id, arrow] of arrows) {
       const elapsed = Math.min(0.15, Math.max(0, time - arrow.time) / 1000);
       if (elapsed === 0) continue;
@@ -337,12 +359,25 @@ export function createRoomCombat({
       arrows.delete(id);
       broadcast({ type: 'bow_impact', id, position: arrow.position, hit: hit.kind !== 'range' });
       if (hit.kind !== 'target' || !sameOwner) continue;
+      const stats = BOW_TIERS[arrow.bowTier];
       if (typeof hit.id === 'object') {
-        damagePlayer(attacker, hit.id, BOW_DAMAGE, arrow.arenaRound);
+        const victim = hit.id;
+        const applied = damagePlayer(attacker, victim, stats.damage, arrow.arenaRound);
+        if (applied && stats.fireDuration && !victim.isDead) {
+          burns.set(victim, {
+            attacker, ownerKey: arrow.ownerKey, victimKey: activeOwner(victim),
+            next: burns.get(victim)?.next ?? time + 1000,
+            damage: stats.fireDamage, remaining: stats.fireDuration,
+            generation: attacker.teamDamageGeneration, arenaRound: arrow.arenaRound,
+            victimArena: victim.arenaGeneration, attackerArena: attacker.arenaGeneration
+          });
+          sendJson(victim.socket, { type: 'combat_notice', burning: true });
+        }
       } else {
         const host = room.players.get(room.hostId);
         if (host?.joined) sendJson(host.socket, {
-          type: 'mob_damage', mobId: hit.id, damage: BOW_DAMAGE, knockback: 0,
+          type: 'mob_damage', mobId: hit.id, damage: stats.damage, knockback: 0,
+          weapon: 'bow', bowTier: arrow.bowTier,
           attackerId: attacker.id, attackerName: attacker.name, attackerProfileKey: arrow.ownerKey
         });
       }
