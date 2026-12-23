@@ -29,6 +29,7 @@ export class RemotePlayer extends THREE.Group {
   maxHp = 100;
   isDead = false;
   isCrouching = false;
+  isInvisible = false;
   slot = 0;
   heldItemKey = null;
   weaponTier = 0;
@@ -304,7 +305,10 @@ export class RemotePlayer extends THREE.Group {
     this.teamDamage = state.teamDamage === true;
     if (typeof state.isActive === 'boolean') this.isActive = state.isActive;
     this.isCrouching = this.isActive && !this.isDead && state.isCrouching === true;
-    this.visible = !this.isCrouching;
+    if (snap || this.isDead || Object.hasOwn(state, 'isInvisible')) {
+      this.isInvisible = !this.isDead && state.isInvisible === true;
+    }
+    this.visible = !(this.isCrouching || this.isInvisible);
 
     if (Number.isFinite(state.x) && Number.isFinite(state.y) && Number.isFinite(state.z)) {
       this.targetPos.set(state.x, state.y - this.height, state.z);

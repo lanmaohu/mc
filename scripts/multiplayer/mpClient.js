@@ -349,11 +349,11 @@ export class MultiplayerClient {
     }
 
     const selfUpper = String(this.player.playerName || '').trim().toUpperCase();
-    const visible = [...this.remotePlayersMap.values()].filter(r => !r.isCrouching);
+    const visible = [...this.remotePlayersMap.values()].filter(r => r.visible);
     const rp = targetId ? this.remotePlayersMap.get(targetId) : (
       visible.find(r => String(r.name || '').trim().toUpperCase() !== selfUpper) ?? visible[0]
     );
-    if (!rp || rp.isCrouching) {
+    if (!rp || !rp.visible) {
       this.hud.showBanner('暂无可汇合的队友', '', 'info', 1800);
       return false;
     }
@@ -565,7 +565,7 @@ export class MultiplayerClient {
       targets.push({ id: 'castle-large', label: '🏯', x: largeSite.x, z: largeSite.z, kind: 'large-castle' });
     }
     for (const [id, rp] of this.remotePlayersMap.entries()) {
-      if (rp.isDead || rp.isCrouching) continue;
+      if (rp.isDead || !rp.visible) continue;
       targets.push({ id: `tm-${id}`, label: `★${rp.name}`, x: rp.position.x, z: rp.position.z, kind: 'teammate' });
     }
     return targets;
@@ -2045,7 +2045,7 @@ export class MultiplayerClient {
           this.remotePlayersMap.size > 0 &&
           Math.hypot(this.player.position.x - 32, this.player.position.z - 32) < 4
         ) {
-          const firstTeammate = [...this.remotePlayersMap.values()].find(rp => !rp.isCrouching);
+          const firstTeammate = [...this.remotePlayersMap.values()].find(rp => rp.visible);
           if (firstTeammate) {
             this.#spawnNearTeammate(firstTeammate);
             this.#sendPlayerUpdate();
@@ -2236,7 +2236,7 @@ export class MultiplayerClient {
         const res = this.#upsertRemotePlayer(msg.player);
         if (res?.isNew) {
           if (
-            !res.rp.isCrouching &&
+            res.rp.visible &&
             Math.hypot(this.player.position.x - 32, this.player.position.z - 32) < 12 &&
             Math.hypot(
               res.rp.position.x - this.player.position.x,
@@ -2728,7 +2728,7 @@ export class MultiplayerClient {
     const tpBtn = document.getElementById('btn-tp-teammate');
     if (tpBtn) {
       tpBtn.classList.toggle('solo', !this.connected ||
-        ![...this.remotePlayersMap.values()].some(rp => !rp.isCrouching));
+        ![...this.remotePlayersMap.values()].some(rp => rp.visible));
     }
     if (!el) return;
 
@@ -2736,7 +2736,7 @@ export class MultiplayerClient {
     if (this.connected) {
       const parts = [this.player.playerName];
       for (const rp of this.remotePlayersMap.values()) {
-        const distance = rp.isCrouching ? '' : ` (距你 ${Math.round(this.player.position.distanceTo(rp.targetPosition))}m)`;
+        const distance = !rp.visible ? '' : ` (距你 ${Math.round(this.player.position.distanceTo(rp.targetPosition))}m)`;
         parts.push(rp.name + distance);
       }
       nextText = `🟢 联机 (${parts.length}人): ${parts.join(' + ')}`;
@@ -2785,7 +2785,7 @@ export class MultiplayerClient {
     for (const [id, rp] of this.remotePlayersMap.entries()) {
       const el = this.#getOrCreateMarker(id);
       const distMeters = Math.round(this.player.position.distanceTo(rp.targetPosition));
-      if (rp.isCrouching || distMeters < 10) {
+      if (!rp.visible || distMeters < 10) {
         if (el.style.display !== 'none') el.style.display = 'none';
         continue;
       }

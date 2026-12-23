@@ -1,3 +1,4 @@
+import { directAttackDamage, hasAttackPotion } from '../potions.js';
 import { armorDamage } from '../armorRules.js';
 import {
   BOW_SLOT, bowShotReady, consumeArrow, scoreTransfer, segmentIntersectsBox, sweepImpact
@@ -109,13 +110,14 @@ export function createRoomCombat({
         attacker.swingSeq <= attacker.lastMeleeSwing || time - attacker.lastMeleeAt < 300) return;
     attacker.lastMeleeSwing = attacker.swingSeq;
     attacker.lastMeleeAt = time;
-    const stats = getWeaponStats(readWeaponTier(room.profiles.get(activeOwner(attacker))));
+    const profile = room.profiles.get(activeOwner(attacker));
+    const stats = getWeaponStats(readWeaponTier(profile));
     const origin = { x: attacker.x, y: attacker.y, z: attacker.z };
     const direction = aimDirection(attacker.yaw, attacker.pitch);
     const target = sweepImpact(origin, translate(origin, direction, stats.reach), targetsFor(attacker, true), solidAt);
     if (target?.kind === 'target' && typeof target.id === 'object' &&
         !crossesArena(origin, translate(origin, direction, target.t * stats.reach))) {
-      damagePlayer(attacker, target.id, stats.damage, arenaRound);
+      damagePlayer(attacker, target.id, directAttackDamage(stats.damage, hasAttackPotion(profile)), arenaRound);
     }
   }
 
@@ -141,7 +143,8 @@ export function createRoomCombat({
       const points = hp === 0 ? Math.min(scoreTransfer(scores.get(key) ?? 0),
         Number.MAX_SAFE_INTEGER - (scores.get(sourceKey) ?? 0)) : 0;
       Object.assign(target, { hp, isDead: hp === 0, pvpDead: hp === 0, combatVersion: previous.combatVersion + 1 });
-      room.profiles.set(key, { ...profile, health: hp || target.maxHp, pvpDeath: hp === 0 ? source.name : null });
+      room.profiles.set(key, { ...profile, health: hp || target.maxHp,
+        ...(hp === 0 ? { potionEffects: {} } : {}), pvpDeath: hp === 0 ? source.name : null });
       hits.push({ target, key, source, sourceKey, previous, before, points, impulse });
     }
 
@@ -295,7 +298,7 @@ export function createRoomCombat({
     const flight = createArrowFlight(player, aimDirection(player.yaw, player.pitch), BOW_TIERS[bowTier].speed);
     const shotId = `${player.id}-${++sequence}`;
     arrows.set(shotId, {
-      ...flight, player, ownerKey: key, time, bowTier,
+      ...flight, player, ownerKey: key, time, bowTier, attackBoosted: hasAttackPotion(saved),
       friendly: teamDamageEnabled(player),
       teamDamageGeneration: player.teamDamageGeneration,
       arenaGeneration: player.arenaGeneration,
@@ -317,6 +320,15 @@ export function createRoomCombat({
   }
 
   function tick(time = now()) {
+    // A backgrounded client may stop sending poses while still connected.
+    const wallTime = Date.now();
+    for (const player of room.players.values()) {
+      const effects = room.profiles.get(activeOwner(player))?.potionEffects;
+      if (effects?.invisibilityPotion <= wallTime) {
+        delete effects.invisibilityPotion;
+        publishPlayer(player);
+      }
+    }
     for (const [victim, burn] of burns) {
       const { attacker, arenaRound } = burn;
       if (!validActor(victim) || activeOwner(attacker) !== burn.ownerKey ||
@@ -360,9 +372,10 @@ export function createRoomCombat({
       broadcast({ type: 'bow_impact', id, position: arrow.position, hit: hit.kind !== 'range' });
       if (hit.kind !== 'target' || !sameOwner) continue;
       const stats = BOW_TIERS[arrow.bowTier];
+      const damage = directAttackDamage(stats.damage, arrow.attackBoosted);
       if (typeof hit.id === 'object') {
         const victim = hit.id;
-        const applied = damagePlayer(attacker, victim, stats.damage, arrow.arenaRound);
+        const applied = damagePlayer(attacker, victim, damage, arrow.arenaRound);
         if (applied && stats.fireDuration && !victim.isDead) {
           burns.set(victim, {
             attacker, ownerKey: arrow.ownerKey, victimKey: activeOwner(victim),
@@ -376,7 +389,7 @@ export function createRoomCombat({
       } else {
         const host = room.players.get(room.hostId);
         if (host?.joined) sendJson(host.socket, {
-          type: 'mob_damage', mobId: hit.id, damage: stats.damage, knockback: 0,
+          type: 'mob_damage', mobId: hit.id, damage, knockback: 0, attackBoosted: arrow.attackBoosted,
           weapon: 'bow', bowTier: arrow.bowTier,
           attackerId: attacker.id, attackerName: attacker.name, attackerProfileKey: arrow.ownerKey
         });

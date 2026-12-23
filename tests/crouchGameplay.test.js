@@ -125,6 +125,22 @@ test('release, stopping, a hit and an edited bank cancel the active support', ()
   }
 });
 
+test('invisibility conceals equipment and markers independently of crouch, including during swings', () => {
+  const remote = new RemotePlayer({ id: 'guest', name: 'guest', x: 1, y: 7, z: 0, isInvisible: true });
+  try {
+    assert.equal(remote.visible, false);
+    remote.applyNetworkState({ slot: 9, swingSeq: 1, isCrouching: false });
+    remote.update(0.1);
+    assert.equal(remote.visible, false);
+    remote.applyNetworkState({ isInvisible: false, isCrouching: true });
+    assert.equal(remote.visible, false);
+    remote.applyNetworkState({ isCrouching: false });
+    assert.equal(remote.visible, true);
+  } finally {
+    remote.dispose();
+  }
+});
+
 test('crouched remote poses hide body, nameplate and beacon through the group but still interpolate', () => {
   const remote = new RemotePlayer({
     id: 'guest', name: 'guest', x: 0, y: 7.25, z: 0, isCrouching: true

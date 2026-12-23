@@ -842,7 +842,7 @@ export class VoxelMob extends THREE.Group {
     const throne = this.throneSite;
     const getTargets = () => callbacks.getTargets?.() ??
       [{ id: 'local', isRemote: false, isDead: player.isDead, position: player.position, height: player.height }];
-    const throneTargets = throne ? getTargets().filter(target => target && !target.isDead && !target.isCompanion &&
+    const throneTargets = throne ? getTargets().filter(target => target && !target.isDead && !target.isInvisible && !target.isCompanion &&
       isInsideThroneRoom(throne, target.position)) : null;
     if (throne && (!throneTargets.length || !isInsideThroneRoom(throne, this.position))) {
       this.#returnToThrone();
@@ -904,7 +904,7 @@ export class VoxelMob extends THREE.Group {
     let dy = 0;
 
     for (const target of throneTargets ?? getTargets()) {
-      if (!target || target.isDead) continue;
+      if (!target || target.isDead || target.isInvisible) continue;
       const tFeetY = target.position.y - target.height;
       const tdx = target.position.x - this.position.x;
       const tdz = target.position.z - this.position.z;
@@ -965,7 +965,7 @@ export class VoxelMob extends THREE.Group {
         if (this.#meleeWindupTimer > 0) {
           this.#meleeWindupTimer -= dt;
           if (this.#meleeWindupTimer <= 0) {
-            const target = this.#pendingMeleeTarget ?? nearestTarget;
+            const target = this.#pendingMeleeTarget?.id === nearestTarget.id ? nearestTarget : null;
             this.#pendingMeleeTarget = null;
             if (target && !target.isDead && horizDist <= this.config.attackRange + 0.65 && Math.abs(dy) < 2.4) {
               this.swingTimer = 0.28;

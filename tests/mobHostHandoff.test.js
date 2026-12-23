@@ -131,6 +131,50 @@ test('legacy awakened weapons are tier one and tier two launches a monster', asy
   assert.ok(tierTwoFlyingHit.position.y > oldFlyingHit.position.y + 0.4);
 });
 
+test('monsters stop chasing concealed local and remote players and reacquire visible ones', async t => {
+  const MobManager = await loadMobManager(t);
+  const { manager, player } = createWeaponFixture(MobManager);
+  const mob = manager.spawnMobAtPosition('patrolZombie', new Vector3(0, 5.5, 7));
+  const tick = () => { manager.update(0.05, player, night); return mob.state; };
+  assert.equal(tick(), 'chase');
+  player.potions = { active: key => key === 'invisibilityPotion' };
+  assert.equal(tick(), 'patrol');
+  const remote = { playerId: 'guest', height: 1.75, position: new Vector3(3, 5.5, 7),
+    targetPosition: new Vector3(3, 7.25, 7), isInvisible: true };
+  manager.remotePlayers = [remote];
+  assert.equal(tick(), 'patrol');
+  remote.isInvisible = false;
+  assert.equal(tick(), 'chase');
+  remote.isInvisible = true;
+  assert.equal(tick(), 'patrol');
+  player.potions = null;
+  assert.equal(tick(), 'chase');
+});
+
+test('attack potion boosts direct melee and arrow damage once without increasing burn or blast damage', async t => {
+  const MobManager = await loadMobManager(t);
+  const { manager, player, scene } = createWeaponFixture(MobManager);
+  const mob = manager.spawnMobAtPosition('castleKing', new Vector3(0, 5.5, 6));
+  player.potions = { active: () => true };
+  player.camera.position.copy(player.position);
+  player.camera.lookAt(mob.position.clone().add(new Vector3(0, 1.25, 0)));
+  player.camera.updateMatrixWorld();
+  scene.updateMatrixWorld(true);
+  const hp = mob.hp;
+  assert.ok(manager.tryPlayerAttack(player, { ...WEAPON_TIERS[0], weaponTier: 0 }).hit);
+  assert.equal(mob.hp, hp - 36);
+  const hit = { mobId: mob.mobId, attackBoosted: true };
+  manager.applyClientMobDamage({ ...hit, weapon: 'slot9', weaponTier: 1 }, player);
+  assert.equal(mob.hp, hp - 36 - 62);
+  manager.applyClientMobDamage({ ...hit, weapon: 'bow', bowTier: 3 }, player);
+  assert.equal(mob.hp, hp - 36 - 62 - 38);
+  manager.update(1, player, night);
+  assert.equal(mob.hp, hp - 36 - 62 - 38 - 5);
+  const center = mob.position.clone().add(new Vector3(0, mob.height / 2, 0));
+  manager.applyExplosionDamage(center, 5.5, 50, player);
+  assert.equal(mob.hp, hp - 36 - 62 - 38 - 5 - 50);
+});
+
 test('bow damage uses the shot tier and only the final bow ignites monsters', async t => {
   const MobManager = await loadMobManager(t);
   const { manager, player } = createWeaponFixture(MobManager);

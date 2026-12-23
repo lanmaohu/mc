@@ -40,7 +40,7 @@ import { buildCastleLayout, CASTLE_GUARD_TYPES, isCastleSite } from '../castleBu
 import { BLOCK_EDIT_BATCH_SIZE, blockEditKey, isBlockBatchId, isBlockEdit } from '../multiplayer/blockEdits.js';
 import { WeatherSchedule, pickLightningSpot } from '../weatherSchedule.js';
 import { FIST_RANGE, isFistOwner } from '../fistRules.js';
-import { POTION_KEYS, readPotionEffects } from '../potions.js';
+import { POTION_KEYS, readPotionEffects, directAttackDamage, hasAttackPotion } from '../potions.js';
 import { SIGN_BLOCK_ID, FIST_BLOCK_ID, INVENTORY_KEYS, normalizeHotbar, PLACEABLE_ITEM_KEYS } from '../inventoryModel.js';
 import {
   igniteTntState, isTntCoordinate, prepareTntDetonation, readTntCollected,
@@ -630,6 +630,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       ));
     }
     progress.pvpDeath = previous?.pvpDeath ?? null;
+    if (progress.pvpDeath) progress.potionEffects = {};
     const combatOwner = [...room.players.values()].find(p => p.combatSupported && ownsProfile(room, p, profileKey));
     if (combatOwner && (combatOwner.pvpDead || payload.combatVersion !== combatOwner.combatVersion)) {
       progress.health = previous?.health ?? combatOwner.maxHp;
@@ -994,6 +995,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     maxHp: p.maxHp,
     isDead: p.isDead,
     isActive: p.isActive,
+    isInvisible: !p.isDead && room.profiles.get(getActiveOwnerKey(room, p))?.potionEffects?.invisibilityPotion > Date.now(),
     isCrouching: Boolean(p.isCrouching && p.isActive && !p.isDead),
     swingSeq: p.swingSeq,
     heldItemKey: p.heldItemKey,
@@ -1666,6 +1668,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             player.hp = Math.max(0, Math.min(player.maxHp, msg.hp + pendingHealing));
           }
           if (acceptsHealth && typeof msg.isDead === 'boolean') player.isDead = msg.isDead;
+          if (!wasDead && player.isDead) {
+            const profile = room.profiles.get(getActiveOwnerKey(room, player));
+            if (profile) profile.potionEffects = {};
+          }
           if (typeof msg.isActive === 'boolean') player.isActive = msg.isActive;
           player.isCrouching = player.crouchSupported && player.isActive && !player.isDead &&
             msg.weatherActive !== false && msg.isCrouching === true;
@@ -1803,6 +1809,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const profileKey = normalizeProfileKey(targetName);
           if (!ownsProfileWrite(room, player, profileKey, msg)) break;
           const importing = !room.profiles.has(profileKey);
+          const previousInvisibility = room.profiles.get(profileKey)?.potionEffects?.invisibilityPotion;
           const previousSequence = player.saveSession.savedSequence;
           const sanitized = applyProfileSave(room, profileKey, player.saveSession, msg, targetName);
           if (!sanitized) break;
@@ -1815,7 +1822,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             player.saveSession.savedSequence = previousSequence;
           } else {
             player.weaponTier = sanitized.weaponTier;
-            if (importsArmor) publishPlayer(player);
+            if (importsArmor || previousInvisibility !== sanitized.potionEffects.invisibilityPotion) publishPlayer(player);
           }
           if (msg.manual) {
             sendJson(player.socket, {
@@ -2450,14 +2457,17 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const slotZero = msg.weapon === 'slot0' && player.slot === 0;
           const assistSource = player.isActive && !player.isDead && (slotNine || slotZero)
             ? msg.weapon : undefined;
-          const weaponTier = readWeaponTier(room.profiles.get(attackerProfileKey));
+          const profile = room.profiles.get(attackerProfileKey);
+          const weaponTier = readWeaponTier(profile);
+          const attackBoosted = (slotNine || slotZero) && hasAttackPotion(profile);
           sendJson(host.socket, {
             type: 'mob_damage',
-            mobId, damage, knockX, knockZ, knockback, assistSource,
+            mobId, damage: slotZero ? directAttackDamage(15, attackBoosted) : damage,
+            knockX, knockZ, knockback, assistSource, attackBoosted,
             ...(slotNine ? {
               weapon: 'slot9',
               weaponTier,
-              damage: WEAPON_TIERS[weaponTier].damage,
+              damage: directAttackDamage(WEAPON_TIERS[weaponTier].damage, attackBoosted),
               knockback: WEAPON_TIERS[weaponTier].knockback
             } : {}),
             attackerId: player.id,

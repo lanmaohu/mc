@@ -5,10 +5,20 @@ export const POTIONS = [
   { key: 'healthPotion', name: '恢复药水', icon: '❤️', ingredient: 'stone', effect: '恢复 30 点生命' },
   { key: 'jumpPotion', name: '跳跃提升药水', icon: '🪶', ingredient: 'tree', effect: '跳跃高度 +20%' },
   { key: 'speedPotion', name: '速度药水', icon: '⚡', ingredient: 'sand', effect: '移动速度 +30%' },
-  { key: 'doubleJumpPotion', name: '二段跳药水', icon: '🪽', ingredient: 'dirt', effect: '起跳后可再跳一次' }
+  { key: 'doubleJumpPotion', name: '二段跳药水', icon: '🪽', ingredient: 'dirt', effect: '起跳后可再跳一次' },
+  { key: 'invisibilityPotion', name: '隐身药水', icon: '👻', ingredient: 'door', effect: '隐身并摆脱怪物追击，攻击不显形' },
+  { key: 'attackPotion', name: '攻击药水', icon: '⚔️', ingredient: 'torch', effect: '近战和弓箭直接伤害 +20%' }
 ];
 
 export const POTION_KEYS = POTIONS.map(item => item.key);
+
+export function hasAttackPotion(profile) {
+  return profile?.potionEffects?.attackPotion > Date.now();
+}
+
+export function directAttackDamage(damage, boosted) {
+  return boosted ? Math.round(damage * 1.2) : damage;
+}
 
 export function readPotionEffects(raw, now = Date.now()) {
   const effects = {};
@@ -55,6 +65,7 @@ export class PotionController {
     if (!player.spendResource(drink.key)) return;
     if (drink.key === 'healthPotion') player.heal(30);
     else this.effects[drink.key] = now + EFFECT_MS;
+    player.onPotionApplied?.();
     return drink.key;
   }
 }

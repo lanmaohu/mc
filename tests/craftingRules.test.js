@@ -14,7 +14,8 @@ const recipe = (key) => CRAFTING_RECIPES.find((entry) => entry.key === key);
 test('one log makes two signs and each potion takes one leaf and one ingredient', () => {
   assert.deepEqual(recipe('sign').cost, { tree: 1 });
   assert.equal(recipe('sign').outputCount, 2);
-  const ingredients = { healthPotion: 'stone', jumpPotion: 'tree', speedPotion: 'sand', doubleJumpPotion: 'dirt' };
+  const ingredients = { healthPotion: 'stone', jumpPotion: 'tree', speedPotion: 'sand', doubleJumpPotion: 'dirt',
+    invisibilityPotion: 'door', attackPotion: 'torch' };
   for (const [key, ingredient] of Object.entries(ingredients)) {
     assert.deepEqual(recipe(key).cost, { leaves: 1, [ingredient]: 1 });
     assert.equal(recipe(key).outputCount, 1);
@@ -52,11 +53,34 @@ test('a three-second drink consumes one bottle, effects coexist and refresh, dea
   assert.equal(potions.drinking, null);
 });
 
+test('stealth and strength consume one bottle after three seconds and refresh separately', () => {
+  const potions = new PotionController();
+  const player = {
+    inventory: { invisibilityPotion: 2, attackPotion: 1 },
+    spendResource(key) { return this.inventory[key]-- > 0; }
+  };
+  for (const [time, key] of [[0, 'invisibilityPotion'], [4000, 'attackPotion'], [8000, 'invisibilityPotion']]) {
+    const stock = player.inventory[key];
+    assert.ok(potions.start(key, player, time));
+    potions.update(player, time + 2999);
+    assert.equal(player.inventory[key], stock);
+    assert.equal(potions.update(player, time + 3000), key);
+    assert.equal(player.inventory[key], stock - 1);
+    assert.equal(potions.effects[key], time + 63000);
+  }
+  assert.ok(potions.active('attackPotion', 66999));
+  assert.equal(potions.active('attackPotion', 67000), false);
+  assert.ok(potions.active('invisibilityPotion', 70999));
+  assert.equal(potions.active('invisibilityPotion', 71000), false);
+  potions.reset();
+  assert.deepEqual(potions.effects, {});
+});
+
 test('the shared recipe catalog preserves the original recipes and includes carpet and armor', () => {
-  assert.equal(CRAFTING_RECIPES.length, 18);
+  assert.equal(CRAFTING_RECIPES.length, 20);
   assert.deepEqual(CRAFTING_RECIPES.map(({ key }) => key), [
     'arrow', 'bed', 'pollution', 'fist', 'ladder', 'torch', 'door', 'tnt', 'carpet',
-    'sign', 'healthPotion', 'jumpPotion', 'speedPotion', 'doubleJumpPotion',
+    'sign', 'healthPotion', 'jumpPotion', 'speedPotion', 'doubleJumpPotion', 'invisibilityPotion', 'attackPotion',
     'ironHelmet', 'ironChestplate', 'ironLeggings', 'ironBoots'
   ]);
 

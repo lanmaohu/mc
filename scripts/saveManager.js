@@ -559,6 +559,10 @@ export class SaveManager {
   }
 
   #bindAutoSaveTriggers() {
+    // The room needs the effect and the bottle count before the next attack.
+    this.player.onPotionApplied = () => {
+      if (this.#profileHydrated) this.#saveProfileForName(this.player.playerName);
+    };
     this.player.onOfflineDoorCommitted = () => this.saveNow(false);
     // 1. 背包或觉醒状态变更后防抖自动存档
     this.player.addInventoryListener(() => {

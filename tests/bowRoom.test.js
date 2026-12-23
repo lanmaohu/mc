@@ -102,6 +102,71 @@ async function startRoom(t, profiles = {}) {
   };
 }
 
+test('potions conceal an attacker through melee and bow hits and boost direct damage in the room', async t => {
+  const room = await startRoom(t, { HOST: { inventory: { arrow: 1 } } });
+  const host = await room.connect('Host');
+  const guest = await room.connect('Guest');
+  const until = Date.now() + 60000;
+  host.send('save_progress', {
+    name: 'Host', saveSession: host.init.saveSession, saveSequence: 1, manual: true,
+    potionEffects: { invisibilityPotion: until, attackPotion: until }
+  });
+  assert.ok((await host.next('save_ack')).ok);
+  await host.toggle(true);
+  guest.pose(401, 403);
+  host.pose(401, 401, { slot: 9, pitch: -0.2, swingSeq: 1 });
+  await guest.next('player_state', msg => msg.player.isInvisible && msg.player.swingSeq === 1);
+  host.send('combat_melee');
+  assert.equal((await guest.state()).hp, 64);
+  guest.pose(401, 406);
+  host.pose(401, 400);
+  host.send('bow_start');
+  await delay(50);
+  room.charge();
+  assert.equal((await host.action('fire', 'boost-shot', 2)).arrows, 0);
+  assert.equal((await guest.state()).hp, 40);
+  host.pose(401, 400, { swingSeq: 2 });
+  assert.equal((await guest.next('player_state', msg => msg.player.swingSeq === 2)).player.isInvisible, true);
+  host.pose(401, 400, { hp: 0, isDead: true });
+  assert.equal((await guest.next('player_state', msg => msg.player.isDead)).player.isInvisible, false);
+  host.pose(401, 400, { hp: 100 });
+  assert.equal((await guest.next('player_state', msg => !msg.player.isDead)).player.isInvisible, false);
+});
+
+test('a stationary invisible guest reappears without submitting another pose', async t => {
+  const room = await startRoom(t);
+  const host = await room.connect('Host');
+  const guest = await room.connect('Guest');
+  guest.send('save_progress', { name: 'Guest', saveSession: guest.init.saveSession, saveSequence: 1,
+    manual: true, potionEffects: { invisibilityPotion: Date.now() + 500 } });
+  const guestPose = msg => msg.player.id === guest.init.selfId;
+  await host.next('player_state', msg => guestPose(msg) && msg.player.isInvisible);
+  await host.next('player_state', msg => guestPose(msg) && !msg.player.isInvisible);
+});
+
+test('guest melee against monsters uses the saved potion, never a boost flag in the hit request', async t => {
+  const room = await startRoom(t);
+  const host = await room.connect('Host');
+  const guest = await room.connect('Guest');
+  const hit = async (slot, id) => {
+    guest.pose(401, 403, { slot });
+    guest.send('mob_damage', { mobId: id, weapon: 'slot' + slot, attackBoosted: true, damage: 900 });
+    return host.next('mob_damage', msg => msg.mobId === id);
+  };
+  assert.equal((await hit(9, 'normal')).damage, 30);
+  guest.send('save_progress', { name: 'Guest', saveSession: guest.init.saveSession, saveSequence: 1,
+    manual: true, potionEffects: { attackPotion: Date.now() + 60000 } });
+  assert.ok((await guest.next('save_ack')).ok);
+  const boosted = await hit(9, 'boosted');
+  assert.equal(boosted.damage, 36);
+  assert.equal(boosted.attackBoosted, true);
+  assert.equal((await hit(0, 'pickaxe')).damage, 18);
+  guest.send('save_progress', { name: 'Guest', saveSession: guest.init.saveSession, saveSequence: 2,
+    manual: true, potionEffects: { attackPotion: Date.now() - 1 } });
+  assert.ok((await guest.next('save_ack')).ok);
+  assert.equal((await hit(9, 'expired')).damage, 30);
+});
+
 test('bow upgrades persist independently, speed up the shot and burn a teammate four times', async t => {
   const room = await startRoom(t, { HOST: { inventory: { arrow: 1, coal: 36, iron: 36 } } });
   const host = await room.connect('Host');

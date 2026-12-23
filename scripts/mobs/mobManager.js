@@ -8,6 +8,7 @@ import { isWithinCastleVolume } from '../castleBuilder.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { blocks, isSolidBlockId } from '../blocks';
 import { canSpawnOnFloor, getSpawnBodyBounds, getSpawnFloorY } from '../spawnTerrain.js';
+import { directAttackDamage } from '../potions.js';
 import { BOW_TIERS, readBowTier, getWeaponStats } from '../weaponTiers.js';
 import { createIndoorSpawnSearch, canSpawnInNightTerrain, INDOOR_SPAWN_MAX_DISTANCE, INDOOR_SPAWN_MAX_HEIGHT_DIFF,
   INDOOR_SPAWN_MIN_DISTANCE } from './indoorSpawn.js';
@@ -330,6 +331,7 @@ export class MobManager {
     if (localPlayer && !localPlayer.isDead) {
       targets.push({
         id: 'local',
+        isInvisible: localPlayer.potions?.active('invisibilityPotion') === true,
         isRemote: false,
         isDead: false,
         position: localPlayer.position,
@@ -341,6 +343,7 @@ export class MobManager {
       if (rp && !rp.isDead) {
         targets.push({
           id: rp.playerId,
+          isInvisible: rp.isInvisible,
           isRemote: true,
           isDead: false,
           position: rp.targetPosition,
@@ -711,7 +714,9 @@ export class MobManager {
     }
 
     const attacker = this.getLocalAttackerIdentity?.() ?? { attackerName: player.playerName, attackerId: 'local' };
-    const killed = this.#applyPlayerHit(mob, player, weaponStats, knockDir, attacker, weapon,
+    const stats = weapon && player.potions?.active('attackPotion')
+      ? { ...weaponStats, damage: directAttackDamage(weaponStats.damage, true) } : weaponStats;
+    const killed = this.#applyPlayerHit(mob, player, stats, knockDir, attacker, weapon,
       weapon ? player.position : undefined);
     return { hit: true, killed, mob };
   }
@@ -719,7 +724,7 @@ export class MobManager {
   /**
    * 房主收到队友客户端发来的打怪请求后应用伤害
    */
-  applyClientMobDamage({ mobId, damage, knockX, knockZ, knockback, weapon, weaponTier, bowTier, assistSource,
+  applyClientMobDamage({ mobId, damage, knockX, knockZ, knockback, weapon, weaponTier, bowTier, attackBoosted, assistSource,
     attackerName, attackerId, attackerProfileKey }, hostPlayer) {
     if (!this.isHost) return;
     const mob = this.animals.get(mobId) ?? this.mobs.find((m) => m.mobId === mobId);
@@ -733,10 +738,13 @@ export class MobManager {
       0xff4d4d,
       6
     );
-    const stats = weapon === 'slot9' && Number.isInteger(weaponTier)
+    const baseStats = weapon === 'slot9' && Number.isInteger(weaponTier)
       ? getWeaponStats(weaponTier)
       : weapon === 'bow' ? { ...BOW_TIERS[readBowTier({ bowTier })], knockback: 0 }
       : { damage, knockback: knockback ?? 6 };
+    // Sword and bow tiers are reconstructed locally. Pickaxe damage already came from the room.
+    const stats = (weapon === 'slot9' || weapon === 'bow') && attackBoosted
+      ? { ...baseStats, damage: directAttackDamage(baseStats.damage, true) } : baseStats;
     const meleePosition = attackerId && (weapon === 'slot9' || assistSource === 'slot0')
       ? this.remotePlayers.find((player) => player.playerId === attackerId)?.targetPos
       : undefined;

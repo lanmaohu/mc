@@ -268,12 +268,12 @@ export class BowCombatController {
     this.mpClient.sendBowCommand({ type: 'combat_melee' }, true);
   }
 
-  addArrow({ id, shooter, position, velocity, remaining, bowTier }, offline = false) {
+  addArrow({ id, shooter, position, velocity, remaining, bowTier, attackBoosted }, offline = false) {
     if (this.#arrows.has(id)) return;
     const mesh = createMobArrow();
     mesh.position.copy(position);
     this.scene.add(mesh);
-    this.#arrows.set(id, { mesh, position, velocity, remaining, offline, bowTier });
+    this.#arrows.set(id, { mesh, position, velocity, remaining, offline, bowTier, attackBoosted });
     if (offline || shooter === this.mpClient.selfId) this.player.sound?.playSwing();
   }
 
@@ -305,7 +305,7 @@ export class BowCombatController {
     this.player.camera.getWorldDirection(this.#direction);
     const bowTier = readBowTier(this.player);
     const flight = createArrowFlight(this.player.position, this.#direction, BOW_TIERS[bowTier].speed);
-    this.addArrow({ id: `local-${++this.#sequence}`, bowTier, ...flight }, true);
+    this.addArrow({ id: `local-${++this.#sequence}`, bowTier, attackBoosted: this.player.potions.active('attackPotion'), ...flight }, true);
     if (count === 0) {
       this.#warn('empty');
       this.release();
@@ -337,7 +337,7 @@ export class BowCombatController {
         arrow.offline ? (x, y, z) => this.#terrainHeight(x, y, z) : () => false);
       if (hit) {
         if (hit.kind === 'target') this.mobManager.applyClientMobDamage({
-          mobId: hit.id, weapon: 'bow', bowTier: arrow.bowTier, knockback: 0,
+          mobId: hit.id, weapon: 'bow', bowTier: arrow.bowTier, attackBoosted: arrow.attackBoosted, knockback: 0,
           attackerId: 'local', attackerName: this.player.playerName
         }, this.player);
         this.receiveImpact({ id, position: arrow.position, hit: arrow.offline && hit.kind !== 'range' });
