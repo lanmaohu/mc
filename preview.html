@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>西游角色 3D 形象展示 · 孙悟空 & 猪八戒</title>
+  <title>西游角色 3D 形象展示 · 孙悟空、猪八戒与沙僧</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -97,6 +97,23 @@
       color: #cbd5e1;
       z-index: 10;
     }
+    .char-card.shaseng { border-top: 3px solid #2dd4bf; }
+    .char-title.shaseng { color: #5eead4; }
+    .labels-container { gap: 12px; max-width: 96vw; pointer-events: auto; }
+    .char-card { color: inherit; font: inherit; cursor: pointer; }
+    .char-card:hover, .char-card[aria-pressed="true"] { background: #263855; outline: 1px solid #a5e7ff; }
+    .header-panel { width: max-content; max-width: 96vw; }
+    @media (max-width: 920px), (max-height: 700px) {
+      .tip-bar, .char-desc { display: none; }
+      .header-panel { top: 12px; padding: 8px 14px; }
+      .header-panel h1 { font-size: 17px; margin-bottom: 3px; }
+      .labels-container { bottom: 12px; gap: 5px; width: min(96vw, 580px); }
+      .char-card { min-width: 0; flex: 1; padding: 9px 3px; }
+      .char-title { font-size: 13px; margin: 0; }
+    }
+    @media (max-width: 530px) {
+      .char-title span { display: block; margin-top: 3px; }
+    }
   </style>
 </head>
 <body>
@@ -104,30 +121,31 @@
 
   <div class="header-panel">
     <h1>⚔️ 西游师兄弟 3D 方块皮肤预览</h1>
-    <p>拖动鼠标可 360° 旋转查看细节 · 滚轮缩放镜头</p>
+    <p>点选角色查看细节 · 再点一次返回合照</p>
   </div>
 
   <div class="tip-bar">🖱️ 按住左键拖动旋转视角</div>
 
   <div class="labels-container">
-    <div class="char-card wukong">
-      <div class="char-title wukong">🐒 HYF · 齐天大圣</div>
+    <button type="button" class="char-card wukong" data-skin="HYF">
+      <div class="char-title wukong">🐒 HYF <span>孙悟空</span></div>
       <div class="char-desc">凤翅紫金冠 (翎毛) · 金箍圈<br>火眼金睛 · 锁子黄金甲 · 虎皮短裙<br>红色披风 · 武器：如意金箍棒</div>
-    </div>
-    <div class="char-card bajie">
-      <div class="char-title bajie">🐷 HB · 天蓬元帅</div>
+    </button>
+    <button type="button" class="char-card bajie" data-skin="HB">
+      <div class="char-title bajie">🐷 HB <span>猪八戒</span></div>
       <div class="char-desc">黑僧帽 · 煽风大耳 · 拱嘴圆鼻<br>圆滚滚肉肉大肚腩 · 敞怀黑僧袍<br>粗布腰带 · 武器：九齿钉耙</div>
-    </div>
+    </button>
+    <button type="button" class="char-card shaseng" data-skin="ST">
+      <div class="char-title shaseng">📿 ST <span>沙僧</span></div>
+      <div class="char-desc">赤发长须 · 金箍嵌玉<br>青蓝僧袍 · 九枚念珠<br>金边护腕 · 武器：月牙铲</div>
+    </button>
   </div>
 
   <script type="module">
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import {
-      buildWukongAvatar,
-      buildBajieAvatar,
-      createRuyiJinguBang,
-      createNineTeethRake
+      getSkin, getSkinType
     } from './scripts/characterModels.js';
 
     const container = document.getElementById('canvas-container');
@@ -171,9 +189,8 @@
     const platform = new THREE.Group();
     const boxGeo = new THREE.BoxGeometry(1, 1, 1);
     const topMat = new THREE.MeshLambertMaterial({ color: 0x4d7c0f }); // 草地顶
-    const stoneMat = new THREE.MeshLambertMaterial({ color: 0x334155 }); // 石台基座
 
-    for (let x = -2; x <= 2; x++) {
+    for (let x = -3; x <= 3; x++) {
       for (let z = -1; z <= 1; z++) {
         const block = new THREE.Mesh(boxGeo, topMat);
         block.position.set(x * 1.01, -0.5, z * 1.01);
@@ -183,49 +200,54 @@
     }
     scene.add(platform);
 
-    // 1. 拼装齐天大圣·孙悟空 (站在左边 X = -1.1)
-    const wukongRoot = new THREE.Group();
-    wukongRoot.position.set(-1.15, 0, 0);
-    const wukongJoints = buildWukongAvatar(wukongRoot);
-    const jinguBang = createRuyiJinguBang();
-    jinguBang.scale.setScalar(0.82);
-    jinguBang.rotation.set(Math.PI / 3.4, 0, 0.1);
-    wukongJoints.handMount.add(jinguBang);
-    scene.add(wukongRoot);
+    const cards = [...document.querySelectorAll('.char-card')];
+    const characters = cards.map((card, index) => {
+      const skin = getSkin(getSkinType(card.dataset.skin));
+      const body = new THREE.Group();
+      const joints = skin.build(body);
+      const weapon = skin.weapon();
+      weapon.scale.setScalar(0.78);
+      weapon.rotation.x = 0.45;
+      if (card.dataset.skin === 'HYF') weapon.rotation.z = -0.13;
+      joints.handMount.add(weapon);
+      scene.add(body);
+      card.addEventListener('click', () => frame(focus === index ? -1 : index));
+      return { body, joints };
+    });
 
-    // 2. 拼装天蓬元帅·猪八戒 (站在右边 X = 1.1)
-    const bajieRoot = new THREE.Group();
-    bajieRoot.position.set(1.15, 0, 0);
-    const bajieJoints = buildBajieAvatar(bajieRoot);
-    const rake = createNineTeethRake();
-    rake.scale.setScalar(0.82);
-    rake.rotation.set(Math.PI / 3.2, 0, -0.1);
-    bajieJoints.handMount.add(rake);
-    scene.add(bajieRoot);
+    let focus = cards.findIndex(card => card.dataset.skin === new URLSearchParams(location.search).get('skin'));
+    function frame(index) {
+      focus = index;
+      const single = index !== -1;
+      characters.forEach(({ body }, i) => {
+        body.visible = !single || i === index;
+        body.position.x = single ? 0 : (i - 1) * 2.1;
+        cards[i].setAttribute('aria-pressed', String(i === index));
+      });
+      const distance = Math.max(single ? 4.25 : 5.25, (single ? 2.6 : 8.3) / camera.aspect);
+      controls.maxDistance = Math.max(10, distance * 1.5);
+      controls.target.set(single ? 0.13 : 0.15, 1, 0);
+      camera.position.set(controls.target.x, 1 + distance * 0.13, distance);
+      camera.updateProjectionMatrix();
+      controls.update();
+    }
+    frame(focus);
 
-    // 缓慢自动微动摆臂与转动
-    let time = 0;
-    function animate() {
-      requestAnimationFrame(animate);
-      time += 0.02;
-
-      // 悠闲待机呼吸晃动
-      wukongJoints.leftArmPivot.rotation.x = Math.sin(time) * 0.12;
-      wukongJoints.rightArmPivot.rotation.x = -0.25 + Math.cos(time) * 0.08;
-      wukongJoints.headGroup.rotation.y = Math.sin(time * 0.7) * 0.1;
-
-      bajieJoints.leftArmPivot.rotation.x = Math.sin(time + 1) * 0.1;
-      bajieJoints.rightArmPivot.rotation.x = -0.22 + Math.cos(time + 1) * 0.07;
-      bajieJoints.headGroup.rotation.y = Math.cos(time * 0.6) * 0.12;
-
+    function animate(ms) {
+      const time = ms / 900;
+      characters.forEach(({ joints }, i) => {
+        joints.leftArmPivot.rotation.x = Math.sin(time + i) * 0.1;
+        joints.rightArmPivot.rotation.x = -0.23 + Math.cos(time + i) * 0.07;
+        joints.headGroup.rotation.y = Math.sin(time * 0.7 + i) * 0.1;
+      });
       controls.update();
       renderer.render(scene, camera);
     }
-    animate();
+    renderer.setAnimationLoop(animate);
 
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
+      frame(focus);
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
   </script>

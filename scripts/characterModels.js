@@ -457,10 +457,141 @@ export function buildSteveAvatar(modelGroup, armorColor = 0xe11d48) {
   return joints;
 }
 
+// 沙悟净。四肢沿用普通体型的装备挂点，发箍、念珠和衣襟在穿甲时收起。
+export function buildShasengAvatar(body) {
+  const mat = color => new THREE.MeshLambertMaterial({ color });
+  const skin = mat(0xbf7346), hair = mat(0x972c1a), copper = mat(0xde5521);
+  const robe = mat(0x127879), lapel = mat(0x40cbbb), indigo = mat(0x142a48);
+  const boots = mat(0x241c26), gold = mat(0xf4ad31), ivory = mat(0xffedbe);
+  const pupil = new THREE.MeshBasicMaterial({ color: 0x1b1520 });
+  const joints = {};
+  const head = new THREE.Group();
+  head.name = 'shaseng';
+  head.position.y = 1.59;
+  body.add(head);
+  joints.headGroup = head;
+  head.add(makeBox(0.46, 0.46, 0.45, skin));
+  const crown = new THREE.Group();
+  crown.add(
+    makeBox(0.49, 0.13, 0.48, hair, 0, 0.207, 0),
+    makeBox(0.36, 0.07, 0.35, copper, 0, 0.287, -0.018),
+    makeBox(0.49, 0.41, 0.1, hair, 0, 0.001, -0.208),
+    makeBox(0.516, 0.071, 0.528, gold, 0, 0.141, 0),
+    makeBox(0.092, 0.092, 0.03, gold, 0, 0.141, 0.266),
+    makeBox(0.049, 0.049, 0.03, lapel, 0, 0.141, 0.277)
+  );
+  crown.children.at(-1).rotation.z = Math.PI / 4;
+  head.add(crown);
+  // 分层赤须，眉峰向外上扬。
+  head.add(
+    makeBox(0.39, 0.13, 0.099, hair, 0, -0.176, 0.24),
+    makeBox(0.289, 0.105, 0.083, hair, 0, -0.276, 0.238),
+    makeBox(0.16, 0.09, 0.075, copper, 0, -0.34, 0.236),
+    makeBox(0.096, 0.042, 0.02, boots, 0, -0.163, 0.29),
+    makeBox(0.071, 0.077, 0.064, skin, 0, -0.058, 0.243)
+  );
+  const mantle = new THREE.Group();
+  mantle.add(
+    makeBox(0.54, 0.117, 0.33, indigo, 0, 0.77, 0),
+    makeBox(0.126, 0.09, 0.036, gold, 0, 0.77, 0.181),
+    makeBox(0.061, 0.047, 0.039, robe, 0, 0.77, 0.186),
+    makeBox(0.39, 0.54, 0.045, indigo, 0, 1.066, -0.161),
+    makeBox(0.39, 0.042, 0.05, gold, 0, 0.872, -0.164)
+  );
+  body.add(makeBox(0.51, 0.68, 0.29, robe, 0, 1.02, 0), mantle);
+  for (const sign of [-1, 1]) {
+    const side = sign < 0 ? 'left' : 'right';
+    const brow = makeBox(0.143, 0.04, 0.032, hair, sign * 0.11, 0.065, 0.238);
+    brow.rotation.z = sign * 0.2;
+    head.add(brow,
+      makeBox(0.107, 0.063, 0.02, ivory, sign * 0.105, 0.006, 0.23),
+      makeBox(0.048, 0.061, 0.02, pupil, sign * 0.092, 0.006, 0.243),
+      makeBox(0.068, 0.145, 0.074, hair, sign * 0.194, -0.086, 0.217),
+      makeBox(0.136, 0.052, 0.037, copper, sign * 0.08, -0.111, 0.295)
+    );
+    crown.add(makeBox(0.062, 0.14, 0.088, skin, sign * 0.244, -0.039, 0.018),
+      makeBox(0.056, 0.072, 0.05, gold, sign * 0.253, -0.124, 0.056));
+    const trim = makeBox(0.078, 0.54, 0.034, lapel, sign * 0.079, 1.105, 0.159);
+    trim.rotation.z = sign * 0.44;
+    mantle.add(trim);
+    const arm = new THREE.Group();
+    arm.position.set(sign * 0.39, 1.32, 0);
+    arm.add(makeBox(0.24, 0.44, 0.25, robe, 0, -0.164, 0),
+      makeBox(0.25, 0.112, 0.26, indigo, 0, -0.41, 0),
+      makeBox(0.252, 0.033, 0.263, gold, 0, -0.372, 0),
+      makeBox(0.203, 0.19, 0.21, skin, 0, -0.557, 0));
+    const leg = new THREE.Group();
+    leg.position.set(sign * 0.134, 0.68, 0);
+    leg.add(makeBox(0.24, 0.655, 0.24, indigo, 0, -0.33, 0),
+      makeBox(0.247, 0.13, 0.255, robe, 0, -0.065, 0),
+      makeBox(0.25, 0.04, 0.258, lapel, 0, -0.14, 0),
+      makeBox(0.246, 0.164, 0.29, boots, 0, -0.598, 0.023),
+      makeBox(0.246, 0.062, 0.246, ivory, 0, -0.48, 0));
+    body.add(leg, arm);
+    joints[side + 'LegPivot'] = leg;
+    joints[side + 'ArmPivot'] = arm;
+  }
+  // 九枚念珠沿衣领垂下，中央为金色主珠。
+  for (let i = -4; i <= 4; i++) {
+    const angle = i * 0.38;
+    const size = i === 0 ? 0.107 : 0.083;
+    const bead = makeBox(size, size, size, i === 0 ? gold : ivory,
+      0.25 * Math.sin(angle), 1.31 - 0.381 * Math.cos(angle), 0.214);
+    bead.rotation.set(0.23, 0.38, angle);
+    mantle.add(bead);
+  }
+  joints.handMount = new THREE.Group();
+  joints.handMount.position.set(0, -0.545, 0.137);
+  joints.rightArmPivot.add(joints.handMount);
+  joints.coveredByArmor = { head: [crown], chest: [mantle] };
+  return joints;
+}
+
+export function createMoonSpade(tier = 0) {
+  const level = Math.max(0, Math.min(3, tier | 0));
+  const root = new THREE.Group();
+  root.name = '月牙铲';
+  const shaft = new THREE.Group();
+  const wood = new THREE.MeshLambertMaterial({ color: 0x273451 });
+  const gold = new THREE.MeshLambertMaterial({ color: 0xf4ab34 });
+  const blade = new THREE.MeshLambertMaterial({
+    color: [0xb2d9de, 0xffe58a, 0x95eaff, 0xffb364][level],
+    emissive: [0x345060, 0x98560d, 0x0585c8, 0xe73c09][level], emissiveIntensity: 0.72
+  });
+  shaft.add(makeBox(0.083, 1.72, 0.083, wood, 0, 0.223),
+    makeBox(0.113, 0.24, 0.113, gold, 0, 0.954),
+    makeBox(0.19, 0.155, 0.088, blade, 0, -0.66),
+    makeBox(0.26, 0.111, 0.082, blade, 0, -0.763));
+  for (const y of [-0.562, -0.48, 0.39, 0.81, 1.026]) {
+    shaft.add(makeBox(0.134, 0.048, 0.134, gold, 0, y));
+  }
+  // 两侧逐级上挑，月牙内缘镂空。
+  shaft.add(makeBox(0.31, 0.13, 0.09, blade, 0, 1.115));
+  for (const side of [-1, 1]) {
+    shaft.add(makeBox(0.126, 0.148, 0.087, blade, side * 0.194, 1.177),
+      makeBox(0.092, 0.144, 0.082, blade, side * 0.275, 1.261),
+      makeBox(0.058, 0.124, 0.076, blade, side * 0.319, 1.373));
+  }
+  shaft.rotation.set(-0.2, 0, -0.155);
+  root.add(shaft);
+  return root;
+}
+
+const skins = {
+  steve: { build: buildSteveAvatar, icon: '⚔️', weaponName: '铁剑', action: '挥砍' },
+  wukong: { build: buildWukongAvatar, icon: '🐒', weaponName: '如意金箍棒', action: '金箍棒', weapon: createRuyiJinguBang },
+  bajie: { build: buildBajieAvatar, icon: '🐷', weaponName: '九齿钉耙', action: '九齿钉耙', weapon: createNineTeethRake },
+  shaseng: { build: buildShasengAvatar, icon: '📿', weaponName: '月牙铲', action: '月牙铲', weapon: createMoonSpade }
+};
+
+export function getSkin(skinType) {
+  return Object.hasOwn(skins, skinType) ? skins[skinType] : skins.steve;
+}
+
 /**
  * 判断玩家名对应的皮肤类型
  * @param {string} name
- * @returns {'wukong' | 'bajie' | 'steve'}
+ * @returns {'wukong' | 'bajie' | 'shaseng' | 'steve'}
  */
 export function getSkinType(name) {
   if (!name) return 'steve';
@@ -471,21 +602,18 @@ export function getSkinType(name) {
   if (clean === 'HB' || clean.includes('八戒') || clean.includes('BAJIE')) {
     return 'bajie';
   }
+  if (clean === 'ST' || clean.includes('沙僧') || clean.includes('沙悟净') || clean.includes('SHASENG')) {
+    return 'shaseng';
+  }
   return 'steve';
 }
 
 /**
  * 根据角色获取专属武器模型
- * @param {'wukong' | 'bajie' | 'steve'} skinType
- * @param {boolean} awakened 是否已觉醒强化
- * @returns {THREE.Group}
+ * @param {'wukong' | 'bajie' | 'shaseng' | 'steve'} skinType
+ * @param {number|boolean} tier 武器阶数，兼容旧存档的觉醒标记
+ * @returns {THREE.Group|null}
  */
-export function createExclusiveWeapon(skinType, awakened = false) {
-  if (skinType === 'wukong') {
-    return createRuyiJinguBang(awakened);
-  }
-  if (skinType === 'bajie') {
-    return createNineTeethRake(awakened);
-  }
-  return null;
+export function createExclusiveWeapon(skinType, tier = 0) {
+  return getSkin(skinType).weapon?.(tier) ?? null;
 }

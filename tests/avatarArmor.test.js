@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Group } from 'three';
-import { buildSteveAvatar, buildWukongAvatar, buildBajieAvatar } from '../scripts/characterModels.js';
+import { buildSteveAvatar, buildWukongAvatar, buildBajieAvatar, buildShasengAvatar, getSkin, getSkinType, createExclusiveWeapon } from '../scripts/characterModels.js';
 import { attachAvatarArmor } from '../scripts/avatarArmor.js';
 
 const mixed = { head: 'diamond', chest: 'iron', legs: 'diamond', feet: 'iron' };
 
-for (const [skin, build] of [['steve', buildSteveAvatar], ['wukong', buildWukongAvatar], ['bajie', buildBajieAvatar]]) {
+for (const [skin, build] of [['steve', buildSteveAvatar], ['wukong', buildWukongAvatar], ['bajie', buildBajieAvatar], ['shaseng', buildShasengAvatar]]) {
   test(skin + ' armor follows joints, swaps only the equipped piece and restores the skin', () => {
     const body = new Group();
     const joints = build(body);
@@ -55,3 +55,33 @@ for (const [skin, build] of [['steve', buildSteveAvatar], ['wukong', buildWukong
     assert.equal(disposed, 1);
   });
 }
+
+test('ST selects Sha Seng, preserves existing aliases and does not match arbitrary names containing ST', () => {
+  for (const name of ['ST', ' st ', '沙僧', '沙悟净', 'ShaSeng']) {
+    assert.equal(getSkinType(name), 'shaseng');
+    assert.equal(getSkin(getSkinType(name)).build, buildShasengAvatar);
+  }
+  assert.equal(getSkinType('Steve'), 'steve');
+  assert.equal(getSkinType('HYF'), 'wukong');
+  assert.equal(getSkinType('HB'), 'bajie');
+  assert.equal(createExclusiveWeapon('steve'), null);
+});
+
+test('Sha Seng equips a distinct moon spade at each melee tier', () => {
+  const skin = getSkin('shaseng');
+  const { handMount, rightArmPivot } = skin.build(new Group());
+  assert.equal(handMount.parent, rightArmPivot);
+  const colors = new Set();
+  for (let level = 0; level <= 3; level++) {
+    const spade = createExclusiveWeapon('shaseng', level);
+    assert.equal(spade.name, '月牙铲');
+    assert.equal(skin.weaponName, spade.name);
+    handMount.clear().add(spade);
+    const palette = new Set();
+    spade.traverse(node => {
+      if (node.material) palette.add(node.material.color.getHex());
+    });
+    colors.add([...palette].join(','));
+  }
+  assert.equal(colors.size, 4);
+});

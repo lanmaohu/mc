@@ -10,9 +10,7 @@ import { createVoxelSword } from '../swordModel';
 import { readWeaponTier } from '../weaponTiers.js';
 import {
   getSkinType,
-  buildWukongAvatar,
-  buildBajieAvatar,
-  buildSteveAvatar,
+  getSkin,
   createExclusiveWeapon
 } from '../characterModels';
 
@@ -117,14 +115,7 @@ export class RemotePlayer extends THREE.Group {
     }
 
     this.skinType = getSkinType(this.name);
-    let joints;
-    if (this.skinType === 'wukong') {
-      joints = buildWukongAvatar(this.bodyGroup);
-    } else if (this.skinType === 'bajie') {
-      joints = buildBajieAvatar(this.bodyGroup);
-    } else {
-      joints = buildSteveAvatar(this.bodyGroup, this.armorColor);
-    }
+    const joints = getSkin(this.skinType).build(this.bodyGroup, this.armorColor);
 
     this.leftLegPivot = joints.leftLegPivot;
     this.rightLegPivot = joints.rightLegPivot;
@@ -155,7 +146,7 @@ export class RemotePlayer extends THREE.Group {
     const slot = this.slot;
     if (slot === 9) {
       const weapon = createExclusiveWeapon(this.skinType, this.weaponTier) || createVoxelSword(this.weaponTier);
-      const s = this.skinType === 'wukong' || this.skinType === 'bajie' ? 0.78 : 0.45;
+      const s = getSkin(this.skinType).weapon ? 0.78 : 0.45;
       weapon.scale.setScalar(s);
       weapon.rotation.set(Math.PI / 3.2, 0, 0);
       weapon.traverse((child) => {

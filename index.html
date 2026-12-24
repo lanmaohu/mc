@@ -264,6 +264,13 @@
           <rect x="2" y="12" width="2" height="2" fill="#633c20" />
           <rect x="1" y="13" width="2" height="2" fill="#3a4148" />
         </svg>
+        <svg class="toolbar-icon spade-svg" viewBox="0 0 24 24" shape-rendering="crispEdges" aria-label="月牙铲">
+          <path fill="#162439" d="M2 20 16 6l3 3L5 23z"/>
+          <path fill="#60b9bc" d="M4 20 16 8l1 1L5 21z"/>
+          <path fill="#f6bc42" d="M11 10h4v4h-4zm-6 7h3v3H5z"/>
+          <path fill="#87bbcc" d="M12 2h4v5h2v2h5v4h-8v-2h-3zM2 17l6 6H2z"/>
+          <path fill="#e4fbff" d="M14 1h3v5h2v2h4v3h-6V9h-3zM2 19l4 4H2z"/>
+        </svg>
         <span class="slot-key">9</span>
       </div>
       <button type="button" class="toolbar-slot slot-empty" id="toolbar-10" title="弓（长按攻击键射箭）" aria-label="弓 (V)，箭头 0" aria-keyshortcuts="V">
@@ -402,10 +409,13 @@
       <h1>小虫子的世界</h1>
       <p class="subtitle">纯合作联机守夜 · 砍树挖土攒材料建造，敲树叶有概率掉 🍎 仙桃回血</p>
       <div class="mp-name-bar">
-        <span>专属角色皮肤：</span>
-        <button type="button" class="mp-preset-btn" id="btn-name-hb">🐷 HB (猪八戒·九齿钉耙)</button>
-        <button type="button" class="mp-preset-btn" id="btn-name-hyf">🐒 HYF (孙悟空·如意金箍棒)</button>
+        <label for="player-name-input">角色昵称</label>
         <input id="player-name-input" type="text" maxlength="16" placeholder="输入昵称" />
+        <div class="mp-presets">
+          <button type="button" class="mp-preset-btn" id="btn-name-hb">🐷 HB 猪八戒<small>九齿钉耙</small></button>
+          <button type="button" class="mp-preset-btn" id="btn-name-hyf">🐒 HYF 孙悟空<small>如意金箍棒</small></button>
+          <button type="button" class="mp-preset-btn" id="btn-name-st">📿 ST 沙僧<small>月牙铲</small></button>
+        </div>
       </div>
       <div class="save-panel">
         <div class="save-status-line" id="save-status-text">📱 自动存档准备中...</div>

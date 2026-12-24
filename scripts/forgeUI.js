@@ -1,6 +1,7 @@
 import { ARMOR_ITEM_KEYS, DIAMOND_ARMOR, IRON_ARMOR, armorReduction } from './armorRules.js';
 import { CRAFTING_RECIPES, RESOURCE_NAMES } from './blocks';
 import { previewSalvage } from './craftingRules.js';
+import { getSkin } from './characterModels.js';
 import { POTION_KEYS } from './potions.js';
 import { BOW_TIERS, WEAPON_TIERS } from './weaponTiers.js';
 
@@ -452,17 +453,15 @@ export class ForgeUI {
     this.#renderCraftingGrid(inv);
     if (this.#inventoryMode === 'salvage') this.#renderSalvage(inv);
 
-    const skin = this.player.currentSkinType || 'steve';
-    const isWukong = skin === 'wukong';
-    const isBajie = skin === 'bajie';
+    const skin = getSkin(this.player.currentSkinType);
 
     const bow = this.#target === 'bow';
     const names = bow ? ['一档', '二档', '三档', '四档'] : tierNames;
     if (this.weaponIcon) {
-      this.weaponIcon.textContent = bow ? '🏹' : isWukong ? '🐒' : isBajie ? '🐷' : '⚔️';
+      this.weaponIcon.textContent = bow ? '🏹' : skin.icon;
     }
 
-    const baseName = bow ? '弓' : isWukong ? '如意金箍棒' : isBajie ? '九齿钉耙' : '铁剑';
+    const baseName = bow ? '弓' : skin.weaponName;
     const tier = bow ? this.player.bowTier : this.player.weaponTier;
     const tiers = bow ? BOW_TIERS : WEAPON_TIERS;
     const current = tiers[tier];

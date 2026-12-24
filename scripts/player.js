@@ -25,9 +25,7 @@ import {
 } from './blocks';
 import {
   getSkinType,
-  buildWukongAvatar,
-  buildBajieAvatar,
-  buildSteveAvatar,
+  getSkin,
   createExclusiveWeapon
 } from './characterModels';
 import { createVoxelSword } from './swordModel';
@@ -589,6 +587,9 @@ export class Player {
       return new THREE.Vector3(x, this.isTouchMode ? -0.12 : -0.2, -0.78);
     }
     if (this.activeSlot === BOW_SLOT) return new THREE.Vector3(0.43, -0.25, -0.55);
+    if (this.activeSlot === 9 && this.currentSkinType === 'shaseng') {
+      return new THREE.Vector3(Math.min(0.39, 0.31 * this.camera.aspect), -0.33, -0.71);
+    }
     if (this.activeSlot === 9) return new THREE.Vector3(0.45, -0.32, -0.55);
     if (this.activeSlot === 0) return new THREE.Vector3(0.6, -0.3, -0.5);
     return new THREE.Vector3(0.42, -0.34, -0.58);
@@ -741,8 +742,8 @@ export class Player {
     if (this.activeSlot === 9 && this.tool.sword) {
       this.tool.sword.rotation.set(0, 0, 0);
       this.tool.container.add(this.tool.sword);
-      this.tool.container.position.set(0.45, -0.32, -0.55);
-      this.tool.container.scale.set(0.45, 0.45, 0.45);
+      this.tool.container.position.copy(this.#getToolBasePosition());
+      this.tool.container.scale.setScalar(this.currentSkinType === 'shaseng' ? 0.345 : 0.45);
       this.tool.container.rotation.set(0, 0, 0);
       this.tool.container.visible = true;
     } else if (this.activeSlot === 0 && this.tool.pickaxe) {
@@ -776,6 +777,11 @@ export class Player {
   refreshSkinAndWeapons() {
     const skin = getSkinType(this.playerName);
     this.currentSkinType = skin;
+    const slot = document.getElementById('toolbar-9');
+    if (slot) {
+      slot.dataset.skin = skin;
+      slot.title = getSkin(skin).weaponName + '（高伤害挥砍）';
+    }
 
     // 1. 刷新第一人称手持武器（按 0~3 阶区分外观）
     const weapon = createExclusiveWeapon(skin, this.weaponTier) || createVoxelSword(this.weaponTier);
@@ -783,6 +789,7 @@ export class Player {
 
     // 2. 刷新第三人称模型与手持
     this.buildLocalAvatar();
+    this.onSlotChange?.(this.activeSlot);
   }
 
   addInventoryListener(fn) {
@@ -915,12 +922,7 @@ export class Player {
     this.#notifyInventoryChange();
     this.sound?.playUpgrade?.();
 
-    const weaponName =
-      this.currentSkinType === 'wukong'
-        ? '如意金箍棒'
-        : this.currentSkinType === 'bajie'
-        ? '九齿钉耙'
-        : '铁剑';
+    const weaponName = getSkin(this.currentSkinType).weaponName;
 
     const effects = ['','单次攻击提升到 52 点', '命中怪物时向后顶飞', '命中怪物时附火 4 秒，每秒扣 5 点生命'];
     this.hud?.showBanner?.(
@@ -1007,14 +1009,7 @@ export class Player {
     }
 
     const skin = getSkinType(this.playerName);
-    let joints;
-    if (skin === 'wukong') {
-      joints = buildWukongAvatar(this.avatarGroup);
-    } else if (skin === 'bajie') {
-      joints = buildBajieAvatar(this.avatarGroup);
-    } else {
-      joints = buildSteveAvatar(this.avatarGroup, 0x2563eb);
-    }
+    const joints = getSkin(skin).build(this.avatarGroup, 0x2563eb);
 
     this.avatarJoints = joints;
     this.avatarArmor = attachAvatarArmor(this.avatarGroup, joints, skin);
@@ -1038,7 +1033,7 @@ export class Player {
       this.avatarJoints.handMount.add(this.avatarBowModel);
     } else if (slot === 9) {
       const weapon = createExclusiveWeapon(this.currentSkinType, this.weaponTier) || createVoxelSword(this.weaponTier);
-      const s = this.currentSkinType === 'wukong' || this.currentSkinType === 'bajie' ? 0.78 : 0.45;
+      const s = getSkin(this.currentSkinType).weapon ? 0.78 : 0.45;
       weapon.scale.setScalar(s);
       weapon.rotation.set(Math.PI / 3.2, 0, 0);
       weapon.traverse((c) => {
@@ -1194,7 +1189,7 @@ export class Player {
     this.onSlotChange?.(slot);
 
     const slotLabel = slot === 9
-      ? (this.currentSkinType === 'wukong' ? '如意金箍棒' : this.currentSkinType === 'bajie' ? '九齿钉耙' : '铁剑')
+      ? getSkin(this.currentSkinType).weaponName
       : slot === 0 ? '铁镐'
       : slot === BOW_SLOT ? '弓'
       : this.getSlotItem(slot)?.name ?? '空位';

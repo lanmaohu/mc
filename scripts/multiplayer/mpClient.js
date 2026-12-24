@@ -215,6 +215,7 @@ export class MultiplayerClient {
     const input = document.getElementById('player-name-input');
     const btnHB = document.getElementById('btn-name-hb');
     const btnHYF = document.getElementById('btn-name-hyf');
+    const btnST = document.getElementById('btn-name-st');
 
     const stopBubble = (el) => {
       if (!el) return;
@@ -226,6 +227,7 @@ export class MultiplayerClient {
     stopBubble(input);
     stopBubble(btnHB);
     stopBubble(btnHYF);
+    stopBubble(btnST);
 
     if (input) {
       input.value = this.player.playerName;
@@ -258,6 +260,7 @@ export class MultiplayerClient {
 
     bindPreset(btnHB, 'HB');
     bindPreset(btnHYF, 'HYF');
+    bindPreset(btnST, 'ST');
     this.#refreshNameButtons();
   }
 
@@ -419,6 +422,7 @@ export class MultiplayerClient {
     const upper = this.player.playerName.toUpperCase();
     document.getElementById('btn-name-hb')?.classList.toggle('active', upper === 'HB');
     document.getElementById('btn-name-hyf')?.classList.toggle('active', upper === 'HYF');
+    document.getElementById('btn-name-st')?.classList.toggle('active', upper === 'ST');
   }
 
   #bindGameHooks() {

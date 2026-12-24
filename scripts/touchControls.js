@@ -1,3 +1,4 @@
+import { getSkin } from './characterModels.js';
 import { BOW_SLOT } from './rangedCombatRules.js';
 /**
  * 检测当前设备是否需要启用触屏控制（包含 iPadOS Safari 伪装成 Mac UA 的情况）
@@ -398,14 +399,8 @@ export class TouchControls {
       this.btnAction.innerHTML = '🏹<br>射箭';
       this.btnAction.classList.add('mode-bow');
     } else if (slot === 9) {
-      const skin = this.player.currentSkinType || 'steve';
-      if (skin === 'wukong') {
-        this.btnAction.innerHTML = '🐒<br>金箍棒';
-      } else if (skin === 'bajie') {
-        this.btnAction.innerHTML = '🐷<br>九齿钉耙';
-      } else {
-        this.btnAction.innerHTML = '⚔️<br>挥砍';
-      }
+      const skin = getSkin(this.player.currentSkinType);
+      this.btnAction.innerHTML = `${skin.icon}<br>${skin.action}`;
       this.btnAction.classList.add('mode-sword');
     } else if (slot === 0) {
       this.btnAction.innerHTML = '⛏️<br>挖矿';

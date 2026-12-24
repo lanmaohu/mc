@@ -1082,6 +1082,12 @@ body:has(#backpack-dialog[open]) {
   image-rendering: pixelated;
 }
 
+.toolbar-slot:not([data-skin="shaseng"]) .spade-svg,
+.toolbar-slot[data-skin="shaseng"] .sword-svg {
+  display: none;
+}
+
+.spade-svg,
 .sword-svg,
 .tool-svg {
   padding: 4px;
@@ -1243,6 +1249,19 @@ body:has(#backpack-dialog[open]) {
   margin-bottom: 16px;
   font-size: 15px;
   color: #e2e8f0;
+}
+
+.mp-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+  gap: 6px;
+}
+
+.mp-preset-btn small {
+  display: block;
+  margin-top: 3px;
+  color: #c8ecff;
 }
 
 .mp-preset-btn {
@@ -1494,7 +1513,7 @@ body:has(#backpack-dialog[open]) {
 
   .mp-preset-btn {
     font-size: 12px;
-    padding: 5px 8px;
+    padding: 5px 2px;
   }
 
   .save-panel {
