@@ -123,3 +123,6 @@
   #account-screen button[data-show] {font-size:14px}
   #account-screen .single button {font-size:14px}
 }
+#account-screen #password-error:empty {display:none}
+#account-screen #password-error {color:#ff9393; font-weight:600}
+#account-screen .field:has(input[aria-invalid="true"]) {border-color:#ff8080; box-shadow:0 0 0 3px #ff808033}

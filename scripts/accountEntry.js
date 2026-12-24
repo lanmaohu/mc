@@ -1,3 +1,4 @@
+import { PASSWORD_RANGE, PASSWORD_LENGTH_ERROR } from './passwordRules.js';
 import { createRolePicker } from './rolePicker.js';
 import './rolePicker.css';
 import './accountEntry.css';
@@ -77,7 +78,13 @@ async function submit(task) {
       csrf = null;
       if (user) login();
     }
-    report(e.status ? e.message : '连接失败，请稍后重试。若已提交注册，可以直接登录。');
+    const lengthError = root.querySelector('#password-error');
+    if (lengthError && e.message === PASSWORD_LENGTH_ERROR) {
+      lengthError.textContent = e.message;
+      root.querySelector('#password').setAttribute('aria-invalid', 'true');
+    } else {
+      report(e.status ? e.message : '连接失败，请稍后重试。若已提交注册，可以直接登录。');
+    }
     root.inert = false;
     const target = e.message.includes('密码') ? 'password' : e.message.includes('昵称') ? 'nickname' :
       e.message.includes('用户名') ? 'username' : 'code';
@@ -103,6 +110,11 @@ function bind(fn) {
     const values = Object.fromEntries(new FormData(form));
     submit(() => fn(values));
   };
+  const lengthError = find('#password-error');
+  if (lengthError) form.elements.password.addEventListener('input', () => {
+    lengthError.textContent = '';
+    form.elements.password.removeAttribute('aria-invalid');
+  });
   const toggle = find('[data-show]');
   if (toggle) toggle.onclick = () => {
     const input = form.elements.password;
@@ -113,9 +125,11 @@ function bind(fn) {
 const credentials = (fresh, reset = false) =>
   (reset ? '' : '<label>用户名<input name="username" autocomplete="username" maxlength="16" required placeholder="2–16 个汉字、字母、数字或下划线"></label>') +
   '<label for="password">' + (fresh ? '设置新密码' : '密码') +
-  '</label><div class="field"><input id="password" type="password" name="password" required autocomplete="' +
-  (fresh ? 'new-password' : 'current-password') + '" placeholder="' + (fresh ? '15–128 个字符，可用中文长句' : '输入密码') +
-  '"><button type="button" data-show>显示</button></div>';
+  '</label><div class="field"><input id="password" type="password" name="password" required ' +
+  (fresh ? 'autocomplete="new-password" aria-describedby="password-error password-hint"' : 'autocomplete="current-password"') +
+  ' placeholder="' + (fresh ? PASSWORD_RANGE : '输入密码') +
+  '"><button type="button" data-show>显示</button></div>' +
+  (fresh ? '<p id="password-error" role="alert"></p><p id="password-hint">4 位数字也可以，长密码更安全。</p>' : '');
 const submitButton = text => '<button type="submit" class="btn">' + text + '</button>';
 const back = text => '<button type="button" class="minor" data-back>' + text + '</button>';
 const art = '<div class="art">' + landscape + '<h1>小虫子的世界</h1><div class="tag">和伙伴一起冒险</div><div class="team">' +

@@ -29,7 +29,7 @@ function fixture(t) {
 test('invite rollback, single use, username collisions, restart and lost receipt', async t => {
   const {dir,a,registration} = fixture(t);
   const data = registration('User_A');
-  await assert.rejects(a.register({...data, password:'short'}));
+  await assert.rejects(a.register({...data, password:'abc'}));
   await assert.rejects(a.register({...data, preview:'wrong'}));
   a.db.exec("CREATE TRIGGER fail BEFORE INSERT ON bindings BEGIN SELECT RAISE(ABORT,'write'); END;");
   await assert.rejects(a.register(data));
@@ -48,6 +48,62 @@ test('invite rollback, single use, username collisions, restart and lost receipt
     assert.match(restarted.identity(digest(login.token)).owner, /^~[0-9A-F]{14}$/);
     await assert.rejects(restarted.register(data));
   } finally { restarted.db.close(); }
+});
+
+test('passwords use Unicode code point bounds and preserve the exact string', async t => {
+  const {a,registration} = fixture(t);
+  const accepted = [
+    {username:'LeadingZero', password:'0004', variant:'4'},
+    {username:'ChineseSpace', password:' 中文 ', variant:'中文'},
+    {username:'NonBmp', password:'𠮷'.repeat(4)},
+    {username:'LongPassword', password:'𠮷'.repeat(128), variant:'𠮷'.repeat(64)}
+  ];
+  for (const {username,password,variant} of accepted) {
+    const data = {...registration(username),password};
+    await a.register(data);
+    const login = await a.login(data);
+    assert.ok(a.identity(digest(login.token)));
+    if (variant) await assert.rejects(a.login({username,password:variant}));
+  }
+
+  const invite = registration('BoundaryRetry');
+  await assert.rejects(a.register({...invite,password:'𠮷'.repeat(3)}));
+  assert.equal(a.preview(invite.code).kind,'new');
+  await assert.rejects(a.register({...invite,password:'文'.repeat(129)}));
+  assert.equal(a.preview(invite.code).kind,'new');
+  const retried = {...invite,password:' 00中'};
+  await a.register(retried);
+  assert.ok((await a.login(retried)).token);
+});
+
+test('legacy registration and reset share password rules and revoke old credentials', async t => {
+  const {a,registration} = fixture(t);
+  const legacy = registration('LegacyUser',a.issue({owner:'HYF'}));
+  await assert.rejects(a.register({...legacy,password:'abc'}));
+  await assert.rejects(a.register({...legacy,password:'文'.repeat(129)}));
+  assert.equal(a.preview(legacy.code).kind,'legacy');
+  const oldPassword = ' 00中';
+  await a.register({...legacy,password:oldPassword});
+  const oldLogin = await a.login({username:legacy.username,password:oldPassword});
+  const user = a.identity(digest(oldLogin.token));
+
+  const reset = a.issue({reset:user.account});
+  await assert.rejects(a.reset({code:reset.code,password:'abc'}));
+  await assert.rejects(a.reset({code:reset.code,password:'文'.repeat(129)}));
+  const newPassword = ' 0中𠮷';
+  await a.reset({code:reset.code,password:newPassword});
+
+  assert.equal(a.identity(digest(oldLogin.token)),undefined);
+  await assert.rejects(a.login({username:legacy.username,password:oldPassword}));
+  const fresh = await a.login({username:legacy.username,password:newPassword});
+  assert.ok(a.identity(digest(fresh.token)));
+  await assert.rejects(a.login({username:legacy.username,password:'0中𠮷'}));
+
+  const maxReset = a.issue({reset:user.account});
+  const maxPassword = '𠮷'.repeat(128);
+  await a.reset({code:maxReset.code,password:maxPassword});
+  assert.ok((await a.login({username:legacy.username,password:maxPassword})).token);
+  await assert.rejects(a.login({username:legacy.username,password:'𠮷'.repeat(64)}));
 });
 
 test('original save preview, reservation, two codes one owner, missing record and protected partial references', async t => {

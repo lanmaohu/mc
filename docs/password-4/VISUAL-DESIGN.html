@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>设置游戏密码</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: #090f1d;
+    color: #e6eefc;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  .sheet {
+    max-width: 1180px;
+    min-height: 468px;
+    margin: 0 auto;
+    padding: 20px 24px 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .top h1 {
+    color: #ffffff;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+  }
+  .top .meta {
+    font-size: 14px;
+    color: #8ea3c7;
+  }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    flex: 1;
+    align-items: stretch;
+  }
+  .card {
+    background: #142137;
+    border: 1px solid #223556;
+    border-radius: 12px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .card-head h2 {
+    color: #ffffff;
+    font-size: 17px;
+    font-weight: 700;
+  }
+  .tag {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: #1c2e4d;
+    color: #9bb1d6;
+    white-space: nowrap;
+  }
+  .tag-ok {
+    background: rgba(113, 237, 204, 0.14);
+    color: #71edcc;
+  }
+  .tag-err {
+    background: rgba(255, 107, 107, 0.16);
+    color: #ff8a8a;
+  }
+  .field-label {
+    font-size: 13px;
+    color: #b7c7e2;
+  }
+  .input-row {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    min-width: 0;
+  }
+  .pwd-box {
+    flex: 1;
+    min-width: 0;
+    min-height: 46px;
+    background: #0a1324;
+    border: 1.5px solid #294066;
+    border-radius: 8px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .pwd-box.is-ready {
+    border-color: #3a608f;
+  }
+  .pwd-box.is-error {
+    border-color: #ff6b6b;
+    box-shadow: 0 0 0 3px rgba(255, 107, 107, 0.24);
+  }
+  .placeholder {
+    font-size: 14px;
+    color: #a4b5d0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #ffffff;
+    flex: 0 0 auto;
+  }
+  .caret {
+    width: 2px;
+    height: 18px;
+    background: #71edcc;
+    border-radius: 1px;
+    flex: 0 0 auto;
+  }
+  .btn-show {
+    min-height: 46px;
+    min-width: 60px;
+    padding: 0 12px;
+    border-radius: 8px;
+    background: rgba(113, 237, 204, 0.12);
+    border: 1.5px solid #71edcc;
+    color: #71edcc;
+    font-size: 14px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+  .msg-area {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 44px;
+  }
+  .err-text {
+    font-size: 13px;
+    font-weight: 600;
+    color: #ff8080;
+  }
+  .hint {
+    font-size: 14px;
+    color: #8fa5ca;
+  }
+  .btn-primary {
+    margin-top: auto;
+    min-height: 46px;
+    border-radius: 8px;
+    background: #ffca52;
+    color: #090f1d;
+    font-size: 15px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    letter-spacing: 0.3px;
+  }
+  .btn-muted {
+    opacity: 0.72;
+  }
+  .notes {
+    background: #142137;
+    border: 1px solid #223556;
+    border-radius: 10px;
+    padding: 12px 16px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 20px;
+    font-size: 14px;
+    color: #b7c7e2;
+  }
+  .notes strong {
+    color: #ffffff;
+    font-weight: 600;
+  }
+  @media (max-width: 760px) {
+    .sheet {
+      min-height: auto;
+      padding: 16px 14px 20px;
+    }
+    .cards {
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+    .notes {
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+  }
+@media(max-width: 500px){.meta{display:none}}</style>
+</head>
+<body>
+  <main class="sheet">
+    <header class="top">
+      <h1>设置游戏密码</h1>
+      <span class="meta">密码输入区预览　·　注册与找回</span>
+    </header>
+
+    <section class="cards" aria-label="密码设置三态卡片">
+      <article class="card">
+        <div class="card-head">
+          <h2>开始新存档</h2>
+          <span class="tag">新玩家</span>
+        </div>
+        <div class="field-label">设置新密码</div>
+        <div class="input-row">
+          <div class="pwd-box"><span class="placeholder">4–128 个字符</span></div>
+          <div class="btn-show">显示</div>
+        </div>
+        <div class="msg-area">
+          <p class="hint">4 位数字也可以，长密码更安全。</p>
+        </div>
+        <div class="btn-primary">确认新建并注册</div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h2>接回原存档</h2>
+          <span class="tag tag-ok">老玩家</span>
+        </div>
+        <div class="field-label">设置新密码</div>
+        <div class="input-row">
+          <div class="pwd-box is-ready" aria-label="已输入四位密码">
+            <span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span>
+          </div>
+          <div class="btn-show">显示</div>
+        </div>
+        <div class="msg-area">
+          <p class="hint">4 位数字也可以，长密码更安全。</p>
+        </div>
+        <div class="btn-primary">确认接回并注册</div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h2>忘记密码？</h2>
+          <span class="tag tag-err">密码太短</span>
+        </div>
+        <div class="field-label">设置新密码</div>
+        <div class="input-row">
+          <div class="pwd-box is-error" aria-label="仅输入三位密码且已聚焦报错">
+            <span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="caret"></span>
+          </div>
+          <div class="btn-show">显示</div>
+        </div>
+        <div class="msg-area">
+          <p class="err-text">密码长度应为 4–128 个字符</p>
+          <p class="hint">4 位数字也可以，长密码更安全。</p>
+        </div>
+        <div class="btn-primary">重置密码</div>
+      </article>
+    </section>
+
+    <footer class="notes">
+      <div><strong>注册或接回旧档</strong>　完成后进入选角页。开头的 0 会保留。</div>
+      <div><strong>重置密码</strong>　长度不符可用原码重试，重置成功后重新登录。</div>
+    </footer>
+  </main>
+</body>
+</html>

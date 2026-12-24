@@ -1,0 +1,4 @@
+export const MIN_PASSWORD_LENGTH = 4;
+export const MAX_PASSWORD_LENGTH = 128;
+export const PASSWORD_RANGE = `${MIN_PASSWORD_LENGTH}–${MAX_PASSWORD_LENGTH} 个字符`;
+export const PASSWORD_LENGTH_ERROR = `密码长度应为 ${PASSWORD_RANGE}`;

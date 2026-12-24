@@ -1,3 +1,4 @@
+import { MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH, PASSWORD_LENGTH_ERROR } from '../passwordRules.js';
 import { createRequire } from 'node:module';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -24,8 +25,8 @@ function validName(name) {
   return value;
 }
 function password(value) {
-  check(typeof value === 'string' && [...value].length >= 15 && [...value].length <= 128,
-    '密码长度应为 15–128 个字符');
+  const length = typeof value === 'string' ? [...value].length : 0;
+  check(length >= MIN_PASSWORD_LENGTH && length <= MAX_PASSWORD_LENGTH, PASSWORD_LENGTH_ERROR);
   return hash(value, pwConfig);
 }
 const invalid = '此码无效或已过期，请联系管理员重新领取';

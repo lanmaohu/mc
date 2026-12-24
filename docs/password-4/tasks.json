@@ -1,0 +1,4 @@
+{
+  "integration": {"owner":"gpt","scope":"GPT 主控，gpt-6.3-astra，high。按 AC-01 至 AC-04 实施服务端密码长度、共用界面和错误提示，审查并合并 regression 测试，运行全量 node --test、npm run build、桌面与 390px 手机浏览器注册和重置，核验旧号、旧档及邀请码。按原流程备份发布与复查。上线后仅修正本机私有邀请说明并核对原码不变。无备用，阻塞则报告。"},
+  "regression": {"owner":"deepseek","scope":"DeepSeek，deepseek-flash，high。仅维护 tests/accounts.test.js，使用模拟数据覆盖 3/4/128/129、前导零、中文、空格、重试不耗码和重置后旧密码失效。独立运行 node --test tests/accounts.test.js，合并后由 GPT 按新规则复跑。无备用，阻塞则报告。"}
+}
