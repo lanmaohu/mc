@@ -1,4 +1,6 @@
 import { directAttackDamage, hasAttackPotion, damageAfterResistance } from '../potions.js';
+import { throwPotion, POISON_DAMAGE, POISON_TICKS } from '../throwPotions.js';
+import { advanceThrow, splashTargets, startThrow } from '../throwFlight.js';
 import { armorDamage } from '../armorRules.js';
 import {
   BOW_SLOT, bowShotReady, consumeArrow, scoreTransfer, segmentIntersectsBox, sweepImpact
@@ -14,7 +16,8 @@ import { createCombatTerrainReader } from './combatTerrain.js';
 
 export function readCombatReceipt(receipt, savedSequence) {
   if (!receipt || !/^[a-zA-Z0-9_-]{1,64}$/.test(receipt.id ?? '') ||
-      !['craft', 'fire'].includes(receipt.action) ||
+      !['craft', 'fire', 'throw'].includes(receipt.action) ||
+      (receipt.action === 'throw' && !throwPotion(receipt.item)) ||
       !Number.isSafeInteger(receipt.sequence) || receipt.sequence <= 0 || receipt.sequence > savedSequence ||
       !Number.isSafeInteger(receipt.arrows) || receipt.arrows < 0) return undefined;
   return receipt;
@@ -25,8 +28,9 @@ export function createRoomCombat({
   publishPlayer, arena, random = Math.random, now = () => performance.now()
 }) {
   const solidAt = createCombatTerrainReader(() => room.blockChanges);
-  const arrows = new Map();
+  const projectiles = new Map();
   const burns = new Map();
+  const poisons = new Map();
   let mobTargets = [];
   let sequence = 0;
 
@@ -70,6 +74,7 @@ export function createRoomCombat({
     if (!player.combatSupported) return;
     clearDraw(player);
     burns.delete(player);
+    poisons.delete(player);
     setEnabled(player, false);
     player.bowLastShotAt = null;
     player.combatVersion = (player.combatVersion ?? 0) + 1;
@@ -121,12 +126,12 @@ export function createRoomCombat({
     }
   }
 
-  function damagePlayer(attacker, victim, damage, arenaRound, burning = false) {
+  function damagePlayer(attacker, victim, damage, arenaRound, kind = 'direct') {
     const attackerKey = activeOwner(attacker);
     const victimKey = activeOwner(victim);
     if (!attackerKey || !victimKey || attackerKey === victimKey || victim.isDead) return;
     const armor = room.profiles.get(victimKey)?.armor;
-    const counter = !burning && armor?.chest === 'diamondChestplate' && !attacker.isDead && attacker.hp > 0 && random() < 0.1;
+    const counter = kind === 'direct' && armor?.chest === 'diamondChestplate' && !attacker.isDead && attacker.hp > 0 && random() < 0.1;
     const hits = [];
     const scores = room.personalScores;
 
@@ -139,7 +144,7 @@ export function createRoomCombat({
       const profile = before ?? readProfileForSave(key, {
         health: target.hp, activeSlot: target.slot, position: { x: target.x, y: target.y, z: target.z }
       }, target.name);
-      const received = damageAfterResistance(amount, profile.potionEffects);
+      const received = kind === 'potion' ? amount : damageAfterResistance(amount, profile.potionEffects);
       const hp = Math.max(0, target.hp - received);
       const points = hp === 0 ? Math.min(scoreTransfer(scores.get(key) ?? 0),
         Number.MAX_SAFE_INTEGER - (scores.get(sourceKey) ?? 0)) : 0;
@@ -149,7 +154,7 @@ export function createRoomCombat({
       hits.push({ target, key, source, sourceKey, previous, before, points, impulse, received });
     }
 
-    stage(victim, victimKey, attacker, attackerKey, burning ? damage : armorDamage(damage, armor));
+    stage(victim, victimKey, attacker, attackerKey, kind === 'direct' ? armorDamage(damage, armor) : damage);
     if (counter) {
       const dx = attacker.x - victim.x;
       const dz = attacker.z - victim.z;
@@ -184,6 +189,7 @@ export function createRoomCombat({
     for (const { target, source, points, impulse, received } of hits) {
       if (target.isDead) {
         burns.delete(target);
+        poisons.delete(target);
         target.isCrouching = false;
         clearDraw(target);
       }
@@ -240,9 +246,15 @@ export function createRoomCombat({
       respond({ ok: false, reason: 'not_ready' });
       return;
     }
+    const potion = action === 'throw' ? throwPotion(msg.item) : null;
+    if (action === 'throw' && !potion) return respond({ ok: false, reason: 'empty' });
     const previousReceipt = session.combatReceipt;
     if (previousReceipt?.id === id && previousReceipt.action === action && previousReceipt.sequence === saveSequence) {
       const saved = room.profiles.get(key);
+      if (potion) {
+        const item = previousReceipt.item;
+        return respond({ ok: true, item, count: saved?.inventory[item] ?? 0 });
+      }
       respond({ ok: true, arrows: saved?.inventory.arrow ?? previousReceipt.arrows, craftCount: saved?.arrowCraftCount ?? 0 });
       return;
     }
@@ -254,7 +266,10 @@ export function createRoomCombat({
       respond({ ok: false, reason: 'not_ready' });
       return;
     }
-    if (action === 'fire' && arena?.inArena(player) && msg.arenaRound !== room.arena.round) {
+    if (potion && (!eligible(player) || player.slot < 1 || player.slot > 8 || player.heldItemKey !== potion.key)) {
+      return respond({ ok: false, reason: 'not_ready' });
+    }
+    if ((potion || action === 'fire') && arena?.inArena(player) && msg.arenaRound !== room.arena.round) {
       respond({ ok: false, reason: 'stale' });
       return;
     }
@@ -266,8 +281,18 @@ export function createRoomCombat({
 
     const previous = room.profiles.get(key);
     const saved = readProfileForSave(key, { ...msg, arrowCraftCount: msg.arrowCraftCount ?? 0 }, player.name);
+    if (potion && saved.hotbar?.[player.slot - 1] !== potion.key) {
+      return respond({ ok: false, reason: 'stale' });
+    }
+    if (potion) {
+      const count = previous?.inventory[potion.key] ?? 0;
+      if (!Number.isSafeInteger(count) || count <= 0 || saved.inventory[potion.key] !== count) {
+        return respond({ ok: false, reason: count ? 'stale' : 'empty', item: potion.key, count });
+      }
+    }
     const arrowsLeft = action === 'fire' ? consumeArrow(saved.inventory.arrow) : null;
-    const change = action === 'craft' ? craftArrowInventory(saved.inventory)
+    const change = potion ? { [potion.key]: saved.inventory[potion.key] - 1 }
+      : action === 'craft' ? craftArrowInventory(saved.inventory)
       : arrowsLeft !== null ? { arrow: arrowsLeft } : null;
     if (!change || (action === 'craft' && saved.arrowCraftCount >= Number.MAX_SAFE_INTEGER)) {
       respond({
@@ -281,7 +306,7 @@ export function createRoomCombat({
     if (action === 'craft') saved.arrowCraftCount += 1;
     const oldSequence = session.savedSequence;
     session.savedSequence = saveSequence;
-    session.combatReceipt = { id, action, sequence: saveSequence, arrows: saved.inventory.arrow };
+    session.combatReceipt = { id, action, sequence: saveSequence, arrows: saved.inventory.arrow, item: potion?.key };
     room.profiles.set(key, saved);
     if (saveRoom(room) === null) {
       session.savedSequence = oldSequence;
@@ -291,21 +316,23 @@ export function createRoomCombat({
       respond({ ok: false, reason: 'save_failed' });
       return;
     }
-    respond({ ok: true, arrows: saved.inventory.arrow, craftCount: saved.arrowCraftCount });
-    if (action !== 'fire') return;
+    if (potion) respond({ ok: true, item: potion.key, count: saved.inventory[potion.key] });
+    else respond({ ok: true, arrows: saved.inventory.arrow, craftCount: saved.arrowCraftCount });
+    if (action === 'craft') return;
 
-    player.bowLastShotAt = time;
+    if (!potion) player.bowLastShotAt = time;
     const bowTier = readBowTier(saved);
-    const flight = createArrowFlight(player, aimDirection(player.yaw, player.pitch), BOW_TIERS[bowTier].speed);
+    const direction = aimDirection(player.yaw, player.pitch);
+    const flight = potion ? startThrow(player, direction) : createArrowFlight(player, direction, BOW_TIERS[bowTier].speed);
     const shotId = `${player.id}-${++sequence}`;
-    arrows.set(shotId, {
-      ...flight, player, ownerKey: key, time, bowTier, attackBoosted: hasAttackPotion(saved),
+    projectiles.set(shotId, {
+      ...flight, potion, player, ownerKey: key, time, bowTier, attackBoosted: hasAttackPotion(saved),
       friendly: teamDamageEnabled(player),
       teamDamageGeneration: player.teamDamageGeneration,
       arenaGeneration: player.arenaGeneration,
       inside: arenaSpace(player), arenaRound: msg.arenaRound
     });
-    broadcast({ type: 'bow_shot', id: shotId, shooter: player.id, ...flight });
+    broadcast({ type: potion ? 'combat_bottle' : 'bow_shot', item: potion?.key, id: shotId, shooter: player.id, ...flight });
   }
 
   function updateMobs(mobs) {
@@ -320,6 +347,31 @@ export function createRoomCombat({
     });
   }
 
+  function splash(shot, hit, targets, time) {
+    const { player: attacker, potion, arenaRound } = shot;
+    for (const { id } of splashTargets(shot, hit, targets, solidAt)) {
+      if (typeof id !== 'object') {
+        const host = room.players.get(room.hostId);
+        if (host?.joined) sendJson(host.socket, {
+          type: 'mob_damage', mobId: id, damage: potion.damage, knockback: 0, weapon: potion.key,
+          attackerId: attacker.id, attackerName: attacker.name, attackerProfileKey: shot.ownerKey
+        });
+        continue;
+      }
+      if (!shot.friendly || crossesArena(shot.position, id) || (shot.inside && room.arena.round !== arenaRound)) continue;
+      const applied = damagePlayer(attacker, id, potion.damage, arenaRound, 'potion');
+      if (applied && !id.isDead && potion.key === 'poisonPotion') {
+        poisons.set(id, {
+          attacker, ownerKey: shot.ownerKey, victimKey: activeOwner(id),
+          next: time + 1000, remaining: POISON_TICKS, damage: POISON_DAMAGE,
+          generation: attacker.teamDamageGeneration, arenaRound,
+          victimArena: id.arenaGeneration, attackerArena: attacker.arenaGeneration
+        });
+        sendJson(id.socket, { type: 'combat_notice', poisoned: true });
+      }
+    }
+  }
+
   function tick(time = now()) {
     // A backgrounded client may stop sending poses while still connected.
     const wallTime = Date.now();
@@ -330,25 +382,34 @@ export function createRoomCombat({
         publishPlayer(player);
       }
     }
-    for (const [victim, burn] of burns) {
-      const { attacker, arenaRound } = burn;
-      if (!validActor(victim) || activeOwner(attacker) !== burn.ownerKey ||
-          activeOwner(victim) !== burn.victimKey || !teamDamageEnabled(attacker) ||
-          attacker.teamDamageGeneration !== burn.generation ||
-          victim.arenaGeneration !== burn.victimArena || attacker.arenaGeneration !== burn.attackerArena ||
+    tickEffects(burns, 'burn', time);
+    tickEffects(poisons, 'potion', time);
+    tickProjectiles(time);
+  }
+
+  function tickEffects(effects, kind, time) {
+    for (const [victim, effect] of effects) {
+      const { attacker, arenaRound } = effect;
+      if (!validActor(victim) || activeOwner(attacker) !== effect.ownerKey ||
+          activeOwner(victim) !== effect.victimKey || !teamDamageEnabled(attacker) ||
+          attacker.teamDamageGeneration !== effect.generation ||
+          victim.arenaGeneration !== effect.victimArena || attacker.arenaGeneration !== effect.attackerArena ||
           (arenaSpace(victim) && room.arena.round !== arenaRound)) {
-        burns.delete(victim);
+        effects.delete(victim);
         continue;
       }
-      while (time >= burn.next && burn.remaining > 0 && !victim.isDead) {
-        if (!damagePlayer(attacker, victim, burn.damage, arenaRound, true)) break;
-        burn.next += 1000;
-        burn.remaining--;
+      while (time >= effect.next && effect.remaining > 0 && !victim.isDead) {
+        if (!damagePlayer(attacker, victim, effect.damage, arenaRound, kind)) break;
+        effect.next += 1000;
+        effect.remaining--;
       }
-      if (burn.remaining === 0) burns.delete(victim);
+      if (effect.remaining === 0) effects.delete(victim);
     }
-    for (const [id, arrow] of arrows) {
-      const elapsed = Math.min(0.15, Math.max(0, time - arrow.time) / 1000);
+  }
+
+  function tickProjectiles(time) {
+    for (const [id, arrow] of projectiles) {
+      const elapsed = Math.min(arrow.potion ? 6 : 0.15, Math.max(0, time - arrow.time) / 1000);
       if (elapsed === 0) continue;
       arrow.time = time;
       const attacker = arrow.player;
@@ -357,6 +418,17 @@ export function createRoomCombat({
         attacker.teamDamageGeneration === arrow.teamDamageGeneration &&
         attacker.arenaGeneration === arrow.arenaGeneration &&
         (!arrow.inside || arrow.arenaRound === room.arena?.round);
+      if (arrow.potion) {
+        const targets = targetsFor(attacker, arrow.friendly);
+        const before = arrow.position;
+        const hit = advanceThrow(arrow, elapsed, targets, solidAt);
+        if (crossesArena(before, arrow.position)) arrow.friendly = false;
+        if (!hit) continue;
+        projectiles.delete(id);
+        broadcast({ type: 'combat_splash', id, item: arrow.potion.key, position: arrow.position });
+        if (sameOwner) splash(arrow, hit, targets, time);
+        continue;
+      }
       const previous = arrow.friendly
         ? { position: arrow.position, velocity: { ...arrow.velocity }, remaining: arrow.remaining }
         : null;
@@ -369,7 +441,7 @@ export function createRoomCombat({
         }
       }
       if (!hit) continue;
-      arrows.delete(id);
+      projectiles.delete(id);
       broadcast({ type: 'bow_impact', id, position: arrow.position, hit: hit.kind !== 'range' });
       if (hit.kind !== 'target' || !sameOwner) continue;
       const stats = BOW_TIERS[arrow.bowTier];
@@ -416,6 +488,7 @@ export function createRoomCombat({
         break;
       case 'bow_end': clearDraw(player); break;
       case 'bow_craft': inventoryAction(player, msg, 'craft'); break;
+      case 'combat_throw': inventoryAction(player, msg, 'throw'); break;
       case 'bow_fire': inventoryAction(player, msg, 'fire'); break;
     }
   }

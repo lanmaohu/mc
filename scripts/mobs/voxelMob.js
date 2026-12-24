@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getLargeCastleKingPost, isInsideThroneRoom } from '../largeCastleLayout.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { blocks, isSolidBlockId } from '../blocks';
+import { POISON_DAMAGE, POISON_TICKS } from '../throwPotions.js';
 import { WEAPON_TIERS } from '../weaponTiers.js';
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
@@ -65,6 +66,7 @@ export class VoxelMob extends THREE.Group {
   sunCheckTimer = 0;
   exposedToSun = true;
   weaponBurn = null;
+  poison = null;
   walkPhase = 0;
 
   patrolTarget = new THREE.Vector3();
@@ -428,6 +430,7 @@ export class VoxelMob extends THREE.Group {
     if (this.hp <= 0) {
       this.state = 'dead';
       this.weaponBurn = null;
+      this.poison = null;
       this.deathTimer = 0.35;
       this.#hpBarSprite.visible = false;
       return true;
@@ -461,6 +464,28 @@ export class VoxelMob extends THREE.Group {
       this.#weaponFireParticleTimer = 0.25;
       spawnParticles?.(new THREE.Vector3(this.position.x, this.position.y + this.height * 0.65, this.position.z), 0xff7722, 3);
     }
+  }
+
+  applyPoison(attacker) {
+    this.poison = { ticks: POISON_TICKS, nextAt: performance.now() + 1000, attacker };
+  }
+
+  #advancePoison(callbacks) {
+    const poison = this.poison;
+    if (!poison) return false;
+    // Physics caps frame time, but slow rendering must not stretch the poison duration.
+    const time = performance.now();
+    while (poison.ticks && time >= poison.nextAt) {
+      poison.nextAt += 1000;
+      poison.ticks--;
+      callbacks.spawnParticles?.(this.position.clone().add(new THREE.Vector3(0, 1, 0)), 0x80ee38, 5);
+      if (this.takeDamage(POISON_DAMAGE, null, 0)) {
+        callbacks.onPoisonKilled?.(this, poison.attacker);
+        return true;
+      }
+    }
+    if (!poison.ticks) this.poison = null;
+    return false;
   }
 
   #advanceWeaponBurn(dt, callbacks) {
@@ -723,6 +748,7 @@ export class VoxelMob extends THREE.Group {
     this.fuseTimer = 0;
     this.state = 'dead';
     this.weaponBurn = null;
+    this.poison = null;
     this.deathTimer = 0.35;
     this.#hpBarSprite.visible = false;
   }
@@ -839,6 +865,7 @@ export class VoxelMob extends THREE.Group {
       return;
     }
 
+    if (this.#advancePoison(callbacks)) return;
     const throne = this.throneSite;
     const getTargets = () => callbacks.getTargets?.() ??
       [{ id: 'local', isRemote: false, isDead: player.isDead, position: player.position, height: player.height }];
@@ -1142,6 +1169,10 @@ export class VoxelMob extends THREE.Group {
       this.fuseTimer = data.fuse;
     }
 
+    const poison = data.poison;
+    this.poison = poison && Number.isInteger(poison.ticks) && poison.ticks > 0 && poison.ticks <= POISON_TICKS &&
+      Number.isFinite(poison.delay) && poison.delay >= 0 && poison.delay <= 1000 && poison.attacker && typeof poison.attacker === 'object'
+      ? { ticks: poison.ticks, nextAt: performance.now() + poison.delay, attacker: { ...poison.attacker } } : null;
     const burn = data.weaponBurn;
     this.weaponBurn = burn && Number.isFinite(burn.remaining) && burn.remaining > 0 &&
       burn.remaining <= WEAPON_FIRE.fireDuration && Number.isFinite(burn.nextTick) &&

@@ -2185,6 +2185,8 @@ export class MultiplayerClient {
         break;
       }
       case 'combat_notice': this.bowCombat?.receiveNotice(msg); break;
+      case 'combat_bottle': this.player.throwController?.launch(msg); break;
+      case 'combat_splash': this.player.throwController?.impact(msg); break;
       case 'bow_result': this.bowCombat?.receiveResult(msg); break;
       case 'bow_shot': this.bowCombat?.addArrow(msg); break;
       case 'bow_impact': this.bowCombat?.receiveImpact(msg); break;

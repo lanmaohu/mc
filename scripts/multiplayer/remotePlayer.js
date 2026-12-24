@@ -1,9 +1,11 @@
 import { attachAvatarArmor } from '../avatarArmor.js';
 import { BOW_SLOT } from '../rangedCombatRules.js';
 import { createBowModel } from '../bowModel.js';
+import { createThrowBottle } from '../throwBottle.js';
+import { throwPotion } from '../throwPotions.js';
 import * as THREE from 'three';
 import { blocks } from '../blocks';
-import { DEFAULT_HOTBAR, PLACEABLE_ITEM_KEYS } from '../inventoryModel.js';
+import { DEFAULT_HOTBAR, HOTBAR_KEYS } from '../inventoryModel.js';
 import { createVoxelSword } from '../swordModel';
 import { readWeaponTier } from '../weaponTiers.js';
 import {
@@ -185,6 +187,11 @@ export class RemotePlayer extends THREE.Group {
       this.#heldMesh = pick;
       this.handMount.add(pick);
     } else if (this.heldItemKey) {
+      const potion = throwPotion(this.heldItemKey);
+      if (potion) {
+        this.handMount.add(createThrowBottle(potion));
+        return;
+      }
       const block = this.heldItemKey === 'door' ? blocks.doorClosed : blocks[this.heldItemKey];
       if (!block?.material) return;
       const cube = new THREE.Mesh(UNIT_BOX, block.material);
@@ -327,7 +334,7 @@ export class RemotePlayer extends THREE.Group {
     const hasSlot = Number.isInteger(state.slot);
     const slot = hasSlot ? state.slot : this.slot;
     const heldItemKey = Object.hasOwn(state, 'heldItemKey')
-      ? (PLACEABLE_ITEM_KEYS.includes(state.heldItemKey) ? state.heldItemKey : null)
+      ? (HOTBAR_KEYS.includes(state.heldItemKey) ? state.heldItemKey : null)
       : (hasSlot ? DEFAULT_HOTBAR[slot - 1] ?? null : this.heldItemKey);
     const weaponTier = Object.hasOwn(state, 'weaponTier') || typeof state.weaponAwakened === 'boolean'
       ? readWeaponTier(state)

@@ -748,8 +748,9 @@ export class MobManager {
     const meleePosition = attackerId && (weapon === 'slot9' || assistSource === 'slot0')
       ? this.remotePlayers.find((player) => player.playerId === attackerId)?.targetPos
       : undefined;
-    this.#applyPlayerHit(mob, hostPlayer, stats, dir,
-      { attackerName: attackerName || '队友', attackerId, attackerProfileKey }, assistSource, meleePosition);
+    const attacker = { attackerName: attackerName || '队友', attackerId, attackerProfileKey };
+    const killed = this.#applyPlayerHit(mob, hostPlayer, stats, dir, attacker, assistSource, meleePosition);
+    if (!killed && weapon === 'poisonPotion') mob.applyPoison?.(attacker);
   }
 
   attackWithFist(mob, player, fist) {
@@ -851,6 +852,9 @@ export class MobManager {
       swinging: m.swingTimer > 0,
       // 飞翼炸弹怪引信进度（其他怪恒为 0）：供非房主客户端显示闪烁预警
       fuse: Number((m.fuseTimer ?? 0).toFixed(2)),
+      ...(m.poison ? { poison: {
+        ticks: m.poison.ticks, attacker: m.poison.attacker, delay: Math.max(0, m.poison.nextAt - performance.now())
+      } } : {}),
       ...(m.weaponBurn ? { weaponBurn: { ...m.weaponBurn } } : {})
     }));
   }
@@ -1005,6 +1009,8 @@ export class MobManager {
         spawnParticles: this.spawnParticles,
         onWeaponBurnHit: (mob, { attackerProfileKey }) =>
           this.onHostAssistHit?.(mob, attackerProfileKey, 'burn'),
+        onPoisonKilled: (mob, { attackerName, attackerId, attackerProfileKey }) =>
+          this.#handleMobKilled(mob, player, attackerName, attackerId, attackerProfileKey),
         onWeaponBurnKilled: (mob, { attackerName, attackerId, attackerProfileKey }) =>
           this.#handleMobKilled(mob, player, attackerName, attackerId, attackerProfileKey),
         onAmbientDeath: (mob) => {

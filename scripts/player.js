@@ -32,6 +32,8 @@ import {
 } from './characterModels';
 import { createVoxelSword } from './swordModel';
 import { DEFAULT_HOTBAR, INVENTORY_KEYS, assignHotbarItem, normalizeHotbar } from './inventoryModel.js';
+import { createThrowBottle } from './throwBottle.js';
+import { throwPotion } from './throwPotions.js';
 import { renderHotbar } from './backpackUI.js';
 import { getDoorCells, getDoorPlacement, isDoorBlock } from './doorRules.js';
 import { blockEditKey } from './multiplayer/blockEdits.js';
@@ -464,6 +466,7 @@ export class Player {
   }
 
   setInteractionModalOpen(open) {
+    if (open) this.throwController?.cancel();
     this.interactionModalOpen = open;
     if (!open) return;
     this.setCrouching(false);
@@ -581,6 +584,10 @@ export class Player {
   }
 
   #getToolBasePosition() {
+    if (this.heldPotion) {
+      const x = Math.min(0.36, this.camera.aspect * 0.26);
+      return new THREE.Vector3(x, this.isTouchMode ? -0.12 : -0.2, -0.78);
+    }
     if (this.activeSlot === BOW_SLOT) return new THREE.Vector3(0.43, -0.25, -0.55);
     if (this.activeSlot === 9) return new THREE.Vector3(0.45, -0.32, -0.55);
     if (this.activeSlot === 0) return new THREE.Vector3(0.6, -0.3, -0.5);
@@ -592,7 +599,7 @@ export class Player {
    * @param {World} world
    */
   updateRaycaster(world) {
-    if (this.activeSlot === 9 || this.activeSlot === BOW_SLOT) {
+    if (this.activeSlot === 9 || this.activeSlot === BOW_SLOT || this.heldPotion) {
       this.selectedCoords = null;
       this.selectionHelper.visible = false;
       if (this.#placementGhost) this.#placementGhost.visible = false;
@@ -750,12 +757,13 @@ export class Player {
       if (slotDef && (this.inventory[slotDef.key] ?? 0) > 0) {
         const blockDef = slotDef.key === 'door' ? blocks.doorClosed : blocks[slotDef.key];
         const mat = blockDef?.material ?? blocks.stone.material;
-        const cube = new THREE.Mesh(HELD_BLOCK_GEO, mat);
-        cube.scale.set(0.32, slotDef.key === 'bed' ? 0.18 : 0.32, 0.32);
+        const cube = this.heldPotion ? createThrowBottle(slotDef) : new THREE.Mesh(HELD_BLOCK_GEO, mat);
+        if (this.heldPotion) cube.scale.setScalar(this.isTouchMode ? 0.62 : 0.82);
+        else cube.scale.set(0.32, slotDef.key === 'bed' ? 0.18 : 0.32, 0.32);
         cube.rotation.set(0.25, -0.55, 0.08);
         this.#heldBlockMesh = cube;
         this.tool.container.add(cube);
-        this.tool.container.position.set(0.42, -0.34, -0.58);
+        this.tool.container.position.copy(this.#getToolBasePosition());
         this.tool.container.scale.set(1, 1, 1);
         this.tool.container.rotation.set(0, 0, 0);
         this.tool.container.visible = true;
@@ -796,7 +804,12 @@ export class Player {
   }
 
   getSlotItem(slot) {
-    return PLACEABLE_ITEMS[this.hotbar[slot - 1]] ?? null;
+    const key = this.hotbar[slot - 1];
+    return PLACEABLE_ITEMS[key] ?? throwPotion(key) ?? null;
+  }
+
+  get heldPotion() {
+    return throwPotion(this.hotbar[this.activeSlot - 1]);
   }
 
   getHeldPlacementKey() {
@@ -920,14 +933,14 @@ export class Player {
     return true;
   }
 
-  /**
-   * 使用工作台配方合成生存工具（梯子/火把/木门/TNT）
-   * @param {string} recipeKey
-   * @returns {boolean}
-   */
-  applyArrowInventory(change, craftCount = this.arrowCraftCount) {
+  applyInventoryChange(change, craftCount = this.arrowCraftCount) {
     this.arrowCraftCount = craftCount;
+    const previous = this.getHeldPlacementKey();
     Object.assign(this.inventory, change);
+    if (this.getHeldPlacementKey() !== previous) {
+      this.#refreshEquippedTool();
+      this.#updateAvatarHeldItem(this.activeSlot);
+    }
     this.#notifyInventoryChange();
   }
 
@@ -948,6 +961,10 @@ export class Player {
       this.bowCombat.craft();
       return false;
     }
+    if (throwPotion(recipeKey) && this.bowCombat?.actionPending) {
+      this.hud?.showToast?.('等待上次操作完成', 1200);
+      return false;
+    }
     const recipe = CRAFTING_RECIPES.find((r) => r.key === recipeKey);
     if (!recipe) return false;
 
@@ -965,10 +982,12 @@ export class Player {
     this.inventory[recipe.key] = (this.inventory[recipe.key] ?? 0) + recipe.outputCount;
 
     if (this.getHeldPlacementKey() !== heldItem) {
+      this.#refreshEquippedTool();
       this.#updateAvatarHeldItem(this.activeSlot);
     }
 
     this.#notifyInventoryChange();
+    if (throwPotion(recipeKey)) this.onPotionApplied?.();
     this.sound?.playCraft?.();
     this.hud?.showToast?.(
       `🛠️ 制作成功：${recipe.icon} ${recipe.name} ×${recipe.outputCount}`,
@@ -1046,8 +1065,8 @@ export class Player {
       if (slotDef && this.inventory[slotDef.key] > 0) {
         const blockDef = slotDef.key === 'door' ? blocks.doorClosed : blocks[slotDef.key];
         const mat = blockDef?.material ?? blocks.stone.material;
-        const cube = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
-        cube.scale.setScalar(0.32);
+        const cube = this.heldPotion ? createThrowBottle(slotDef) : new THREE.Mesh(HELD_BLOCK_GEO, mat);
+        if (!this.heldPotion) cube.scale.setScalar(0.32);
         cube.position.set(0, 0, 0.08);
         cube.frustumCulled = false;
         this.avatarJoints.handMount.add(cube);
@@ -1160,6 +1179,7 @@ export class Player {
   selectSlot(slot) {
     if (!TOOLBAR_ORDER.includes(slot)) return;
     if (slot >= 1 && slot <= 8) this.#lastBuildSlot = slot;
+    this.throwController?.cancel();
     if (slot !== this.activeSlot) this.bowCombat?.release();
     document.getElementById(`toolbar-${this.activeSlot}`)?.classList.remove('selected');
     this.activeSlot = slot;
@@ -1272,6 +1292,7 @@ export class Player {
   #die(sourceName) {
     if (this.isDead) return;
     this.isDead = true;
+    this.throwController?.cancel();
     this.potions.reset();
     this.setCrouching(false);
     this.bowCombat?.release();
@@ -1575,6 +1596,7 @@ export class Player {
   primaryAction() {
     if (!this.isActive || this.interactionModalOpen || this.bedRest) return;
 
+    if (this.heldPotion) return this.throwController?.press();
     if (this.activeSlot !== 0 && this.world.signs?.entries.size) {
       const sign = this.lookupTarget(4.2, id => id === blocks.sign.id);
       if (sign) return this.onSignInteract?.(sign);
@@ -1730,7 +1752,7 @@ export class Player {
     if (this.interactTargetBlock()) return;
 
     const slotDef = this.getSlotItem(this.activeSlot);
-    if (!slotDef) return;
+    if (!slotDef || this.heldPotion) return;
 
     const count = this.inventory[slotDef.key] ?? 0;
     if (count <= 0) {

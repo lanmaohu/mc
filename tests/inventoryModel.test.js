@@ -92,8 +92,8 @@ test('the extra materials drop and can be placed as their matching blocks', (con
 
   assert.deepEqual(getBlockDrops(blocks.leaves.id), ['leaves', 'apple']);
   assert.deepEqual(getBlockDrops(blocks.jungleLeaves.id), ['leaves', 'apple']);
-  assert.deepEqual(getBlockDrops(blocks.cactus.id), ['apple']);
-  assert.deepEqual(getBlockDrops(blocks.cactus.id, { natural: false }), []);
+  assert.deepEqual(getBlockDrops(blocks.cactus.id), ['cactus', 'apple']);
+  assert.deepEqual(getBlockDrops(blocks.cactus.id, { natural: false }), ['cactus']);
   assert.deepEqual(getBlockDrops(blocks.ironOre.id), ['iron']);
 });
 

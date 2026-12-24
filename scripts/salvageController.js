@@ -29,7 +29,7 @@ export class SalvageController {
     const change = reconcileSalvageInventory(this.player.inventory, this.player.salvageLedger, next);
     if (Number.isSafeInteger(arrows)) change.arrow = arrows;
     this.player.salvageLedger = next;
-    this.player.applyArrowInventory(change);
+    this.player.applyInventoryChange(change);
   }
 
   request(key, quantity) {
@@ -39,7 +39,7 @@ export class SalvageController {
     if (!mp.connected && mp.canUseOfflineTnt()) {
       const inventory = Object.fromEntries(Object.entries(result.delta).map(([item, change]) =>
         [item, (this.player.inventory[item] ?? 0) + change]));
-      return this.saveManager.commitOfflineArrowInventory(inventory)
+      return this.saveManager.commitOfflineInventory(inventory)
         ? { ok: true } : { ok: false, reason: 'save_failed' };
     }
     if (!this.#supported || !mp.isPollutionProfileReady() || mp.isBlockInventoryActionPending() ||

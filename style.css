@@ -2648,3 +2648,23 @@ body.touch-mode #notice-touch { display: block; pointer-events: auto; min-height
   #armor-art i { width: 72px; height: 66px; }
   #armor-art { font-size: 14px; }
 }
+
+#btn-touch-action.mode-throw {
+  background: linear-gradient(#5b428e, #332451);
+  border-color: #dbbcff;
+}
+#throw-button {
+  position: fixed;
+  z-index: 9;
+  bottom: calc(var(--slot-size) + 36px);
+  left: 50%;
+  transform: translateX(-50%);
+  border: 1px solid #cebbff;
+  border-radius: 6px;
+  background: #251c3ee8;
+  padding: 5px 12px;
+  white-space: nowrap;
+  color: #fff;
+  font-weight: 600;
+  cursor: crosshair;
+}

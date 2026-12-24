@@ -111,14 +111,18 @@ export class TouchControls {
         e.preventDefault();
         e.stopPropagation();
         this.#recordTouch();
-        onDown();
+        onDown(e.changedTouches?.[0]);
       },
       { passive: false }
     );
+    const handleActionEnd = touches => {
+      for (const touch of touches) if (touch.identifier === this.#lookTouchId) this.#lookTouchId = null;
+    };
     const endTouch = (e) => {
       e.preventDefault();
       e.stopPropagation();
-      onUp();
+      if (el === this.btnAction && e.changedTouches) handleActionEnd(e.changedTouches);
+      onUp(e.type === 'touchcancel');
     };
     el.addEventListener('touchend', endTouch, { passive: false });
     el.addEventListener('touchcancel', endTouch, { passive: false });
@@ -130,7 +134,7 @@ export class TouchControls {
       onDown();
     });
     el.addEventListener('mouseup', () => onUp());
-    el.addEventListener('mouseleave', () => onUp());
+    el.addEventListener('mouseleave', () => onUp(true));
   }
 
   #bindTapButton(el, onTap) {
@@ -249,13 +253,20 @@ export class TouchControls {
 
     this.#bindHoldButton(
       this.btnAction,
-      () => {
-        this.#holdingAction = true;
+      (touch) => {
+        if (touch && this.player.heldPotion && this.#lookTouchId === null) {
+          this.#lookTouchId = touch.identifier;
+          this.#lastLookX = touch.clientX;
+          this.#lastLookY = touch.clientY;
+        }
+        this.#holdingAction = !this.player.heldPotion;
         this.#actionRepeatTimer = 0.28;
         this.player.primaryAction();
       },
-      () => {
+      (cancelled) => {
         this.#holdingAction = false;
+        if (cancelled) this.player.throwController?.cancel();
+        else this.player.throwController?.release();
         this.player.bowCombat?.release();
       }
     );
@@ -379,7 +390,11 @@ export class TouchControls {
     if (!this.btnAction) return;
     this.btnAction.classList.remove('mode-sword', 'mode-pickaxe', 'mode-block', 'mode-bow');
 
-    if (slot === BOW_SLOT) {
+    const potion = this.player.heldPotion;
+    this.btnAction.classList.toggle('mode-throw', Boolean(potion));
+    if (potion) {
+      this.btnAction.innerHTML = `${potion.icon}<br>投掷`;
+    } else if (slot === BOW_SLOT) {
       this.btnAction.innerHTML = '🏹<br>射箭';
       this.btnAction.classList.add('mode-bow');
     } else if (slot === 9) {
@@ -437,7 +452,7 @@ export class TouchControls {
       return;
     }
 
-    if (this.#holdingAction && this.player.activeSlot !== BOW_SLOT) {
+    if (this.#holdingAction && !this.player.heldPotion && this.player.activeSlot !== BOW_SLOT) {
       this.#actionRepeatTimer -= dt;
       if (this.#actionRepeatTimer <= 0) {
         this.player.primaryAction();

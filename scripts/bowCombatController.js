@@ -105,6 +105,7 @@ export class BowCombatController {
   }
 
   disconnect() {
+    this.player.throwController?.reset();
     this.release(false);
     if (this.#pending) clearTimeout(this.#pending.timer);
     this.#pending = null;
@@ -153,7 +154,11 @@ export class BowCombatController {
     if (message) this.hud.showToast(message, 2000);
   }
 
-  #sendInventoryAction(action) {
+  throwBottle(item) {
+    if (!this.#sendInventoryAction('throw', item)) this.#warn('not_ready');
+  }
+
+  #sendInventoryAction(action, item) {
     if (!this.#available || !this.mpClient.isPollutionProfileReady() ||
         this.mpClient.isWeaponUpgradePending() || this.mpClient.isDoorActionPending() ||
         this.mpClient.isBlockInventoryActionPending()) return false;
@@ -164,7 +169,8 @@ export class BowCombatController {
     const payload = this.mpClient.prepareProfileSave({
       ...this.player.serializeProgress(), name: this.player.playerName, updatedAt: Date.now()
     });
-    this.mpClient.sendBowCommand({ ...payload, id, type: `bow_${action}` }, true);
+    const type = action === 'throw' ? 'combat_throw' : `bow_${action}`;
+    this.mpClient.sendBowCommand({ ...payload, id, item, type }, true);
     return true;
   }
 
@@ -176,14 +182,14 @@ export class BowCombatController {
       return;
     }
     if (!this.mpClient.canUseOfflineTnt()) return this.#warn('not_ready');
-    if (!this.saveManager.commitOfflineArrowInventory(change)) return this.#warn('save_failed');
+    if (!this.saveManager.commitOfflineInventory(change)) return this.#warn('save_failed');
     this.#crafted();
   }
 
   #applyCanonicalInventory(arrow, count) {
     const craftCount = readArrowCraftCount(count);
     const materials = reconcileArrowCraftMaterials(this.player.inventory, this.player.arrowCraftCount, craftCount);
-    this.player.applyArrowInventory({ ...materials, arrow }, craftCount);
+    this.player.applyInventoryChange({ ...materials, arrow }, craftCount);
   }
 
   #crafted() {
@@ -195,6 +201,10 @@ export class BowCombatController {
     if (this.#pending?.id !== msg.id) return;
     clearTimeout(this.#pending.timer);
     this.#pending = null;
+    if (msg.action === 'throw') {
+      this.player.throwController.receiveResult(msg);
+      return;
+    }
     if (Number.isSafeInteger(msg.arrows)) this.#applyCanonicalInventory(msg.arrows, msg.craftCount);
     if (!msg.ok) {
       if (msg.reason === 'charging') this.#retryAt = performance.now() + 50;
@@ -250,7 +260,8 @@ export class BowCombatController {
   }
 
   receiveNotice(msg) {
-    if (msg.burning) this.hud.showToast('🔥 被火箭点燃，持续受到燃烧伤害', 2200);
+    if (msg.poisoned) this.hud.showToast('☠️ 中毒 · 每秒失去 3 点生命，持续 10 秒', 2200);
+    else if (msg.burning) this.hud.showToast('🔥 被火箭点燃，持续受到燃烧伤害', 2200);
     else if (msg.reason) this.#warn(msg.reason);
     else if (Number.isSafeInteger(msg.points)) {
       this.hud.showToast(`击败 ${msg.victim} · 个人积分 +${msg.points}`, 2400);
@@ -296,7 +307,7 @@ export class BowCombatController {
       this.release();
       return;
     }
-    if (!this.saveManager.commitOfflineArrowInventory({ arrow: count })) {
+    if (!this.saveManager.commitOfflineInventory({ arrow: count })) {
       this.#warn('save_failed');
       this.release();
       return;

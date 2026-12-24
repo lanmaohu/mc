@@ -1,6 +1,7 @@
 import { ArmorController } from './armorController.js';
 import { carpetHealing, isStandingOnCarpet } from './carpetRules.js';
 import { SalvageController } from './salvageController.js';
+import { ThrowController } from './throwController.js';
 import { BowCombatController } from './bowCombatController.js';
 import * as THREE from 'three';
 import Stats from 'three/examples/jsm/libs/stats.module.js';
@@ -210,6 +211,7 @@ for (const id of ['btn-skip-first-night', 'btn-pause-skip-first-night']) {
 const saveManager = new SaveManager({ world, player, mpClient, dayNight, mobManager, hud });
 const bowCombat = new BowCombatController({ scene, world, player, mobManager, mpClient, saveManager, hud });
 player.bowCombat = mpClient.bowCombat = bowCombat;
+player.throwController = new ThrowController({ scene, world, player, mobManager, mpClient, saveManager, hud });
 const salvage = new SalvageController(player, mpClient, saveManager);
 mpClient.salvageController = salvage;
 player.salvageItem = (key, quantity) => salvage.request(key, quantity);
@@ -623,6 +625,7 @@ function animate() {
   if (carpet.points) player.heal(carpet.points);
   backpack.updatePotions();
   bowCombat.update(dt);
+  player.throwController.update(dt);
   tnt.update(dt);
   pollution.update();
   monsterBlocks.update(dt);

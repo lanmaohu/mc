@@ -527,3 +527,39 @@ test('melee and bows apply the saved armor once, including a hidden teammate, an
   assert.equal((await restored.state(msg => !msg.dead)).hp, 100);
   assert.deepEqual((await room.read()).profiles.GUEST.armor, armor);
 });
+
+test('throwing in a room checks friendly fire and persists one bottle per release across reloads', async t => {
+  const room = await startRoom(t, { HOST: { inventory: { harmPotion: 2, poisonPotion: 1 } } });
+  const host = await room.connect('Host');
+  const guest = await room.connect('Guest');
+  const hotbar = ['harmPotion', 'poisonPotion'];
+  guest.pose(401, 403);
+  await host.next('player_state', msg => msg.player.z === 403);
+  async function launch(seq, slot, harmPotion) {
+    const item = hotbar[slot - 1];
+    host.pose(401, 401, { slot, heldItemKey: item, pitch: -0.2 });
+    host.send('combat_throw', {
+      id: 'bottle-' + seq, item, name: 'Host', saveSession: host.init.saveSession, saveSequence: seq,
+      combatVersion: host.init.combat.version, hotbar, inventory: { harmPotion, poisonPotion: 1 }
+    });
+    const ack = await host.next('bow_result');
+    assert.equal(ack.ok, true);
+    assert.equal(ack.item, item);
+    assert.equal(ack.count, slot === 1 ? harmPotion - 1 : 0);
+    await host.next('combat_splash');
+  }
+  await launch(1, 1, 2);
+  assert.ok(!guest.inbox.some(msg => msg.type === 'combat_state' && msg.hp < 100));
+  await host.toggle(true);
+  await launch(2, 1, 1);
+  assert.equal((await guest.state()).hp, 50);
+  await launch(3, 2, 0);
+  assert.equal((await guest.state()).hp, 20);
+  room.charge();
+  assert.equal((await guest.state()).hp, 17);
+  await room.restart();
+  const again = await room.connect('Host');
+  assert.equal(again.init.savedProfile.inventory.harmPotion, 0);
+  assert.equal(again.init.savedProfile.inventory.poisonPotion, 0);
+  assert.deepEqual(again.init.savedProfile.hotbar.slice(0, 2), hotbar);
+});

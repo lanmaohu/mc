@@ -285,3 +285,80 @@ test('diamond retaliation rolls back both deaths and commits one arena reset', (
     assert.equal(actor.hp, 100);
   }
 });
+
+function equipBottle(room, player, item, count = 1) {
+  player.slot = 1;
+  player.heldItemKey = item;
+  const profile = room.profiles.get(player.id);
+  profile.hotbar = [item];
+  profile.inventory[item] = count;
+  return { type: 'combat_throw', item, saveSequence: 1, id: 'throw-1', arenaRound: room.arena.round };
+}
+
+test('harm consumes one bottle only after save, ignores armor and resistance, and cannot hit the thrower', () => {
+  const { combat, events, player, room, tick, failSave } = createCombatFixture(() => 0);
+  const a = player('A');
+  const b = player('B', { x: 7 });
+  const c = player('C', { x: 7, z: 6.5 });
+  const d = player('D', { x: 12 });
+  room.profiles.get('B').armor = { chest: 'diamondChestplate' };
+  room.profiles.get('B').potionEffects = { resistancePotion: Date.now() + 60000 };
+  const msg = equipBottle(room, a, 'harmPotion');
+  failSave(true);
+  combat.handle(a, msg);
+  assert.equal(room.profiles.get('A').inventory.harmPotion, 1);
+  assert.ok(!events.some(e => e.type === 'combat_bottle'));
+  failSave(false);
+  combat.handle(a, msg);
+  combat.handle(a, msg);
+  assert.equal(b.hp, 100);
+  tick(150);
+  assert.deepEqual([a.hp, b.hp, c.hp, d.hp], [100, 50, 50, 100]);
+  assert.equal(room.profiles.get('A').inventory.harmPotion, 0);
+  combat.handle(a, { ...msg, id: 'throw-2', saveSequence: 2 });
+  tick(150);
+  assert.equal(events.filter(e => e.type === 'combat_bottle').length, 1);
+  assert.equal(events.filter(e => e.type === 'combat_splash').length, 1);
+});
+
+test('poison deals 30 on hit plus ten 3-point ticks and no eleventh tick', () => {
+  const { combat, player, room, tick } = createCombatFixture();
+  const a = player('A');
+  const b = player('B', { x: 7 });
+  combat.handle(a, equipBottle(room, a, 'poisonPotion'));
+  tick(150);
+  assert.equal(b.hp, 70);
+  tick(999);
+  assert.equal(b.hp, 70);
+  tick(1);
+  assert.equal(b.hp, 67);
+  tick(8999);
+  assert.equal(b.hp, 43);
+  tick(1);
+  assert.equal(b.hp, 40);
+  tick(3000);
+  assert.equal(b.hp, 40);
+});
+
+test('poison is cleared by a new arena round and poison kills award a score once', () => {
+  const { combat, player, room, tick } = createCombatFixture();
+  const a = player('A');
+  const b = player('B', { x: 7 });
+  b.hp = 33;
+  room.personalScores.set('B', 100);
+  const msg = equipBottle(room, a, 'poisonPotion', 2);
+  combat.handle(a, msg);
+  tick(150);
+  room.arena.round++;
+  tick(1000);
+  assert.equal(b.hp, 3);
+  b.hp = 33;
+  combat.handle(a, { ...msg, id: 'throw-2', saveSequence: 2, arenaRound: room.arena.round });
+  tick(150);
+  tick(1000);
+  assert.ok(b.isDead);
+  combat.handle(b, { type: 'combat_respawn' });
+  tick(12000);
+  assert.equal(b.hp, 100);
+  assert.equal(room.personalScores.get('A'), 10);
+});

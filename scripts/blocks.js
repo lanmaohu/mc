@@ -6,6 +6,7 @@ export { CRAFTING_RECIPES } from './craftingRules.js';
 import { terrainBlocks } from './voxelTerrain.js';
 import * as THREE from 'three';
 import { createToolMaterials } from './toolTextures.js';
+import { THROW_POTIONS } from './throwPotions.js';
 import { POTIONS } from './potions.js';
 import { FIST_BLOCK_ID, SIGN_BLOCK_ID, PLACEABLE_ITEM_KEYS } from './inventoryModel.js';
 import { POLLUTION_BLOCK_ID } from './pollutionRules.js';
@@ -324,7 +325,8 @@ export function isOpaqueBlockId(id) {
 export const RESOURCE_NAMES = {
   ...Object.fromEntries(ARMOR_ITEMS.map(({ key, name }) => [key, name])),
   sign: '告示牌',
-  ...Object.fromEntries(POTIONS.map(({ key, name }) => [key, name])),
+  cactus: '仙人掌',
+  ...Object.fromEntries([...POTIONS, ...THROW_POTIONS].map(({ key, name }) => [key, name])),
   arrow: '箭头',
   coal: '煤炭',
   iron: '铁矿石',
@@ -359,6 +361,7 @@ export const PLACEABLE_ITEMS = Object.fromEntries(PLACEABLE_ITEM_KEYS.map((key) 
 }]));
 
 const BLOCK_DROP_MAP = {
+  [blocks.cactus.id]: 'cactus',
   [blocks.coalOre.id]: 'coal',
   [blocks.ironOre.id]: 'iron',
   [blocks.grass.id]: 'grass',

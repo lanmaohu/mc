@@ -41,7 +41,8 @@ import { BLOCK_EDIT_BATCH_SIZE, blockEditKey, isBlockBatchId, isBlockEdit } from
 import { WeatherSchedule, pickLightningSpot } from '../weatherSchedule.js';
 import { FIST_RANGE, isFistOwner } from '../fistRules.js';
 import { POTION_KEYS, readPotionEffects, directAttackDamage, hasAttackPotion } from '../potions.js';
-import { SIGN_BLOCK_ID, FIST_BLOCK_ID, INVENTORY_KEYS, normalizeHotbar, PLACEABLE_ITEM_KEYS } from '../inventoryModel.js';
+import { THROW_KEYS } from '../throwPotions.js';
+import { SIGN_BLOCK_ID, FIST_BLOCK_ID, INVENTORY_KEYS, normalizeHotbar, HOTBAR_KEYS } from '../inventoryModel.js';
 import {
   igniteTntState, isTntCoordinate, prepareTntDetonation, readTntCollected,
   readTntState, readTntDamage, reconcileTntCollected, TNT_BLOCK_ID, TNT_DROP_LIFETIME_MS, TNT_DROP_REACH
@@ -96,7 +97,7 @@ const FALLBACK_COLORS = [0x10b981, 0xf59e0b, 0x8b5cf6, 0x06b6d4];
 const visibleBed = (block, player) => isBedBlock(block.blockId) && !player?.bedsSupported
   ? { ...block, blockId: 3 } : block;
 
-const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock', 'bed', 'carpet', 'sign', ...POTION_KEYS];
+const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock', 'bed', 'carpet', 'sign', 'cactus', ...THROW_KEYS, ...POTION_KEYS];
 
 function pickColorForName(name, fallbackIndex = 0) {
   const upper = String(name ?? '').trim().toUpperCase();
@@ -1656,7 +1657,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             if (msg.slot !== BOW_SLOT) combat.clearDraw(player);
             player.slot = msg.slot;
             player.heldItemKey = Object.hasOwn(msg, 'heldItemKey')
-              ? (PLACEABLE_ITEM_KEYS.includes(msg.heldItemKey) && msg.slot > 0 && msg.slot < 9 ? msg.heldItemKey : null)
+              ? (HOTBAR_KEYS.includes(msg.heldItemKey) && msg.slot > 0 && msg.slot < 9 ? msg.heldItemKey : null)
               : undefined;
           }
           if (!player.combatSupported && Number.isFinite(msg.maxHp)) player.maxHp = msg.maxHp;
@@ -1713,6 +1714,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         case 'combat_respawn':
         case 'bow_start':
         case 'bow_end':
+        case 'combat_throw':
         case 'bow_fire':
         case 'bow_craft':
           combat.handle(player, msg);

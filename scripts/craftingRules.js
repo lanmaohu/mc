@@ -1,3 +1,4 @@
+import { THROW_HINT, THROW_POTIONS } from './throwPotions.js';
 import { POTIONS } from './potions.js';
 import { IRON_ARMOR } from './armorRules.js';
 import { ARROW_RECIPE_COST, ARROW_RECIPE_OUTPUT } from './bowFlight.js';
@@ -57,6 +58,9 @@ export const CRAFTING_RECIPES = Object.freeze([
   ...POTIONS.map(({ key, name, icon, ingredient, effect }) => freezeRecipe({
     key, name, icon, outputCount: 1, cost: { leaves: 1, [ingredient]: 1 },
     desc: `背包饮用 3 秒，${effect}${key === 'healthPotion' ? '' : '，持续 60 秒'}`
+  })),
+  ...THROW_POTIONS.map(({ key, name, icon, cost, effect }) => freezeRecipe({
+    key, name, icon, outputCount: 1, cost, desc: `${THROW_HINT}，${effect}`
   })),
   ...IRON_ARMOR.map(({ key, name, iron, reduction }) => freezeRecipe({
     key, name, icon: '🛡️', outputCount: 1, cost: { iron },

@@ -1,7 +1,8 @@
 import { ARMOR_ITEMS, ARMOR_ITEM_KEYS, armorReduction, normalizeArmor } from './armorRules.js';
+import { THROW_HINT, THROW_POTIONS } from './throwPotions.js';
 import { POTIONS, POTION_KEYS } from './potions.js';
 import { RESOURCE_NAMES } from './blocks.js';
-import { DEFAULT_HOTBAR, INVENTORY_KEYS, PLACEABLE_ITEM_KEYS } from './inventoryModel.js';
+import { DEFAULT_HOTBAR, INVENTORY_KEYS, HOTBAR_KEYS } from './inventoryModel.js';
 
 const textureFiles = {
   dirt: 'dirt.png',
@@ -16,6 +17,8 @@ const textureFiles = {
   monsterBlock: 'monster_block.png',
   bed: 'bed.png',
   sign: 'sign.svg',
+  harmPotion: 'harmPotion.svg',
+  poisonPotion: 'poisonPotion.svg',
 };
 
 function createItemIcon(key, className) {
@@ -71,6 +74,7 @@ export function renderHotbar(player) {
 }
 
 const ITEM_DESCRIPTIONS = {
+  ...Object.fromEntries(THROW_POTIONS.map(item => [item.key, `${THROW_HINT}。${item.effect}。`])),
   sign: '放置后点击写字，也可以右键或按 E 编辑。用铁镐挖下回收。',
   carpet: '铺在承重方块上，厚度为 1/5 格。站在上面每完整一秒恢复 1 点生命。',
   bed: '横占两格；拿 9 号武器击床认主设重生点，夜晚可跳过黑夜（沙地上会爆炸）。',
@@ -106,7 +110,7 @@ export class BackpackUI {
     if (armorGrid) this.#buildArmorCards(armorGrid);
 
     const materials = document.getElementById('backpack-materials');
-    for (const key of [...PLACEABLE_ITEM_KEYS, null]) {
+    for (const key of [...HOTBAR_KEYS, null]) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'backpack-material';
@@ -162,7 +166,7 @@ export class BackpackUI {
     }
 
     const resources = document.getElementById('backpack-resources');
-    for (const key of INVENTORY_KEYS.filter(item => !PLACEABLE_ITEM_KEYS.includes(item) && !ARMOR_ITEM_KEYS.includes(item) && !POTION_KEYS.includes(item))) {
+    for (const key of INVENTORY_KEYS.filter(item => !HOTBAR_KEYS.includes(item) && !ARMOR_ITEM_KEYS.includes(item) && !POTION_KEYS.includes(item))) {
       const row = document.createElement('div');
       const name = document.createElement('dt');
       const count = document.createElement('dd');

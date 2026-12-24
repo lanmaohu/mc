@@ -109,11 +109,11 @@ test('resistance rounds remaining damage and expires even without a HUD update',
 });
 
 test('the shared recipe catalog preserves the original recipes and includes carpet and armor', () => {
-  assert.equal(CRAFTING_RECIPES.length, 21);
+  assert.equal(CRAFTING_RECIPES.length, 23);
   assert.deepEqual(CRAFTING_RECIPES.map(({ key }) => key), [
     'arrow', 'bed', 'pollution', 'fist', 'ladder', 'torch', 'door', 'tnt', 'carpet',
     'sign', 'healthPotion', 'jumpPotion', 'speedPotion', 'doubleJumpPotion', 'invisibilityPotion', 'attackPotion', 'resistancePotion',
-    'ironHelmet', 'ironChestplate', 'ironLeggings', 'ironBoots'
+    'harmPotion', 'poisonPotion', 'ironHelmet', 'ironChestplate', 'ironLeggings', 'ironBoots'
   ]);
 
   assert.equal(ARROW_RECIPE_OUTPUT, 2);
