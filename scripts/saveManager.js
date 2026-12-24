@@ -116,7 +116,7 @@ export class SaveManager {
     this.#bindMultiplayerHooks();
     this.#bindAutoSaveTriggers();
     this.#bindMenuButtons();
-    if (!this.account) this.#startOfflineFallbackTimer();
+    if (!this.account && !mpClient.solo) this.#startOfflineFallbackTimer();
     this.#updateStatusText();
   }
 
@@ -289,19 +289,19 @@ export class SaveManager {
 
   #startOfflineFallbackTimer() {
     clearTimeout(this.#offlineFallbackTimer);
-    this.#offlineFallbackTimer = setTimeout(() => {
-      if (this.#profileHydrated) return;
-      if (!this.mpClient.connected) {
-        const restoredWorld = this.#restoreLocalWorld();
-        this.#profileHydrated = true;
-        this.ensureSafePosition();
-        this.onOfflineTntProfileHydrated?.();
-        this.#updateStatusText();
-        if (restoredWorld) {
-          this.hud?.showToast?.('📱 离线模式：已恢复本设备存档', 2000);
-        }
-      }
-    }, 1800);
+    this.#offlineFallbackTimer = setTimeout(() => this.restoreOfflineProgress(), 1800);
+  }
+
+  restoreOfflineProgress() {
+    if (this.account || this.#profileHydrated || this.mpClient.connected) return;
+    const restoredWorld = this.#restoreLocalWorld();
+    this.#profileHydrated = true;
+    this.ensureSafePosition();
+    this.onOfflineTntProfileHydrated?.();
+    this.#updateStatusText();
+    if (restoredWorld) {
+      this.hud?.showToast?.('📱 离线模式：已恢复本设备存档', 2000);
+    }
   }
 
   #bindWorldProxy() {

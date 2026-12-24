@@ -675,5 +675,6 @@ toggleDebugButton?.addEventListener('click', (event) => {
   event.stopPropagation();
   uiHandle.toggleDebug();
 });
+if (mpClient.solo) saveManager.restoreOfflineProgress();
 hud.update(player, dayNight, mobManager);
 animate();
