@@ -96,7 +96,7 @@
 #account-screen .bar { flex-wrap:wrap }
 #account-screen .bar>div:last-child { flex-shrink:0 }
 }#account-screen .row label {display:flex; min-height:44px; align-items:center; margin:0}
-#account-screen .field input:not([type=checkbox]) {border:none; margin:0; padding:0 4px; height:42px; min-width:0}
+#account-screen .field input:not([type=checkbox]) {border:none; margin:0; padding:0 4px; height:44px; min-width:0}
 #account-screen .field:focus-within {border-color:var(--t)}
 #account-screen .field input:focus {outline:none}
 #account-screen .tabs button {color:var(--s); font-size:18px; font-weight:700}
