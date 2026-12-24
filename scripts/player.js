@@ -775,7 +775,7 @@ export class Player {
   }
 
   refreshSkinAndWeapons() {
-    const skin = getSkinType(this.playerName);
+    const skin = this.accountRole ?? getSkinType(this.playerName);
     this.currentSkinType = skin;
     const slot = document.getElementById('toolbar-9');
     if (slot) {
@@ -1008,7 +1008,7 @@ export class Player {
       this.avatarGroup.clear();
     }
 
-    const skin = getSkinType(this.playerName);
+    const skin = this.accountRole ?? getSkinType(this.playerName);
     const joints = getSkin(skin).build(this.avatarGroup, 0x2563eb);
 
     this.avatarJoints = joints;

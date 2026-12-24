@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
+import { attachMultiplayerWebSocket } from './roomFixture.js';
 import { pollutionReadCells } from '../scripts/pollutionRules.js';
 import { PollutionController } from '../scripts/pollutionController.js';
 import { readPollutionState } from '../scripts/pollutionState.js';

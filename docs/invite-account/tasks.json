@@ -1,0 +1,8 @@
+{
+  "accounts":{"owner":"gpt","scope":"GPT 主控 · gpt-6.3-astra · high。无前置。账号、密码、登录会话、两类邀请码、管理员发码与撤销、重置和恢复工具。验证并发注册、过期撤销、断电一致性、重试、限流和设备登出。无自动备用。"},
+  "legacy":{"owner":"gpt","scope":"GPT 主控 · gpt-6.3-astra · high。依赖 accounts 的身份及绑定接口。旧档只读盘点、原位关联、别名和残留归属、专属码确认、误建空档处理、备份还原与本地旧档隔离。用脱敏样本逐字段比对，演练重名、并发、丢回执、读写失败和恢复。无自动备用。"},
+  "picker":{"owner":"deepseek","scope":"DeepSeek · deepseek-flash · high。无前置，依照已冻结界面约定。仅实现独立四角色选择组件、静态样式和组件测试，覆盖角色名、武器、选择状态、键盘与触控、忙碌时防重入。不接触账号、服务器、存档或生产数据。主控复跑并在浏览器复验。无自动备用。"},
+  "room":{"owner":"gpt","scope":"GPT 主控 · gpt-6.3-astra · high。依赖 accounts 和 legacy。联机与离页保存校验、跨设备交接、旧连接失效、个人与共享数据隔离，角色与昵称分离、联机装备和武器同步。双客户端验证同角色、换装、断线重连、跨账号读写拒绝及迟到保存。无自动备用。"},
+  "entry":{"owner":"gpt","scope":"GPT 主控 · gpt-6.3-astra · high。依赖 accounts、legacy、picker 和 room 的契约。实现登录、邀请注册、接回旧档、换设备、找回密码和菜单入口，接入选角、原有控制、缓存和离线分支。验桌面、平板、390px 触屏、键盘、错误路径和退出隔离。无自动备用。"},
+  "integration":{"owner":"gpt","scope":"GPT 主控 · gpt-6.3-astra · high。依赖全部前项。审查整合、node --test、npm run build、桌面和模拟触屏、双人联机、存档迁移及恢复演练。逐项提交 gemini-4-neon-high 产品验收并复核，落实首批玩家接入、发布前检查和回退安排，通过后按既有流程发布 GitHub main 和 mc.huyufei.cn 并核验。无自动备用。"}
+}

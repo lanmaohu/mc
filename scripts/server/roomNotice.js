@@ -20,7 +20,7 @@ export function createRoomNotice({ room, sendJson, saveRoom, activeOwner }) {
         !arenaInReach(player, anchor)) return reply(false, 'out_of_range');
 
     const previous = room.notice;
-    const result = appendNotice(previous, { requestId, authorKey, authorName: player.name, text });
+    const result = appendNotice(previous, { requestId, authorKey, authorName: player.displayName ?? player.name, text });
     if (!result.ok) return reply(false, result.reason);
     if (result.duplicate) return reply(true);
     room.notice = result.state;

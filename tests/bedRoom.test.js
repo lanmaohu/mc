@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
-import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
+import { attachMultiplayerWebSocket } from './roomFixture.js';
 import { bedParts, safeBedSpawn } from '../scripts/bedState.js';
 
 const origin = { x: 15, y: 12, z: 15 };

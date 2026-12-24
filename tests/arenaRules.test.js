@@ -17,7 +17,7 @@ import { MONSTER_BLOCK_ID } from '../scripts/monsterBlockItems.js';
 import { POLLUTION_BLOCK_ID } from '../scripts/pollutionRules.js';
 import { isSolidBlockId } from '../scripts/voxelTerrain.js';
 import { getTntBlastCells, makeTntFuse, prepareTntDetonation, TNT_BLOCK_ID } from '../scripts/tntState.js';
-import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
+import { attachMultiplayerWebSocket } from './roomFixture.js';
 
 const site = { x: 40, y: 10, z: 52 };
 const flat = (_x, y, _z) => y <= 10 ? 3 : 0;

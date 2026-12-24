@@ -1,0 +1,117 @@
+.role-picker {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  padding: 16px;
+  background: #142137;
+}
+
+.role-picker__button {
+  position: relative;
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 0;
+  padding: 14px 10px 12px;
+  border: 2px solid #394f70;
+  border-radius: 6px;
+  appearance: none;
+  background: linear-gradient(180deg, #1d3754 0%, #1b2c44 100%);
+  color: #ffffff;
+  font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.role-picker__button:hover:not(.role-picker__button--busy):not(.role-picker__button--selected) {
+  border-color: #5d789f;
+  background: linear-gradient(180deg, #234467 0%, #1c304b 100%);
+}
+
+.role-picker__button:focus-visible {
+  outline: 3px solid #8bd4ff;
+  outline-offset: 3px;
+}
+
+.role-picker__button:active:not(.role-picker__button--busy) {
+  transform: translateY(1px);
+}
+
+.role-picker__button--selected {
+  border-color: #ffca52;
+  box-shadow: 0 0 0 2px rgba(255, 202, 82, 0.18), 0 5px 14px rgba(4, 15, 29, 0.35);
+}
+
+.role-picker__button--selected::after {
+  content: "✓";
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 2px solid #4d3419;
+  border-radius: 50%;
+  background: #ffca52;
+  color: #3b2713;
+  font: 800 16px/1 system-ui, sans-serif;
+}
+
+.role-picker__button--busy {
+  opacity: 0.62;
+  cursor: wait;
+}
+
+.role-picker__portrait {
+  width: 117px;
+  height: 117px;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  pointer-events: none;
+  user-select: none;
+}
+
+.role-picker__artwork {
+  width: 117px;
+  height: 117px;
+  display: block;
+  max-width: 100%;
+}
+
+.role-picker__name {
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.role-picker__weapon {
+  color: #a9c9e8;
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+@media (max-width: 740px) {
+  .role-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 12px;
+  }
+
+  .role-picker__portrait,
+  .role-picker__artwork {
+    width: 86px;
+    height: 86px;
+  }
+}

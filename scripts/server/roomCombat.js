@@ -150,7 +150,7 @@ export function createRoomCombat({
         Number.MAX_SAFE_INTEGER - (scores.get(sourceKey) ?? 0)) : 0;
       Object.assign(target, { hp, isDead: hp === 0, pvpDead: hp === 0, combatVersion: previous.combatVersion + 1 });
       room.profiles.set(key, { ...profile, health: hp || target.maxHp,
-        ...(hp === 0 ? { potionEffects: {} } : {}), pvpDeath: hp === 0 ? source.name : null });
+        ...(hp === 0 ? { potionEffects: {} } : {}), pvpDeath: hp === 0 ? (source.displayName ?? source.name) : null });
       hits.push({ target, key, source, sourceKey, previous, before, points, impulse, received });
     }
 
@@ -193,12 +193,12 @@ export function createRoomCombat({
         target.isCrouching = false;
         clearDraw(target);
       }
-      sendState(target, { source: source.name, points: target.isDead ? -points : undefined,
+      sendState(target, { source: source.displayName ?? source.name, points: target.isDead ? -points : undefined,
         ...(impulse && !target.isDead ? { counter: impulse, counterDamage: received } : {}) });
       publishPlayer(target);
     }
     for (const { target, source, points } of deaths) {
-      sendJson(source.socket, { type: 'combat_notice', points, victim: target.name });
+      sendJson(source.socket, { type: 'combat_notice', points, victim: target.displayName ?? target.name });
     }
     if (changed) publishScores();
     return true;
@@ -354,7 +354,7 @@ export function createRoomCombat({
         const host = room.players.get(room.hostId);
         if (host?.joined) sendJson(host.socket, {
           type: 'mob_damage', mobId: id, damage: potion.damage, knockback: 0, weapon: potion.key,
-          attackerId: attacker.id, attackerName: attacker.name, attackerProfileKey: shot.ownerKey
+          attackerId: attacker.id, attackerName: attacker.displayName ?? attacker.name, attackerProfileKey: shot.ownerKey
         });
         continue;
       }
@@ -464,7 +464,7 @@ export function createRoomCombat({
         if (host?.joined) sendJson(host.socket, {
           type: 'mob_damage', mobId: hit.id, damage, knockback: 0, attackBoosted: arrow.attackBoosted,
           weapon: 'bow', bowTier: arrow.bowTier,
-          attackerId: attacker.id, attackerName: attacker.name, attackerProfileKey: arrow.ownerKey
+          attackerId: attacker.id, attackerName: attacker.displayName ?? attacker.name, attackerProfileKey: arrow.ownerKey
         });
       }
     }

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { CARPET_BLOCK_ID, CARPET_TOP, carpetHealing, isStandingOnCarpet } from '../scripts/carpetRules.js';
-import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
+import { attachMultiplayerWebSocket } from './roomFixture.js';
 import { TNT_BLOCK_ID } from '../scripts/tntState.js';
 
 const wallId = 34;

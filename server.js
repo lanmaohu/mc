@@ -61,7 +61,7 @@ let mpService = null;
 const server = http.createServer((req, res) => {
   // CORS 和基本头
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Referrer-Policy', 'same-origin');
 
   if (mpService?.handleHttpRequest(req, res)) {
     return;

@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { ArmorController } from '../scripts/armorController.js';
 import { IRON_ARMOR, ARMOR_ITEM_KEYS, armorReduction, normalizeArmor } from '../scripts/armorRules.js';
-import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
+import { attachMultiplayerWebSocket } from './roomFixture.js';
 
 async function makeRoom(t, profile = { inventory: { iron: 24 } }) {
   const dir = await mkdtemp(join(tmpdir(), 'mc-armor-'));

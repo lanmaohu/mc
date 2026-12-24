@@ -342,6 +342,7 @@ player.addInventoryListener(() => touchControls.updateActionButtonLabel(player.a
 touchControls.updateActionButtonLabel(player.activeSlot);
 
 world.onSave = () => {
+  if (mpClient.accountGame) return;
   try {
     localStorage.setItem('minecraft_player_inventory', JSON.stringify(player.serializeProgress()));
   } catch {
@@ -349,6 +350,7 @@ world.onSave = () => {
   }
 };
 world.onLoad = () => {
+  if (mpClient.accountGame) return;
   try {
     const raw = localStorage.getItem('minecraft_player_inventory');
     if (raw) {
@@ -548,6 +550,7 @@ function updateFeiyuCompanions(dt) {
 
 function animate() {
   requestAnimationFrame(animate);
+  if (mpClient.accountGame?.paused) return;
 
   const currentTime = performance.now();
   const frameMs = currentTime - previousTime;

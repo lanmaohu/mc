@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { buildCastleLayout } from '../scripts/castleBuilder.js';
 import { castleGuardId, createCastleState } from '../scripts/castleState.js';
-import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
+import { attachMultiplayerWebSocket } from './roomFixture.js';
 
 const castleSite = { generated: true, x: 10, z: 20, baseY: 10, chest: { x: 10, y: 20, z: 20 } };
 const playerPosition = { x: 10, y: 21, z: 21 };

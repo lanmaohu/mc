@@ -6,6 +6,7 @@ import { createMultiplayerPlugin } from './scripts/server/mpServerPlugin.js';
 */
 export default {
   base: './',
+  server: { cors: false, fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/saves/**', '**/.accounts/**', '**/*.sqlite*'] } },
   plugins: [createMultiplayerPlugin()],
   build: {
     sourcemap: true,

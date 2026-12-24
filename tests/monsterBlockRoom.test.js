@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
+import { attachMultiplayerWebSocket } from './roomFixture.js';
 import { MONSTER_BLOCK_ID } from '../scripts/monsterBlockItems.js';
 import { LARGE_CASTLE_SPAWNER_ID } from '../scripts/largeCastleLayout.js';
 import { getTntBlastCells, prepareTntDetonation } from '../scripts/tntState.js';

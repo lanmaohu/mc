@@ -21,7 +21,7 @@ import {
   installFeiyuLandmarks,
   preflightFeiyuLandmarks
 } from '../scripts/server/feiyuLandmarkInstall.js';
-import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
+import { attachMultiplayerWebSocket } from './roomFixture.js';
 
 const blueprint = parseFeiyuBlueprint(
   readFileSync(new URL('../docs/feiyu-web/blueprint.csv', import.meta.url), 'utf8')

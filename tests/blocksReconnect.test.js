@@ -8,7 +8,7 @@ import test from 'node:test';
 import { Texture, TextureLoader, Vector3 } from 'three';
 import { createServer as createViteServer } from 'vite';
 import { BlockEditOutbox } from '../scripts/multiplayer/blockEdits.js';
-import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
+import { attachMultiplayerWebSocket } from './roomFixture.js';
 
 const FIRST_WRITER = 'a'.repeat(32);
 const SECOND_WRITER = 'b'.repeat(32);

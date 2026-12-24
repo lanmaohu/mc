@@ -1,3 +1,5 @@
+import { accountAccess } from './accountAccess.js';
+import { openAccounts } from './legacy.js';
 import { armorAppearance } from '../armorAppearance.js';
 import { terrainBlocks } from '../voxelTerrain.js';
 import { ARMOR_ITEM_KEYS, DIAMOND_ARMOR, normalizeArmor } from '../armorRules.js';
@@ -238,6 +240,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   const blockEditSequences = new Map();
   const profileSaveSessions = new Map();
   const profiles = new Map();
+  const originals = new Map();
   const personalScores = new Map();
   const feiyuCompanions = new Map();
   const feiyuPurchaseReceipts = new Map();
@@ -260,7 +263,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   try {
     if (!fs.existsSync(filePath)) {
       return {
-        blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
+        blockChanges, blockEditSequences, profileSaveSessions, profiles, originals, dayNight, sharedScore, wildlife, castle,
         personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops, pollution, largeCastle, beds, arena, notice
       };
     }
@@ -362,7 +365,9 @@ function loadRoomFromDisk(saveDir, roomKey) {
     if (raw?.profiles && typeof raw.profiles === 'object') {
       for (const [k, v] of Object.entries(raw.profiles)) {
         const key = normalizeProfileKey(k);
+        if (profiles.has(key)) throw Error('重复的归属键，请先核对存档');
         profiles.set(key, sanitizeProfileData(v, k));
+        originals.set(key, { key: k, data: v, snapshot: JSON.stringify(profiles.get(key)) });
       }
     }
 
@@ -410,7 +415,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
       savedAt = Number(raw.savedAt);
     }
   } catch (err) {
-    console.warn(`[MP-SAVE] 读取房间存档失败 (${filePath}):`, err.message);
+    throw new Error('无法读取房间，已停止写入', { cause: err });
   }
 
   if (castle.generated && !castle.chestOpened && isCastleSite(castle)) {
@@ -428,7 +433,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
     profile.inventory.castleKey = castle.keyHolder === profileKey ? 1 : 0;
   }
   return {
-    blockChanges, blockEditSequences, profileSaveSessions, profiles, dayNight, sharedScore, wildlife, castle,
+    blockChanges, blockEditSequences, profileSaveSessions, profiles, originals, dayNight, sharedScore, wildlife, castle,
     personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops, pollution, largeCastle, beds, arena, notice
   };
 }
@@ -484,10 +489,17 @@ function persistRoomNow(saveDir, room, scores = room) {
       }),
       blockEditSequences: Object.fromEntries(room.blockEditSequences),
       profileSaveSessions: Object.fromEntries(room.profileSaveSessions),
-      profiles: Object.fromEntries(room.profiles.entries())
+      profiles: Object.fromEntries([...room.profiles].map(([key, value]) => {
+        const original = room.originals.get(key);
+        if (!original) return [key, value];
+        // Keep dormant legacy records byte-for-field, including unknown extension data.
+        if (JSON.stringify(value) === original.snapshot) return [original.key, original.data];
+        return [original.key, { ...original.data, ...value }];
+      }))
     };
     writeRoomSaveAtomic(filePath, payload);
     room.savedAt = savedAt;
+    room.confirmedTimes = new Map(Object.entries(payload.profiles).map(([key,p]) => [normalizeProfileKey(key),p.updatedAt]));
     room.dirty = false;
     return savedAt;
   } catch (err) {
@@ -575,6 +587,15 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   }
   const rooms = new Map();
   let nextPlayerSeq = 1;
+  const access = options.accessFactory ? options.accessFactory() :
+    accountAccess(openAccounts(saveDir), sendJson, user => {
+      const room = rooms.get(user.room);
+      if (room) return room.confirmedTimes.get(user.owner) ?? null;
+      const file = roomSavePath(saveDir, user.room);
+      if (!fs.existsSync(file)) return null;
+      const entries = Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')).profiles ?? {});
+      return entries.find(([k]) => normalizeProfileKey(k) === user.owner)?.[1]?.updatedAt ?? null;
+    });
 
   const ownsProfile = (room, player, profileKey) => player.joined &&
     room.players.get(player.id) === player &&
@@ -728,6 +749,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   };
 
   const formatRoomSummary = (room) => {
+    if (access) return `[MP-ROOM] count=${room.players.size}`;
     const list = Array.from(room.players.values()).map(
       (p) =>
         `${p.name || p.id}(${p.ip || '?'})@${p.x.toFixed(1)},${p.y.toFixed(1)},${p.z.toFixed(1)}`
@@ -923,6 +945,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   process.once('SIGINT', onSigInt);
 
   httpServer.once('close', () => {
+    access?.close();
     clearInterval(logInterval);
     clearInterval(weatherInterval);
     process.removeListener('SIGTERM', onSigTerm);
@@ -945,7 +968,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         blockSaveTimer: null,
         blockAcks: [],
         profileSaveSessions: loaded.profileSaveSessions,
-        profiles: loaded.profiles,
+        profiles: loaded.profiles, originals: loaded.originals,
+        confirmedTimes: new Map([...loaded.originals].map(([k,v]) => [k,v.data?.updatedAt])),
         dayNight: loaded.dayNight,
         weather: null,
         sharedScore: loaded.sharedScore,
@@ -983,6 +1007,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   const serializePlayer = (room, p) => ({
     id: p.id,
     name: p.name,
+    displayName: p.displayName,
+    role: p.grant?.user.role,
     color: p.color,
     armorAppearance: armorAppearance(room.profiles.get(getActiveOwnerKey(room, p))?.armor),
     x: p.x,
@@ -1271,7 +1297,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         const now = performance.now();
         const kill = {
           mobId: hit.id, ownerKey: fuse.owner, config, scoreValue, serverResolved: true,
-          attackerId: attacker?.id, attackerName: attacker?.name ?? room.profiles.get(fuse.owner)?.name ?? fuse.owner,
+          attackerId: attacker?.id, attackerName: attacker?.displayName ?? attacker?.name ?? room.profiles.get(fuse.owner)?.name ?? fuse.owner,
           assists: room.recentAssistHits.preview(hit.id, fuse.owner, scoreValue, now)
         };
         settlements.push({ kill, announce: () => {
@@ -1456,6 +1482,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const removePlayer = (id) => {
       const player = room.players.get(id);
       if (!player) return;
+      access?.disconnect(player);
       room.players.delete(id);
       doors.remove(id);
       beds.remove(player);
@@ -1467,7 +1494,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       if (player.joined && !Array.from(room.players.values()).some((member) => member.joined)) {
         room.weather = null;
       }
-      broadcast({ type: 'player_leave', id, name: player.name });
+      broadcast({ type: 'player_leave', id, name: player.displayName ?? player.name });
 
       if (room.hostId === id) {
         const next = room.players.keys().next();
@@ -1482,7 +1509,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       largeCastle.refreshPresence();
       if (player.joined) publishFeiyu(room);
 
-      console.log(`[MP-LEAVE] ${player.name}(${player.ip || '?'}) -> ${formatRoomSummary(room)}`);
+      console.log(`[MP-LEAVE] ${player.id} -> ${formatRoomSummary(room)}`);
 
       if (room.players.size === 0) {
         if (room.dirty || room.saveTimer) {
@@ -1502,6 +1529,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
     const claimProfile = (player, name, resumeToken) => {
       const profileKey = normalizeProfileKey(name);
+      if (access && profileKey !== player.grant.user.owner) return null;
       const sessions = room.profileSaveSessions;
       const previous = sessions.get(profileKey);
       const resumed = Boolean(previous && previous.tokenHash === saveSessionTokenHash(resumeToken));
@@ -1553,6 +1581,14 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
     const handleMessage = (player, msg) => {
       if (!msg || typeof msg.type !== 'string' || room.players.get(player.id) !== player) return;
+      if (access) {
+        if (!access.verify(player, msg)) {
+          disconnectPlayer(player, {type:'account_end', message:'登录已失效，请重新登录'});
+          return;
+        }
+        if (msg.name !== undefined && msg.name !== player.grant.user.owner &&
+            ['request_profile','save_progress','request_sync','reset_profile','weapon_upgrade','weapon_awaken'].includes(msg.type)) return;
+      }
 
       switch (msg.type) {
         case 'join': {
@@ -1570,6 +1606,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.armorSupported = player.usesSaveSessions && msg.armorSupported === true;
           player.crouchSupported = msg.crouchSupported === true;
           player.retrySafeSaveSessions = player.usesSaveSessions && msg.retrySafeSaveSessions === true;
+          if (player.grant?.user.legacy && !room.profiles.has(player.grant.user.owner)) {
+            disconnectPlayer(player, {type:'account_end', message:'原存档无法读取，请联系管理员'});
+            break;
+          }
           const claim = claimProfile(player, cleanName, msg.saveSession);
           if (!claim) break;
           player.atomicCastleGeneration = msg.atomicCastleGeneration === true;
@@ -1584,6 +1624,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (Number.isFinite(msg.yaw)) player.yaw = msg.yaw;
           if (Number.isFinite(msg.pitch)) player.pitch = msg.pitch;
           player.joined = true;
+          player.publishAppearance = () => publishPlayer(player);
           room.weather ??= { schedule: new WeatherSchedule(), running: false, nextTarget: 0 };
 
           largeCastle.upgrade();
@@ -1638,7 +1679,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
           broadcast({ type: 'player_join', player: serializePlayer(room, player) }, player.id);
           publishFeiyu(room);
-          console.log(`[MP-JOIN] ${player.name}(${player.ip || '?'}) -> ${formatRoomSummary(room)}`);
+          console.log(`[MP-JOIN] ${player.id} -> ${formatRoomSummary(room)}`);
           break;
         }
 
@@ -1826,6 +1867,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             player.weaponTier = sanitized.weaponTier;
             if (importsArmor || previousInvisibility !== sanitized.potionEffects.invisibilityPotion) publishPlayer(player);
           }
+          if (msg.manual && msg.select && access) {
+            sendJson(player.socket, {type:'account_menu',ok:savedAt !== null,savedAt});
+          }
+          if (msg.manual && (msg.handover || msg.leave)) access?.complete(player, msg, savedAt !== null);
           if (msg.manual) {
             sendJson(player.socket, {
               type: 'save_ack',
@@ -1903,7 +1948,11 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const castle = createCastleState(room.castle);
           const keyReleased = releaseCastleKey(castle, profileKey);
           const previous = room.profiles.get(profileKey);
-          if (!keyReleased) room.profiles.delete(profileKey);
+          const cleared = access ? sanitizeProfileData(null, cleanName) : null;
+          if (!keyReleased) {
+            if (cleared) room.profiles.set(profileKey, cleared);
+            else room.profiles.delete(profileKey);
+          }
           player.weaponTier = 0;
           player.saveSession.weaponUpgradeReceipt = undefined;
           player.saveSession.armorReceipt = undefined;
@@ -1911,10 +1960,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.saveSession.pollutionReceipt = undefined;
           player.saveSession.monsterBlockReceipt = undefined;
           const savedAt = keyReleased
-            ? (commitCastle(castle, profileKey, null) ? room.savedAt : null)
+            ? (commitCastle(castle, profileKey, cleared) ? room.savedAt : null)
             : saveRoom(room);
-          if (savedAt !== null) publishPlayer(player);
-          else if (previous) room.profiles.set(profileKey, previous);
+          if (savedAt !== null) {
+            room.originals.delete(profileKey);
+            publishPlayer(player);
+          } else if (previous) room.profiles.set(profileKey, previous);
           sendJson(player.socket, {
             type: 'profile_reset_ack',
             name: cleanName,
@@ -2167,7 +2218,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
               timeOfDay: room.dayNight.timeOfDay,
               dayCount: room.dayNight.dayCount,
               action: msg.action || 'sync',
-              fromName: player.name
+              fromName: player.displayName ?? player.name
             },
             player.id
           );
@@ -2547,7 +2598,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             ownerKey,
             fistOwnerKey,
             attackerId: attacker?.id,
-            attackerName: attacker?.name ?? room.profiles.get(ownerKey)?.name ?? (legacy ? msg.attackerName : undefined),
+            attackerName: attacker?.displayName ?? attacker?.name ?? room.profiles.get(ownerKey)?.name ?? (legacy ? msg.attackerName : undefined),
             assists
           };
           if (!legacy && (guardSlot !== null || assists.length || room.pendingMobSettlements.size)) {
@@ -2580,7 +2631,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             x: msg.x,
             y,
             z: msg.z,
-            fromName: player.name
+            fromName: player.displayName ?? player.name
           });
           break;
         }
@@ -2639,6 +2690,13 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       roomKey = 'default';
     }
 
+    let grant;
+    try { grant = access?.allow(req, roomKey); }
+    catch { return socket.end('HTTP/1.1 503 Unavailable\r\nConnection: close\r\n\r\n'); }
+    if (access && !grant) return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+    let room;
+    try { room = getRoom(roomKey); }
+    catch { return socket.end('HTTP/1.1 503 Unavailable\r\nConnection: close\r\n\r\n'); }
     const key = req.headers['sec-websocket-key'];
     if (!key) {
       socket.destroy();
@@ -2654,7 +2712,6 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     );
     socket.setNoDelay(true);
 
-    const room = getRoom(roomKey);
     const { removePlayer, handleMessage } = createRoomHandlers(room);
 
     const seq = nextPlayerSeq++;
@@ -2668,6 +2725,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const player = {
       id,
       seq,
+      grant,
+      displayName: grant?.user.nickname,
       ip,
       socket,
       joined: false,
@@ -2688,11 +2747,17 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       swingSeq: 0,
       placementResults: new Map()
     };
+    if (access) {
+      const joinTimeout = setTimeout(() => { if (!player.joined) socket.destroy(); }, 10000);
+      joinTimeout.unref();
+      socket.once('close', () => clearTimeout(joinTimeout));
+    }
     room.players.set(id, player);
     if (!room.hostId) room.hostId = id;
 
     let rxBuffer = head && head.length > 0 ? Buffer.from(head) : Buffer.alloc(0);
     let fragmentChunks = [];
+    let fragmentBytes = 0;
 
     const processBuffer = () => {
       while (rxBuffer.length >= 2) {
@@ -2721,6 +2786,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           offset += 4;
         }
 
+        if (len > 2 ** 20 || fragmentBytes + len > 2 ** 20) return socket.destroy();
         if (rxBuffer.length < offset + len) break;
 
         const payload = Buffer.from(rxBuffer.subarray(offset, offset + len));
@@ -2752,9 +2818,11 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
         if (opcode === 0x1 || opcode === 0x0) {
           fragmentChunks.push(payload);
+          fragmentBytes += payload.length;
           if (fin) {
             const full = Buffer.concat(fragmentChunks);
             fragmentChunks = [];
+            fragmentBytes = 0;
             try {
               const parsed = JSON.parse(full.toString('utf8'));
               handleMessage(player, parsed);
@@ -2786,14 +2854,14 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     } catch {
       return false;
     }
+    if (access && pathname.startsWith('/api/account/')) {
+      void access.http(req, res, pathname.slice('/api/account/'.length));
+      return true;
+    }
     if (pathname !== '/api/save-profile') return false;
 
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type'
-      });
+      res.writeHead(204);
       res.end();
       return true;
     }
@@ -2832,19 +2900,23 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           res.end('Invalid payload');
           return;
         }
+        if (access && !access.beacon(req, parsed)) {
+          res.writeHead(403).end();
+          return;
+        }
         const profileKey = normalizeProfileKey(parsed.name);
         const room = getRoom(parsed.room, { existingOnly: true });
         const session = room?.profileSaveSessions.get(profileKey);
         if (!session || saveSessionTokenHash(parsed.saveSession) !== session.tokenHash ||
             !Number.isSafeInteger(parsed.saveSequence)) {
-          res.writeHead(409, { 'Access-Control-Allow-Origin': '*' });
+          res.writeHead(409);
           res.end('Save session replaced');
           return;
         }
         if (applyProfileSave(room, profileKey, session, parsed, parsed.name)) {
           scheduleRoomSave(room, 500);
         }
-        res.writeHead(204, { 'Access-Control-Allow-Origin': '*' });
+        res.writeHead(204);
         res.end();
       } catch {
         res.writeHead(400, { 'Content-Type': 'text/plain' });

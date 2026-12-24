@@ -192,7 +192,12 @@ export class MultiplayerClient {
       byte.toString(16).padStart(2, '0')
     ).join('');
     this.#gameplayRequestNamespace = writerId;
-    this.#blockEdits = new BlockEditOutbox(localStorage, 'default', writerId);
+    const game = globalThis.mcGame;
+    this.accountGame = game?.ticket ? game : null;
+    this.solo = game?.offline === true;
+    const scope = this.accountGame ? 'account:' + game.room + ':' + game.owner : this.solo ? 'solo' : 'default';
+    this.#blockEdits = new BlockEditOutbox(localStorage, scope, writerId);
+    if (this.accountGame) this.#blockEdits.markSharedWorld();
     this.arenaController = new ArenaController(world, player, this, hud);
     player.onArenaCoverBreak = cell => this.arenaController.tryBreakCover(cell);
     if (document.getElementById('sign-dialog')) world.signs = new Signs(scene, world, player, this);
@@ -208,6 +213,13 @@ export class MultiplayerClient {
   }
 
   #initPlayerNameUI() {
+    if (this.accountGame) {
+      this.player.playerName = this.accountGame.owner;
+      this.player.displayName = this.accountGame.nickname;
+      this.player.accountRole = this.accountGame.role;
+      this.player.refreshSkinAndWeapons();
+      return;
+    }
     this.initialSavedPlayerName = localStorage.getItem('mc_player_name')?.trim() || null;
     const defaultName = this.initialSavedPlayerName || (isTouchDevice() ? 'HYF' : 'HB');
     this.#applyPlayerName(defaultName, false);
@@ -380,7 +392,7 @@ export class MultiplayerClient {
     this.#updateStatusBadge();
 
     this.hud.showBanner(
-      `📍 已传送到队友 ${rp.name} 身边`,
+      `📍 已传送到队友 ${rp.displayName ?? rp.name} 身边`,
       '你们现在就在彼此视野内！',
       'good',
       2200
@@ -570,7 +582,7 @@ export class MultiplayerClient {
     }
     for (const [id, rp] of this.remotePlayersMap.entries()) {
       if (rp.isDead || !rp.visible) continue;
-      targets.push({ id: `tm-${id}`, label: `★${rp.name}`, x: rp.position.x, z: rp.position.z, kind: 'teammate' });
+      targets.push({ id: `tm-${id}`, label: `★${rp.displayName ?? rp.name}`, x: rp.position.x, z: rp.position.z, kind: 'teammate' });
     }
     return targets;
   }
@@ -1263,6 +1275,7 @@ export class MultiplayerClient {
   }
 
   #readStoredSaveSession(profileKey) {
+    if (this.accountGame || this.solo) return null;
     try {
       const stored = sessionStorage.getItem(PROFILE_SESSION_PREFIX + profileKey);
       if (!stored) return null;
@@ -1277,6 +1290,7 @@ export class MultiplayerClient {
   }
 
   #rememberSaveSession(profileKey, session) {
+    if (this.accountGame || this.solo) return;
     try {
       const key = PROFILE_SESSION_PREFIX + profileKey;
       if (session) {
@@ -1318,7 +1332,7 @@ export class MultiplayerClient {
   }
 
   isProfileSaveBlocked(name) {
-    return this.#displacedProfile === normalizeProfileKey(name);
+    return !!this.accountGame?.ended || this.#displacedProfile === normalizeProfileKey(name);
   }
 
   #clearDoorDrops() {
@@ -1669,12 +1683,14 @@ export class MultiplayerClient {
   }
 
   #connect() {
+    if (this.solo || this.accountGame?.ended) return;
     clearTimeout(this.#reconnectTimer);
     if (this.#kickedDuplicate) return;
     if (this.socket && this.socket.readyState === WebSocket.OPEN) return;
 
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${proto}//${window.location.host}/mp-ws`;
+    const url = `${proto}//${window.location.host}/mp-ws` +
+      (this.accountGame ? `?room=${encodeURIComponent(this.accountGame.room)}` : '');
 
     let sock;
     try {
@@ -1693,6 +1709,7 @@ export class MultiplayerClient {
       const { yaw, pitch } = this.#getCameraLookAngles();
       this.#send({
         type: 'join',
+        ticket: this.accountGame?.ticket,
         name: this.player.playerName,
         profileSaveSessions: true,
         atomicCastleGeneration: true,
@@ -1766,6 +1783,7 @@ export class MultiplayerClient {
       if (!this.#offlineFeiyu || this.#blockEdits.hasSharedWorld) this.#clearFeiyu();
       this.mobManager.animalsAuthoritative = false;
       this.onConnectionChange?.(false);
+      this.accountGame?.disconnected();
       this.#updateStatusBadge();
       if (!this.#kickedDuplicate) {
         this.#scheduleReconnect();
@@ -1968,6 +1986,20 @@ export class MultiplayerClient {
 
   #handleMessage(msg) {
     switch (msg.type) {
+      case 'account_menu':
+        if (msg.ok) this.accountGame?.menu(msg.savedAt);
+        break;
+      case 'account_save':
+        this.accountGame?.save?.({handover:msg.nonce});
+        break;
+      case 'account_left':
+      case 'account_end':
+        if (this.accountGame) {
+          this.accountGame.ended = true;
+          this.accountGame.paused = true;
+          this.accountGame.reload(msg.message);
+        }
+        break;
       case 'init': {
         this.mobManager.resetIndoorSpawning();
         this.onGameplaySnapshot?.();
@@ -2057,6 +2089,7 @@ export class MultiplayerClient {
         }
 
         this.#updateStatusBadge();
+        this.accountGame?.ready();
         break;
       }
 
@@ -2092,6 +2125,7 @@ export class MultiplayerClient {
         this.mobManager.animalsAuthoritative = false;
         clearTimeout(this.#reconnectTimer);
         this.onConnectionChange?.(false);
+        this.accountGame?.disconnected();
         this.#updateStatusBadge();
         this.hud?.showBanner(
           `⚠️ 角色 ${msg.name || this.player.playerName} 已在另一处登录`,
@@ -2257,7 +2291,7 @@ export class MultiplayerClient {
             this.#sendPlayerUpdate();
           }
           this.hud.showBanner(
-            `🤝 队友 ${msg.player.name} 加入了世界！`,
+            `🤝 队友 ${msg.player.displayName ?? msg.player.name} 加入了世界！`,
             '你们处于同一个世界，按 T 或点“📍 找队友”可随时汇合',
             'good',
             3600
@@ -2738,12 +2772,12 @@ export class MultiplayerClient {
     }
     if (!el) return;
 
-    let nextText = this.#kickedDuplicate ? '🟠 同名别处登录（点菜单重连或改名）' : '🟡 离线/重连中';
+    let nextText = this.solo ? '本机单机' : this.#kickedDuplicate ? '🟠 同名别处登录（点菜单重连或改名）' : '🟡 离线/重连中';
     if (this.connected) {
-      const parts = [this.player.playerName];
+      const parts = [this.player.displayName ?? this.player.playerName];
       for (const rp of this.remotePlayersMap.values()) {
         const distance = !rp.visible ? '' : ` (距你 ${Math.round(this.player.position.distanceTo(rp.targetPosition))}m)`;
-        parts.push(rp.name + distance);
+        parts.push((rp.displayName ?? rp.name) + distance);
       }
       nextText = `🟢 联机 (${parts.length}人): ${parts.join(' + ')}`;
     }
@@ -2810,7 +2844,7 @@ export class MultiplayerClient {
         screenY >= padTop &&
         screenY <= h - padBottom;
 
-      const name = rp.teamDamage ? `${rp.name} · 友伤开启` : rp.name;
+      const name = rp.teamDamage ? `${rp.displayName ?? rp.name} · 友伤开启` : (rp.displayName ?? rp.name);
       let label;
       if (inBounds) {
         el.classList.remove('edge');

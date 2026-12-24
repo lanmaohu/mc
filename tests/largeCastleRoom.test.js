@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { buildLargeCastleLayout, getLargeCastleKingPost, LARGE_CASTLE_SPAWNER_ID } from '../scripts/largeCastleLayout.js';
-import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
+import { attachMultiplayerWebSocket } from './roomFixture.js';
 
 class LocalSocket extends EventEmitter {
   seen = [];

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { Scene, Texture, TextureLoader, Vector3 } from 'three';
-import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
+import { attachMultiplayerWebSocket } from './roomFixture.js';
 import { getTntBlastCells, TNT_FUSE_MS, TNT_CHAIN_MS } from '../scripts/tntState.js';
 import { TntController } from '../scripts/tntController.js';
 

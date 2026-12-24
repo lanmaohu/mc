@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { DataStore } from '../scripts/dataStore.js';
 import { readOfflineWorld, restoreOfflineDoors, saveOfflineWorld } from '../scripts/offlineWorld.js';
-import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
+import { attachMultiplayerWebSocket } from './roomFixture.js';
 
 class LocalWebSocket extends EventEmitter {
   received = [];

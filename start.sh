@@ -5,17 +5,22 @@ echo "🎮 正在配置并启动西游双人联机游戏 (huyufei.cn)..."
 
 # 1. 检测 Node.js 环境，若无则自动安装
 if ! command -v node >/dev/null 2>&1; then
-  echo "📦 未检测到 Node.js，正在自动安装 Node.js 18..."
+  echo "📦 未检测到 Node.js，正在自动安装 Node.js 22..."
   if command -v apt-get >/dev/null 2>&1; then
-    curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
+    curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
     sudo apt-get install -y nodejs
   elif command -v yum >/dev/null 2>&1; then
-    curl -fsSL https://rpm.nodesource.com/setup_18.x | sudo bash -
+    curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo bash -
     sudo yum install -y nodejs
   fi
 fi
 
 echo "✅ Node.js 版本: $(node -v)"
+
+node -e "require('node:sqlite')" || { echo '需要支持 SQLite 的 Node.js 22.13 或更新版本'; exit 1; }
+if ! node -e "require('@node-rs/argon2')" 2>/dev/null; then
+  npm ci --include=dev
+fi
 
 # 2. 首次部署时构建生产服务需要的页面
 if [ ! -f "dist/index.html" ] || [ ! -f "dist/preview.html" ]; then

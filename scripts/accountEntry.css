@@ -1,0 +1,125 @@
+#account-screen {
+  position: fixed; inset: 0; z-index: 2147483646; display: flex; overflow: auto;
+  background: radial-gradient(ellipse at top, #1c3453, #090f1d 75%); color: #f4f6ff;
+  font: 16px/1.5 "PingFang SC", "Microsoft YaHei", sans-serif;
+  --a: #ffca52; --t: #71edcc; --l: #34465f; --s: #b2c2da;
+  touch-action: pan-y; overscroll-behavior: contain;
+}
+#account-screen [hidden], #account-screen[hidden] { display:none }
+#account-screen * { box-sizing: border-box }
+#account-screen .wrap { width: min(100%,1120px); margin:auto; padding:clamp(12px,3vw,32px) }
+#account-screen article { max-width: 540px; margin: auto }
+#account-screen button:where(:not(.role-picker__button)) {
+  font: inherit; touch-action:manipulation; cursor:pointer; min-height:44px; min-width:44px; padding:0; border:none; background:none; color:var(--t);
+}
+#account-screen input:not([type=checkbox]) {
+  display:block; border:2px solid var(--l); border-radius:5px; padding:0 12px;
+  height:46px; background:#0a1324; color:white; width:100%; font-size:16px;
+  margin-top:5px; user-select:text; -webkit-user-select:text;
+}
+#account-screen input[type=checkbox] {margin:0 6px 0 0; accent-color:var(--a); width:18px; height:18px}
+#account-screen button:focus-visible, #account-screen input:focus-visible {outline:2px solid var(--t);outline-offset:1px}
+#account-screen .row, #account-screen .foot, #account-screen .bar { display:flex; align-items:center; justify-content:space-between; gap:12px }
+#account-screen section, #account-screen article { border:2px solid var(--l); background:#142137; box-shadow:0 5px 0 #040a15,inset 0 3px #ffffff0b; border-radius:9px; overflow:hidden }
+#account-screen .hero { display:grid; grid-template-columns:55fr 45fr }
+#account-screen .art { position:relative; overflow:hidden; isolation:isolate; text-align:center }
+#account-screen .land { position:absolute; inset:0; width:100%; height:100%; z-index:-1 }
+#account-screen .team { position:absolute; display:flex; align-items:end; justify-content:center; bottom:15.8%; left:0; right:0 }
+#account-screen .team svg { width:25%; margin:0 -1.5% }
+#account-screen .team svg:nth-child(2) { width:32%; margin-bottom:-2%; z-index:1 }
+#account-screen h1 { font-size:clamp(31px,4.4vw,52px); font-weight:1000; letter-spacing:4px; margin:42px 0 2px; line-height:1.35; text-shadow:0 4px #153055,3px 4px #153055,-2px 4px #153055,0 7px #0b274a60 }
+#account-screen .tag { font-weight:800; letter-spacing:4px; color:#fff5b4; text-shadow:0 2px #175586 }
+#account-screen .form { padding:22px 34px 21px }
+#account-screen .tabs { display:flex; border-bottom:2px solid var(--l); color:var(--s); font-size:18px; gap:22px }
+#account-screen .tabs b { padding:4px 5px 10px; margin-bottom:-2px }
+#account-screen .tabs b:first-child { color:var(--a); border-bottom:3px solid }
+#account-screen label { display:block; font-size:14px; margin:13px 0 6px; color:#d1ddee }
+#account-screen .field, #account-screen button.btn, #account-screen button.minor { display:flex; justify-content:space-between; align-items:center; background:#0a1324; border:2px solid var(--l); border-radius:5px; min-height:46px; padding:0 14px; gap:10px }
+#account-screen .field span { color:#a4b6cf }
+#account-screen i { color:var(--t); font-style:normal; font-weight:600; font-size:14px }
+#account-screen em { color:var(--a); font-style:normal }
+#account-screen .row { font-size:14px; min-height:51px; color:#d5dfef }
+#account-screen button.btn, #account-screen button.minor { background:var(--a); color:#292012; justify-content:center; font-weight:800; min-height:48px; border:0; box-shadow:inset 0 3px #fff4bd95,inset 0 -5px #c88824; font-size:17px }
+#account-screen button.minor { background:#233753; color:#e9f0fd; box-shadow:inset 0 2px #466488,inset 0 -4px #0b1529; font-size:15px }
+#account-screen .single { margin-top:17px; border-top:1px solid var(--l); padding-top:14px; display:flex; align-items:center; gap:13px }
+#account-screen .single i { flex:none }
+#account-screen small, #account-screen p { color:var(--s); font-size:14px }
+#account-screen h2, #account-screen h3, #account-screen p { margin:0 }
+#account-screen h2 { font-size:24px }
+#account-screen h3 { font-size:20px }
+#account-screen p { margin-top:6px }
+#account-screen section.pick, #account-screen article { padding:25px 30px }
+#account-screen .bar>div:last-child { display:flex; gap:18px }
+#account-screen .foot .btn { min-width:32% }
+#account-screen .pair { display:grid; grid-template-columns:1fr 1fr; gap:18px }
+#account-screen .summary { display:flex; align-items:center; gap:16px; background:#0c3035; border:1px solid #2f756e; border-radius:5px; padding:12px; margin:16px 0; min-height:114px }
+#account-screen .summary svg { width:74px; flex:none }
+#account-screen .summary small { display:block; margin-top:3px; color:#bbe4da }
+#account-screen .warn { background:#362d23; border-color:#795c34 }
+#account-screen .warn small { color:#e3cead }
+#account-screen .actions { display:flex; gap:12px; margin-top:20px }
+#account-screen .actions .btn { flex:2 }
+#account-screen .actions .minor { flex:1 }
+#account-screen .sp { margin-top:18px }
+#account-screen .foot small { display:block }
+ @media(max-width:880px){#account-screen .hero { grid-template-columns:1fr 1fr }
+#account-screen .form, #account-screen article, #account-screen section.pick { padding:18px }
+#account-screen .team svg { width:31% }
+#account-screen .team svg:nth-child(2) { width:39% }
+#account-screen .single { gap:8px }
+#account-screen .summary { gap:8px }
+#account-screen .summary svg { width:54px }
+}
+@media(max-width:740px){#account-screen .hero, #account-screen .pair { grid-template-columns:1fr }
+#account-screen .art { aspect-ratio:1.68 }
+#account-screen .team svg { width:20% }
+#account-screen .team svg:nth-child(2) { width:26% }
+#account-screen h1 { margin:12px 0 0; font-size:clamp(26px,8vw,44px) }
+#account-screen .tag { font-size:13px }
+#account-screen .team { bottom:17% }
+#account-screen .form, #account-screen article, #account-screen section.pick { padding:16px }
+#account-screen .bar, #account-screen .foot { flex-direction:column; align-items:stretch }
+#account-screen .bar>div:last-child { justify-content:space-between }
+#account-screen h2 { font-size:20px }
+#account-screen button.btn { font-size:16px }
+#account-screen .field { padding:0 9px }
+#account-screen .actions { gap:8px }
+#account-screen button.minor { padding:0 8px }
+#account-screen .single small { font-size:13px }
+#account-screen .summary { padding:10px }
+#account-screen .summary small { font-size:13px }
+#account-screen .form .row { font-size:13px }
+#account-screen .field span { font-size:14px }
+}@media(min-width:741px) and (max-width:980px){#account-screen .team { bottom:16% }
+#account-screen .team svg { width:31% }
+#account-screen .team svg:nth-child(2) { width:38% }
+#account-screen .bar { flex-wrap:wrap }
+#account-screen .bar>div:last-child { flex-shrink:0 }
+}#account-screen .row label {display:flex; min-height:44px; align-items:center; margin:0}
+#account-screen .field input:not([type=checkbox]) {border:none; margin:0; padding:0 4px; height:42px; min-width:0}
+#account-screen .field:focus-within {border-color:var(--t)}
+#account-screen .field input:focus {outline:none}
+#account-screen .tabs button {color:var(--s); font-size:18px; font-weight:700}
+#account-screen a {display:inline-block; color:var(--s); font-size:14px; padding:10px 0; min-height:44px}
+#account-screen .single button {flex:none;font-weight:bold}
+#account-screen button.btn, #account-screen button.minor {min-height:48px; width:100%;font-weight:800}
+#account-screen .foot button.btn {width:auto; min-width:32%}
+#account-screen .error:not(:empty) {background:#3d2531;color:#ffd6ce;padding:12px 16px;border-radius:6px;margin:14px auto 0;max-width:540px}
+#account-screen .role-picker {padding:18px 0}
+#account-screen .role-picker__button--selected {background:linear-gradient(#493627,#302a2b)}
+#account-screen .bar {flex-wrap:wrap}
+#account-screen .bar>div:last-child {align-items:center;flex-wrap:wrap}
+#account-screen .summary {overflow-wrap:anywhere}
+#account-screen .art {min-height:355px}
+#account-screen .land {pointer-events:none}
+#account-screen .tabs b {align-self:end}
+#account-screen .nick {overflow-wrap:anywhere}
+#account-screen .wrap [aria-busy=true] {cursor:wait}
+#account-screen .form {padding-bottom:10px}
+@media(max-width:740px) {
+  #account-screen .art {min-height:0}
+  #account-screen .foot button.btn {width:100%}
+  #account-screen .bar>div:last-child {gap:8px;font-size:14px}
+  #account-screen button[data-show] {font-size:14px}
+  #account-screen .single button {font-size:14px}
+}

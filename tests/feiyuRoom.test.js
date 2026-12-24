@@ -13,7 +13,7 @@ import {
   purchaseFeiyuMode,
   summonFeiyu
 } from '../scripts/feiyuState.js';
-import { attachMultiplayerWebSocket } from '../scripts/server/mpServerPlugin.js';
+import { attachMultiplayerWebSocket } from './roomFixture.js';
 
 const playerPose = { x: 32, y: 12.25, z: 32, yaw: 0, slot: 9, isActive: true };
 const companionPosition = { x: 32, y: 10.5, z: 34.5 };

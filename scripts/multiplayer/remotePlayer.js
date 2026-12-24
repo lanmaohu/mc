@@ -58,6 +58,8 @@ export class RemotePlayer extends THREE.Group {
     this.frustumCulled = false;
     this.playerId = initialState.id;
     this.name = initialState.name || '队友';
+    this.displayName = initialState.displayName;
+    this.role = initialState.role;
     this.armorColor = initialState.color ?? 0xe11d48;
 
     this.#buildModel();
@@ -114,7 +116,7 @@ export class RemotePlayer extends THREE.Group {
       this.bodyGroup.clear();
     }
 
-    this.skinType = getSkinType(this.name);
+    this.skinType = this.role ?? getSkinType(this.name);
     const joints = getSkin(this.skinType).build(this.bodyGroup, this.armorColor);
 
     this.leftLegPivot = joints.leftLegPivot;
@@ -234,7 +236,7 @@ export class RemotePlayer extends THREE.Group {
   }
 
   #redrawNameplate() {
-    const key = `${this.name}|${Math.ceil(this.hp)}|${this.isDead}|${this.armorColor}|${this.teamDamage}`;
+    const key = `${this.displayName ?? this.name}|${Math.ceil(this.hp)}|${this.isDead}|${this.armorColor}|${this.teamDamage}`;
     if (key === this.#lastPlateKey) return;
     this.#lastPlateKey = key;
 
@@ -252,7 +254,7 @@ export class RemotePlayer extends THREE.Group {
     ctx.fillStyle = '#fde047';
     ctx.font = 'bold 22px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`★ ${this.name} ${this.teamDamage ? '[友伤开启]' : '[队友]'}`, w / 2, 31, w - 18);
+    ctx.fillText(`★ ${this.displayName ?? this.name} ${this.teamDamage ? '[友伤开启]' : '[队友]'}`, w / 2, 31, w - 18);
 
     if (this.isDead) {
       ctx.fillStyle = '#fca5a5';
@@ -286,7 +288,9 @@ export class RemotePlayer extends THREE.Group {
     if (typeof state.name === 'string' && state.name) {
       const oldSkin = this.skinType;
       this.name = state.name;
-      const newSkin = getSkinType(this.name);
+      this.displayName = state.displayName ?? this.displayName;
+      this.role = state.role ?? this.role;
+      const newSkin = this.role ?? getSkinType(this.name);
       if (oldSkin !== newSkin) {
         this.#buildModel();
       }
