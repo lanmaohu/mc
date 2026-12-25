@@ -144,6 +144,30 @@ test('a stationary invisible guest reappears without submitting another pose', a
   await host.next('player_state', msg => guestPose(msg) && !msg.player.isInvisible);
 });
 
+test('late and returning observers see crouch persist across stationary potion expiry', async t => {
+  const room = await startRoom(t);
+  const host = await room.connect('Host', { crouch: true });
+  const observer = await room.connect('Guest');
+  const fromHost = msg => msg.player.id === host.init.selfId;
+  host.pose(401, 403, { isCrouching: true });
+  await observer.next('player_state', msg => fromHost(msg) && msg.player.isCrouching);
+  host.send('save_progress', { name: 'Host', saveSession: host.init.saveSession, saveSequence: 1,
+    manual: true, potionEffects: { invisibilityPotion: Date.now() + 1200 } });
+  await observer.next('player_state', msg => fromHost(msg) && msg.player.isInvisible);
+  const late = await room.connect('Small');
+  const snapshot = client => client.init.players.find(p => p.id === host.init.selfId);
+  assert.equal(snapshot(late).isCrouching, true);
+  assert.equal(snapshot(late).isInvisible, true);
+  await late.close();
+  const expired = await observer.next('player_state', msg => fromHost(msg) && !msg.player.isInvisible, 4000);
+  assert.equal(expired.player.isCrouching, true);
+  const returning = await room.connect('Small', { token: late.init.saveSession });
+  assert.equal(snapshot(returning).isCrouching, true);
+  assert.equal(snapshot(returning).isInvisible, false);
+  host.pose(401, 403, { isCrouching: false });
+  await returning.next('player_state', msg => fromHost(msg) && !msg.player.isCrouching);
+});
+
 test('guest melee against monsters uses the saved potion, never a boost flag in the hit request', async t => {
   const room = await startRoom(t);
   const host = await room.connect('Host');
@@ -477,7 +501,7 @@ test('two arrows in flight across host handoff settle one death, and a single ar
   assert.ok(expired.position.z - 420 > 23);
 });
 
-test('melee and bows apply the saved armor once, including a hidden teammate, and death clears crouch', async t => {
+test('melee and bows apply the saved armor once, including a crouching teammate, and death clears crouch', async t => {
   const armor = {
     head: 'ironHelmet', chest: 'ironChestplate', legs: 'ironLeggings', feet: 'ironBoots'
   };
@@ -486,8 +510,8 @@ test('melee and bows apply the saved armor once, including a hidden teammate, an
   const target = await room.connect('Guest', { crouch: true });
   const legacy = await room.connect('Small', { legacy: true });
   target.pose(401, 403, { isCrouching: true });
-  const hidden = msg => msg.player.id === target.init.selfId && msg.player.isCrouching;
-  assert.equal((await attacker.next('player_state', hidden)).player.x, 401);
+  const crouched = msg => msg.player.id === target.init.selfId && msg.player.isCrouching;
+  assert.equal((await attacker.next('player_state', crouched)).player.x, 401);
 
   legacy.pose(413, 407, { isCrouching: true });
   const legacyState = await attacker.next('player_state', msg => msg.player.id === legacy.init.selfId);
@@ -497,11 +521,11 @@ test('melee and bows apply the saved armor once, including a hidden teammate, an
   attacker.pose(401, 401, { slot: 9, pitch: -0.2, swingSeq: 1 });
   attacker.send('combat_melee');
   assert.equal((await target.state()).hp, 82);
-  const afterMelee = await attacker.next('player_state', msg => hidden(msg) && msg.player.hp === 82);
+  const afterMelee = await attacker.next('player_state', msg => crouched(msg) && msg.player.hp === 82);
   assert.equal(afterMelee.player.isCrouching, true);
 
   target.pose(401, 406, { isCrouching: true });
-  await attacker.next('player_state', msg => hidden(msg) && msg.player.z === 406);
+  await attacker.next('player_state', msg => crouched(msg) && msg.player.z === 406);
   attacker.pose(401, 400);
   attacker.send('bow_start');
   await delay(25);
@@ -512,7 +536,7 @@ test('melee and bows apply the saved armor once, including a hidden teammate, an
   assert.equal((await target.state()).hp, 70);
 
   target.pose(401, 403, { hp: 17, isCrouching: true });
-  await attacker.next('player_state', msg => hidden(msg) && msg.player.hp === 17);
+  await attacker.next('player_state', msg => crouched(msg) && msg.player.hp === 17);
   attacker.pose(401, 401, { slot: 9, pitch: -0.2, swingSeq: 2 });
   attacker.send('combat_melee');
   assert.equal((await target.state(msg => msg.dead)).hp, 0);

@@ -279,6 +279,15 @@ export class RemotePlayer extends THREE.Group {
     return new THREE.Vector3(this.position.x, this.position.y + this.height, this.position.z);
   }
 
+  // A crouching teammate can be seen directly, but can't be tracked by the HUD.
+  get isLocatable() {
+    return !this.isCrouching && !this.isInvisible;
+  }
+
+  #updateBeaconVisibility() {
+    this.#beaconMesh.visible = this.isLocatable && this.#beaconMat.opacity > 0.01;
+  }
+
   applyNetworkState(state, snap = false) {
     // A partial update may omit equipment. A full legacy snapshot means no armor.
     if (snap || Object.hasOwn(state, 'armorAppearance')) {
@@ -306,11 +315,15 @@ export class RemotePlayer extends THREE.Group {
     if (typeof state.isDead === 'boolean') this.isDead = state.isDead;
     this.teamDamage = state.teamDamage === true;
     if (typeof state.isActive === 'boolean') this.isActive = state.isActive;
-    this.isCrouching = this.isActive && !this.isDead && state.isCrouching === true;
+    if (snap || !this.isActive || this.isDead || Object.hasOwn(state, 'isCrouching')) {
+      this.isCrouching = this.isActive && !this.isDead && state.isCrouching === true;
+    }
     if (snap || this.isDead || Object.hasOwn(state, 'isInvisible')) {
       this.isInvisible = !this.isDead && state.isInvisible === true;
     }
-    this.visible = !(this.isCrouching || this.isInvisible);
+    this.visible = !this.isInvisible;
+    this.#nameSprite.visible = this.isLocatable;
+    this.#updateBeaconVisibility();
 
     if (Number.isFinite(state.x) && Number.isFinite(state.y) && Number.isFinite(state.z)) {
       this.targetPos.set(state.x, state.y - this.height, state.z);
@@ -355,7 +368,8 @@ export class RemotePlayer extends THREE.Group {
       this.rightLegPivot.rotation.x = 0;
       this.leftArmPivot.rotation.x = 0;
       this.rightArmPivot.rotation.x = 0;
-      if (this.#beaconMat) this.#beaconMat.opacity = 0;
+      this.#beaconMat.opacity = 0;
+      this.#updateBeaconVisibility();
       return;
     }
 
@@ -399,7 +413,7 @@ export class RemotePlayer extends THREE.Group {
         distFactor = d < 10 ? 0 : Math.min(1, (d - 10) / 8);
       }
       this.#beaconMat.opacity = (0.22 + 0.1 * Math.sin(this.#beaconPhase)) * distFactor;
-      if (this.#beaconMesh) this.#beaconMesh.visible = this.#beaconMat.opacity > 0.01;
+      this.#updateBeaconVisibility();
     }
   }
 

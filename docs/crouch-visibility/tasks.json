@@ -1,0 +1,4 @@
+{
+  "regression":{"owner":"deepseek","scope":"DeepSeek · deepseek-flash · high。无前置。仅调整 tests/crouchGameplay.test.js，使用模拟角色。覆盖 AC-01、02、04、05 中模型、装备、姓名血条、光柱的四态与切换、远近更新、挥击换装、死亡恢复，保留慢行和跨沟原检查。通过可见遍历或等效方式核对，执行 node --test tests/crouchGameplay.test.js，记录旧版预期失败，交 GPT 在合入后复测。无备用，阻塞即报告。"},
+  "integration":{"owner":"gpt","scope":"GPT 主控 · gpt-6.3-astra · high。独立实施角色与标记的可见性判断、定位及传送边界，审查投掷预览，维护定位与联机回归。依赖 regression 交付后审查合并，覆盖 AC-01 至 AC-05。实测桌面和手机模拟双端、远近视角、四角色装备、慢行、药效切换、迟加入、重连、复活及本人视角；复跑专项、全量 node --test、npm run build 和差异检查。组织独立验收，验收通过按原流程发布 GitHub main 和正式服，复核备份及线上版本。无备用，阻塞即报告。"}
+}

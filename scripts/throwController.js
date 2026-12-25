@@ -76,7 +76,7 @@ export class ThrowController {
     const targets = this.mobManager.bowTargets();
     if (this.player.bowCombat.effectiveTeamDamage) {
       for (const remote of this.mpClient.remotePlayersMap.values()) {
-        if (remote.isDead || !remote.visible) continue;
+        if (remote.isDead || !remote.isLocatable) continue;
         const { x, y, z } = remote.targetPos;
         if (arenaContains(this.world.arenaSite, x, y + PLAYER_COMBAT_HEIGHT, z) !== this.player.bowCombat.arenaInside) continue;
         targets.push(combatTarget(remote, remote.targetPos, PLAYER_COMBAT_RADIUS, PLAYER_COMBAT_HEIGHT + 0.12));

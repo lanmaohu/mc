@@ -11,6 +11,7 @@ let vite;
 let Physics;
 let RemotePlayer;
 const originalDocument = globalThis.document;
+const canvasDrawings = new WeakMap();
 
 before(async () => {
   vite = await createViteServer({
@@ -26,9 +27,18 @@ before(async () => {
     TextureLoader.prototype.load = load;
   }
   globalThis.document = {
-    createElement: () => ({ getContext: () => ({
-      clearRect() {}, fillRect() {}, strokeRect() {}, fillText() {}
-    }) })
+    createElement: () => {
+      const drawing = { rects: [], texts: [] };
+      const context = {
+        clearRect() {},
+        fillRect(...rect) { drawing.rects.push(rect); },
+        strokeRect() {},
+        fillText(text) { drawing.texts.push(text); }
+      };
+      const canvas = { getContext: () => context };
+      canvasDrawings.set(canvas, drawing);
+      return canvas;
+    }
   };
 });
 
@@ -72,6 +82,79 @@ function setup({ width = 1, depth = 1, obstructFarBank = false, outrun = false }
     for (let i = 0; i < count; i++) physics.update(physics.stepSize, player, world);
   }};
 }
+
+function visibleObjects(root) {
+  const objects = new Set();
+  root.traverseVisible(object => objects.add(object));
+  return objects;
+}
+
+function remoteParts(remote) {
+  const armor = [];
+  remote.bodyGroup.traverse(object => {
+    if (object.name.startsWith('armor-')) armor.push(object);
+  });
+  const weapon = remote.handMount.children[0] ?? null;
+  return {
+    body: remote.bodyGroup,
+    armor,
+    weapon,
+    nameplate: remote.children.find(child => child.isSprite) ?? null,
+    beacon: remote.children.find(child => child.isMesh) ?? null
+  };
+}
+
+function assertRemoteVisibility(remote, expected) {
+  const { body, armor, weapon, nameplate, beacon } = remoteParts(remote);
+  const visible = visibleObjects(remote);
+  assert.equal(remote.isLocatable, expected.nameplate, 'HUD and teleport eligibility');
+
+  assert.ok(body, 'the simulated remote should have a body group');
+  assert.ok(armor.length > 0, 'the simulated remote should be wearing armor');
+  assert.ok(weapon, 'the simulated remote should be holding equipment');
+  assert.ok(nameplate, 'the simulated remote should have a nameplate Sprite');
+  assert.ok(beacon, 'the simulated remote should have a beacon mesh');
+
+  assert.equal(visible.has(body), expected.model, 'body group through parent visibility');
+  for (const piece of armor) {
+    assert.equal(visible.has(piece), expected.armor, `${piece.name} through parent visibility`);
+  }
+  assert.equal(visible.has(weapon), expected.weapon, 'held equipment through parent visibility');
+  assert.equal(visible.has(nameplate), expected.nameplate, 'nameplate through parent visibility');
+  assert.equal(visible.has(beacon), expected.beacon, 'beacon through parent visibility');
+
+  const modelMeshes = [];
+  const heldMeshes = new Set();
+  weapon.traverse(object => heldMeshes.add(object));
+  body.traverse(object => {
+    if (object.isMesh && !object.name.startsWith('armor-') && !heldMeshes.has(object)) {
+      modelMeshes.push(object);
+    }
+  });
+  if (expected.model) {
+    assert.ok(modelMeshes.some(mesh => visible.has(mesh)), 'at least one character mesh remains visible with the model');
+  } else {
+    assert.equal(modelMeshes.some(mesh => visible.has(mesh)), false, 'no character mesh leaks through hidden parents');
+  }
+}
+
+function assertNameAndHealthDrawing(remote, displayName) {
+  const nameplate = remoteParts(remote).nameplate;
+  const drawing = canvasDrawings.get(nameplate.material.map.image);
+  assert.ok(drawing, 'the nameplate Sprite should use a drawn canvas');
+  assert.ok(drawing.texts.some(text => text.includes(displayName)), 'the canvas should draw the player name');
+  assert.ok(drawing.rects.length >= 3, 'the canvas should draw the health bar');
+}
+
+const standing = { model: true, armor: true, weapon: true, nameplate: true, beacon: true };
+const crouched = { ...standing, nameplate: false, beacon: false };
+const hidden = { model: false, armor: false, weapon: false, nameplate: false, beacon: false };
+const fullArmor = {
+  head: 'diamond',
+  chest: 'diamond',
+  legs: 'iron',
+  feet: 'diamond'
+};
 
 test('the aligned gap classifier accepts cardinal motion and one level of depth', () => {
   const from = { x: 0, z: -4.49 };
@@ -125,44 +208,154 @@ test('release, stopping, a hit and an edited bank cancel the active support', ()
   }
 });
 
-test('invisibility conceals equipment and markers independently of crouch, including during swings', () => {
-  const remote = new RemotePlayer({ id: 'guest', name: 'guest', x: 1, y: 7, z: 0, isInvisible: true });
+test('remote crouching keeps the model and equipment visible while hiding only the nameplate and beacon', () => {
+  const remote = new RemotePlayer({
+    id: 'guest', name: 'guest', x: 0, y: 7.25, z: 0,
+    armorAppearance: fullArmor, slot: 9
+  });
+  const far = new Vector3(20, 5.5, 0);
   try {
-    assert.equal(remote.visible, false);
-    remote.applyNetworkState({ slot: 9, swingSeq: 1, isCrouching: false });
-    remote.update(0.1);
-    assert.equal(remote.visible, false);
-    remote.applyNetworkState({ isInvisible: false, isCrouching: true });
-    assert.equal(remote.visible, false);
+    remote.update(0.1, far);
+    assertRemoteVisibility(remote, standing);
+    assertNameAndHealthDrawing(remote, 'guest');
+
+    remote.update(0.1, new Vector3(5, 5.5, 0));
+    assertRemoteVisibility(remote, { ...standing, beacon: false });
+    remote.update(0.1, far);
+    assertRemoteVisibility(remote, standing);
+
+    remote.applyNetworkState({ isCrouching: true });
+    assertRemoteVisibility(remote, crouched);
+    remote.applyNetworkState({ x: 4, y: 7.25, z: 0 });
+    remote.update(0.1, far);
+    assert.ok(remote.position.x > 0 && remote.position.x < 4, 'still interpolating while crouched');
+    assertRemoteVisibility(remote, crouched);
+
     remote.applyNetworkState({ isCrouching: false });
-    assert.equal(remote.visible, true);
+    remote.update(0.1, far);
+    assertRemoteVisibility(remote, standing);
   } finally {
     remote.dispose();
   }
 });
 
-test('crouched remote poses hide body, nameplate and beacon through the group but still interpolate', () => {
+test('invisibility completely hides both stances and resumes the latest pose when it ends', () => {
   const remote = new RemotePlayer({
-    id: 'guest', name: 'guest', x: 0, y: 7.25, z: 0, isCrouching: true
+    id: 'guest', name: 'guest', x: 0, y: 7.25, z: 0,
+    armorAppearance: fullArmor, slot: 9
   });
+  const far = new Vector3(20, 5.5, 0);
   try {
-    assert.equal(remote.visible, false);
-    assert.equal(remote.isCrouching, true);
-    assert.ok(remote.children.some(child => child.type === 'Sprite'));
-    assert.ok(remote.bodyGroup.children.length > 0);
-    remote.applyNetworkState({ x: 4, y: 7.25, z: 0, isCrouching: true });
-    remote.update(1);
-    assert.ok(remote.targetPosition.x >= 3.99);
-    assert.equal(remote.visible, false);
-    remote.applyNetworkState({ x: 4, y: 7.25, z: 0, isCrouching: false });
-    assert.equal(remote.visible, true);
+    remote.applyNetworkState({ isInvisible: true, isCrouching: false });
+    remote.update(0.1, far);
+    assertRemoteVisibility(remote, hidden);
+
     remote.applyNetworkState({ isCrouching: true });
-    remote.applyNetworkState({ isCrouching: true, isDead: true });
-    assert.equal(remote.visible, true);
-    assert.equal(remote.bodyGroup.visible, false);
-    remote.applyNetworkState({ isDead: false });
-    assert.equal(remote.visible, true);
-    assert.equal(remote.bodyGroup.visible, true);
+    remote.update(0.1, far);
+    assertRemoteVisibility(remote, hidden);
+
+    remote.applyNetworkState({ slot: 10, swingSeq: 1, armorAppearance: { ...fullArmor, chest: 'iron' } });
+    remote.update(0.1, far);
+    assertRemoteVisibility(remote, hidden);
+    remote.applyNetworkState({ isInvisible: false });
+    remote.update(0.1, far);
+    assertRemoteVisibility(remote, crouched);
+
+    remote.applyNetworkState({ isInvisible: true, isCrouching: true });
+    remote.update(0.1, far);
+    assertRemoteVisibility(remote, hidden);
+    remote.applyNetworkState({ isInvisible: false, isCrouching: false });
+    remote.update(0.1, far);
+    assertRemoteVisibility(remote, standing);
+  } finally {
+    remote.dispose();
+  }
+});
+
+for (const role of ['steve', 'wukong', 'bajie', 'shaseng']) {
+  test(role + ' keeps armor and weapon visible on rapid crouch changes and resets on a fresh snapshot', () => {
+    const pose = { id: 'guest', name: 'guest', role, slot: 9, x: 0, y: 7.25, z: 0 };
+    const remote = new RemotePlayer(pose);
+    try {
+      for (const metal of ['iron', 'diamond']) {
+        const armorAppearance = { head: metal, chest: metal, legs: metal, feet: metal };
+        remote.applyNetworkState({ isCrouching: true, armorAppearance });
+        assertRemoteVisibility(remote, crouched);
+        remote.applyNetworkState({ isCrouching: false });
+        assertRemoteVisibility(remote, standing);
+        remote.applyNetworkState({ isCrouching: true, isInvisible: true });
+        assertRemoteVisibility(remote, hidden);
+        remote.applyNetworkState({ ...pose, armorAppearance }, true);
+        assertRemoteVisibility(remote, standing);
+      }
+    } finally {
+      remote.dispose();
+    }
+  });
+}
+
+test('crouched swings and live equipment replacement retain effective model visibility', () => {
+  const remote = new RemotePlayer({
+    id: 'guest', name: 'guest', x: 0, y: 7.25, z: 0,
+    armorAppearance: fullArmor, slot: 9, isCrouching: true
+  });
+  const far = new Vector3(20, 5.5, 0);
+  try {
+    remote.update(0.1, far);
+    assertRemoteVisibility(remote, crouched);
+    const originalWeapon = remoteParts(remote).weapon;
+    const originalHelmet = remote.bodyGroup.getObjectByName('armor-helmet');
+    const originalHelmetGeometry = originalHelmet.geometry;
+
+    remote.applyNetworkState({ swingSeq: 1 });
+    remote.update(0.1, far);
+    assert.ok(Math.abs(remote.rightArmPivot.rotation.x + 0.25) > 0.2, 'the new swing should animate the arm');
+    assertRemoteVisibility(remote, crouched);
+
+    remote.applyNetworkState({
+      armorAppearance: { head: 'iron', chest: 'diamond', legs: 'diamond', feet: 'iron' }
+    });
+    remote.update(0.05, far);
+    const replacedHelmet = remote.bodyGroup.getObjectByName('armor-helmet');
+    assert.notEqual(replacedHelmet.geometry, originalHelmetGeometry, 'the armor update should replace the helmet mesh data');
+    assertRemoteVisibility(remote, crouched);
+
+    remote.applyNetworkState({ slot: 1, heldItemKey: 'stone', swingSeq: 2 });
+    remote.update(0.05, far);
+    assert.notEqual(remoteParts(remote).weapon, originalWeapon, 'the held item should be replaced');
+    assertRemoteVisibility(remote, crouched);
+
+    remote.applyNetworkState({ slot: 9, heldItemKey: null, weaponTier: 1, swingSeq: 3 });
+    remote.update(0.05, far);
+    assertRemoteVisibility(remote, crouched);
+  } finally {
+    remote.dispose();
+  }
+});
+
+test('death hides the body and equipment, keeps the death marker, and restores the latest pose', () => {
+  const remote = new RemotePlayer({
+    id: 'guest', name: 'guest', x: 0, y: 7.25, z: 0,
+    armorAppearance: fullArmor, slot: 9, isCrouching: true
+  });
+  const far = new Vector3(20, 5.5, 0);
+  try {
+    remote.update(0.1, far);
+    assertRemoteVisibility(remote, crouched);
+
+    remote.applyNetworkState({ isDead: true, isCrouching: true });
+    remote.update(0.1, far);
+    assertRemoteVisibility(remote, {
+      model: false, armor: false, weapon: false, nameplate: true, beacon: true
+    });
+
+    remote.applyNetworkState({ isDead: false, isCrouching: true });
+    remote.update(0.1, far);
+    assertRemoteVisibility(remote, crouched);
+
+    remote.applyNetworkState({ isDead: false, isCrouching: false });
+    remote.update(0.1, far);
+    assertRemoteVisibility(remote, standing);
   } finally {
     remote.dispose();
   }
