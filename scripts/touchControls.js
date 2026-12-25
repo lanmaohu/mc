@@ -79,6 +79,18 @@ export class TouchControls {
 
     this.setEnabled(isTouchDevice());
     this.#bindEvents();
+    window.addEventListener('resize', () => { if (this.enabled) this.cancelInput(); });
+    window.addEventListener('blur', () => { if (this.enabled) this.cancelInput(); });
+  }
+
+  cancelInput() {
+    this.#resetJoystick();
+    this.#lookTouchId = null;
+    this.#holdingJump = this.#holdingAction = this.#holdingPlace = false;
+    this.player.holdingJump = false;
+    this.player.setCrouching(false);
+    this.player.throwController?.cancel();
+    this.player.bowCombat?.release();
   }
 
   setEnabled(enabled) {
@@ -335,13 +347,49 @@ export class TouchControls {
       this.onOpenBackpack?.();
     });
     const btnMore = document.getElementById('btn-touch-more');
-    const moreDrawer = document.getElementById('touch-more-drawer');
-    this.#bindTapButton(btnMore, () => {
-      if (!moreDrawer) return;
-      const expanded = moreDrawer.hidden;
-      moreDrawer.hidden = !expanded;
-      btnMore.setAttribute('aria-expanded', String(expanded));
-    });
+    const drawer = this.drawer = document.getElementById('touch-more-drawer');
+    this.detail = document.getElementById('touch-detail');
+    this.detailNodes = ['mp-status','phase-badge','phase-timer','weather-badge','nearby-mobs',
+      'score-wrap','resource-wrap','info-player-position','feiyu-status','castle-key-badge']
+      .map(id => document.getElementById(id)).filter(Boolean);
+    const toggle = open => {
+      drawer.hidden = !open;
+      btnMore.setAttribute('aria-expanded', String(open));
+      if (open) {
+        this.cancelInput();
+        this.updateDetails();
+      } else btnMore.focus({preventScroll:true});
+    };
+    this.#bindTapButton(btnMore, () => toggle(drawer.hidden));
+    for (const event of ['click','touchstart']) {
+      drawer.addEventListener(event, e => {
+        const button = e.target.closest('button');
+        // The team toggle handles native clicks. Keep it visible until touchend.
+        if (!button || button.disabled || (event === 'touchstart' && button.hasAttribute('data-team-damage'))) return;
+        queueMicrotask(() => toggle(false));
+      }, true);
+      document.addEventListener(event, e => {
+        if (drawer.hidden || drawer.contains(e.target) || btnMore.contains(e.target)) return;
+        toggle(false);
+        if (!e.target.closest('button')) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }, {capture:true, passive:false});
+    }
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !drawer.hidden) {
+        toggle(false);
+        e.stopPropagation();
+      }
+    }, true);
+  }
+
+  updateDetails() {
+    if (!this.enabled || this.drawer.hidden) return;
+    const text = this.detailNodes.filter(el => !el.hidden)
+      .map(el => el.textContent.trim().replace(/\s+/g, ' ')).filter(Boolean).join(' · ');
+    if (this.detail.textContent !== text) this.detail.textContent = text;
   }
 
   #updateJoystick(clientX, clientY) {

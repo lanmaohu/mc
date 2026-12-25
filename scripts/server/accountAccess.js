@@ -75,12 +75,13 @@ export function accountAccess(accounts, send, savedTime) {
   function requestSave(lease) {
     return new Promise(resolve => {
       const nonce = secret();
-      const timeout = setTimeout(() => lease.finish?.('timeout'), 8000);
+      const timeout = setTimeout(() => lease.finish?.('timeout'), 12000);
       lease.nonce = nonce;
       lease.finish = result => {
         clearTimeout(timeout);
         lease.finish = null;
         lease.nonce = null;
+        if (result !== 'ok' && lease.player) send(lease.player.socket, {type:'account_resume', nonce});
         resolve(result);
       };
       send(lease.player.socket, { type: 'account_save', nonce });
@@ -89,33 +90,35 @@ export function accountAccess(accounts, send, savedTime) {
 
   async function enter(user, data) {
     const old = leases.get(user.account);
-    const challenge = old && digest(old.ticket + user.token);
     if (old) {
-      check(!old.finish, '正在交接，请稍后重试', 409);
-      if (data.confirm !== challenge) {
-        return { conflict: old.player ? 'online' : 'offline', challenge, savedAt: savedTime(user) };
+      check(!old.finish && !old.ending, '其他设备正在交接，请稍后再试', 409);
+      // A challenge authorizes one attempt against this particular connection.
+      const challenge = () => digest(old.ticket + user.token + old.generation);
+      const conflict = kind => ({ conflict: kind, challenge: challenge(), savedAt: savedTime(user) });
+      if (data.confirm !== challenge() || !!old.player === !!data.fallback) {
+        return conflict(old.player ? 'online' : 'offline');
       }
-      if (old.player && !(old.timeout && data.fallback)) {
+      old.generation = secret();
+      if (old.player) {
         const result = await requestSave(old);
-        if (result === 'timeout') {
-          old.timeout = true;
-          return { conflict: 'offline', challenge, savedAt: savedTime(user) };
-        }
-        check(result === 'ok', '原设备未能保存，请稍后再试', 409);
-      } else if (!data.fallback) {
-        return { conflict: 'offline', challenge, savedAt: savedTime(user) };
+        check(old === leases.get(user.account), '游戏状态已改变，请重新进入', 409);
+        if (!old.player) return conflict('offline');
+        if (result === 'timeout') return conflict('timeout');
+        check(result === 'ok', '保存失败，原设备可继续游戏', 409);
       }
-      check(old === leases.get(user.account), '游戏状态已改变，请重新进入', 409);
     }
     let chosen;
     try { chosen = accounts.choose(user.token, data); }
     catch (e) {
-      if (old) old.ending = false;
+      if (old?.ending) {
+        old.ending = false;
+        send(old.player.socket, {type:'account_resume'});
+      }
       throw e;
     }
     if (old) retire(old);
     const ticket = secret();
-    leases.set(user.account, { account: user.account, ticket: digest(ticket), key: user.token });
+    leases.set(user.account, { account: user.account, ticket: digest(ticket), key: user.token, generation: secret() });
     return { ...profile(chosen), ticket, room: chosen.room, owner: chosen.owner };
   }
 
@@ -220,10 +223,10 @@ export function accountAccess(accounts, send, savedTime) {
             digest(msg.ticket) !== lease.ticket || msg.name !== user.owner) return false;
         if (lease.player && lease.player !== player) lease.player.socket.destroy();
         lease.player = player;
-        lease.timeout = false;
+        lease.generation = secret();
       }
       if (lease.player !== player || lease.ending) return false;
-      if (msg.type === 'save_progress' && msg.handover && msg.handover !== lease.nonce) return false;
+      if (msg.type === 'save_progress' && msg.handover && msg.handover !== lease.nonce) return null; // Ignore a late response without kicking the live player.
       return true;
     },
     complete(player, msg, ok) {
@@ -246,6 +249,7 @@ export function accountAccess(accounts, send, savedTime) {
       const lease = player.grant.lease;
       if (lease.player === player) {
         lease.player = null;
+        lease.generation = secret();
         lease.finish?.('timeout');
       }
     }

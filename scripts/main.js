@@ -194,18 +194,23 @@ touchControls.onOpenBackpack = openBackpack;
 backpackButton.addEventListener('mousedown', (event) => event.stopPropagation());
 backpackButton.addEventListener('click', openBackpack);
 pauseBackpackButton.addEventListener('click', openBackpack);
-const firstNightGuide = new FirstNightGuide({ storage: window.localStorage });
+let guideStorage;
+try { guideStorage = window.localStorage; } catch { /* private browsing */ }
+const firstNightGuide = new FirstNightGuide({ storage: guideStorage });
+const replayGuide = document.getElementById('btn-replay-guide');
 const castleGuidance = new CastleGuidance();
 const duskSeen = new Map();
 player.onProgressLoaded = () => firstNightGuide.update({ ready: false });
 player.onFullDoorPlaced = () => firstNightGuide.recordDoorPlaced();
-for (const id of ['btn-skip-first-night', 'btn-pause-skip-first-night']) {
+for (const id of ['btn-skip-first-night', 'btn-pause-skip-first-night', 'btn-replay-guide']) {
   const button = document.getElementById(id);
   button.addEventListener('mousedown', (event) => event.stopPropagation());
   button.addEventListener('touchstart', (event) => event.stopPropagation(), { passive: true });
   button.addEventListener('click', (event) => {
     event.stopPropagation();
-    firstNightGuide.skip();
+    const action = button === replayGuide ? 'replay' : 'skip';
+    if (mpClient.accountGame) mpClient.changeGuide(action);
+    else firstNightGuide[action]();
   });
 }
 const saveManager = new SaveManager({ world, player, mpClient, dayNight, mobManager, hud });
@@ -379,8 +384,12 @@ function updatePlayHints() {
   const playing = ready && player.isActive && !player.interactionModalOpen;
   const { guide, notices } = firstNightGuide.update({
     ready, worldKey, profileKey, dayCount: dayNight.dayCount, isNight: dayNight.isNight,
-    inventory: player.inventory, weaponTier: player.weaponTier
+    inventory: player.inventory, weaponTier: player.weaponTier,
+    status: mpClient.accountGame ? mpClient.guideStatus ?? 'skipped' : undefined,
+    existingProfile: saveManager.existingLocalName === player.playerName
   });
+  forgeUI.guideDoor = guide?.step === 2;
+  replayGuide.hidden = !ready || !!guide;
   for (const message of notices) hud.queueMaterialHint(message);
 
   const castle = castleGuidance.update({ castle: mpClient.castleGuidanceState,
@@ -575,6 +584,23 @@ function animate() {
     initialGrounded = true;
   }
 
+  const account = mpClient.accountGame;
+  if (account?.enterRequested && saveManager.profileHydrated && mpClient.connected &&
+      (initialGrounded || player.position.y <= 26 || player.isDead)) {
+    saveManager.ensureSafePosition();
+    account.showWorld();
+    if (!player.isDead && !player.interactionModalOpen) {
+      if (touchControls.enabled) player.startPlaying(false);
+      else {
+        const overlay = document.getElementById('overlay');
+        overlay.classList.add('first-entry');
+        overlay.style.visibility = 'visible';
+        const button = document.getElementById('btn-start-game');
+        button.textContent = '点击开始';
+        button.focus();
+      }
+    }
+  }
   controls.enabled = !player.isActive;
 
   const playing = player.isActive;
@@ -648,6 +674,7 @@ function animate() {
   hud.updateCompass(computeCompassMarkers(player.position, compassYaw, mpClient.compassTargets), playing);
   hud.update(player, dayNight, mobManager);
   hud.updateWeather(weatherState);
+  touchControls.updateDetails();
 
   renderer.render(scene, activeCamera);
   stats.update();

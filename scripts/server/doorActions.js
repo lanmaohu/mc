@@ -110,6 +110,8 @@ export function createDoorActions({ room, sendJson, saveRoom, readProfileForSave
       }];
     }
     const previousCells = cells.map(block => [blockEditKey(block), readCell(block.x, block.y, block.z)]);
+    const finishGuide = placing && room.guides?.get(profileKey) === 'active';
+    if (finishGuide) room.guides.set(profileKey, 'completed');
     if (placing) progress.inventory.door--;
     room.profiles.set(profileKey, progress);
     session.savedSequence = receipt.saveSequence;
@@ -120,6 +122,7 @@ export function createDoorActions({ room, sendJson, saveRoom, readProfileForSave
       if (previousProfile) room.profiles.set(profileKey, previousProfile);
       else room.profiles.delete(profileKey);
       session.savedSequence = previousSequence;
+      if (finishGuide) room.guides.set(profileKey, 'active');
       session.doorReceipt = previousReceipt;
       room.doorDrops = previousDrops;
       for (const [key, block] of previousCells) {
@@ -133,6 +136,7 @@ export function createDoorActions({ room, sendJson, saveRoom, readProfileForSave
       if (client.roomDoorActions) sendJson(client.socket, { type: 'door_blocks', edits: cells });
       else for (const block of cells) sendJson(client.socket, { type: 'block_change', ...block });
     }
+    if (finishGuide) sendJson(player.socket, {type:'guide_state', ok:true, status:'completed'});
     if (receipt.durableDrop) publishDrops(player);
     result(player, receipt.requestId, { ok: true, ...receipt, savedAt });
   }

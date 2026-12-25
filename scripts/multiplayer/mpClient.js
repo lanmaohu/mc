@@ -1526,11 +1526,16 @@ export class MultiplayerClient {
     };
   }
 
+  changeGuide(action) {
+    if (this.guidePending || !this.accountGame || !this.connected) return;
+    this.guidePending = this.#send({type:'guide_action', action});
+  }
+
   sendSaveProgress(payload) {
     const name = payload.name ?? this.player.playerName;
     if (this.#readyProfileKey !== normalizeProfileKey(name) || this.isWeaponUpgradePending(name) ||
         this.isDoorActionPending(name) || this.isBlockInventoryActionPending()) return;
-    this.#send({
+    return this.#send({
       type: 'save_progress',
       ...(payload.saveSession ? payload : this.prepareProfileSave(payload))
     });
@@ -1783,6 +1788,7 @@ export class MultiplayerClient {
       if (!this.#offlineFeiyu || this.#blockEdits.hasSharedWorld) this.#clearFeiyu();
       this.mobManager.animalsAuthoritative = false;
       this.onConnectionChange?.(false);
+      this.accountGame?.transfer?.stop();
       this.accountGame?.disconnected();
       this.#updateStatusBadge();
       if (!this.#kickedDuplicate) {
@@ -1826,6 +1832,7 @@ export class MultiplayerClient {
         payload = { ...payload, arenaRound: this.arenaController.round };
       }
       this.socket.send(JSON.stringify(payload));
+      return true;
     }
   }
 
@@ -1990,17 +1997,28 @@ export class MultiplayerClient {
         if (msg.ok) this.accountGame?.menu(msg.savedAt);
         break;
       case 'account_save':
-        this.accountGame?.save?.({handover:msg.nonce});
+        this.accountGame?.transfer?.start(msg.nonce);
+        break;
+      case 'account_resume':
+        this.accountGame?.transfer?.stop(msg.nonce);
+        break;
+      case 'guide_state':
+        this.guideStatus = msg.status;
+        this.guidePending = false;
+        if (!msg.ok) this.hud.showToast('引导保存失败，请重试', 2200);
         break;
       case 'account_left':
       case 'account_end':
         if (this.accountGame) {
           this.accountGame.ended = true;
+          this.accountGame.transfer?.stop();
           this.accountGame.paused = true;
           this.accountGame.reload(msg.message);
         }
         break;
       case 'init': {
+        this.guidePending = false;
+        this.guideStatus = msg.guideStatus;
         this.mobManager.resetIndoorSpawning();
         this.onGameplaySnapshot?.();
         if (typeof this.socket?.url === 'string') {

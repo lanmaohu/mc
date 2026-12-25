@@ -1,3 +1,4 @@
+import { transferSave } from './transferSave.js';
 import { blocks, isSolidBlockId } from './blocks';
 import { DEFAULT_HOTBAR, normalizeHotbar } from './inventoryModel.js';
 import {
@@ -97,20 +98,27 @@ export class SaveManager {
     this.btnStartGame = document.getElementById('btn-start-game');
 
     this.account = mpClient.accountGame;
-    if (this.account) this.account.save = flags => {
-      if (!this.#profileHydrated || !mpClient.connected || mpClient.isBlockInventoryActionPending?.() ||
-          mpClient.isWeaponUpgradePending() || mpClient.isDoorActionPending?.() ||
-          mpClient.bowCombat?.actionPending || mpClient.salvageController?.actionPending ||
-          mpClient.armorController?.actionPending) {
-        hud?.showToast?.('正在同步操作，请稍后再试', 2200);
-        return;
-      }
-      mpClient.flushPendingBlockEdits();
-      mpClient.sendSaveProgress({
-        ...player.serializeProgress(), name: player.playerName, updatedAt: Date.now(),
-        manual: true, ...flags
+    if (this.account) {
+      const account = this.account;
+      const save = flags => {
+        if (!this.#profileHydrated || !mpClient.connected || mpClient.isBlockInventoryActionPending() ||
+            mpClient.isWeaponUpgradePending() || mpClient.isDoorActionPending() || mpClient.guidePending) return false;
+        mpClient.flushPendingBlockEdits();
+        return mpClient.sendSaveProgress({
+          ...player.serializeProgress(), name: player.playerName, updatedAt: Date.now(),
+          manual: true, ...flags
+        });
+      };
+      account.save = flags => {
+        if (!save(flags)) hud?.showToast?.('正在同步操作，请稍后再试', 2200);
+      };
+      account.transfer = transferSave({
+        send: handover => save({handover}),
+        lock: () => account.lockInput(true),
+        unlock: () => account.lockInput(false),
+        lost: () => mpClient.socket?.close()
       });
-    };
+    }
     if (!this.account) this.#prefillLocalProfile();
     this.#bindWorldProxy();
     this.#bindMultiplayerHooks();
@@ -278,6 +286,7 @@ export class SaveManager {
     const name = this.player.playerName;
     const localProfile = this.#readTabProfile(name) ?? this.#readLocalProfile(name, true);
     if (localProfile) {
+      this.existingLocalName = name;
       this.hasRestoredPosition = this.player.restoreProgress(localProfile, {
         restorePosition: true
       });

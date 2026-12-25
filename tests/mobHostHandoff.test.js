@@ -9,7 +9,8 @@ import { readWeaponTier, WEAPON_TIERS } from '../scripts/weaponTiers.js';
 async function loadMobManager(t) {
   const vite = await createViteServer({
     configFile: false,
-    server: { middlewareMode: true, hmr: { server: new EventEmitter() }, watch: null }
+    // Avoid a system DNS lookup for localhost on every isolated Vite startup.
+    server: { host: '127.0.0.1', middlewareMode: true, hmr: { server: new EventEmitter() }, watch: null }
   });
   t.after(() => vite.close());
 

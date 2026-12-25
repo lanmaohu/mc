@@ -75,16 +75,17 @@
     <!-- iPad / 平板触屏控制层（仅触屏设备或 ?touch=1 时显示） -->
     <div id="touch-controls">
       <div id="touch-quick-bar">
-        <button type="button" class="touch-pill" id="btn-touch-forge">🔨 制作</button>
-        <button type="button" class="touch-pill" id="btn-touch-backpack" aria-haspopup="dialog">! 背包</button>
+        <button type="button" class="touch-pill" id="btn-touch-forge">制作</button>
+        <button type="button" class="touch-pill" id="btn-touch-backpack" aria-haspopup="dialog">背包</button>
+        <button type="button" class="touch-pill" id="btn-touch-more" aria-controls="touch-more-drawer" aria-expanded="false">更多</button>
+        <button type="button" class="touch-pill" id="btn-touch-pause">菜单</button>
+      </div>
+      <div id="touch-more-drawer" role="group" aria-label="更多操作" hidden>
+        <div id="touch-detail"></div>
         <button type="button" class="touch-pill" id="btn-touch-cam">📷 视角</button>
         <button type="button" class="touch-pill" id="btn-touch-feiyu">召唤肥鱼</button>
         <button type="button" class="touch-pill" id="btn-touch-tp">📍 找队友</button>
         <button type="button" class="touch-pill" data-team-damage aria-pressed="false" disabled>互相伤害 · 关</button>
-        <button type="button" class="touch-pill" id="btn-touch-more" aria-expanded="false">⚙️ 更多</button>
-        <button type="button" class="touch-pill" id="btn-touch-pause">⏸️ 菜单</button>
-      </div>
-      <div id="touch-more-drawer" hidden>
         <button type="button" class="touch-pill" id="btn-touch-night">🌙 入夜</button>
         <button type="button" class="touch-pill" id="btn-touch-day">☀️ 白天</button>
         <button type="button" class="touch-pill" id="btn-touch-spawn">👾 刷怪</button>
@@ -283,7 +284,7 @@
   </div>
 
   <!-- 暂停 / 开局说明浮层 -->
-  <div id="overlay">
+  <div id="overlay" class="first-entry">
     <div id="instructions">
 <!-- yfh-space-nav:start -->
 <style>
@@ -425,7 +426,8 @@
           <button type="button" class="save-btn" id="btn-load-now">📂 读取存档</button>
           <button type="button" class="save-btn" data-team-damage aria-pressed="false" disabled>互相伤害 · 关</button>
           <button type="button" class="save-btn" id="btn-pause-backpack" aria-haspopup="dialog">! 背包</button>
-          <button type="button" class="save-btn" id="btn-pause-skip-first-night" hidden>跳过首晚引导</button>
+          <button type="button" class="save-btn" id="btn-pause-skip-first-night" hidden>跳过引导</button>
+          <button type="button" class="save-btn" id="btn-replay-guide" hidden>重看引导</button>
           <button type="button" class="save-btn" id="btn-toggle-debug">🛠️ 调试面板</button>
           <button type="button" class="save-btn save-btn-danger" id="btn-reset-save">🔄 重置角色</button>
         </div>
@@ -445,9 +447,9 @@
         <div><span>H / F</span> 召唤/问候肥鱼 &nbsp;|&nbsp; <span>T</span> 找队友 &nbsp;|&nbsp; <span>M</span> 静音 &nbsp;|&nbsp; <span>U</span> 调试</div>
         <div><span>N / G</span> 入夜/白天 &nbsp;|&nbsp; <span>自动存档</span> 切后台或点菜单存/读档</div>
         <div><span>持盾怪</span> 正面会格挡部分近战伤害，从侧面或背后攻击。</div>
-        <div><span>iPad / 手机</span> 支持左下摇杆、右上 📷视角 / ⏸️菜单 与跨设备云端同步</div>
+        <div><span>iPad / 手机</span> 支持左下摇杆、更多 → 视角 / 菜单 与跨设备云端同步</div>
       </div>
-      <button type="button" id="btn-start-game">▶️ 点击开始 / 继续游戏</button>
+      <button type="button" id="btn-start-game">点击开始</button>
       <fieldset id="weather-test-controls" hidden>
         <legend>本地天气测试</legend>
         <div class="weather-test-buttons">

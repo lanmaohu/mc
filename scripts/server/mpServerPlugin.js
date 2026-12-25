@@ -239,6 +239,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   const blockChanges = new Map();
   const blockEditSequences = new Map();
   const profileSaveSessions = new Map();
+  const guides = new Map();
   const profiles = new Map();
   const originals = new Map();
   const personalScores = new Map();
@@ -263,7 +264,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
   try {
     if (!fs.existsSync(filePath)) {
       return {
-        blockChanges, blockEditSequences, profileSaveSessions, profiles, originals, dayNight, sharedScore, wildlife, castle,
+        blockChanges, blockEditSequences, profileSaveSessions, guides, profiles, originals, dayNight, sharedScore, wildlife, castle,
         personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops, pollution, largeCastle, beds, arena, notice
       };
     }
@@ -281,6 +282,11 @@ function loadRoomFromDisk(saveDir, roomKey) {
     pollution = readPollutionState(raw?.pollution);
     for (const [writerId, sequence] of Object.entries(raw?.blockEditSequences ?? {})) {
       if (isBlockBatchId({ writerId, sequence })) blockEditSequences.set(writerId, sequence);
+    }
+    if (raw?.guides?.version === 1) {
+      for (const [owner, status] of Object.entries(raw.guides.entries ?? {})) {
+        if (['active', 'skipped', 'completed'].includes(status)) guides.set(owner, status);
+      }
     }
     for (const [profileKey, session] of Object.entries(raw?.profileSaveSessions ?? {})) {
       if (profileKey !== normalizeProfileKey(profileKey) || typeof session?.tokenHash !== 'string' ||
@@ -433,7 +439,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
     profile.inventory.castleKey = castle.keyHolder === profileKey ? 1 : 0;
   }
   return {
-    blockChanges, blockEditSequences, profileSaveSessions, profiles, originals, dayNight, sharedScore, wildlife, castle,
+    blockChanges, blockEditSequences, profileSaveSessions, guides, profiles, originals, dayNight, sharedScore, wildlife, castle,
     personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops, pollution, largeCastle, beds, arena, notice
   };
 }
@@ -488,6 +494,7 @@ function persistRoomNow(saveDir, room, scores = room) {
         return cell;
       }),
       blockEditSequences: Object.fromEntries(room.blockEditSequences),
+      guides: {version: 1, entries: Object.fromEntries(room.guides)},
       profileSaveSessions: Object.fromEntries(room.profileSaveSessions),
       profiles: Object.fromEntries([...room.profiles].map(([key, value]) => {
         const original = room.originals.get(key);
@@ -968,6 +975,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         blockSaveTimer: null,
         blockAcks: [],
         profileSaveSessions: loaded.profileSaveSessions,
+        guides: loaded.guides,
         profiles: loaded.profiles, originals: loaded.originals,
         confirmedTimes: new Map([...loaded.originals].map(([k,v]) => [k,v.data?.updatedAt])),
         dayNight: loaded.dayNight,
@@ -1582,7 +1590,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const handleMessage = (player, msg) => {
       if (!msg || typeof msg.type !== 'string' || room.players.get(player.id) !== player) return;
       if (access) {
-        if (!access.verify(player, msg)) {
+        const authorized = access.verify(player, msg);
+        if (authorized === null) return;
+        if (!authorized) {
           disconnectPlayer(player, {type:'account_end', message:'登录已失效，请重新登录'});
           return;
         }
@@ -1609,6 +1619,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (player.grant?.user.legacy && !room.profiles.has(player.grant.user.owner)) {
             disconnectPlayer(player, {type:'account_end', message:'原存档无法读取，请联系管理员'});
             break;
+          }
+          const owner = normalizeProfileKey(cleanName);
+          if (access && !room.guides.has(owner)) {
+            room.guides.set(owner, room.profiles.has(owner) ? 'skipped' : 'active');
           }
           const claim = claimProfile(player, cleanName, msg.saveSession);
           if (!claim) break;
@@ -1637,6 +1651,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
           sendJson(player.socket, {
             type: 'init',
+            guideStatus: room.guides.get(owner),
             selfId: player.id,
             hostId: room.hostId,
             profileName: cleanName,
@@ -1847,11 +1862,23 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           break;
         }
 
+        case 'guide_action': {
+          const key = player.grant?.user.owner;
+          if (!key || !ownsProfile(room, player, key) || !['skip','replay'].includes(msg.action)) break;
+          const before = room.guides.get(key);
+          const next = msg.action === 'skip' ? 'skipped' : 'active';
+          room.guides.set(key, next);
+          const ok = before === next || saveRoom(room) !== null;
+          if (!ok) room.guides.set(key, before);
+          sendJson(player.socket, {type:'guide_state', ok, status:room.guides.get(key)});
+          break;
+        }
         case 'save_progress': {
           const targetName = String(msg.name || player.name || '').trim().slice(0, 16) || player.name;
           const profileKey = normalizeProfileKey(targetName);
           if (!ownsProfileWrite(room, player, profileKey, msg)) break;
-          const importing = !room.profiles.has(profileKey);
+          const previousProfile = room.profiles.get(profileKey);
+          const importing = !previousProfile;
           const previousInvisibility = room.profiles.get(profileKey)?.potionEffects?.invisibilityPotion;
           const previousSequence = player.saveSession.savedSequence;
           const sanitized = applyProfileSave(room, profileKey, player.saveSession, msg, targetName);
@@ -1860,8 +1887,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           // Commit that import before making it visible, even on an autosave.
           const importsArmor = importing && Object.values(sanitized.armor).some(Boolean);
           const savedAt = msg.manual || importsArmor ? saveRoom(room) : undefined;
-          if (importsArmor && savedAt === null) {
-            room.profiles.delete(profileKey);
+          if (savedAt === null && (importsArmor || msg.handover)) {
+            if (previousProfile) room.profiles.set(profileKey, previousProfile);
+            else room.profiles.delete(profileKey);
             player.saveSession.savedSequence = previousSequence;
           } else {
             player.weaponTier = sanitized.weaponTier;

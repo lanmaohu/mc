@@ -232,19 +232,49 @@ async function enter(values) {
     player.accountRole = game.role;
     player.displayName = game.nickname;
     player.refreshSkinAndWeapons();
-    game.ready();
+    game.ready(true);
     return;
   }
-  const result = await api('enter', values);
+  const {confirm, fallback, ...selection} = values;
+  const prompt = (title, description, action, next) => {
+    display('<article><form><h2></h2><p></p><div class="actions">' + back('取消') +
+      submitButton(action) + '</div></form></article>');
+    find('h2').textContent = title;
+    find('p').textContent = description;
+    find('[data-back]').onclick = () => select();
+    find('[data-back]').focus();
+    bind(() => enter(next));
+  };
+  if (confirm) display('<article role="status"><h2>正在同步原设备进度…</h2><p>等待操作完成并保存，请稍候。</p></article>');
+  let result;
+  try {
+    result = await api('enter', values);
+  } catch (error) {
+    if (error.status === 401 || error.status === 403) throw error;
+    if (error.status === 409 && error.message.includes('交接')) {
+      select();
+      return report(error.message);
+    }
+    if (!confirm) throw error;
+    if (error.status === 400) {
+      select();
+      return report(error.message);
+    }
+    return prompt(error.status === 409 ? '保存失败' : '无法确认交接结果',
+      error.status ? error.message : '请检查连接后重试。', '重试', selection);
+  }
   if (!result.conflict) return launch({...result, csrf});
-  const offline = result.conflict === 'offline';
-  display('<article><form><h2>' + (offline ? '暂时联系不上原设备' : '在这里继续？') + '</h2><p>' +
-    (offline ? '只能从最近成功保存的进度继续。保存时间为 ' + time(result.savedAt) +
-    '。之后未保存的操作可能会丢失。你也可以取消，等原设备恢复。' :
-    '另一台设备正在游戏。确认后会先保存原设备的进度，再让你在这里继续。原设备将退出游戏。') +
-    '</p><div class="actions">' + back('取消') + submitButton(offline ? '从上次保存继续' : '保存并继续') + '</div></form></article>');
-  find('[data-back]').onclick = () => select();
-  bind(() => enter({...values,confirm:result.challenge,fallback:offline}));
+  const next = {...selection, confirm:result.challenge};
+  if (result.conflict === 'timeout') {
+    return prompt('同步时间较长', '原设备仍在线，未切换设备。请等操作完成后重试。', '重试', next);
+  }
+  if (result.conflict === 'offline') {
+    return prompt('原设备已离线', '上次成功保存时间为 ' + time(result.savedAt) +
+      '。之后未保存的操作可能会丢失。你也可以取消，等原设备恢复。',
+      '从上次保存继续', {...next, fallback:true});
+  }
+  prompt('在这里继续？', '另一台设备正在游戏。确认后会先保存原设备的进度，再让你在这里继续。原设备将退出游戏。',
+    '保存并继续', next);
 }
 function reload(reason) {
   if (reason) sessionStorage.setItem('mc_account_message', reason);
@@ -252,7 +282,12 @@ function reload(reason) {
 }
 async function launch(game) {
   currentGame = game;
-  display('<article><h2>正在进入世界…</h2></article>');
+  document.body.classList.toggle('online-game', !game.offline);
+  function loading() {
+    display('<article><h2>正在进入世界…</h2><button class="minor sp">返回入口</button></article>');
+    find('button').onclick = () => reload();
+  }
+  loading();
   const menu = document.querySelector('.mp-name-bar');
   const button = document.createElement('button');
   button.className = 'save-btn';
@@ -276,9 +311,44 @@ async function launch(game) {
     menu.replaceChildren(title,button);
   }
   game.reload = reload;
-  game.ready = () => {
+  let firstEntry = true;
+  // Inert controls stop new actions, while the WebSocket and simulation keep
+  // resolving the actions already sent. Do not replace an open menu.
+  game.lockInput = locked => {
+    if (locked === !!game.transferring) return;
+    game.transferring = locked;
+    const {player, touchControls} = window.__GAME__;
+    if (locked) {
+      game.previousModal = player.interactionModalOpen;
+      player.setInteractionModalOpen(true);
+      touchControls.cancelInput();
+      document.body.inert = true;
+      document.body.classList.add('transferring');
+    } else {
+      document.body.inert = false;
+      document.body.classList.remove('transferring');
+      player.setInteractionModalOpen(game.previousModal);
+    }
+  };
+  game.ready = (reenter = false) => {
+    if (!game.offline && (firstEntry || reenter)) {
+      game.enterRequested = true;
+      firstEntry = false;
+    }
+    if (game.selecting && !reenter) {
+      game.paused = false;
+      screen.hidden = false;
+      select();
+      return;
+    }
     game.paused = false;
     game.selecting = false;
+    // The room can be ready a few frames before the spawn chunk is safe.
+    if (game.enterRequested) return loading();
+    game.showWorld();
+  };
+  game.showWorld = () => {
+    game.enterRequested = false;
     screen.hidden = true;
     for (const child of background) child.inert = false;
     background.clear();
@@ -315,7 +385,7 @@ for (const type of ['keydown','keyup','keypress','mousedown','click','touchstart
   screen.addEventListener(type, event => event.stopPropagation());
 }
 window.addEventListener('keydown', event => {
-  if (currentGame?.paused && !screen.contains(event.target)) event.stopImmediatePropagation();
+  if (currentGame?.transferring || (!screen.hidden && !screen.contains(event.target))) event.stopImmediatePropagation();
 },true);
 state().then(() => {
   if (user) { select(); report(message); }

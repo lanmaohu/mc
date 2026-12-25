@@ -96,6 +96,16 @@ async function fixture(t) {
 }
 const password = 'only for a test game';
 const role = {role:'wukong'};
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function waitForFrame(peer, type, after = 0, timeout = 4000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() <= deadline) {
+    const frame = peer.frames.filter(item => item.type === type)[after];
+    if (frame) return frame;
+    await sleep(10);
+  }
+  assert.fail(`timed out waiting for ${type} frame ${after + 1}`);
+}
 test('HTTP, WS and leave saves enforce room, account, origin and session on both sides',async t => {
   const {client,file,dormant} = await fixture(t);
   const a = await client(), b = await client(), guest = await client();
@@ -227,4 +237,233 @@ test('failed final write leaves original lease usable, retry after disconnect re
   assert.equal(resumed.saveSessionResumed,true);
   assert.equal(resumed.savedProfile.inventory.iron,25);
   assert.equal(resumed.savedProfile.inventory.diamond,8);
+});
+
+test('HO-1 busy online original can save after 1.6s while a third client is rejected', {timeout: 10000}, async t => {
+  const {client} = await fixture(t);
+  const a = await client(), b = await client(), c = await client();
+  const username = 'busy_original';
+  await a.register(username,'HYF');
+  const game = await a.post('enter',role);
+  const original = a.connect(game);
+  const init = original.latest('init');
+  assert.ok(init?.savedProfile);
+
+  for (const client of [b,c]) {
+    assert.equal((await client.post('login',{username,password})).status,200);
+    await client.state();
+  }
+  const bEntry = await b.post('enter',role);
+  assert.equal(bEntry.conflict,'online');
+  const cEntry = await c.post('enter',role);
+  assert.equal(cEntry.conflict,'online');
+
+  const beforeSave = original.frames.filter(frame => frame.type === 'account_save').length;
+  const moved = b.post('enter',{role:'bajie',confirm:bEntry.challenge});
+  const handover = await waitForFrame(original,'account_save',beforeSave);
+  const competing = await c.post('enter',{role:'shaseng',confirm:cEntry.challenge});
+  assert.equal(competing.status,409);
+  assert.equal(original.frames.filter(frame => frame.type === 'account_save').length,beforeSave + 1);
+
+  let settled = false;
+  moved.then(() => { settled = true; }, () => { settled = true; });
+  await sleep(1600);
+  assert.equal(settled,false,'transfer completed before the original had a chance to save');
+  assert.equal(original.writable,true);
+  assert.equal(original.latest('account_end'),undefined);
+
+  original.send({
+    type:'save_progress',name:'HYF',manual:true,handover:handover.nonce,
+    saveSession:init.saveSession,saveSequence:1,inventory:{iron:41},health:66
+  });
+  assert.equal(original.latest('save_ack')?.ok,true);
+  const next = await moved;
+  assert.equal(next.status,200);
+  assert.equal(next.role,'bajie');
+
+  const current = b.connect(next);
+  assert.equal(current.latest('init').savedProfile.inventory.iron,41);
+  const lateAcks = original.frames.filter(frame => frame.type === 'save_ack').length;
+  original.send({
+    type:'save_progress',name:'HYF',manual:true,handover:handover.nonce,
+    saveSession:init.saveSession,saveSequence:2,inventory:{iron:99}
+  });
+  current.send({type:'request_profile',name:'HYF'});
+  assert.equal(current.latest('profile_data').profile.inventory.iron,41);
+  assert.ok(original.frames.filter(frame => frame.type === 'save_ack').slice(lateAcks)
+    .every(frame => frame.ok === false));
+});
+
+test('HO-2 unanswered online save reports timeout after 12s without allowing fallback takeover', {timeout: 30000}, async t => {
+  const {client} = await fixture(t);
+  const a = await client(), b = await client();
+  const username = 'timeout_original';
+  await a.register(username,'HYF');
+  const game = await a.post('enter',role);
+  const original = a.connect(game);
+  await b.post('login',{username,password});
+  await b.state();
+  const entry = await b.post('enter',role);
+  assert.equal(entry.conflict,'online');
+
+  const beforeSave = original.frames.filter(frame => frame.type === 'account_save').length;
+  const startedAt = Date.now();
+  const timed = b.post('enter',{...role,confirm:entry.challenge});
+  await waitForFrame(original,'account_save',beforeSave);
+  const result = await timed;
+  const elapsed = Date.now() - startedAt;
+  assert.equal(result.status,200);
+  assert.equal(result.conflict,'timeout');
+  assert.ok(elapsed >= 11500,`online save timed out after only ${elapsed}ms`);
+  assert.equal(result.ticket,undefined);
+  assert.equal(original.writable,true);
+  assert.equal(original.latest('account_end'),undefined);
+
+  const expired = original.latest('account_save').nonce;
+  assert.equal(original.latest('account_resume').nonce,expired);
+  original.send({type:'save_progress',manual:true,handover:expired,name:'HYF',
+    saveSession:original.latest('init').saveSession,saveSequence:99,inventory:{iron:99}});
+  assert.equal(original.latest('save_ack'),undefined);
+  assert.equal(original.writable,true);
+  const stale = await b.post('enter',{role:'bajie',confirm:entry.challenge,fallback:true});
+  assert.equal(stale.status,200);
+  assert.equal(stale.conflict,'online');
+  assert.equal(stale.ticket,undefined);
+  assert.ok(stale.challenge);
+  assert.notEqual(stale.challenge,entry.challenge);
+
+  original.send({
+    type:'save_progress',name:'HYF',manual:true,
+    saveSession:original.latest('init').saveSession,saveSequence:1,inventory:{iron:37}
+  });
+  assert.equal(original.latest('save_ack')?.ok,true);
+  assert.equal(original.writable,true);
+
+  const savesBeforeRetry = original.frames.filter(frame => frame.type === 'account_save').length;
+  const moved = b.post('enter',{role:'bajie',confirm:stale.challenge});
+  const handover = await waitForFrame(original,'account_save',savesBeforeRetry);
+  original.send({
+    type:'save_progress',name:'HYF',manual:true,handover:handover.nonce,
+    saveSession:original.latest('init').saveSession,saveSequence:2,inventory:{iron:45}
+  });
+  const next = await moved;
+  assert.equal(next.status,200);
+  assert.equal(next.role,'bajie');
+  assert.equal(b.connect(next).latest('init').savedProfile.inventory.iron,45);
+});
+
+test('HO-3 disconnect and reconnect invalidate prior challenges and reject late original writes', {timeout: 30000}, async t => {
+  const {client} = await fixture(t);
+  const a = await client(), b = await client();
+  const username = 'reconnect_user';
+  await a.register(username,'HYF');
+  const game = await a.post('enter',role);
+  const first = a.connect(game);
+  const firstInit = first.latest('init');
+  assert.ok(firstInit?.savedProfile);
+  await b.post('login',{username,password});
+  await b.state();
+  const onlineEntry = await b.post('enter',role);
+  assert.equal(onlineEntry.conflict,'online');
+
+  first.end();
+  await sleep(20);
+  const staleOnline = await b.post('enter',{
+    role:'bajie',confirm:onlineEntry.challenge,fallback:true
+  });
+  assert.equal(staleOnline.status,200);
+  assert.equal(staleOnline.conflict,'offline');
+  assert.equal(staleOnline.ticket,undefined);
+  assert.ok(staleOnline.challenge);
+  assert.notEqual(staleOnline.challenge,onlineEntry.challenge);
+
+  const reconnected = a.connect(game);
+  const resumed = reconnected.latest('init');
+  assert.ok(resumed?.savedProfile);
+  const staleOffline = await b.post('enter',{
+    role:'shaseng',confirm:staleOnline.challenge,fallback:true
+  });
+  assert.equal(staleOffline.status,200);
+  assert.equal(staleOffline.conflict,'online');
+  assert.equal(staleOffline.ticket,undefined);
+  assert.ok(staleOffline.challenge);
+  assert.notEqual(staleOffline.challenge,staleOnline.challenge);
+
+  reconnected.send({
+    type:'save_progress',name:'HYF',manual:true,
+    saveSession:resumed.saveSession,saveSequence:1,inventory:{iron:33}
+  });
+  assert.equal(reconnected.latest('save_ack')?.ok,true);
+  assert.equal(reconnected.writable,true);
+
+  const savesBeforeMove = reconnected.frames.filter(frame => frame.type === 'account_save').length;
+  const moved = b.post('enter',{role:'bajie',confirm:staleOffline.challenge});
+  const handover = await waitForFrame(reconnected,'account_save',savesBeforeMove);
+  reconnected.send({
+    type:'save_progress',name:'HYF',manual:true,handover:handover.nonce,
+    saveSession:resumed.saveSession,saveSequence:2,inventory:{iron:47}
+  });
+  const next = await moved;
+  assert.equal(next.status,200);
+  assert.equal(next.role,'bajie');
+  assert.ok(reconnected.latest('account_end'));
+  assert.equal(reconnected.writable,false);
+  const current = b.connect(next);
+  assert.equal(current.latest('init').savedProfile.inventory.iron,47);
+
+  const lateAcks = reconnected.frames.filter(frame => frame.type === 'save_ack').length;
+  reconnected.send({
+    type:'save_progress',name:'HYF',manual:true,
+    saveSession:resumed.saveSession,saveSequence:3,inventory:{iron:255}
+  });
+  assert.equal((await a.beacon(game,resumed,{inventory:{iron:255}})).status,403);
+  await sleep(20);
+  current.send({type:'request_profile',name:'HYF'});
+  const latest = current.latest('profile_data').profile;
+  assert.equal(latest.inventory.iron,47);
+  assert.equal(latest.inventory.diamond,8);
+  assert.ok(reconnected.frames.filter(frame => frame.type === 'save_ack').slice(lateAcks)
+    .every(frame => frame.ok === false));
+});
+
+test('NG-3 active, skipped and completed guide follow only the authenticated room owner', async t => {
+  const {client,file} = await fixture(t);
+  const a = await client(), b = await client();
+  await a.register('first_play');
+  await b.register('legacy_guide','HYF');
+  const game = await a.post('enter',role);
+  const host = a.connect(game,{roomDoorActions:true});
+  const legacy = b.connect(await b.post('enter',role));
+  const init = host.latest('init');
+  assert.equal(init.guideStatus,'active');
+  assert.equal(legacy.latest('init').guideStatus,'skipped');
+  const guides = () => JSON.parse(fs.readFileSync(file)).guides.entries;
+  host.send({type:'guide_action',action:'completed'});
+  assert.equal(host.latest('guide_state'),undefined);
+  host.send({type:'guide_action',action:'skip'});
+  assert.equal(guides()[game.owner],'skipped');
+  legacy.send({type:'guide_action',action:'replay',owner:game.owner});
+  assert.equal(guides().HYF,'active');
+  assert.equal(guides()[game.owner],'skipped');
+  host.send({type:'guide_action',action:'replay'});
+  assert.equal(guides()[game.owner],'active');
+  host.send({type:'player_update',x:32,y:22.25,z:32});
+  for (const ok of [false,true]) {
+    const requestId = ok ? 'placed' : 'blocked';
+    host.send({type:'door_action',requestId,action:'place',doorPosition:{x:32,y:21,z:35},
+      position:{x:32,y:22.25,z:32},inventory:{door:1},saveSequence:ok ? 2 : 1,saveSession:init.saveSession});
+    const check = host.latest('door_place_check');
+    assert.equal(check?.requestId,requestId);
+    host.send({type:'door_place_result',targetId:check.targetId,requestId,ok});
+    assert.equal(host.latest('door_result')?.ok,ok);
+    assert.equal(guides()[game.owner],ok ? 'completed' : 'active');
+    assert.equal(guides().HYF,'active');
+  }
+  assert.equal(host.latest('guide_state').status,'completed');
+  const saved = JSON.parse(fs.readFileSync(file));
+  assert.equal(saved.profiles[game.owner].inventory.door,0);
+  assert.equal(saved.blocks.filter(cell => cell[3] === 17).length,2);
+  assert.equal((await a.post('appearance',{role:'bajie',nickname:'换角色',ticket:game.ticket})).status,200);
+  host.end();
+  assert.equal(a.connect(game,{saveSession:init.saveSession}).latest('init').guideStatus,'completed');
 });

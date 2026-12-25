@@ -230,8 +230,12 @@ export class ForgeUI {
     if (this.upgradeResult && !this.#isUpgrading) this.upgradeResult.textContent = '';
     if (this.salvageResult && !this.#isSalvaging) this.salvageResult.textContent = '';
     this.refreshModalContent();
+    if (this.guideDoor) this.#setInventoryMode('craft');
     this.modal.classList.remove('forge-modal-hidden');
     this.modal.querySelector('.forge-modes [aria-pressed="true"]')?.focus();
+    const card = this.#craftCards.get('door')?.button.closest('.craft-card');
+    card?.classList.toggle('guide-door', !!this.guideDoor);
+    if (this.guideDoor) card?.scrollIntoView({block:'center'});
   }
 
   close() {
@@ -408,6 +412,7 @@ export class ForgeUI {
 
       card.append(top, desc, costRow, button);
       this.craftGrid.appendChild(card);
+      card.dataset.recipe = recipe.key;
       this.#craftCards.set(recipe.key, { recipe, ownedEl, costPills, button });
     }
   }

@@ -406,7 +406,12 @@ export class Player {
     this.debugCamera = false;
     this.fallbackActive = true;
     const overlay = document.getElementById('overlay');
-    if (overlay) overlay.style.visibility = 'hidden';
+    if (overlay) {
+      overlay.classList.remove('first-entry');
+      overlay.style.visibility = 'hidden';
+      const button = document.getElementById('btn-start-game');
+      if (button) button.textContent = '继续游戏';
+    }
 
     if (tryPointerLock && !this.isTouchMode) {
       this.#requestPointerLockSafe();

@@ -1,0 +1,14 @@
+{
+  "guide": {
+    "owner": "deepseek",
+    "scope": "DeepSeek · deepseek-flash · high。无前置，可并行。仅 scripts/firstNightGuide.js 和 tests/firstNightGuide.test.js。实现 NG-1 至 NG-3 的独立引导状态和本地存储兼容，提供显式进度恢复及变化接口给 GPT 接入联机。覆盖第100天、夜间、库存门、放门、跳过重看、旧记录与材料阈值。运行 node --test tests/firstNightGuide.test.js。无模型替换。"
+  },
+  "handover-tests": {
+    "owner": "deepseek",
+    "scope": "DeepSeek · deepseek-flash · high。无前置，可并行。仅 tests/accountAccess.test.js，按 HO-1 至 HO-3 补充隔离的多客户端回归。重点验证在线超时不出现断线兜底、延迟保存成功、失败后原端仍可玩、断线重连和三端竞争。运行 node --test tests/accountAccess.test.js 并记录基线预期失败，GPT 集成后重跑。无模型替换。"
+  },
+  "integration": {
+    "owner": "gpt",
+    "scope": "GPT 主控原生 · gpt-6.3-astra · xhigh。先独立实现 UI-1 至 UI-3 手机布局与进场，HO-1 至 HO-3 客户端等待、服务器交接和回执保护，NG-1 至 NG-3 联机持久化、HUD 与制作台接入及相关测试。审查并合入 guide 和 handover-tests 后执行联合验证。执行专项与全量 node --test、npm run build、差异检查，五档视口和多人换机演练。核对证据，提交可隔离的改动，组织 Gemini 验收，全部通过后按既有授权推送部署并核验。无模型替换。"
+  }
+}

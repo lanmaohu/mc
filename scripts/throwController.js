@@ -66,6 +66,7 @@ export class ThrowController {
     if (!this.player.inventory[item.key]) return this.hud.showToast(item.name + '已用完', 1500);
     if (!this.#canAim(item)) return;
     this.#aim = item;
+    document.body.classList.add('aiming-throw');
     this.box.material.color.setHex(item.color);
     this.dots.material.color.setHex(item.color);
     this.#guide.visible = true;
@@ -93,6 +94,7 @@ export class ThrowController {
 
   cancel() {
     this.#aim = null;
+    document.body.classList.remove('aiming-throw');
     this.#guide.visible = false;
   }
 

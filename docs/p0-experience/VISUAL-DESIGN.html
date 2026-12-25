@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>游戏进场布局·跨设备交接·新手引导 视觉稿</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#09111f;color:#eef5ff;font:13px/1.45 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:14px}
+.wrap{max-width:1180px;margin:0 auto;display:grid;gap:16px}
+.sec{background:#101c33;border:1px solid #28426e;border-radius:12px;padding:14px;display:grid;gap:10px}
+.hd{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.hd h2{font-size:15px;color:#fff}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tag{background:#1a3359;border:1px solid #4c82c9;color:#9fd0ff;border-radius:99px;padding:2px 8px;font-size:11px;font-weight:700}
+.note{font-size:12px;color:#a8c1e0}
+.sx{overflow-x:auto;padding-bottom:4px}
+/* 像素方块场景 */
+.bg{position:relative;overflow:hidden;border-radius:10px;border:2px solid #355d94;background:
+  repeating-linear-gradient(90deg,rgba(255,255,255,.03) 0 16px,transparent 16px 32px),
+  linear-gradient(#4ca6e8 0 54%,#8bd3ff 54% 62%,#4ba835 62% 71%,#347b25 71% 85%,#5b4229 85%)}
+.bg.nt{background:linear-gradient(#0c1836 0 60%,#162b4f 60% 66%,#1d4224 66% 84%,#261d17 84%)}
+.sun{position:absolute;top:24px;right:150px;width:28px;height:28px;background:#ffe478;box-shadow:0 0 0 6px rgba(255,228,120,.25)}
+.moon{position:absolute;top:14px;right:26px;width:20px;height:20px;background:#dceaff;box-shadow:0 0 0 5px rgba(220,234,255,.18)}
+.cl{position:absolute;top:32px;left:195px;width:36px;height:12px;background:#fff;box-shadow:24px 6px #eef8ff,-14px 6px #f7fcff,240px -6px #fff,260px 0 #eef8ff}
+.tr{position:absolute;bottom:28%;width:14px;height:44px;background:#6d4626}
+.tr::before{content:"";position:absolute;left:-14px;top:-22px;width:42px;height:28px;background:#2d7d32;box-shadow:-10px 8px #226026,10px 8px #39963e,0 -12px #39963e}
+.t1{left:90px}.t2{left:220px;transform:scale(.85)}.t3{right:180px;transform:scale(1.05)}.t4{right:75px;transform:scale(.8)}
+.hs{position:absolute;bottom:30%;left:56%;width:44px;height:30px;background:#8c6239;box-shadow:inset 0 -6px #6b4828,0 -10px #5e3d21}
+/* HUD 通用 */
+.p{background:rgba(11,23,44,.84);border:1px solid rgba(132,182,255,.42);border-radius:8px;color:#eef5ff}
+.g{background:linear-gradient(#f8d25a,#d59b1d);color:#1d1303;font-weight:700;border:1px solid #ffeb9c;border-radius:8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;padding:0 10px;min-height:32px;font-size:12px;text-align:center}
+.t44{min-width:44px;min-height:44px;padding:4px 8px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:600}
+.hpw{width:118px;height:14px;background:#162742;border:1px solid #486b99;border-radius:4px;overflow:hidden;position:relative}
+.hpf{height:100%;width:88%;background:linear-gradient(90deg,#29b856,#5be47d)}
+.hpt{position:absolute;inset:0;font-size:10px;line-height:12px;text-align:center;color:#fff;font-weight:700}
+.warn{background:#9e2a2b;border:1px solid #ff8787;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700}
+/* 844x390 主屏 */
+.v844{width:844px;height:390px}
+.top{position:absolute;top:8px;left:10px;right:10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.stat{display:flex;align-items:center;gap:7px;padding:5px 9px;height:44px}
+.nav{display:flex;gap:6px}
+.quest{position:absolute;top:60px;left:10px;width:184px;padding:7px 9px}
+.quest b{color:#ffd966;font-size:12px}
+.aim{position:absolute;left:50%;top:50%;width:96px;height:96px;transform:translate(-50%,-50%);border:1.5px dashed rgba(255,224,118,.85);background:rgba(255,224,118,.05);display:flex;flex-direction:column;align-items:center;justify-content:center}
+.cross{font-size:20px;line-height:1;color:#fff;text-shadow:0 0 4px #000}
+.aim span{position:absolute;bottom:2px;font-size:10px;color:#ffe694;background:rgba(11,23,44,.75);padding:0 4px;border-radius:3px}
+.joy{position:absolute;left:22px;bottom:64px;width:92px;height:92px;border-radius:50%;background:rgba(11,23,44,.55);border:2px solid rgba(154,200,255,.55);display:flex;align-items:center;justify-content:center}
+.stick{width:38px;height:38px;border-radius:50%;background:rgba(220,238,255,.85);border:2px solid #5b90d6}
+.acts{position:absolute;right:14px;bottom:64px;display:grid;grid-template-columns:54px 54px;gap:8px}
+.acts .t44{width:54px;height:54px;border-radius:10px;font-size:11px;line-height:1.15}
+.bar{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);display:flex;gap:4px;padding:4px}
+.s{width:42px;height:40px;background:rgba(18,35,64,.9);border:1px solid #4c72a6;border-radius:5px;position:relative;display:flex;align-items:flex-end;justify-content:center;padding-bottom:3px;font-size:11px}
+.s i{position:absolute;top:1px;left:3px;font-style:normal;font-size:9px;color:#9fc4f5}
+.s.on{border:2px solid #ffd85e;background:#26467a}
+.dim{position:absolute;top:58px;right:12px;font-size:11px;padding:3px 7px}
+/* 多栏网格 */
+.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.g4{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:12px}
+.card{background:#142542;border:1px solid #305285;border-radius:10px;padding:12px;display:grid;gap:8px;align-content:start}
+.card h3{font-size:13px;color:#ffe082;display:flex;justify-content:space-between;gap:6px;align-items:center}
+/* 竖屏 390x844 与桌面 1280x800 */
+.v390{width:250px;height:430px;margin:0 auto}
+.v390 .aim{width:76px;height:76px}
+.bar2{position:absolute;left:6px;right:6px;bottom:6px;display:grid;grid-template-columns:repeat(6,1fr);gap:3px;padding:4px}
+.bar2 .s{width:auto;height:28px;font-size:10px}
+.v1280{height:245px}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.item{display:flex;justify-content:space-between;align-items:center;padding:7px 9px;background:rgba(9,19,37,.75);border:1px solid #2b4a78;border-radius:7px;font-size:12px}
+.step{display:flex;gap:8px;align-items:flex-start;padding:7px 9px;background:rgba(9,19,37,.7);border-left:3px solid #f5c84c;border-radius:6px;font-size:12px}
+.hl{color:#ffd966;font-weight:700}
+.ok{color:#5be47d;font-weight:700}
+.err{color:#ff8f8f;font-weight:700}
+*{min-width:0}
+body{font-size:15px;padding:24px;color:#e4eefe;background:#091421}
+.head{padding:10px 0}.head b{font-size:13px;color:#72e5be;letter-spacing:1px}.head p{color:#adc0d8;font-size:13px}
+h1{font-size:clamp(21px,3.1vw,32px);margin:8px 0 6px}.hd h2{font-size:18px}.wrap{max-width:1024px;gap:24px;grid-template-columns:minmax(0,1fr)}
+.sec{padding:20px;gap:16px;grid-template-columns:minmax(0,1fr)}.note,.item,.step{font-size:14px;line-height:1.6}
+.card h3{font-size:15px}.g2,.g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sx{max-width:100%;overscroll-behavior-inline:contain}.v844{margin:auto}
+.v844 .s{width:44px;height:44px;font-size:12px}.v844 .acts,.v844 .joy{bottom:76px}
+.v844 .t44{font-size:14px}.v844 .nav .t44{min-width:50px}.v844 .tr{transform-origin:bottom}.v844 .t1{transform:scale(2)}.v844 .t3{transform:scale(2.1)}.v844 .t2{transform:scale(1.55)}
+.v844 .cl{top:94px;left:275px}.v844 .sun{top:89px;right:245px}
+.v844 .quest{top:68px}.quest b,.quest span{font-size:13px!important}
+.v390{width:min(100%,320px);height:565px}.v390 .aim{width:96px;height:96px}
+.v390 .btn{padding:0 4px!important;line-height:1;min-height:36px!important;font-size:11px!important}
+.v390 .acts{grid-template-columns:48px 48px!important;bottom:106px!important}.v390 .joy{bottom:106px!important}
+.v390 .bar2 .s{height:38px}.v390>div.p[style*="top:40px"]{top:54px!important}
+.v1280{height:285px}.v1280>.g{bottom:46px!important;min-width:124px}.v1280>.p{white-space:nowrap}
+.g4 .card,.g2 .card{padding:16px;gap:12px;grid-template-columns:minmax(0,1fr)}.card>.btn,.g4 .btn{min-height:44px}
+.item{gap:8px}.item>.btn,.item>.ok{flex-shrink:0}
+@media(max-width:880px){.g2,.g4{grid-template-columns:minmax(0,1fr)}body{padding:12px}.sec{padding:12px}.v844{margin:0}.sx:before{content:"左右滑动查看横屏全图";display:block;font-size:13px;color:#85dcbf;padding-bottom:8px}}
+@media(max-width:465px){.v1280 .row{display:none}.v390 .row{flex-wrap:nowrap}.v390 .row .btn{padding:0 3px!important}.v1280 .tr{bottom:24%}.g4 .card,.g2 .card{padding:10px}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<div class="head"><b>小虫子的世界　/　P0 体验优化</b><h1>看得清，接得上，进来就会玩</h1><p>方案预览 · 静态示意图　　触屏布局　/　换机保存　/　新手引导</p></div>
+
+<!-- 首幅：横屏 844x390 主画面 -->
+<section class="sec">
+  <div class="hd">
+    <h2>01　横屏游玩 · 844 × 390</h2>
+    <div class="tags"><span class="tag">UI-1</span><span class="tag">UI-2</span><span class="tag">UI-3</span><span class="tag">NG-1</span></div>
+  </div>
+  <div class="note">任务靠左，主动作随手持物品切换。准星周围的虚框、尺寸标识仅用于标注，游戏内不显示。示意图使用文字代替物品图标。</div>
+  <div class="sx">
+    <div class="bg v844">
+      <div class="sun"></div><div class="cl"></div>
+      <div class="tr t1"></div><div class="tr t2"></div><div class="hs"></div><div class="tr t3"></div><div class="tr t4"></div>
+      <!-- 顶部状态 + 四入口 -->
+      <div class="top">
+        <div class="p stat">
+          <div class="hpw"><div class="hpf"></div><div class="hpt">88 / 100</div></div>
+          <span>第 12 天 · 白天</span>
+          <span class="warn">场内友伤</span>
+          <span style="color:#9fc4f5;font-size:11px">详情▾</span>
+        </div>
+        <div class="nav">
+          <div class="p t44">制作</div>
+          <div class="p t44">背包</div>
+          <div class="p t44">更多</div>
+          <div class="p t44">菜单</div>
+        </div>
+      </div>
+      <!-- 左上简短任务 -->
+      <div class="p quest">
+        <div style="display:flex;justify-content:space-between;align-items:center"><b>新手引导</b><span style="font-size:10px;color:#9fc4f5">跳过</span></div>
+        <div style="margin-top:3px">采原木 <span class="ok">2/3</span></div>
+      </div>
+      <div class="p dim">844×390 · 热区≥44×44</div>
+      <!-- 中心96x96留白 -->
+      <div class="aim"><div class="cross">+</div><span>96×96留白</span></div>
+      <!-- 左下摇杆 -->
+      <div class="joy"><div class="stick"></div></div>
+      <!-- 右侧四动作 -->
+      <div class="acts">
+        <div class="g t44">挖矿</div>
+        <div class="p t44">放置</div>
+        <div class="p t44">跳跃</div>
+        <div class="p t44">下蹲</div>
+      </div>
+      <!-- 底部11格：1-8,0,9,V -->
+      <div class="p bar">
+        <div class="s"><i>1</i>泥土</div><div class="s"><i>2</i>原木</div><div class="s"><i>3</i>石头</div><div class="s"><i>4</i>沙子</div><div class="s"><i>5</i>梯子</div><div class="s"><i>6</i>火把</div><div class="s"><i>7</i>木门</div><div class="s"><i>8</i>TNT</div><div class="s on"><i>0</i>铁镐</div><div class="s"><i>9</i>神兵</div><div class="s"><i>V</i>弓</div>
+      </div>
+    </div>
+  </div>
+  <div class="note">开发后需验收的视口包括 667×375、844×390、390×844、1024×768、1280×800；旋转重排安全区无重叠裁切；长昵称「林间守望者_测试员」与多人/附近怪物收纳于状态详情。</div>
+</section>
+
+<!-- 竖屏与桌面开局 -->
+<section class="sec">
+  <div class="hd">
+    <h2>02　竖屏与电脑端开局</h2>
+    <div class="tags"><span class="tag">UI-1</span><span class="tag">UI-2</span><span class="tag">UI-3</span></div>
+  </div>
+  <div class="g2">
+    <div class="card">
+      <h3>竖屏 390×844 缩略图 <span class="tag">UI-2/3</span></h3>
+      <div class="bg v390">
+        <div class="tr t1" style="left:28px"></div><div class="tr t4" style="right:26px"></div>
+        <div style="position:absolute;top:6px;left:6px;right:6px;display:flex;justify-content:space-between;gap:4px">
+          <div class="p" style="padding:4px 6px;font-size:10px"><span class="ok">HP 88</span> · <span class="err">友伤</span></div>
+          <div class="row" style="gap:3px"><span class="p btn" style="min-height:26px;padding:0 5px;font-size:10px">制作</span><span class="p btn" style="min-height:26px;padding:0 5px;font-size:10px">背包</span><span class="p btn" style="min-height:26px;padding:0 5px;font-size:10px">更多</span><span class="p btn" style="min-height:26px;padding:0 5px;font-size:10px">菜单</span></div>
+        </div>
+        <div class="p" style="position:absolute;top:40px;left:10px;right:10px;padding:4px 7px;font-size:10px;text-align:center">松手投掷</div>
+        <div class="aim"><div class="cross">+</div><span>≥96×96</span></div>
+        <div class="joy" style="left:12px;bottom:84px;width:64px;height:64px"><div class="stick" style="width:26px;height:26px"></div></div>
+        <div class="acts" style="right:10px;bottom:84px;grid-template-columns:42px 42px;gap:5px">
+          <div class="g btn" style="height:40px;font-size:10px">投掷</div><div class="p btn" style="height:40px;font-size:10px">放置</div>
+          <div class="p btn" style="height:40px;font-size:10px">跳跃</div><div class="p btn" style="height:40px;font-size:10px">下蹲</div>
+        </div>
+        <!-- 窄屏双排11格，保持1-8,0,9,V -->
+        <div class="p bar2">
+          <div class="s on"><i>1</i>瞬伤</div><div class="s"><i>2</i>原木</div><div class="s"><i>3</i>石头</div><div class="s"><i>4</i>沙子</div><div class="s"><i>5</i>梯子</div><div class="s"><i>6</i>火把</div>
+          <div class="s"><i>7</i>木门</div><div class="s"><i>8</i>TNT</div><div class="s"><i>0</i>铁镐</div><div class="s"><i>9</i>神兵</div><div class="s"><i>V</i>弓</div>
+        </div>
+      </div>
+      <div class="note">窄屏物品栏独立双排适配，顺序保持 1–8、0、9、V。</div>
+    </div>
+
+    <div class="card">
+      <h3>电脑 1280×800 缩略图 <span class="tag">UI-1</span></h3>
+      <div class="bg v1280">
+        <div class="sun" style="right:60px"></div><div class="tr t1" style="left:42px"></div><div class="hs"></div><div class="tr t3" style="right:48px"></div>
+        <div style="position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between">
+          <div class="p" style="padding:5px 8px;font-size:11px">HP 100/100 · 第 12 天 · 白天</div>
+          <div class="row"><span class="p btn">制作</span><span class="p btn">背包</span><span class="p btn">更多</span><span class="p btn">菜单</span></div>
+        </div>
+        <div class="aim" style="width:82px;height:82px"><div class="cross">+</div></div>
+        <div class="g btn" style="position:absolute;left:50%;bottom:54px;transform:translateX(-50%);padding:6px 18px;box-shadow:0 4px 16px rgba(0,0,0,.5)">点击开始</div>
+        <div class="p" style="position:absolute;left:50%;bottom:8px;transform:translateX(-50%);padding:3px 8px;font-size:11px">快捷栏：1 2 3 4 5 6 7 8 0 9 V</div>
+      </div>
+      <div class="step"><div><b>触屏联机直达</b>：选角点「进入世界」后待世界/档案/安全出生点就绪即玩，无需滚动；加载中屏蔽操作，失败给「重试 / 返回」。</div></div>
+      <div class="step"><div><b>单机首屏</b>：保留原选名与读档入口，在首屏直接开局。</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 更多菜单与暂停菜单 -->
+<section class="sec">
+  <div class="hd">
+    <h2>03　更多操作与暂停菜单</h2>
+    <div class="tags"><span class="tag">UI-1</span><span class="tag">UI-3</span><span class="tag">NG-2</span><span class="tag">NG-3</span></div>
+  </div>
+  <div class="g2">
+    <div class="card">
+      <h3>更多面板（≤2次点击触达低频项） <span class="tag">UI-3</span></h3>
+      <div class="item"><span>切换视角（第一 / 第三人称）</span><span class="p btn">切换</span></div>
+      <div class="item"><span>找队友</span><span class="p btn">传送</span></div>
+      <div class="item"><span>召唤肥鱼</span><span class="p btn">召唤</span></div>
+      <div class="item"><span>互相伤害 <span class="warn" style="margin-left:4px">场内强制开启</span></span><span style="color:#ffb4b4">不可关闭</span></div>
+      <div class="item"><span>状态详情：林间守望者_测试员 · 在线4人 · 附近怪物2</span><span class="ok">已展开</span></div>
+    </div>
+    <div class="card">
+      <h3>暂停 / 系统菜单（重连不自动关闭） <span class="tag">UI-1/NG-3</span></h3>
+      <div class="g btn" style="height:40px">继续游戏</div>
+      <div class="p btn" style="height:38px">立即保存进度</div>
+      <div class="p btn" style="height:38px">重看引导</div>
+      <div class="p btn" style="height:38px;border-color:#c96d6d;color:#ffd0d0">保存并返回选角</div>
+      <div class="note">暂停态可继续、存档或返回选角；弱网重连成功后保持当前菜单打开。</div>
+    </div>
+  </div>
+</section>
+
+<!-- 跨设备交接 -->
+<section class="sec">
+  <div class="hd">
+    <h2>04　跨设备交接</h2>
+    <div class="tags"><span class="tag">HO-1</span><span class="tag">HO-2</span><span class="tag">HO-3</span></div>
+  </div>
+  <div class="g4">
+    <div class="card">
+      <h3>同步与完成 <span class="tag">HO-1</span></h3>
+      <div class="p" style="padding:9px">
+        <div class="hl">正在同步原设备进度…</div>
+        <div class="note" style="margin-top:4px">已确认「保存并继续」。等待原端在途操作回执（模拟 1.6s，含射箭/强化/分解），自动提交后完整继承位置、背包、箭数、装备、强化与引导，动作仅结算一次。</div>
+      </div>
+      <div class="item"><span>旧端收到切换通知</span><span class="ok">回选角并提示原因</span></div>
+    </div>
+    <div class="card">
+      <h3>超时或保存失败 <span class="tag">HO-2</span></h3>
+      <div class="p" style="padding:9px">
+        <div class="err">同步时间较长（已达 12 秒）</div>
+        <div class="note" style="margin-top:3px">写盘失败时显示「保存失败」。仅提供下方二选一，<b>保留原设备的游戏</b>；取消后原端继续玩，重试不重复扣物。</div>
+      </div>
+      <div class="row"><span class="g btn" style="flex:1">重试</span><span class="p btn" style="flex:1">取消</span></div>
+    </div>
+    <div class="card">
+      <h3>原设备已断线 <span class="tag">HO-2</span></h3>
+      <div class="p" style="padding:9px">
+        <div class="hl">原设备已离线</div>
+        <div class="note" style="margin-top:3px">上次成功保存：<b>21:40:12</b>。<span class="err">未保存内容可能丢失</span>，确认后切换；若原端此时恢复在线，自动重新发起交接。</div>
+      </div>
+      <div class="row"><span class="g btn" style="flex:1">从上次保存继续</span><span class="p btn">取消</span></div>
+    </div>
+    <div class="card">
+      <h3>第三台设备 <span class="tag">HO-3</span></h3>
+      <div class="p" style="padding:9px">
+        <div class="hl">其他设备正在交接，请稍后再试</div>
+        <div class="note" style="margin-top:3px">同一账号同刻最多 1 次交接。服务端拒绝过期确认、重复点击与旧端迟到写入；正常保存与退出不回退。</div>
+      </div>
+      <div class="row"><span class="p btn" style="flex:1">返回选角</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- 个人新手引导 -->
+<section class="sec">
+  <div class="hd">
+    <h2>05　每个人自己的新手引导</h2>
+    <div class="tags"><span class="tag">NG-1</span><span class="tag">NG-2</span><span class="tag">NG-3</span></div>
+  </div>
+  <div class="g2">
+    <div class="card">
+      <h3>白天 3 步流（第 1 天 / 第 100 天进入皆可见） <span class="tag">NG-1</span></h3>
+      <div class="step"><div><b>步 1 · 采原木 0/3 → 3/3</b>：按背包实数实时更新；材料用掉自动回退重判。</div></div>
+      <div class="step"><div><b>步 2 · 打开制作台</b>：满 3 原木引导进入，自动定位并<span class="hl">金色高亮「木门」</span>（背包已有木门直接跳至步 3）。</div></div>
+      <div class="step"><div><b>步 3 · 放置完整木门</b>：本人成功放好即完成（默认关闭，免开关）；放置失败、他人木门或残缺门不计数。</div></div>
+      <div class="row" style="justify-content:space-between">
+        <span class="note">随时可跳过，菜单可重看（均不改物品/数值/建筑）</span>
+        <span class="p btn">跳过引导</span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>夜间提示 · 单提示位优先级 · 进度隔离 <span class="tag">NG-2/3</span></h3>
+      <div class="bg nt" style="padding:10px;border-radius:8px;min-height:92px;display:grid;gap:6px">
+        <div class="moon"></div>
+        <div class="p" style="padding:6px 9px;max-width:250px"><span class="hl">夜间优先</span>：先找掩体，天亮再继续<br><span style="font-size:11px;color:#a8c1e0">夜间完成木门仍计入，天亮按最新进度接续</span></div>
+        <div class="p" style="padding:6px 9px;border-color:#ff8787"><span class="warn">城堡目标优先</span> 击退首领（单提示位占满，结束后恢复教学；保留武器/拳头原提醒）</div>
+      </div>
+      <div class="step"><div><b>按「个人 × 世界」保存</b>：联机换机/改名/换角接续，单机刷新恢复；已完成或跳过不重播，历史存档不强制弹窗，状态不明时可由菜单主动「重看引导」。</div></div>
+    </div>
+  </div>
+</section>
+
+<p class="note">键盘操作沿用原快捷键。弹窗开启后焦点限制在面板内，Tab 依次移动，取消或关闭后回到原入口。错误与断线对话框默认聚焦安全操作「取消」。控件实际图标沿用游戏资源。</p></main>
+</body>
+</html>
