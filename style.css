@@ -2868,3 +2868,15 @@ body.touch-mode:has(#hud-toast.visible) #held-item-label { visibility: hidden; }
   body.touch-mode #hud-toast,body.touch-mode #held-item-label { bottom: calc(var(--controls-b) + 124px); max-width: 85vw; }
   body.touch-mode #potion-hud { bottom: calc(var(--controls-b) + 158px); max-width: 85vw; }
 }
+
+/* Context actions belong to the world and should never float over the drawer. */
+body.touch-mode:has(#touch-more-drawer:not([hidden])) :is(#center-prompts,#hud-toast,#held-item-label,#event-banner,#potion-hud) {
+  visibility: hidden;
+}
+body.touch-mode #notice-touch { min-height: 44px; }
+@media (max-height: 510px) {
+  body.touch-mode:has(#center-prompts > :not(#feiyu-touch-actions,[hidden]), #feiyu-touch-actions button:not([hidden]))
+    :is(#hud-toast,#held-item-label) {
+    visibility: hidden;
+  }
+}
