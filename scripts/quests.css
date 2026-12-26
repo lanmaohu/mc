@@ -130,3 +130,13 @@ body.touch-mode #quest-strip.tracking-fish:not([hidden]) {
 #quests .q-editor [role=alert] {color:#ffb4a1}
 #quests .q-editor [role=alert]:empty {display:none}
 #quests:has(#place-name) {max-height:calc(var(--visible-height,100dvh) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 12px)}
+
+#rally-warning{box-sizing:border-box;margin:auto;width:min(94vw,380px);max-height:90dvh;padding:16px;
+  background:#152535;color:#f4f6fd;border:2px solid #ff9691;border-radius:12px;font:15px/1.4 system-ui}
+#rally-warning::backdrop{background:#09111b8c}
+#rally-warning span{float:right;color:#ffd574;font-size:13px}
+#rally-warning p{margin:10px 0;color:#ffd8ce}
+#rally-warning button{min-height:44px;min-width:80px;margin:4px 10px 0 0;padding:8px 14px;background:#263f57;
+  color:white;border:1px solid #7590a9;border-radius:7px;font:inherit}
+#rally-warning button:focus{outline:2px solid #ffd574}
+#rally-warning button:last-child{background:#4b2630;border-color:#ff9691}

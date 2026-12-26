@@ -85,7 +85,7 @@ export function escortStep(state, input = {}) {
 
   next.hearts = Math.max(0, next.hearts - arrivals);
 
-  next.blocked = input.blocked === true ? next.blocked + dt : 0;
+  next.blocked = input.blocked === true ? Math.round((next.blocked + dt)*1e6)/1e6 : 0;
   next.warning =
     input.blocked === true && next.blocked >= BLOCKED_WARNING_SECONDS;
 

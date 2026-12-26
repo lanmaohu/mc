@@ -24,7 +24,7 @@ import {
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { findForwardAnimalSpawn } from '../animalSpawn.js';
 import { BOW_TIERS, readBowTier, readWeaponTier, WEAPON_TIERS } from '../weaponTiers.js';
-import { findTeammateTeleportSpot } from '../teleportHelper.js';
+import { Meeting } from './meeting.js';
 import {
   castleGuardId,
   claimCastleKey,
@@ -207,6 +207,16 @@ export class MultiplayerClient {
 
     this.#markersContainer = document.getElementById('teammate-markers');
     this.#initPlayerNameUI();
+    this.meeting = new Meeting(this,payload=>this.connected && this.#send(payload),(spot,rp)=>{
+      this.player.position.copy(spot);
+      this.player.velocity.set(0,0,0);
+      this.player.knockbackVelocity.set(0,0,0);
+      this.player.lookAtPosition(rp.position.x,rp.position.y+1.35,rp.position.z);
+      this.world.update(this.player);
+      this.#sendPlayerUpdate();
+      this.#updateStatusBadge();
+      this.hud.showBanner('已传送到队友 '+(rp.displayName ?? rp.name)+' 身边','','good',1800);
+    });
     this.#initTeleportButton();
     this.#bindGameHooks();
     this.#applyMode(null);
@@ -401,58 +411,14 @@ export class MultiplayerClient {
    * @returns {boolean}
    */
   teleportToTeammate(targetId = null) {
-    if (this.player.isDead || this.player.bedRest) return false;
-    if (this.remotePlayersMap.size === 0) {
-      this.hud.showBanner(
-        '暂无在线队友可汇合',
-        '请先让另一台设备打开同一地址加入游戏',
-        'warn',
-        2200
-      );
-      return false;
-    }
-
-    const selfUpper = String(this.player.playerName || '').trim().toUpperCase();
-    const locatable = [...this.remotePlayersMap.values()].filter(r => r.isLocatable);
-    const rp = targetId ? this.remotePlayersMap.get(targetId) : (
-      locatable.find(r => String(r.name || '').trim().toUpperCase() !== selfUpper) ?? locatable[0]
-    );
-    if (!rp || !rp.isLocatable) {
-      this.hud.showBanner('暂无可汇合的队友', '', 'info', 1800);
-      return false;
-    }
-
-    const spot = findTeammateTeleportSpot(
-      (x, y, z) => this.world.getTerrainBlockId(x, y, z),
-      rp.position,
-      rp.targetYaw,
-      (tx, tz) => this.mobManager.findSafeGroundY(tx, tz)
-    );
-    const destX = spot ? spot.x : rp.position.x + Math.sin(rp.targetYaw || 0) * 2.2;
-    const destZ = spot ? spot.z : rp.position.z + Math.cos(rp.targetYaw || 0) * 2.2;
-    const destY = spot ? spot.y + this.player.height + 0.1 : rp.position.y + this.player.height + 0.1;
-
-    this.player.position.set(destX, destY, destZ);
-    this.player.velocity.set(0, 0, 0);
-    this.player.knockbackVelocity.set(0, 0, 0);
-    this.player.lookAtPosition(rp.position.x, rp.position.y + 1.35, rp.position.z);
-    this.world.update(this.player);
-    this.#sendPlayerUpdate();
-    this.#updateStatusBadge();
-
-    this.hud.showBanner(
-      `📍 已传送到队友 ${rp.displayName ?? rp.name} 身边`,
-      '你们现在就在彼此视野内！',
-      'good',
-      2200
-    );
-    return true;
+    return this.meeting.start(targetId);
   }
 
   #applyPlayerName(name, sendUpdate) {
     const prevName = this.player.playerName;
     const changed = prevName !== name;
     if (sendUpdate && changed) {
+      this.meeting.clear();
       this.quests?.reset();
       this.onPlayerNameWillChange?.(prevName, name);
       this.#readyProfileKey = null;
@@ -729,6 +695,7 @@ export class MultiplayerClient {
     this.arenaController.restoreOffline(snapshot?.arena);
     this.world.signs?.replace(snapshot?.signs);
     this.world.offlineQuests = snapshot?.quests;
+    this.meeting.clear();
     this.quests?.reset();
     this.world.offlineNotice = snapshot?.notice;
     this.noticeBoard?.useOffline(snapshot?.notice);
@@ -1615,6 +1582,7 @@ export class MultiplayerClient {
     this.arenaController.restoreOffline(null);
     this.world.signs?.replace([]);
     this.world.offlineQuests = undefined;
+    this.meeting.clear();
     this.quests?.reset();
     this.world.offlineNotice = undefined;
     this.noticeBoard?.useOffline();
@@ -1789,7 +1757,7 @@ export class MultiplayerClient {
         name: this.player.playerName,
         profileSaveSessions: true,
         atomicCastleGeneration: true,
-        questsSupported: true, questV3: true, sledTeam: true,
+        questsSupported: true, questV3: true, questP4: true, sledTeam: true,
         largeCastleSupported: true,
         monsterBlocksSupported: true,
         bedsSupported: true,
@@ -1852,6 +1820,7 @@ export class MultiplayerClient {
       this.armorController?.disconnect();
       this.player.setCrouching?.(false);
       this.arenaController.disconnect();
+      this.meeting.clear();
       this.quests?.reset();
       this.noticeBoard?.disconnect();
       this.#requestedVanguardDay = 0;
@@ -2122,6 +2091,7 @@ export class MultiplayerClient {
           this.mobManager.animalsAuthoritative = this.isHost;
         }
         this.arenaController.receiveRoom(msg.arena);
+        this.meeting.clear();
         this.quests?.reset();
         this.noticeBoard?.useRoom(this.#gameplayRoomKey, msg.arenaNotice);
         this.#replaceRoomWorld(msg.blocks || []);
@@ -2203,6 +2173,7 @@ export class MultiplayerClient {
         this.armorController?.disconnect();
         this.player.setCrouching?.(false);
         this.arenaController.disconnect();
+        this.meeting.clear();
         this.quests?.reset();
       this.noticeBoard?.disconnect();
         const profileKey = normalizeProfileKey(msg.name || this.player.playerName);
@@ -2334,6 +2305,7 @@ export class MultiplayerClient {
       case 'salvage_result': this.salvageController?.receive(msg); break;
       case 'armor_result': this.armorController?.receive(msg); break;
 
+      case 'rally_result': this.meeting.receive(msg); break;
       case 'quest_state':
       case 'quest_ack':
         this.quests?.receive(msg);

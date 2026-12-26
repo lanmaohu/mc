@@ -53,13 +53,13 @@ function setup(t) {
   });
 
   return {
-    connect(name, support = true, arena = false) {
+    connect(name, support = true, arena = false, p4 = false) {
       const socket = new LocalSocket();
       server.emit('upgrade', {
         url: '/mp-ws',
         headers: { 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' }
       }, socket, Buffer.alloc(0));
-      socket.send({ type: 'join', name, arenaSupported:arena, arenaLayoutSupported:arena, crouchSupported:true, profileSaveSessions:true, combatSupported:true, questsSupported:support, largeCastleSupported: support, atomicCastleGeneration: true });
+      socket.send({ type: 'join', name, arenaSupported:arena, arenaLayoutSupported:arena, crouchSupported:true, profileSaveSessions:true, combatSupported:true, questsSupported:support, questV3:p4, questP4:p4, largeCastleSupported: support, atomicCastleGeneration: true });
       return socket;
     },
     advance(milliseconds) { now += milliseconds; },
@@ -256,4 +256,30 @@ test('B4/B5 room: both owners request the same display slot, only one wins and m
   assert.equal(send(host,'recall','recall'),'');
   assert.equal(state(guest).exhibits.length,0);
   assert.equal(state(host).won,true);
+});
+
+test('P4 room protocol limits rally to a visible teammate and sends full personal state on owner switch',t=>{
+  const world=setup(t);
+  const one=world.connect('North',true,true,true);
+  const two=world.connect('South',true,true,true);
+  leave(one);leave(two);
+  const target=one.last('player_join').player.id;
+  const ask=request=>one.send({type:'rally_request',request,target});
+  ask('safe');
+  assert.ok(one.last('rally_result').position);
+  two.send({type:'player_update',x:32,y:22,z:32,isActive:true,isCrouching:true});
+  ask('hidden');
+  assert.deepEqual(one.last('rally_result'),{type:'rally_result',request:'hidden',error:'hidden'});
+  assert.equal(two.last('rally_result'),undefined);
+  one.send({type:'quest_action',action:'personal',op:'save',slot:'build',slots:['dirt'],version:0,request:'save'});
+  assert.equal(one.last('quest_state').state.personal.version,1);
+  assert.equal(one.last('quest_state').owner,'NORTH');
+  one.send({type:'request_profile',name:'West'});
+  one.send({type:'quest_action',action:'refreshPersonal',request:'change'});
+  assert.equal(one.last('quest_state').owner,'WEST');
+  assert.equal(one.last('quest_state').state.personal,null);
+  one.send({type:'request_profile',name:'North'});
+  one.send({type:'quest_action',action:'refreshPersonal',request:'back'});
+  assert.equal(one.last('quest_state').state.personal.layouts.build[0],'dirt');
+  assert.doesNotMatch(JSON.stringify(two.messages('quest_state')),/layouts/);
 });

@@ -1,3 +1,5 @@
+import { obstructionHint } from './escortObstruction.js';
+import { decodePersonal } from './personalSync.js';
 import { PersonalClient } from './personalClient.js';
 import { placeAction, heightHint } from './placeView.js';
 import { questPage } from './questPrompts.js';
@@ -58,6 +60,13 @@ export class QuestPanel {
     this.status = this.dialog.querySelector('header span');
     this.strip = document.createElement('span');
     this.shortcut = new ReportShortcut(this);
+    const edge = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.04,1.04,1.04));
+    this.obstacle = new THREE.LineSegments(edge,new THREE.LineBasicMaterial({
+      depthTest:false,depthWrite:false,transparent:true
+    }));
+    this.obstacle.renderOrder = 12;
+    this.obstacle.visible = false;
+    scene.add(this.obstacle);
     this.strip.id = 'quest-strip';
     this.strip.hidden = true;
     document.getElementById('compass-bar').append(this.strip);
@@ -93,6 +102,7 @@ export class QuestPanel {
 
   reset() {
     this.personal.reset();
+    this.resyncing = false;
     this.shortcut.clear();
     this.local = this.state = this.pending = null;
     this.skip = this.target = this.feedback = '';
@@ -153,9 +163,18 @@ export class QuestPanel {
   receive(msg) {
     if (msg.type==='quest_ack' && this.personal.receive(msg)) return;
     if (msg.type === 'quest_state') {
+      if (msg.owner && msg.owner!==this.player.playerName.trim().toUpperCase().slice(0,16)) return;
       const old = this.state;
       if (old && old.revision > msg.state.revision) return;
-      this.state = msg.state;
+      const next = decodePersonal(msg.state,old);
+      if (!next) {
+        if (!this.resyncing) this.resyncing = this.mpClient.sendQuest({
+          action:'refreshPersonal',request:'refresh-'+Date.now()
+        });
+        return;
+      }
+      this.resyncing = false;
+      this.state = next;
       const deleted = t=>t?.kind==='place' && !this.state.personal?.places.some(p=>p.id===t.id);
       if (deleted(this.selected)) this.mark('clear');
       if (deleted(this.returnPoint?.selected)) this.returnPoint = null;
@@ -298,6 +317,12 @@ export class QuestPanel {
 
   draw(event) {
     this.journey.draw(this.state?.exhibits,this.state?.escort);
+    const block = event?.joined && event.obstruction;
+    this.obstacle.visible = !!block && !this.player.isDead;
+    if (block) {
+      this.obstacle.position.set(block.x,block.y,block.z);
+      this.obstacle.material.color.setHex(block.kind==='fill'?0x8fe4bd:block.kind==='dig'?0xffd574:0xff9691);
+    }
     this.flag.visible = !!event;
     if (event) this.flag.position.copy(event.goal ?? event.flag);
     const active = new Set();
@@ -392,6 +417,16 @@ export class QuestPanel {
       text = '肥鱼 '+event.hp+'♥ '+event.seconds+'s　'+hint;
       if (this.player.isTouchMode) {
         text = text.replace('　','\n').replaceAll(' · ',' ').replace(/(\d) 格/g,'$1格').replace('向左转','←').replace('向右转','→');
+      }
+      if (event.obstruction) {
+        const block = event.obstruction;
+        const guide = targetGuide(player.position,yaw,block);
+        const turn = guide?.turn==='向左转'?'←':guide?.turn==='向右转'?'→':guide?.direction ?? '';
+        const repair = obstructionHint(block).replaceAll(' · ',' ').replace(' 秒','秒');
+        const chase = hint.replace(/^清障( · )?/,'').replaceAll(' · ',' ').replace(/(\d) 格/g,'$1格')
+          .replace('向左转','←').replace('向右转','→');
+        text = '鱼 '+event.hp+'♥ '+event.seconds+'s '+chase+
+          (player.isTouchMode?'\n':'　')+turn+' '+repair;
       }
     } else if (showingTask && !player.isDead) {
       text = event.absent ? '10秒内返回' : '⚑ ' + event.hp + '/3 · ' + event.wave + '波 · ' + clock.getPhaseInfo().secondsRemaining + 's';

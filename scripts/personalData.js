@@ -60,6 +60,7 @@ export function personalAction(game,key,owner,msg,apply) {
   }
   if (op==='finish') {
     const ride = owner.personalRide;
+    if (!ride && msg.verify && group!=='duo') return {error:'unregistered'};
     if (!ride || ride.key!==key || ride.id!==id || ride.group!==group) return stale;
     if (!ride.result) {
       const r = msg.result;

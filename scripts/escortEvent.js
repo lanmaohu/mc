@@ -1,3 +1,6 @@
+import { escortObstruction } from './escortObstruction.js';
+import { protectedSnowCell } from './snow/layout.js';
+import { arenaProtects } from './arenaRules.js';
 import { creditReason } from './questProgress.js';
 import { reserved } from './questRecords.js';
 import { escortEligible, escortStartError, escortStep } from './escortRules.js';
@@ -140,7 +143,7 @@ export class Escort {
       const stats = r.stats.get(k);
       stats.seconds = Math.round((stats.seconds+Math.min(0.25,dt))*1e6)/1e6;
     }
-    if (now>=r.checkAt) {
+    if (now>=r.checkAt || (r.stuck && r.path[0] && passable(r.path[0],this.read))) {
       r.stuck = !openWay(r,this.read);
       r.checkAt = now + (r.stuck ? 300 : 0);
     }
@@ -188,7 +191,10 @@ export class Escort {
   snapshot(key) {
     const r = this.run;
     if (!r) return null;
-    return { id:r.id, joined:r.members.has(key), count:r.members.size, seconds:Math.max(0,Math.ceil(60-r.state.elapsed)),
+    const obstruction = r.members.has(key) && r.state.warning && escortObstruction(
+      r.path[0],r.state.blocked,this.read,(x,y,z)=>reserved(this.world.context,x,y,z) ||
+        protectedSnowCell(x,y,z) || arenaProtects(this.world.context.arena,x,y,z));
+    return { ...(obstruction ? {obstruction} : {}), id:r.id, joined:r.members.has(key), count:r.members.size, seconds:Math.max(0,Math.ceil(60-r.state.elapsed)),
       warn:r.state.warning, wait:![...r.members].some(k=>this.near(k)),
       hp:r.state.hearts,wave:r.state.wave,percent:Math.floor(r.progress*100),flag:r.at,
       goal:r.path.at(-1) ?? r.at,kind:'escort',

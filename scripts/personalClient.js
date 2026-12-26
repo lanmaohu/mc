@@ -11,6 +11,7 @@ export const messages = {
 // pending button, focus or notification. State is delivered before its receipt.
 export class PersonalClient {
   pending = new Map();
+  generation = 0;
   constructor(panel,saveManager) {
     this.panel = panel;
     this.saves = saveManager;
@@ -19,6 +20,7 @@ export class PersonalClient {
   get data() { return this.panel.state?.personal; }
 
   reset() {
+    this.generation++;
     for (const request of this.pending.keys()) this.receive({request,error:'stale'});
   }
 

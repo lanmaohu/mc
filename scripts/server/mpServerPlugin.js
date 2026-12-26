@@ -1,3 +1,4 @@
+import { rallyRequest } from './roomRally.js';
 import { inPark, protectedSnowCell } from '../snow/layout.js';
 import { parseWorldModes, resolveWorldMode, worldCapabilities } from '../worldModeRules.js';
 import { resetClock, acceptHeartbeat } from './worldClock.js';
@@ -1702,6 +1703,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.atomicCastleGeneration = msg.atomicCastleGeneration === true;
           player.questsSupported = msg.questsSupported === true;
           player.questV3 = msg.questV3 === true;
+          player.questP4 = player.questV3 && msg.questP4===true;
+          player.lastQuest = player.personalVersion = player.personalRide = undefined;
           player.sledTeam = msg.sledTeam === true;
           player.largeCastleSupported = msg.largeCastleSupported === true;
           player.monsterBlocksSupported = msg.monsterBlocksSupported === true;
@@ -1776,6 +1779,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           break;
         }
 
+        case 'rally_request': {
+          if (!player.questP4 || !isRequestId(msg.request)) break;
+          const reply=rallyRequest({...inventoryContext,read:(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId},player,msg);
+          sendJson(player.socket,{type:'rally_result',request:msg.request,...reply});
+          break;
+        }
         case 'quest_action':
           quests.handle(player, msg);
           if (player.joined && ['wear','removeTitle'].includes(msg.action)) publishPlayer(player);
@@ -2019,6 +2028,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (!claim) break;
           const profile = room.profiles.get(claim.session.profileKey) || null;
           if (cleanName !== previousName) {
+            player.lastQuest = player.personalVersion = player.personalRide = player.rally = undefined;
             combat.loadPlayer(player, profile);
             publishPlayer(player);
           }

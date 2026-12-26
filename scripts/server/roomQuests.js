@@ -1,3 +1,4 @@
+import { encodePersonal } from '../personalSync.js';
 import { personalAction, finishTandem } from '../personalData.js';
 import { combatJournal } from './combatJournal.js';
 import { QuestWorld } from '../questWorld.js';
@@ -35,11 +36,14 @@ export function roomQuests({room, activeOwner, ownsProfileWrite, readProfileForS
       const state = game.snapshot(key);
       // The same escort is also the participant's current event. Legacy clients still need both.
       if (p.questV3 && state.escort?.joined && state.event === state.escort) delete state.event;
-      const serialized = JSON.stringify(state);
+      // Compare logical snapshots, not first/full versus later/delta frames.
+      const serialized = JSON.stringify(p.questP4 ? {...state,personal:state.personal?.version ?? -1} : state);
       if (serialized === p.lastQuest && p.questKey === key) continue;
+      const wire = p.questP4 ? encodePersonal(state,p.personalVersion,p.questKey!==key) : state;
+      p.personalVersion = wire.pv;
       p.questKey = key;
       p.lastQuest = serialized;
-      sendJson(p.socket, {type:'quest_state', state});
+      sendJson(p.socket, {type:'quest_state', state:wire, ...(p.questP4 ? {owner:key} : {})});
     }
   }
 
@@ -70,6 +74,11 @@ export function roomQuests({room, activeOwner, ownsProfileWrite, readProfileForS
     if (!key || !player.joined || !player.questsSupported ||
         typeof msg.request !== 'string' || !/^[\w.-]{1,80}$/.test(msg.request)) return;
     refresh();
+    if (player.questP4 && msg.action==='refreshPersonal') {
+      player.lastQuest = player.personalVersion = undefined;
+      publish();
+      return;
+    }
     // Reliable in-order channel. Cache the last receipts per active session.
     if (player.receiptOwner!==key) {
       player.questReceipts = new Map();

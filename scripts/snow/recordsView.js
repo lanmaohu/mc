@@ -1,3 +1,4 @@
+import { recoveryAction, recoveryStatus, sameRun } from '../rideRecovery.js';
 const ui = id=>document.getElementById('snow-'+id);
 const sled = group=>group==='solo' || group==='duo';
 
@@ -40,11 +41,12 @@ export class RecordsView {
     r.ticket = crypto.randomUUID?.() ?? Date.now()+'-'+Math.random();
     r.session = this.mp.quests.personal;
     r.sessionKey = r.session.panel.pageKey;
+    r.generation = r.session.generation;
     r.startResult = r.session.send('start',{id:r.ticket,group:r.group});
   }
 
   cross(r) {
-    if (r.recorded || r.progress!==1 || r.mode==='slide') return;
+    if (r.recorded || r.seat || r.progress!==1 || r.mode==='slide') return;
     r.recorded = true;
     r.result = {time:r.time,speed:r.bestSpeed*3.6,gates:r.gates,jumps:r.jumps,
       pads:r.mode==='sled'?r.count:0,finished:true};
@@ -57,25 +59,37 @@ export class RecordsView {
     r.group = 'duo';
     r.session = this.mp.quests.personal;
     r.sessionKey = r.session.panel.pageKey;
+    r.generation = r.session.generation;
     this.show(r,receipt);
   }
 
   async save(r) {
-    if (!r || r.saving || !r.ticket || r.session.panel.pageKey!==r.sessionKey) return;
+    if (!r || r.saving || !r.ticket || r!==this.park.ride || (!r.seat && !r.recorded)) return;
+    const {ticket,sessionKey,session,generation} = r;
+    const current = ()=>this.park.ride===r && sameRun(r,ticket,sessionKey) && session.generation===generation;
+    if (!current()) return this.show(r,{error:'stale'});
     r.saving = true;
     ui('record').textContent = '正在保存个人纪录…';
     ui('retry').hidden = true;
-    const ticket = r.ticket;
-    const start = await r.startResult;
-    if (r.ticket!==ticket || r.session.panel.pageKey!==r.sessionKey) return;
-    const response = start?.error ? start : await r.session.send('finish',{id:r.ticket,group:r.group,result:r.result});
-    r.saving = false;
-    if (r.ticket===ticket && this.park.ride===r && r.session.panel.pageKey===r.sessionKey) this.show(r,response);
+    try {
+      const start = await r.startResult;
+      if (!current() || recoveryAction(start?.error)==='expired') {
+        if (this.park.ride===r) this.show(r,{error:'stale'});
+        return;
+      }
+      // A lost start receipt is inconclusive. Only the room may confirm this ticket.
+      if (start?.error) ui('record').textContent = '正在核实本局…';
+      const response = await session.send('finish',{id:ticket,group:r.group,result:r.result,verify:!!start?.error});
+      if (this.park.ride===r) this.show(r,current()?response:{error:'stale'});
+    } finally {
+      r.saving = false;
+    }
   }
 
   show(r,{error,value}) {
-    ui('retry').hidden = !error || error==='stale';
-    ui('record').textContent = error ? (error==='stale'?'本轮已失效，未写入纪录':'个人纪录未保存，请重试') :
+    const status = recoveryStatus(error);
+    ui('retry').hidden = !status.retry;
+    ui('record').textContent = error ? status.text :
       improvement(value)+'\n个人最佳 · '+summary(r.group,value.best);
   }
 }

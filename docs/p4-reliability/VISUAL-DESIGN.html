@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>P4 第一批｜雪场、护送与安全传送 界面设计稿</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#0d1822;--pn:#152535;--ln:#385168;--au:#ffd574;--ok:#8fe4bd;--er:#ff9691;--tx:#edf5fc;--mu:#a9c0d4;--fn:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;--mo:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+body{background:var(--bg);color:var(--tx);font-family:var(--fn);font-size:14px;line-height:1.5;overflow-x:hidden}
+.wrap{max-width:1380px;margin:0 auto;padding:18px 16px 28px}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-bottom:14px;margin-bottom:16px;border-bottom:2px solid var(--ln)}
+.top h1{font-size:20px;letter-spacing:.5px;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.tag{display:inline-flex;align-items:center;padding:3px 9px;border-radius:4px;font-size:12px;font-weight:700;background:#1e344a;border:1px solid var(--au);color:var(--au);font-family:var(--mo)}
+.sub{font-size:13px;color:var(--mu)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.card{background:var(--pn);border:2px solid var(--ln);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.hd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:#101f2d;border-bottom:1px solid var(--ln)}
+.hd-l{display:flex;align-items:center;gap:8px;min-width:0}
+.id{background:var(--au);color:#0d1822;font-family:var(--mo);font-weight:800;font-size:12px;padding:2px 7px;border-radius:4px;flex-shrink:0}
+.hd h2{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hd-r{font-size:12px;color:var(--mu);flex-shrink:0}
+.scene{position:relative;min-height:348px;overflow:hidden;background:#1a2d40;display:flex;flex-direction:column;justify-content:space-between;padding:12px;gap:10px}
+.bg{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:0}
+.hud{position:relative;z-index:2;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:6px;background:rgba(13,24,34,.86);border:1.5px solid var(--ln);font-size:12px;color:var(--tx);font-weight:600}
+.pill.au{border-color:var(--au);color:var(--au)}
+.pill.ok{border-color:var(--ok);color:var(--ok)}
+.pill.er{border-color:var(--er);color:var(--er)}
+.mono{font-family:var(--mo);font-weight:800}
+.big{font-family:var(--mo);font-size:28px;line-height:1.1;font-weight:800;color:var(--au);letter-spacing:.5px}
+.panel{position:relative;z-index:2;background:rgba(15,28,41,.92);border:2px solid var(--ln);border-radius:8px;padding:12px;box-shadow:0 6px 18px rgba(0,0,0,.42)}
+.panel.au{border-color:var(--au)}
+.panel.er{border-color:var(--er)}
+.p-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.p-t{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:700}
+.ico{width:18px;height:18px;flex-shrink:0;display:inline-block;vertical-align:middle}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.btn{min-width:44px;min-height:44px;padding:8px 14px;border-radius:6px;border:2px solid var(--ln);background:#1b3044;color:var(--tx);font-family:var(--fn);font-size:14px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn:focus-visible{outline:3px solid var(--au);outline-offset:2px}
+.btn.pri{background:#2d482e;border-color:var(--ok);color:var(--ok)}
+.btn.au{background:#3a3118;border-color:var(--au);color:var(--au)}
+.btn.er{background:#3c1f25;border-color:var(--er);color:var(--er)}
+.btn.foc{background:#233a50;border-color:var(--au);color:#fff;box-shadow:0 0 0 3px rgba(255,213,116,.5)}
+.strip{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px;background:#11202f;border-top:1px solid var(--ln)}
+.st{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:5px;font-size:12px;background:#172a3c;border:1px solid var(--ln);color:var(--tx)}
+.st.ok{border-color:var(--ok);color:var(--ok)}
+.st.au{border-color:var(--au);color:var(--au)}
+.st.er{border-color:var(--er);color:var(--er)}
+.a2-split{position:relative;z-index:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:stretch}
+.sheet{background:rgba(15,28,41,.92);border:2px solid var(--ln);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.sheet.ok{border-color:var(--ok)}
+.sheet.au{border-color:var(--au)}
+.slots{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.slot{height:34px;border-radius:4px;background:#0f1d2b;border:1.5px solid var(--ln);display:flex;align-items:center;justify-content:center}
+.slot.on{border-color:var(--au);background:#25374a}
+.kv{display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:4px 7px;border-radius:4px;background:#10202f;border:1px solid #284056}
+.risk{display:flex;align-items:flex-start;gap:8px;padding:7px 9px;border-radius:6px;background:rgba(255,150,145,.12);border:1px solid var(--er);font-size:13px;margin-bottom:6px}
+.callout{position:relative;z-index:2;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px;margin-top:auto}
+.hint-box{background:rgba(13,24,34,.9);border:2px solid var(--au);border-radius:6px;padding:6px 10px;display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:700;color:var(--au)}
+.hint-box.ok{border-color:var(--ok);color:var(--ok)}
+.ft{margin-top:18px;background:var(--pn);border:2px solid var(--ln);border-radius:10px;padding:12px 14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.ft-list{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;color:var(--mu)}
+.ft-item{display:inline-flex;align-items:center;gap:6px;background:#101f2d;border:1px solid var(--ln);padding:5px 10px;border-radius:6px;color:var(--tx)}
+@media(max-width:920px){.grid{grid-template-columns:1fr}}
+@media(max-width:520px){.wrap{padding:12px 10px 22px}.scene{min-height:336px;padding:10px}.a2-split{grid-template-columns:1fr}.big{font-size:24px}.hd h2{font-size:15px}}
+.hd{flex-wrap:wrap}.hd h2{white-space:normal}.slot{font-size:12px}.grid{align-items:stretch}.scene{flex-grow:1}
+@media(max-width:520px){.card:nth-of-type(4) .scene{min-height:405px}.card:nth-of-type(4) .bg,.card:nth-of-type(1) .bg{height:72%}.card:nth-of-type(4) .scene{background:#bc9694}.card:nth-of-type(1) .scene{background:#d0e7f5}.hd-r{font-size:12px}.hud{gap:5px}.pill{max-width:100%}.hd{gap:4px}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<header class="top">
+  <h1><span class="tag">P4 第一批</span>雪场、护送与安全传送</h1>
+  <p class="sub">交互设计稿　/　四个场景中的玩家数据均为示例</p>
+</header>
+
+<section class="grid" aria-label="P4 第一批四大实机场景">
+
+<!-- A1 -->
+<article class="card">
+  <div class="hd">
+    <div class="hd-l"><span class="id">A1</span><h2>完赛有结果，重试有效</h2></div>
+    <span class="hd-r">回转赛道 · 第 8042 局</span>
+  </div>
+  <div class="scene">
+    <svg class="bg" viewBox="0 0 600 340" preserveAspectRatio="none" aria-hidden="true">
+      <rect width="600" height="340" fill="#66bff5"/>
+      <rect y="90" width="600" height="120" fill="#9dd7fb"/>
+      <rect x="48" y="30" width="58" height="18" fill="#eef9ff"/><rect x="62" y="20" width="34" height="14" fill="#fff"/>
+      <rect x="440" y="42" width="72" height="18" fill="#eef9ff"/><rect x="456" y="30" width="42" height="14" fill="#fff"/>
+      <polygon points="0,210 95,88 190,210" fill="#c8e7fb"/><polygon points="95,88 135,140 95,134 62,144" fill="#fff"/>
+      <polygon points="145,220 280,68 415,220" fill="#b3dcf7"/><polygon points="280,68 334,132 282,122 232,136" fill="#fff"/>
+      <polygon points="365,225 495,94 600,205 600,225" fill="#c8e7fb"/><polygon points="495,94 542,144 494,136 452,148" fill="#fff"/>
+      <polygon points="0,210 600,196 600,340 0,340" fill="#e8f6ff"/>
+      <polygon points="0,256 600,238 600,340 0,340" fill="#cfe7f8"/>
+      <rect x="74" y="158" width="8" height="82" fill="#d94b4b"/><rect x="82" y="160" width="24" height="16" fill="#ff7070"/>
+      <rect x="518" y="150" width="8" height="86" fill="#2c7be5"/><rect x="494" y="152" width="24" height="16" fill="#5ea4ff"/>
+      <rect x="82" y="178" width="436" height="14" fill="#152535"/>
+      <rect x="94" y="178" width="18" height="7" fill="#fff"/><rect x="130" y="178" width="18" height="7" fill="#fff"/><rect x="166" y="178" width="18" height="7" fill="#fff"/><rect x="202" y="178" width="18" height="7" fill="#fff"/><rect x="238" y="178" width="18" height="7" fill="#fff"/><rect x="274" y="178" width="18" height="7" fill="#fff"/><rect x="310" y="178" width="18" height="7" fill="#fff"/><rect x="346" y="178" width="18" height="7" fill="#fff"/><rect x="382" y="178" width="18" height="7" fill="#fff"/><rect x="418" y="178" width="18" height="7" fill="#fff"/><rect x="454" y="178" width="18" height="7" fill="#fff"/><rect x="490" y="178" width="18" height="7" fill="#fff"/>
+      <rect x="112" y="185" width="18" height="7" fill="#fff"/><rect x="148" y="185" width="18" height="7" fill="#fff"/><rect x="184" y="185" width="18" height="7" fill="#fff"/><rect x="220" y="185" width="18" height="7" fill="#fff"/><rect x="256" y="185" width="18" height="7" fill="#fff"/><rect x="292" y="185" width="18" height="7" fill="#fff"/><rect x="328" y="185" width="18" height="7" fill="#fff"/><rect x="364" y="185" width="18" height="7" fill="#fff"/><rect x="400" y="185" width="18" height="7" fill="#fff"/><rect x="436" y="185" width="18" height="7" fill="#fff"/><rect x="472" y="185" width="18" height="7" fill="#fff"/>
+      <rect x="120" y="248" width="46" height="10" fill="#4b2e1e"/><rect x="126" y="222" width="24" height="26" fill="#2d82d6"/><rect x="128" y="204" width="20" height="18" fill="#ffd6b0"/><rect x="126" y="198" width="24" height="8" fill="#ff6f61"/><rect x="102" y="254" width="12" height="8" fill="#fff"/><rect x="88" y="246" width="10" height="8" fill="#fff"/>
+    </svg>
+    <div class="hud">
+      <span class="pill au"><svg class="ico" viewBox="0 0 18 18"><path d="M3 2v14M4 3h10l-2.5 4L14 11H4" fill="none" stroke="#ffd574" stroke-width="2"/></svg>雪峰旗门冲线 · 首次成绩锁定</span>
+      <span class="pill"><span class="mono" style="font-size:18px;color:#ffd574">25.86 秒</span></span>
+    </div>
+    <div class="panel au" style="max-width:440px;margin-left:auto">
+      <div class="p-hd">
+        <div class="p-t" style="color:#ffd574"><svg class="ico" viewBox="0 0 18 18"><polygon points="9,2 17,16 1,16" fill="none" stroke="#ffd574" stroke-width="2"/><rect x="8" y="7" width="2" height="4" fill="#ffd574"/><rect x="8" y="12" width="2" height="2" fill="#ffd574"/></svg>个人纪录未保存</div>
+        <span class="big">25.86 秒</span>
+      </div>
+      <p style="font-size:13px;color:#d6e6f4">还没收到第 <span class="mono">8042</span> 局的保存结果。重试会沿用这次冲线成绩。</p>
+      <div class="acts">
+        <button type="button" class="btn au">重试保存</button>
+        <button type="button" class="btn">返回雪场</button>
+      </div>
+    </div>
+  </div>
+  <div class="strip">
+    <span class="st au">⌛ 等待 6 秒后核实本局</span>
+    <span class="st ok">✓ 已保存 · 个人最佳 25.86 秒</span>
+    <span class="st er">✕ 本局未登记，成绩未保存</span>
+  </div>
+</article>
+
+<!-- A2 -->
+<article class="card">
+  <div class="hd">
+    <div class="hd-l"><span class="id">A2</span><h2>重连后找回自己的方案</h2></div>
+    <span class="hd-r">同一角色 · 同步过程</span>
+  </div>
+  <div class="scene">
+    <svg class="bg" viewBox="0 0 600 340" preserveAspectRatio="none" aria-hidden="true">
+      <rect width="600" height="340" fill="#57a9de"/>
+      <rect y="180" width="600" height="160" fill="#66b85b"/>
+      <rect y="225" width="600" height="115" fill="#8a6343"/>
+      <rect x="34" y="128" width="20" height="64" fill="#784f30"/><rect x="16" y="92" width="56" height="44" fill="#3f9446"/>
+      <rect x="534" y="124" width="22" height="68" fill="#784f30"/><rect x="514" y="84" width="62" height="48" fill="#4aa851"/>
+      <rect x="0" y="0" width="600" height="340" fill="rgba(13,24,34,.34)"/>
+    </svg>
+    <div class="hud">
+      <span class="pill">背包 · 快捷栏方案</span>
+      <span class="pill ok"><svg class="ico" viewBox="0 0 18 18"><rect x="4" y="8" width="10" height="8" rx="1" fill="none" stroke="#8fe4bd" stroke-width="2"/><path d="M6 8V6a3 3 0 0 1 6 0v2" fill="none" stroke="#8fe4bd" stroke-width="2"/></svg>个人资料仅本人可见</span>
+    </div>
+    <div class="a2-split">
+      <div class="sheet au">
+        <div class="p-hd" style="margin:0">
+          <strong style="font-size:13px">重新连接</strong>
+          <span class="st au" style="padding:2px 6px">↻ 正在同步</span>
+        </div>
+        <div class="slots" aria-label="快捷栏 1 至 8 格"><span class="slot" title="同步中" style="font-size:12px;color:#7990a4">··</span><span class="slot" title="同步中" style="font-size:12px;color:#7990a4">··</span><span class="slot" title="同步中" style="font-size:12px;color:#7990a4">··</span><span class="slot" title="同步中" style="font-size:12px;color:#7990a4">··</span><span class="slot" title="同步中" style="font-size:12px;color:#7990a4">··</span><span class="slot" title="同步中" style="font-size:12px;color:#7990a4">··</span><span class="slot" title="同步中" style="font-size:12px;color:#7990a4">··</span><span class="slot" title="同步中" style="font-size:12px;color:#7990a4">··</span></div>
+        <div class="kv"><span>快捷栏方案</span><span class="mono" style="color:#ffd574">同步中</span></div>
+        <div class="kv"><span>私人地点</span><span class="mono">同步中</span></div>
+        <div class="kv"><span>雪场纪录</span><span class="mono">同步中</span></div>
+      </div>
+      <div class="sheet ok">
+        <div class="p-hd" style="margin:0">
+          <strong style="font-size:13px">同步完成</strong>
+          <span class="st ok" style="padding:2px 6px">✓ 原资料仍在</span>
+        </div>
+        <div class="slots" aria-label="快捷栏 1 至 8 格"><span class="slot" title="泥土" style="font-size:12px;">泥土</span><span class="slot" title="原木" style="font-size:12px;">原木</span><span class="slot on" title="石头" style="font-size:12px;">石头</span><span class="slot" title="沙子" style="font-size:12px;">沙子</span><span class="slot" title="梯子" style="font-size:12px;">梯子</span><span class="slot" title="火把" style="font-size:12px;">火把</span><span class="slot" title="木门" style="font-size:12px;">木门</span><span class="slot" title="炸药" style="font-size:12px;">炸药</span></div>
+        <div class="kv"><span>快捷栏方案</span><span class="mono" style="color:#8fe4bd">3 套</span></div>
+        <div class="kv"><span>私人地点</span><span class="mono" style="color:#8fe4bd">5 处</span></div>
+        <div class="kv"><span>雪场纪录</span><span class="mono" style="color:#8fe4bd">5 组</span></div>
+      </div>
+    </div>
+    <div class="hud">
+      <button type="button" class="btn pri">应用「建造」</button>
+      <button type="button" class="btn">查看私人地点</button>
+    </div>
+  </div>
+  <div class="strip">
+    <span class="st ok">✓ 重连时同步全部资料</span>
+    <span class="st">护送时只更新变化内容</span>
+    <span class="st au">切换角色后重新读取</span>
+  </div>
+</article>
+
+<!-- A3 -->
+<article class="card">
+  <div class="hd">
+    <div class="hd-l"><span class="id">A3</span><h2>标出肥鱼前方的障碍</h2></div>
+    <span class="hd-r">连续堵塞 5 秒</span>
+  </div>
+  <div class="scene">
+    <svg class="bg" viewBox="0 0 600 340" preserveAspectRatio="none" aria-hidden="true">
+      <rect width="600" height="340" fill="#66c4f6"/>
+      <rect y="110" width="600" height="90" fill="#a9e2ff"/>
+      <rect x="64" y="42" width="66" height="18" fill="#fff"/><rect x="410" y="34" width="78" height="18" fill="#fff"/>
+      <rect x="0" y="218" width="210" height="22" fill="#6fd160"/><rect x="0" y="240" width="210" height="100" fill="#9b6b43"/>
+      <rect x="210" y="200" width="175" height="22" fill="#7ee06e"/><rect x="210" y="222" width="175" height="118" fill="#8b5e39"/>
+      <rect x="385" y="248" width="58" height="92" fill="#4b3424"/>
+      <rect x="443" y="200" width="157" height="22" fill="#6fd160"/><rect x="443" y="222" width="157" height="118" fill="#9b6b43"/>
+      <rect x="104" y="166" width="82" height="50" rx="4" fill="#ff9e44"/><rect x="114" y="196" width="64" height="18" fill="#fff0d6"/>
+      <rect x="84" y="178" width="20" height="26" fill="#ff7e29"/><rect x="164" y="176" width="10" height="10" fill="#152535"/><rect x="168" y="178" width="4" height="4" fill="#fff"/>
+      <rect x="132" y="154" width="24" height="12" fill="#ff7e29"/><rect x="186" y="188" width="10" height="10" fill="#ffd574"/>
+      <rect x="226" y="138" width="64" height="62" fill="#8499ad"/><rect x="226" y="138" width="64" height="14" fill="#a9bdcf"/><rect x="276" y="152" width="14" height="48" fill="#5d7184"/>
+      <rect x="220" y="132" width="76" height="74" fill="none" stroke="#ffd574" stroke-width="4" stroke-dasharray="14 8"/>
+      <rect x="387" y="200" width="54" height="48" fill="rgba(143,228,189,.24)" stroke="#8fe4bd" stroke-width="3" stroke-dasharray="8 6"/>
+    </svg>
+    <div class="hud">
+      <span class="pill">全程倒计时 <span class="mono" style="font-size:16px;color:#fff">00:42</span></span>
+      <span class="pill er"><svg class="ico" viewBox="0 0 18 18"><polygon points="9,2 17,16 1,16" fill="none" stroke="#ff9691" stroke-width="2"/><rect x="8" y="7" width="2" height="4" fill="#ff9691"/><rect x="8" y="12" width="2" height="2" fill="#ff9691"/></svg>挖开 · 剩 <span class="mono" style="font-size:17px">7</span> 秒</span>
+      <span class="pill au">▶ 追赶肥鱼 9 格</span>
+    </div>
+    <div class="callout">
+      <span class="hint-box"><svg class="ico" viewBox="0 0 18 18"><path d="M3 5h12v3H10v8H8V8H3z" fill="#ffd574"/></svg>挖开标记的方块</span>
+      <span class="hint-box ok"><svg class="ico" viewBox="0 0 18 18"><rect x="2" y="5" width="14" height="10" fill="none" stroke="#8fe4bd" stroke-width="2"/><path d="M2 10h14M9 5v10" stroke="#8fe4bd" stroke-width="1.5"/></svg>另例 · 缺口补地</span>
+    </div>
+  </div>
+  <div class="strip">
+    <span class="st">前 5 秒优先绕路</span>
+    <span class="st au">🛡 此处受保护</span>
+    <span class="st ok">✓ 疏通/绕路即撤标 · 旁观者无标</span>
+    <span class="st er">✕ 满 12 秒中止护送</span>
+  </div>
+</article>
+
+<!-- A4 -->
+<article class="card">
+  <div class="hd">
+    <div class="hd-l"><span class="id">A4</span><h2>传送前检查落点</h2></div>
+    <span class="hd-r">竞技场东门</span>
+  </div>
+  <div class="scene">
+    <svg class="bg" viewBox="0 0 600 340" preserveAspectRatio="none" aria-hidden="true">
+      <rect width="600" height="340" fill="#6ab4e3"/>
+      <rect y="212" width="600" height="128" fill="#95a5b3"/>
+      <rect y="212" width="310" height="128" fill="#b88888"/>
+      <rect x="0" y="64" width="600" height="148" fill="#778999"/>
+      <rect x="0" y="42" width="44" height="24" fill="#8fa2b3"/><rect x="72" y="42" width="44" height="24" fill="#8fa2b3"/><rect x="144" y="42" width="44" height="24" fill="#8fa2b3"/><rect x="216" y="42" width="44" height="24" fill="#8fa2b3"/><rect x="340" y="42" width="44" height="24" fill="#8fa2b3"/><rect x="412" y="42" width="44" height="24" fill="#8fa2b3"/><rect x="484" y="42" width="44" height="24" fill="#8fa2b3"/><rect x="556" y="42" width="44" height="24" fill="#8fa2b3"/>
+      <rect x="246" y="104" width="108" height="108" fill="#213140"/><rect x="256" y="114" width="88" height="98" fill="#131f2b"/>
+      <rect x="226" y="96" width="14" height="42" fill="#e25757"/><rect x="360" y="96" width="14" height="42" fill="#e25757"/>
+      <rect x="140" y="188" width="24" height="32" fill="#4fa3f7"/><rect x="142" y="170" width="20" height="18" fill="#ffd8b1"/>
+      <ellipse cx="106" cy="252" rx="86" ry="36" fill="rgba(255,150,145,.26)" stroke="#ff9691" stroke-width="3" stroke-dasharray="9 6"/>
+      <rect x="80" y="214" width="52" height="52" fill="#df4a45"/><rect x="80" y="230" width="52" height="20" fill="#f4f8fc"/>
+      <text x="87" y="245" fill="#152535" font-family="monospace" font-size="15" font-weight="900">TNT</text>
+      <rect x="102" y="198" width="8" height="16" fill="#ffd574"/><rect x="98" y="190" width="16" height="8" fill="#ff9691"/>
+    </svg>
+    <div class="hud">
+      <span class="pill er">⚠ TNT 爆心 &lt; 4 格</span>
+      <span class="pill">竞技场东门 · 场内</span>
+    </div>
+    <div class="panel er" style="max-width:460px;margin-left:auto">
+      <div class="p-hd">
+        <div class="p-t" style="color:#ff9691"><svg class="ico" viewBox="0 0 18 18"><polygon points="9,2 17,16 1,16" fill="none" stroke="#ff9691" stroke-width="2"/><rect x="8" y="7" width="2" height="4" fill="#ff9691"/><rect x="8" y="12" width="2" height="2" fill="#ff9691"/></svg>汇合风险确认</div>
+        <span class="mono" style="font-size:15px;color:#ffd574">自动取消 7s</span>
+      </div>
+      <div class="risk"><span>⚔</span><span><strong>竞技场区域　</strong>进入后将开启互相伤害</span></div>
+      <div class="risk"><span>✹</span><span><strong>爆炸危险　</strong>落点在爆炸范围内（&lt; 4 格）</span></div>
+      <div class="acts">
+        <button type="button" class="btn foc">取消</button>
+        <button type="button" class="btn er">仍要传送</button>
+      </div>
+    </div>
+  </div>
+  <div class="strip">
+    <span class="st ok">✓ 安全落点一键直达</span>
+    <span class="st au">▲ 无安全落点时留在原地</span>
+    <span class="st er">✕ 暂无可汇合的队友</span>
+  </div>
+</article>
+
+</section>
+
+<footer class="ft" aria-label="A5 整批验收与手机键鼠适配说明">
+  <div style="display:flex;align-items:center;gap:8px"><span class="id">A5</span><strong>手机与键鼠整批适配说明</strong></div>
+  <div class="ft-list">
+    <span class="ft-item">✓ 核心按钮 ≥ 44×44 CSS 像素，避开安全区、摇杆、攻击、生命与准星</span>
+    <span class="ft-item">⌨ 弹窗支持键盘聚焦，默认选取消，关闭恢复焦点且松手不穿透</span>
+    <span class="ft-item">⇄ 待验证单机、双人、旁观、新旧端、重连与跨设备交接</span>
+  </div>
+</footer>
+</main>
+</body>
+</html>
