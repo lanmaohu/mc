@@ -186,3 +186,69 @@ test('A4 safe, unknown, solid ceiling, empty, hidden, double warning and new fus
   assert.equal(send(true,1000).error,'unsafe');
   assert.equal(a.z,22);
 });
+
+for(const [group,x] of Object.entries({bunny:-27,slalom:-13,jump:2,solo:77})) {
+  test('A1 '+group+' original ticket, retry guard, quit, room/owner change and replacement',()=>{
+    const {a,act,step,room}=setup();
+    const start=id=>{Object.assign(a,{snowRide:group==='solo'?'sled':'ski',x,z:-280});
+      assert.equal(act(a,'personal',{op:'start',group,id}).error,'');
+      a.z=-164;step(12000);};
+    const finish=(id,time=10)=>act(a,'personal',{op:'finish',id,group,result:{time,speed:30,finished:true,gates:0,jumps:0,pads:0}});
+    start('one');
+    room.fail=true;
+    assert.equal(finish('one').error,'save_failed');
+    room.fail=false;
+    assert.equal(finish('one',6).value.best.cs,1000);
+    assert.equal(finish('one',5).value.best.cs,1000);
+    start('quit');a.snowRide=null;
+    assert.equal(finish('quit').error,'stale');
+    start('old');start('current');
+    assert.equal(finish('old').error,'stale');
+    a.name='new';
+    assert.equal(finish('current').error,'stale');
+    a.name='A';a.personalRide=undefined;
+    assert.equal(finish('current').error,'stale');
+    assert.equal(room.writes,1);
+  });
+}
+
+test('A2 escort changes layouts and places, initial snapshot for a replacement client',()=>{
+  const {a,b,room,trip,act,step}=setup();
+  trip();step();
+  const change=fields=>{
+    const previous=a.socket.filter(m=>m.state).at(-1).state;
+    const response=act(a,'personal',{...fields,version:previous.pv});
+    assert.equal(response.error,'');
+    assert.equal(a.socket.at(-2).state.personal.version,previous.pv+1);
+    assert.ok(a.socket.at(-2).state.escort.joined);
+  };
+  change({op:'save',slot:'combat',overwrite:true,slots:DEFAULT_HOTBAR});
+  change({op:'rename',id:'p1',name:'村庄'});
+  const next=actor('A',22); room.players.set('A',next);
+  step();
+  assert.deepEqual(next.socket[0].state.personal,a.socket.at(-2).state.personal);
+  assert.doesNotMatch(JSON.stringify(b.socket),/村庄/);
+});
+
+test('A3 immediate obstruction change, automatic reroute and eight block boundary',()=>{
+  const {a,trip,runtime,step,room}=setup();
+  trip();
+  const e=runtime.game.escort, at=e.run.at, next=e.run.path[0];
+  Object.assign(a,{...at,x:at.x+8});step(0);assert.equal(e.near('A'),true);
+  a.x+=0.01;
+  room.barrier=(_x,y,z)=>z===next.z&&y>10&&y<16?3:undefined;
+  step(5000);assert.equal(e.near('A'),false);
+  assert.equal(e.snapshot('A').obstruction.kind,'dig');
+  room.barrier=(_x,y,z)=>z===next.z?0:undefined;
+  step(100);assert.equal(e.snapshot('A').obstruction.kind,'fill');
+  room.barrier=(x,y,z)=>x===next.x&&z===next.z&&y>10&&y<16?3:undefined;
+  step(400);assert.equal(e.snapshot('A').obstruction,undefined);
+  assert.equal(e.run.stuck,false);
+});
+
+test('A4 offline, absent, inactive and hidden all produce an identical non-locating result',()=>{
+  const {a,b,room}=setup();
+  const attempt=()=>assert.deepEqual(rallyRequest({room,activeOwner:p=>p?.name},a,{request:'first',target:'B'},0),{error:'hidden'});
+  b.isActive=false;attempt();b.isActive=true;b.joined=false;attempt();
+  room.players.delete('B');attempt();
+});

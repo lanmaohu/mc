@@ -168,6 +168,7 @@ export class QuestPanel {
       if (old && old.revision > msg.state.revision) return;
       const next = decodePersonal(msg.state,old);
       if (!next) {
+        if (this.dialog.open) this.status.textContent='正在同步…';
         if (!this.resyncing) this.resyncing = this.mpClient.sendQuest({
           action:'refreshPersonal',request:'refresh-'+Date.now()
         });
@@ -269,7 +270,7 @@ export class QuestPanel {
     if (!this.dialog.open) return;
     if (!this.editPlace) this.dialog.removeAttribute('style');
     const s = this.state;
-    this.status.textContent = this.pending ? '正在同步…' : (this.feedback || s?.message || '');
+    this.status.textContent = (this.pending || this.resyncing) ? '正在同步…' : (this.feedback || s?.message || '');
     if (!s) {
       this.body.textContent = '等待世界同步，连接后自动更新。';
       this.lastContent = '';

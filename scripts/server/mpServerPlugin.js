@@ -1822,6 +1822,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           }
           if (acceptsHealth && typeof msg.isDead === 'boolean') player.isDead = msg.isDead;
           if (typeof msg.isActive === 'boolean') player.isActive = msg.isActive;
+          if (player.snowRide && player.snowRide!==msg.snowRide && player.personalRide?.group!=='duo') player.personalRide=undefined;
           player.snowRide = !player.isDead && inPark(player.x, player.z) &&
             ['slide', 'ski', 'sled'].includes(msg.snowRide) ? msg.snowRide : null;
           player.isCrouching = player.crouchSupported && player.isActive && !player.isDead &&

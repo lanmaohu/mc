@@ -70,7 +70,7 @@ export class RecordsView {
     if (!current()) return this.show(r,{error:'stale'});
     r.saving = true;
     ui('record').textContent = '正在保存个人纪录…';
-    ui('retry').hidden = true;
+    ui('retry').disabled = ui('retry').hidden = true;
     try {
       const start = await r.startResult;
       if (!current() || recoveryAction(start?.error)==='expired') {
@@ -88,7 +88,7 @@ export class RecordsView {
 
   show(r,{error,value}) {
     const status = recoveryStatus(error);
-    ui('retry').hidden = !status.retry;
+    ui('retry').disabled = ui('retry').hidden = !status.retry;
     ui('record').textContent = error ? status.text :
       improvement(value)+'\n个人最佳 · '+summary(r.group,value.best);
   }

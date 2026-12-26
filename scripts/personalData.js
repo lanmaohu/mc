@@ -62,6 +62,7 @@ export function personalAction(game,key,owner,msg,apply) {
     const ride = owner.personalRide;
     if (!ride && msg.verify && group!=='duo') return {error:'unregistered'};
     if (!ride || ride.key!==key || ride.id!==id || ride.group!==group) return stale;
+    if (group!=='duo' && owner.joined && owner.snowRide!==(group==='solo'?'sled':'ski')) return stale;
     if (!ride.result) {
       const r = msg.result;
       if (!onCourse(owner,actor,group,false) || !r?.finished ||

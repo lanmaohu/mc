@@ -60,10 +60,10 @@ export class Meeting {
     d.id='rally-warning';
     d.setAttribute('aria-label','汇合风险确认');
     d.innerHTML='<b>汇合风险确认</b><span role="timer"></span>'+
-      (m.arena?'<p>⚔ 进入竞技场后将开启互相伤害</p>':'')+
-      (m.tnt?'<p>⚠ 落点在 TNT 爆炸范围内</p>':'')+
+      (m.arena?'<p>⚔ 竞技场 · 进入后将开启互相伤害</p>':'')+
+      (m.tnt?'<p>⚠ TNT · 落点在爆炸范围内</p>':'')+
       '<button autofocus>取消</button><button>仍要传送</button>';
-    for (const type of ['pointerdown','mousedown','touchstart','touchend','keydown','keyup','click'])
+    for (const type of ['pointerdown','pointerup','mouseup','mousedown','touchstart','touchend','touchcancel','keydown','keyup','click'])
       d.addEventListener(type,e=>e.stopPropagation());
     d.oncancel=e=>{e.preventDefault();this.clear();};
     d.querySelector('button').onclick=()=>this.clear();
