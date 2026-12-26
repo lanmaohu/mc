@@ -487,6 +487,8 @@ export class TouchControls {
    */
   update(dt) {
     this.#updateCrouchButton();
+    // A disabled touch pad must not release a keyboard-held drift.
+    if (!this.enabled && this.player.snowRide === 'sled') return;
     if (!this.enabled || !this.player.isActive || this.player.interactionModalOpen) {
       this.#holdingJump = false;
       this.#holdingAction = false;

@@ -393,6 +393,15 @@ test('remote ski and seated poses preserve the player’s armor and restore held
       assert.ok(!visibleObjects(remote).has(remote.snowGear));
       remote.applyNetworkState({ isInvisible: false });
     }
+    remote.applyNetworkState({ snowRide: 'sled', sledSeat: 'front', sledOffer: '12' });
+    remote.update(0.05);
+    assert.equal(remote.snowGear.name, 'tandem');
+    assert.equal(remote.sledOffer, '12');
+    remote.applyNetworkState({ snowRide: 'sled', sledSeat: 'rear' });
+    remote.update(0.05);
+    assert.equal(remote.snowGear, null);
+    assert.equal(remote.sledOffer, null);
+    assert.ok(remote.leftLegPivot.rotation.x < -1);
     remote.applyNetworkState({ snowRide: null });
     remote.update(0.05);
     assert.equal(remote.snowGear, null);

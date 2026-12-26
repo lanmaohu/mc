@@ -1,4 +1,6 @@
 import { makeGear, resetPose, ridingPose } from '../snow/rider.js';
+import { SEAT_OFFSET, sledSeat } from '../snow/rides.js';
+import { PARK } from '../snow/layout.js';
 import { attachAvatarArmor } from '../avatarArmor.js';
 import { BOW_SLOT } from '../rangedCombatRules.js';
 import { createBowModel } from '../bowModel.js';
@@ -362,14 +364,20 @@ export class RemotePlayer extends THREE.Group {
 
     if (snap || this.isDead || Object.hasOwn(state, 'snowRide')) {
       const mode = this.isDead ? null : state.snowRide;
-      if (this.snowGear && this.snowGear.name !== mode) {
+      this.sledSeat = mode === 'sled' ? state.sledSeat : null;
+      this.sledOffer = this.sledSeat === 'front' ? state.sledOffer : null;
+      const gear = this.sledSeat === 'front' ? 'tandem' : this.sledSeat === 'rear' ? null : mode;
+      if (this.snowGear && this.snowGear.name !== gear) {
         this.remove(this.snowGear);
         this.snowGear = null;
+      }
+      if (!mode && this.snowRide) {
         this.bodyGroup.position.y = 0;
         resetPose(this.bodyGroup, this);
       }
-      if (!this.snowGear && ['slide', 'ski', 'sled'].includes(mode)) {
-        this.snowGear = makeGear(mode);
+      this.snowRide = mode;
+      if (!this.snowGear && ['slide', 'ski', 'sled', 'tandem'].includes(gear)) {
+        this.snowGear = makeGear(gear);
         this.add(this.snowGear);
       }
     }
@@ -420,10 +428,18 @@ export class RemotePlayer extends THREE.Group {
       this.rightArmPivot.rotation.x = -0.25 + Math.sin(this.#walkPhase) * 0.15;
     }
 
-    if (this.snowGear) {
-      this.bodyGroup.position.y = ridingPose(this, this.snowGear.name);
-      this.snowGear.rotation.x = this.bodyGroup.rotation.x = -this.targetPitch;
+    if (this.snowRide) {
+      this.bodyGroup.position.y = ridingPose(this, this.snowRide);
+      this.bodyGroup.rotation.x = -this.targetPitch;
+      if (this.snowGear) {
+        this.snowGear.visible = true;
+        this.snowGear.rotation.x = -this.targetPitch;
+        if (this.sledSeat === 'front') {
+          this.snowGear.position.set(0, 0, -SEAT_OFFSET).applyQuaternion(this.snowGear.quaternion);
+        }
+      }
     }
+    this.#nameSprite.visible = this.isLocatable;
 
     if (this.#beaconMat) {
       this.#beaconPhase += dt * 3.0;
@@ -435,6 +451,17 @@ export class RemotePlayer extends THREE.Group {
       this.#beaconMat.opacity = (0.22 + 0.1 * Math.sin(this.#beaconPhase)) * distFactor;
       this.#updateBeaconVisibility();
     }
+  }
+
+  // Both riders use the same interpolated frame, not two lagging avatars.
+  sitWithLocalPlayer(run, seat) {
+    const point = sledSeat(run, seat);
+    this.position.set(PARK.x + point.x, point.y, PARK.z + point.z);
+    this.rotation.y = run.yaw;
+    this.bodyGroup.position.y = ridingPose(this, 'sled', run.lean);
+    this.bodyGroup.rotation.set(run.pitch - 0.1, 0, run.lean * 0.23);
+    if (this.snowGear) this.snowGear.visible = false;
+    this.#nameSprite.visible = false;
   }
 
   dispose() {

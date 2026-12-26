@@ -136,8 +136,8 @@ const toolEffects = new ToolEffectsManager(scene, world, sound, mobManager, drop
 player.toolEffects = toolEffects;
 
 const touchControls = new TouchControls(player, dayNight, hud);
-const snowPark = new SnowPark(scene, player, touchControls);
 const mpClient = new MultiplayerClient(scene, world, player, dayNight, mobManager, hud, weather);
+const snowPark = new SnowPark(scene, player, touchControls, mpClient);
 touchControls.onTeleportTeammate = () => mpClient.teleportToTeammate();
 
 const weatherTestControls = document.getElementById('weather-test-controls');

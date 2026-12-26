@@ -13,6 +13,7 @@ import { BOW_SLOT } from '../rangedCombatRules.js';
 import { createRoomCombat, readCombatReceipt } from './roomCombat.js';
 import { createRoomArena, readRoomArena, visibleArenaBlock } from './roomArena.js';
 import { roomQuests } from './roomQuests.js';
+import { createRoomSleds } from './roomSleds.js';
 import { naturalBlockId } from './combatTerrain.js';
 import { NOTICE_MAX_LENGTH, readNoticeState } from '../noticeRules.js';
 import { createRoomNotice } from './roomNotice.js';
@@ -991,7 +992,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     process.removeListener('SIGTERM', onSigTerm);
     process.removeListener('SIGINT', onSigInt);
     flushAll();
-    for (const room of rooms.values()) blockCache.discard(room);
+    for (const room of rooms.values()) {
+      room.sleds?.close();
+      blockCache.discard(room);
+    }
   });
 
   const getRoom = (roomKey, { existingOnly = false } = {}) => {
@@ -1074,6 +1078,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     isInvisible: !p.isDead && room.profiles.get(getActiveOwnerKey(room, p))?.potionEffects?.invisibilityPotion > Date.now(),
     isCrouching: Boolean(p.isCrouching && p.isActive && !p.isDead),
     snowRide: p.isDead ? null : p.snowRide ?? null,
+    sledSeat: p.sledSeat ?? undefined,
+    sledOffer: p.sledOffer ?? undefined,
     swingSeq: p.swingSeq,
     heldItemKey: p.heldItemKey,
     teamDamage: Boolean(p.arenaInside || p.teamDamage),
@@ -1106,6 +1112,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const notice = createRoomNotice({ room, sendJson, saveRoom, activeOwner: inventoryContext.activeOwner });
     const salvage = createSalvageActions(inventoryContext);
     const publishPlayer = player => broadcast({ type: 'player_state', player: serializePlayer(room, player) }, player.id);
+    const sleds = room.sleds ??= createRoomSleds({ sendJson, publishPlayer, height: PLAYER_HEIGHT });
     const armorAction = createArmorActions({
       publishArmor: publishPlayer,
       ...inventoryContext,
@@ -1538,6 +1545,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       if (!player) return;
       access?.disconnect(player);
       room.players.delete(id);
+      sleds.remove(player);
       doors.remove(id);
       beds.remove(player);
       pollution.remove(id);
@@ -1771,11 +1779,14 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (player.joined && ['wear','removeTitle'].includes(msg.action)) publishPlayer(player);
           break;
 
+        case 'sled_action':
+          sleds.action(player, msg);
+          break;
         case 'player_update': {
           if (!player.joined) break;
           const wasDead = player.isDead;
           const oldHp = player.hp;
-          if (player.arenaPositionRound === undefined || msg.arenaRound >= player.arenaPositionRound) {
+          if (!player.sledSeat && (player.arenaPositionRound === undefined || msg.arenaRound >= player.arenaPositionRound)) {
             player.arenaPositionRound = undefined;
             if (Number.isFinite(msg.x)) player.x = msg.x;
             if (Number.isFinite(msg.y)) player.y = msg.y;
@@ -1804,6 +1815,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             ['slide', 'ski', 'sled'].includes(msg.snowRide) ? msg.snowRide : null;
           player.isCrouching = player.crouchSupported && player.isActive && !player.isDead &&
             msg.weatherActive !== false && msg.isCrouching === true;
+          sleds.update(player, msg);
           if (player.arenaSupported) {
             arena.ensure(player);
             arena.updatePresence(player);

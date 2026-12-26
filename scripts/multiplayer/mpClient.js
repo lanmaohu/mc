@@ -359,6 +359,12 @@ export class MultiplayerClient {
     return { yaw, pitch };
   }
 
+  sendSledAction(action, id) {
+    if (!this.connected || !this.selfId) return false;
+    if (action === 'open' || action === 'join') this.#sendPlayerUpdate();
+    return this.#send({ type: 'sled_action', action, id });
+  }
+
   #sendPlayerUpdate() {
     if (!this.connected) return;
     const { yaw, pitch } = this.#getCameraLookAngles();
@@ -379,6 +385,7 @@ export class MultiplayerClient {
       isDead: this.player.isDead,
       isCrouching: this.player.isCrouching === true,
       snowRide: this.player.snowRide ?? null,
+      sled: this.sharedSled?.input(),
       arenaRound: this.arenaController.round,
       isActive: this.player.isActive,
       weatherActive: this.player.isActive && !document.hidden,
@@ -1822,6 +1829,7 @@ export class MultiplayerClient {
     const onDisconnect = () => {
       if (sock !== this.socket) return;
       this.connected = false;
+      this.sharedSled?.disconnect();
       this.#applyMode(null);
       this.#readyProfileKey = null;
       if (this.#pendingWeaponUpgrade) {
@@ -2056,6 +2064,11 @@ export class MultiplayerClient {
 
   #handleMessage(msg) {
     switch (msg.type) {
+      case 'sled_state':
+      case 'sled_end':
+      case 'sled_unavailable':
+        this.sharedSled?.receive(msg);
+        break;
       case 'account_menu':
         if (msg.ok) this.accountGame?.menu(msg.savedAt);
         break;
@@ -2072,6 +2085,7 @@ export class MultiplayerClient {
         break;
       case 'account_left':
       case 'account_end':
+        this.sharedSled?.disconnect();
         if (this.accountGame) {
           this.accountGame.ended = true;
           this.accountGame.transfer?.stop();
@@ -2080,6 +2094,7 @@ export class MultiplayerClient {
         }
         break;
       case 'init': {
+        this.sharedSled?.disconnect();
         this.#applyMode(msg);
         this.toggleSync = msg.toggleSync === true;
         this.guidePending = false;
@@ -2993,6 +3008,7 @@ export class MultiplayerClient {
     for (const rp of this.remotePlayersMap.values()) {
       rp.update(dt, this.player.position);
     }
+    this.sharedSled?.alignPartner();
 
     this.#updateTeammateMarkers();
     this.#updateStatusBadge();

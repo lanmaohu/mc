@@ -1,5 +1,6 @@
 import { PARK, inPark, sledCenter, clamp } from './layout.js';
-import { RIDES, advanceRide, rideOrigin, startRide } from './rides.js';
+import { RIDES, advanceRide, rideOrigin, sledSeat, startRide } from './rides.js';
+import { SharedSled } from './sharedSled.js';
 import { makeGear, resetPose, ridingPose } from './rider.js';
 import { SnowFX } from './scenery.js';
 import { SPAWN_EXIT, PARK_EXIT, SPAWN_GATE, findSnowLanding, nearSnowGate } from './portal.js';
@@ -25,7 +26,9 @@ function mountUI() {
       <section>
         <p>城堡滑梯 · 坐稳，自动出发</p>${buttons.slice(0, 4).join('')}
         <p>雪山滑雪 · 自由转向，穿旗或飞跃跳台</p>${buttons.slice(4, 7).join('')}
-        <p>冰槽爬犁 · 追逐橙色加速带，压弯漂移</p>${buttons[7]}
+        <p>冰槽爬犁 · 单人直接出发，双人由前座驾驶</p>${buttons[7]}
+        <button id="snow-front"><kbd>9</kbd>双人 · 坐前座</button>
+        <div id="snow-seats"></div>
         ${back}
       </section>
     </dialog>
@@ -53,7 +56,7 @@ function mountUI() {
 }
 
 export class SnowPark {
-  constructor(scene, player, touch) {
+  constructor(scene, player, touch, mp) {
     this.scene = scene;
     this.player = player;
     this.touch = touch;
@@ -65,6 +68,7 @@ export class SnowPark {
     mountUI();
     this.menu = byId('menu');
     this.ui = byId('ui');
+    this.shared = mp.sharedSled = new SharedSled(this, mp);
     this.returnButton = byId('entry').querySelector('.snow-return');
     this.portalReadyAt = 0;
     for (const element of [this.menu, this.ui]) {
@@ -75,7 +79,7 @@ export class SnowPark {
     byId('board').onclick = () => this.start(this.nearest);
     byId('open').onclick = byId('switch').onclick = () => this.open();
     byId('leave').onclick = byId('walk').onclick = () => this.exit();
-    byId('again').onclick = () => this.start(this.ride.id);
+    byId('again').onclick = () => this.again();
     byId('close').onclick = () => this.close();
     this.menu.oncancel = e => { e.preventDefault(); this.close(); };
     this.menu.querySelectorAll('[data-ride]').forEach(button => {
@@ -157,6 +161,12 @@ export class SnowPark {
       return;
     }
     if (this.menu.open) {
+      if (e.code === 'Digit9' || e.code === 'Digit0') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) (e.code === 'Digit9' ? byId('front') : byId('seats').querySelector('button'))?.click();
+        return;
+      }
       const id = keys[Number(e.key) - 1];
       if (id || e.code === 'KeyJ') {
         e.preventDefault();
@@ -174,7 +184,7 @@ export class SnowPark {
     } else if (this.ride) {
       if (['KeyW','KeyA','KeyS','KeyD','Space','Escape','KeyM'].includes(e.code)) return;
       if (!e.repeat && e.code === 'KeyE') this.exit();
-      if (!e.repeat && e.code === 'KeyR' && this.ride?.finished) this.start(this.ride.id);
+      if (!e.repeat && e.code === 'KeyR' && this.ride?.finished) this.again();
     } else return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -185,6 +195,7 @@ export class SnowPark {
     if (!this.inside || p.bedRest || p.interactionModalOpen || !p.isActive) return;
     this.touch.cancelInput();
     p.setInteractionModalOpen(true);
+    this.shared.refresh();
     this.menu.showModal();
   }
 
@@ -195,7 +206,13 @@ export class SnowPark {
     if (!this.player.isDead) this.player.startPlaying(!this.touch.enabled);
   }
 
-  start(id) {
+  again() {
+    if (!this.ride?.finished) return;
+    if (this.shared.frame) this.shared.replay();
+    else this.start(this.ride.id);
+  }
+
+  start(id, seat = null) {
     const p = this.player;
     if (!this.inside || !p.isActive || p.bedRest || !Object.hasOwn(RIDES, id)) return;
     this.close();
@@ -203,6 +220,8 @@ export class SnowPark {
     this.touch.cancelInput();
     this.ride = startRide(id);
     const r = this.ride;
+    r.seat = seat;
+    r.gear = seat ? 'tandem' : r.mode;
     p.snowRide = r.mode;
     p.snowJumpPressed = false;
     p.velocity.set(0, 0, 0);
@@ -212,11 +231,12 @@ export class SnowPark {
     this.ready = 0.95;
     this.viewYaw = 0;
     this.lastFlash = 0;
-    if (!this.gear[r.mode]) {
-      this.gear[r.mode] = makeGear(r.mode);
-      this.scene.add(this.gear[r.mode]);
+    if (!this.gear[r.gear]) {
+      this.gear[r.gear] = makeGear(r.gear);
+      this.scene.add(this.gear[r.gear]);
     }
-    this.gear[r.mode].visible = true;
+    this.gear[r.gear].visible = true;
+    byId('again').innerHTML = '<kbd>R</kbd> 再来一次';
     document.body.classList.add('snow-riding');
     document.body.classList.toggle('snow-coasting', r.mode === 'slide');
     this.touch.btnJump.textContent = r.mode === 'sled' ? '漂移' : '跳跃';
@@ -229,17 +249,19 @@ export class SnowPark {
 
   place() {
     const p = this.player, r = this.ride;
-    p.position.set(PARK.x + r.x, r.y + p.height, PARK.z + r.z);
+    const point = r.seat ? sledSeat(r, r.seat) : r;
+    p.position.set(PARK.x + point.x, point.y + p.height, PARK.z + point.z);
     p.camera.rotation.set(-r.pitch, r.yaw + Math.PI, 0, 'YXZ');
   }
 
   exit() {
     const p = this.player, r = this.ride;
     if (!r) return;
+    if (r.seat) this.shared.leave();
     this.ride = null;
     p.snowRide = null;
     this.touch.cancelInput();
-    this.gear[r.mode].visible = false;
+    this.gear[r.gear].visible = false;
     resetPose(p.avatarGroup, p.avatarJoints);
     p.avatarGroup.visible = p.viewMode === 'third_person_back';
     p.tool.container.visible = !p.avatarGroup.visible && p.tool.container.children.length > 0;
@@ -249,19 +271,24 @@ export class SnowPark {
     this.camera.updateProjectionMatrix();
     this.touch.btnJump.innerHTML = this.jumpLabel;
     document.body.classList.remove('snow-riding', 'snow-coasting');
+    byId('leave').innerHTML = '<kbd>E</kbd> 退出';
   }
 
   step(dt) {
     const r = this.ride, p = this.player;
     if (!r) return;
     // A load, respawn or external teleport wins over a pending run.
-    if (p.isDead || p.bedRest || Math.hypot(p.position.x - PARK.x - r.x,
-      p.position.z - PARK.z - r.z, p.position.y - r.y - p.height) > 0.5) {
+    const point = r.seat ? sledSeat(r, r.seat) : r;
+    if (p.isDead || p.bedRest || Math.hypot(p.position.x - PARK.x - point.x,
+      p.position.z - PARK.z - point.z, p.position.y - point.y - p.height) > 0.5) {
       this.exit();
       return;
     }
-    if (p.interactionModalOpen) return;
-    if (this.ready > 0) {
+    if (p.interactionModalOpen && !r.seat) return;
+    const wasFinished = r.finished;
+    if (r.seat && this.shared.frame) {
+      this.shared.step(r, dt);
+    } else if (this.ready > 0) {
       // The local ski lift may cross several streamed chunks.
       if (p.world.getBlock(Math.round(p.position.x), 0, Math.round(p.position.z))) this.ready -= dt;
     } else if (!r.finished) {
@@ -271,6 +298,8 @@ export class SnowPark {
         jump: p.holdingJump || p.snowJumpPressed
       }, dt);
       p.snowJumpPressed = false;
+    }
+    if (!wasFinished) {
       if (r.flash > this.lastFlash) {
         if (r.event === '落地' || r.event === '撞树减速') p.sound.playLand();
         else if (r.event === '穿旗  +1' || r.event === '加速！') p.sound.playUiClick();
@@ -291,11 +320,11 @@ export class SnowPark {
     const r = this.ride, p = this.player;
     const camera = this.camera;
     const body = p.avatarGroup;
-    const gear = this.gear[r.mode];
-    gear.position.set(p.position.x, r.y, p.position.z);
+    const gear = this.gear[r.gear];
+    gear.position.set(PARK.x + r.x, r.y, PARK.z + r.z);
     gear.rotation.set(r.pitch, r.yaw, r.lean * 0.09, 'YXZ');
     body.visible = true;
-    body.position.copy(gear.position);
+    body.position.set(p.position.x, p.position.y - p.height, p.position.z);
     body.position.y += ridingPose(p.avatarJoints, r.mode, r.lean);
     body.rotation.set(r.pitch + (r.mode === 'ski' ? 0.16 : -0.1), r.yaw, r.lean * 0.23, 'YXZ');
 
@@ -311,15 +340,17 @@ export class SnowPark {
     const diff = yaw - this.viewYaw;
     this.viewYaw += Math.atan2(Math.sin(diff), Math.cos(diff)) * (this.ready > 0 ? 1 : 1 - Math.exp(-12 * dt));
     const dx = Math.sin(this.viewYaw), dz = Math.cos(this.viewYaw);
-    const dist = r.mode === 'slide' ? 3.45 : 4.3;
+    const dist = r.seat ? 5.2 : r.mode === 'slide' ? 3.45 : 4.3;
     // Follow the actual curve behind the rider so the camera stays inside
     // the tunnel and doesn't cross the walls on banked bends.
     const trailing = route.path?.getPointAt(Math.max(0, r.progress - dist / route.length));
     const rideHeight = trailing ? Math.max(r.y, trailing.y) + 2.22 : r.y + 3.35;
     const follow = trailing && r.distance >= dist && r.progress < 1;
-    camera.position.set(follow ? PARK.x + trailing.x : p.position.x - dx * dist, rideHeight,
-      follow ? PARK.z + trailing.z : p.position.z - dz * dist);
-    camera.lookAt(p.position.x + dx * 3.2, r.y + 0.48 - r.pitch * 1.75, p.position.z + dz * 3.2);
+    const side = r.seat ? (r.seat === 'front' ? 1.25 : 2.25) : 0;
+    camera.position.set(follow ? PARK.x + trailing.x : gear.position.x - dx * dist + dz * side,
+      rideHeight + (r.seat ? 0.55 : 0),
+      follow ? PARK.z + trailing.z : gear.position.z - dz * dist - dx * side);
+    camera.lookAt(gear.position.x + dx * 3.2, r.y + 0.48 - r.pitch * 1.75, gear.position.z + dz * 3.2);
     if (!reduced) camera.rotateZ(-r.lean * 0.045);
     const fov = 68 + (reduced ? 0 : clamp(r.speed * 0.67, 0, 14));
     if (Math.abs(fov - camera.fov) > 0.1) {
@@ -330,6 +361,7 @@ export class SnowPark {
 
   render(dt, camera) {
     const p = this.player, r = this.ride;
+    if (this.menu.open) this.shared.refresh();
     this.fx.update(dt, camera.position, inPark(p.position.x, p.position.z, 88),
       inPark(p.position.x, p.position.z, 13), p.isActive ? r : null);
     const inside = this.inside;
@@ -352,6 +384,6 @@ export class SnowPark {
     byId('speed').textContent = kmh(r.speed);
     byId('time').textContent = r.time.toFixed(1) + ' 秒';
     byId('distance').style.transform = `scaleX(${r.progress})`;
-    byId('flash').textContent = this.ready > 0 ? '准备出发' : r.flash ? r.event : '漂移';
+    byId('flash').textContent = this.ready > 0 ? (r.seat ? this.shared.countdown : '准备出发') : r.flash ? r.event : '漂移';
   }
 }

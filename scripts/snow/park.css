@@ -24,6 +24,14 @@
 #snow-menu section { padding: 14px 18px 18px; display: grid; gap: 8px; grid-template-columns: 1fr 1fr; }
 #snow-menu p { grid-column: 1/-1; margin: 5px 0 0; font-size: 13px; color: #b2ddfa; }
 #snow-menu section button { text-align: left; border-left: 5px solid var(--course); padding: 9px; background-color: #194269; }
+#snow-menu #snow-front { --course: #ffb741; background: #723819; }
+#snow-menu #snow-front:disabled { opacity: .55; cursor: default; }
+#snow-seats {
+  grid-column: 1/-1; display: flex; gap: 6px; flex-wrap: wrap;
+  color: #b2ddfa; font-size: 13px;
+}
+#snow-menu #snow-seats button { --course: #75ffe3; color: white; background: #10585e; flex: 1; }
+#snow-menu #snow-seats button:hover, #snow-menu #snow-front:enabled:hover { filter: brightness(1.25); }
 #snow-menu kbd { margin-right: 8px; }
 #snow-entry, #snow-hint, #snow-meter, #snow-finish, #snow-flash {
   position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap;
@@ -85,5 +93,7 @@ body.touch-mode #snow-hint { max-width: 45vw; white-space: normal; text-align: c
   #snow-menu section { grid-template-columns: repeat(4,1fr); }
   #snow-menu section button { font-size: 14px; }
   #snow-menu section p { margin-top: 1px; }
+  #snow-seats { grid-column: 3 / -1; align-items: center; font-size: 12px; }
+  #snow-menu .snow-return { grid-column: 4; }
 }
 body.touch-mode #snow-finish strong { white-space: normal; max-width: 80vw; }

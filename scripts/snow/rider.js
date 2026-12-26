@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SEAT_OFFSET } from './rides.js';
 
 const unit = new THREE.BoxGeometry();
 const materials = new Map();
@@ -25,16 +26,24 @@ export function makeGear(mode) {
       part(group, side * 0.51, 0.51, -0.51, 0.044, 1.24, 0.044, 0x254269, 0.76);
       part(group, side * 0.51, 0.15, -0.86, 0.15, 0.035, 0.15, 0xe83b46);
     }
-  } else if (mode === 'sled') {
+  } else if (mode === 'sled' || mode === 'tandem') {
+    const extra = mode === 'tandem' ? SEAT_OFFSET : 0;
     for (const side of [-1, 1]) {
       const x = side * 0.37;
-      part(group, x, 0.08, 0, 0.1, 0.13, 1.9, 0x24426c);
-      part(group, x, 0.2, 1.1, 0.11, 0.14, 0.48, 0xec382d, -0.6);
-      for (const z of [-0.55, 0.57]) part(group, x, 0.22, z, 0.12, 0.26, 0.13, 0xc45726);
+      part(group, x, 0.08, 0, 0.1, 0.13, 1.9 + extra * 2, 0x24426c);
+      part(group, x, 0.2, 1.1 + extra, 0.11, 0.14, 0.48, 0xec382d, -0.6);
+      for (const z of [-0.55 - extra, 0.57 + extra]) part(group, x, 0.22, z, 0.12, 0.26, 0.13, 0xc45726);
+      if (extra) {
+        part(group, x, 0.22, 0, 0.12, 0.26, 0.13, 0xc45726);
+        part(group, x, 0.54, -0.46, 0.1, 0.2, 1.2, 0xffcb51);
+      }
     }
-    for (let i = -2; i <= 2; i++) part(group, i * 0.19, 0.35, 0, 0.17, 0.1, 1.6, 0xf9a545);
-    part(group, 0, 0.52, -0.68, 0.99, 0.36, 0.12, 0xc84524);
-    part(group, 0, 0.36, 1.29, 0.93, 0.12, 0.11, 0xffba56);
+    for (let i = -2; i <= 2; i++) part(group, i * 0.19, 0.35, 0, 0.17, 0.1, 1.6 + extra * 2, 0xf9a545);
+    if (extra) {
+      for (const z of [-extra, extra]) part(group, 0, 0.415, z, 0.81, 0.05, 0.69, z > 0 ? 0xd33321 : 0x126c9c);
+    }
+    part(group, 0, 0.52, -0.68 - extra, 0.99, 0.36, 0.12, 0xc84524);
+    part(group, 0, 0.36, 1.29 + extra, 0.93, 0.12, 0.11, 0xffba56);
   } else {
     part(group, 0, 0.11, 0.18, 0.85, 0.19, 1.28, 0xffbe3b);
     part(group, 0, 0.22, 0.87, 0.85, 0.16, 0.3, 0xfa612b, -0.65);

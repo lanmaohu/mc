@@ -493,6 +493,40 @@ test('an upgrade with a lost reply resumes without rolling back existing backpac
   assert.equal(resumedSave.weaponTier, 2);
 });
 
+test('a sled offer reaches teammates, locks both positions to their seats and clears on disconnect', async t => {
+  const saveDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mc-sled-'));
+  const server = new EventEmitter();
+  attachMultiplayerWebSocket(server, { saveDir });
+  const driver = joinRoom(server, 'Driver');
+  const rider = joinRoom(server, 'Rider');
+  const witness = joinRoom(server, 'Witness');
+  t.after(async () => {
+    for (const socket of [driver,rider,witness]) socket.destroy();
+    server.emit('close');
+    await fs.rm(saveDir, { recursive: true, force: true });
+  });
+  const state = name => witness.messages.findLast(m => m.type === 'player_state' && m.player.name === name).player;
+  const position = { type: 'player_update', x: PARK.x, y: 10, z: PARK.z, isActive: true };
+  driver.send(position);
+  rider.send(position);
+  driver.send({ type:'sled_action', action:'open' });
+  const id = state('Driver').sledOffer;
+  assert.ok(id);
+  assert.equal(state('Driver').sledSeat, 'front');
+  rider.send({ type:'sled_action', action:'join', id });
+  assert.equal(state('Rider').sledSeat, 'rear');
+  assert.equal(state('Driver').sledOffer, undefined);
+  const initial = state('Rider');
+  rider.send({ ...position, x: 32, z: 32, sled: { id, turn:1, push:1, loaded:true } });
+  assert.equal(state('Rider').z, initial.z);
+  assert.ok(state('Rider').z < state('Driver').z);
+  assert.equal(state('Rider').snowRide, 'sled');
+  driver.destroy();
+  assert.equal(rider.messages.findLast(m => m.type === 'sled_end').id, id);
+  assert.equal(state('Rider').sledSeat, undefined);
+  assert.equal(state('Rider').snowRide, null);
+});
+
 test('snow equipment is visible to teammates only inside the park and tracks reject edits', async t => {
   const saveDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mc-snow-room-'));
   const server = new EventEmitter();

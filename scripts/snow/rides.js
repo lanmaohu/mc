@@ -44,6 +44,19 @@ export function rideOrigin(id) {
   return route.path?.points[0] ?? { x: route.x, y: slope(START) + 0.18, z: START };
 }
 
+// Offsets along the pitched sled, in the same coordinates as the track.
+export const SEAT_OFFSET = 0.57;
+
+export function sledSeat(r, seat) {
+  const offset = seat === 'front' ? SEAT_OFFSET : -SEAT_OFFSET;
+  const along = offset * Math.cos(r.pitch);
+  return {
+    x: r.x + along * Math.sin(r.yaw),
+    y: r.y - offset * Math.sin(r.pitch),
+    z: r.z + along * Math.cos(r.yaw)
+  };
+}
+
 export function startRide(id) {
   const route = RIDES[id];
   const origin = rideOrigin(id);
