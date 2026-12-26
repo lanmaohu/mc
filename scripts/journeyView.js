@@ -1,3 +1,4 @@
+import { placesView } from './placeView.js';
 import { progressCard } from './questInterface.js';
 import { road, emblems } from './questIllustrations.js';
 import * as THREE from 'three';
@@ -16,6 +17,7 @@ export function journey(panel,button,escape,time) {
     const hints = {gate:'城堡尚未生成',bed:'还没有绑定床，用武器敲一下空床认主。',death:'还没有阵亡记录'};
     return '<section class="q-actions"><h2>'+emblems.gate+' 回家导航</h2><span>只指路，不传送</span>'+
       button('clear','清除目标','',!panel.target)+'</section>'+
+      placesView(panel,button,escape)+
       Object.entries(labels).map(([key,label])=>{
         const guide = targetGuide(player.position,0,points[key]);
         const selected = key===panel.target;

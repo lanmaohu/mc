@@ -1,7 +1,8 @@
+import { personalAction, finishTandem } from '../personalData.js';
 import { combatJournal } from './combatJournal.js';
 import { QuestWorld } from '../questWorld.js';
 
-export function roomQuests({room, activeOwner, saveRoom, sendJson, read, now}) {
+export function roomQuests({room, activeOwner, ownsProfileWrite, readProfileForSave, saveRoom, sendJson, read, now}) {
   const game = new QuestWorld({
     data: room.quests, clock: room.dayNight, read, now,
     persist(next) {
@@ -42,21 +43,49 @@ export function roomQuests({room, activeOwner, saveRoom, sendJson, read, now}) {
     }
   }
 
+  function applyLayout(player,key,msg,hotbar) {
+    const session = player.saveSession;
+    const previousProfile = room.profiles.get(key);
+    if (!ownsProfileWrite(player,key,msg) || !Number.isSafeInteger(msg.saveSequence) ||
+        msg.saveSequence<=session.savedSequence) return 'stale';
+    const profile = previousProfile ?? readProfileForSave(key,{},player.name);
+    const previous = session.savedSequence;
+    session.savedSequence = msg.saveSequence;
+    room.profiles.set(key,{...profile,hotbar});
+    if (saveRoom()!==null) return '';
+    session.savedSequence = previous;
+    if (previousProfile) room.profiles.set(key,previousProfile);
+    else room.profiles.delete(key);
+    return 'save_failed';
+  }
+
+  function tandem(player,id,run) {
+    const key = activeOwner(player);
+    if (!key) return {error:'stale'};
+    return finishTandem(game,key,player,id,run);
+  }
+
   function handle(player, msg) {
     const key = activeOwner(player);
     if (!key || !player.joined || !player.questsSupported ||
         typeof msg.request !== 'string' || !/^[\w.-]{1,80}$/.test(msg.request)) return;
     refresh();
     // Reliable in-order channel. Cache the last receipts per active session.
-    const seen = player.questReceipts ??= new Map();
+    if (player.receiptOwner!==key) {
+      player.questReceipts = new Map();
+      player.receiptOwner = key;
+    }
+    const seen = player.questReceipts;
     if (!seen.has(msg.request)) {
-      const error = game.command(key, msg);
-      seen.set(msg.request, error);
+      const response = msg.action==='personal'
+        ? personalAction(game,key,player,msg,slots=>applyLayout(player,key,msg,slots))
+        : {error:game.command(key,msg)};
+      seen.set(msg.request, response);
       if (seen.size > 64) seen.delete(seen.keys().next().value);
     }
     player.lastQuest = null;
     publish();
-    sendJson(player.socket, {type:'quest_ack', request:msg.request, error:seen.get(msg.request)});
+    sendJson(player.socket, {type:'quest_ack', request:msg.request, ...seen.get(msg.request)});
   }
 
   let idleAt = 0;
@@ -72,5 +101,5 @@ export function roomQuests({room, activeOwner, saveRoom, sendJson, read, now}) {
     game.tick(room.dayNight, skip);
     publish();
   }
-  return {game, handle, tick, stage:combatJournal(room,game,activeOwner)};
+  return {game, handle, tick, tandem, stage:combatJournal(room,game,activeOwner)};
 }

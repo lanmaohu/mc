@@ -1,0 +1,1702 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>P3 第二批 · 带上行装，去雪场</title>
+<style>
+  :root {
+    --bg: #0d1822;
+    --bg-deep: #091119;
+    --panel: #152535;
+    --panel-hi: #1b2f43;
+    --panel-lo: #101d2a;
+    --line: #385168;
+    --line-hi: #567999;
+    --gold: #ffd574;
+    --gold-dim: #735c28;
+    --mint: #8fe4bd;
+    --mint-dim: #2b614b;
+    --red: #ff9691;
+    --red-dim: #663132;
+    --orange: #ff9248;
+    --text: #eaf3fa;
+    --muted: #96b0c6;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.4;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-image:
+      radial-gradient(circle at 18% 8%, rgba(143, 228, 189, 0.06), transparent 36%),
+      radial-gradient(circle at 84% 12%, rgba(255, 213, 116, 0.06), transparent 34%),
+      linear-gradient(180deg, #0d1822 0%, #0a131b 100%);
+    min-height: 100vh;
+  }
+
+  .stage {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 14px max(12px, env(safe-area-inset-right)) 28px max(12px, env(safe-area-inset-left));
+  }
+
+  .mono {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 顶部紧凑章节栏 */
+  .top-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 10px 14px;
+    margin-bottom: 14px;
+    background: var(--panel);
+    border: 2px solid var(--line);
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.05), 0 4px 0 #070e14;
+  }
+
+  .title-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .chapter-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    background: var(--bg-deep);
+    border: 1px solid var(--gold);
+    color: var(--gold);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+  }
+
+  .chapter-dot {
+    width: 6px;
+    height: 6px;
+    background: var(--gold);
+    display: inline-block;
+  }
+
+  .main-title {
+    margin: 0;
+    font-size: clamp(19px, 2.4vw, 24px);
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    color: #fff;
+    text-shadow: 0 2px 0 #081018;
+  }
+
+  .hud-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .key-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    background: var(--panel-lo);
+    border: 1px solid var(--line);
+    color: var(--text);
+    font-size: 11px;
+  }
+
+  .keycap {
+    padding: 1px 5px;
+    background: var(--bg);
+    border: 1px solid var(--line-hi);
+    border-bottom-width: 2px;
+    color: var(--gold);
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+  }
+
+  /* 主网格：手机与横屏单列，1024/1280 双列 */
+  .board-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  @media (min-width: 980px) {
+    .board-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+  }
+
+  /* 单个分镜卡片 */
+  .shot {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--panel);
+    border: 2px solid var(--line);
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.04), 0 6px 0 #070e14;
+  }
+
+  .shot-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 12px;
+    background: var(--panel-lo);
+    border-bottom: 2px solid var(--line);
+  }
+
+  .shot-id-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .shot-id {
+    padding: 2px 7px;
+    background: var(--gold);
+    color: #0d1822;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+  }
+
+  .shot-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 800;
+    color: #fff;
+    letter-spacing: 0.02em;
+  }
+
+  .shot-entry {
+    font-size: 11px;
+    color: var(--mint);
+    background: rgba(143, 228, 189, 0.1);
+    border: 1px solid var(--mint-dim);
+    padding: 2px 7px;
+  }
+
+  /* 游戏实机视窗 */
+  .scene {
+    position: relative;
+    min-height: 184px;
+    padding: 10px 12px;
+    border-bottom: 2px solid var(--line);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .hud-body {
+    padding: 11px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    flex: 1;
+  }
+
+  /* 通用按钮：全部保证 >=44x44 触控热区 */
+  button {
+    font-family: inherit;
+    cursor: default;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.2;
+    border: 2px solid var(--line);
+    background: var(--panel-hi);
+    color: var(--text);
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.08), 0 2px 0 #091119;
+    white-space: nowrap;
+  }
+
+  .btn:focus-visible,
+  .demo-focus {
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px rgba(255, 213, 116, 0.22), inset 0 2px 0 rgba(255, 255, 255, 0.14);
+  }
+
+  .btn-primary {
+    background: #23463d;
+    border-color: var(--mint);
+    color: #effdf6;
+  }
+
+  .btn-gold {
+    background: #473919;
+    border-color: var(--gold);
+    color: var(--gold);
+  }
+
+  .btn-safe {
+    background: #1d3347;
+    border-color: var(--line-hi);
+    color: #fff;
+  }
+
+  .btn-danger {
+    background: #281920;
+    border-color: var(--red-dim);
+    color: var(--red);
+  }
+
+  .btn:disabled,
+  .btn-disabled {
+    background: #131f2b;
+    border-color: #293b4d;
+    color: #5d758c;
+    box-shadow: none;
+  }
+
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .confirm-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 9px;
+    background: var(--panel-lo);
+    border: 1px solid var(--line);
+  }
+
+  .confirm-copy {
+    font-size: 12px;
+    color: var(--gold);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .toast {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 9px;
+    background: var(--bg-deep);
+    border: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: auto;
+  }
+
+  .toast-dot {
+    width: 8px;
+    height: 8px;
+    flex: none;
+    background: var(--mint);
+  }
+
+  .toast-dot.warn { background: var(--gold); }
+  .toast-dot.err { background: var(--red); }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 6px;
+    font-size: 11px;
+    font-weight: 700;
+    border: 1px solid var(--line);
+    background: var(--bg-deep);
+    color: var(--text);
+  }
+
+  .badge.mint { border-color: var(--mint-dim); color: var(--mint); background: rgba(143, 228, 189, 0.1); }
+  .badge.gold { border-color: var(--gold-dim); color: var(--gold); background: rgba(255, 213, 116, 0.1); }
+  .badge.red { border-color: var(--red-dim); color: var(--red); background: rgba(255, 150, 145, 0.12); }
+
+  /* ==================== B1 背包三套快捷栏 ==================== */
+  .scene-b1 {
+    background:
+      linear-gradient(180deg, rgba(13, 24, 34, 0.35), rgba(13, 24, 34, 0.82)),
+      repeating-linear-gradient(90deg, #1b2c3d 0 28px, #162534 28px 30px),
+      repeating-linear-gradient(0deg, #1c2e40 0 18px, #14212e 18px 20px);
+  }
+
+  /* 像素工坊窗景与火把微光 */
+  .b1-window {
+    position: absolute;
+    top: 10px;
+    right: 14px;
+    width: 72px;
+    height: 46px;
+    background: linear-gradient(180deg, #0b1623 0%, #1c3a56 75%, #dbeeff 75%);
+    border: 3px solid #354d63;
+    box-shadow: inset 0 0 0 2px #0d1822;
+    pointer-events: none;
+    opacity: 0.9;
+  }
+
+  .b1-window::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(90deg, transparent 47%, #354d63 47% 53%, transparent 53%),
+      linear-gradient(0deg, transparent 46%, #354d63 46% 54%, transparent 54%);
+  }
+
+  .b1-window::after {
+    content: "";
+    position: absolute;
+    width: 3px;
+    height: 3px;
+    left: 12px;
+    top: 8px;
+    background: #fff;
+    box-shadow: 18px 6px 0 #fff, 40px 3px 0 #d8efff, 28px 18px 0 #fff, 8px 20px 0 #c7e6ff;
+  }
+
+  .b1-top {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .preset-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .tab-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 10px;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    background: rgba(16, 29, 42, 0.92);
+    border: 2px solid var(--line);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .tab-btn .sub {
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--muted);
+  }
+
+  .tab-btn.active {
+    background: #23384c;
+    border-color: var(--gold);
+    color: #fff;
+  }
+
+  .tab-btn.active .sub {
+    color: var(--gold);
+  }
+
+  .hotbar-frame {
+    position: relative;
+    z-index: 1;
+    background: rgba(13, 24, 34, 0.92);
+    border: 2px solid var(--line-hi);
+    padding: 8px;
+  }
+
+  .hotbar-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 7px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .slots-grid {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  @media (max-width: 540px) {
+    .slots-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+    }
+  }
+
+  .slot {
+    position: relative;
+    height: 58px;
+    background: #132231;
+    border: 2px solid #354f68;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding-top: 4px;
+    box-shadow: inset 0 2px 0 #0b141d;
+  }
+
+  .slot.selected {
+    border-color: var(--gold);
+    background: #1b2f43;
+  }
+
+  .slot.oos {
+    background:
+      repeating-linear-gradient(-45deg, #121d28 0 5px, #192531 5px 10px);
+    border-color: #5b4148;
+  }
+
+  .slot.empty {
+    background: #0d1721;
+    border: 2px dashed #324a61;
+    box-shadow: none;
+  }
+
+  .slot-idx {
+    position: absolute;
+    top: 2px;
+    left: 4px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: #7c97b0;
+  }
+
+  .slot-qty {
+    position: absolute;
+    right: 3px;
+    bottom: 2px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 800;
+    color: #fff;
+    text-shadow: 0 1px 0 #000;
+  }
+
+  .slot.oos .slot-qty {
+    color: var(--red);
+  }
+
+  .slot-lbl {
+    position: absolute;
+    left: 3px;
+    bottom: 2px;
+    font-size: 9px;
+    color: #8aa5bd;
+  }
+
+  /* 8格原创纯CSS像素道具图标 */
+  .px-ico {
+    position: relative;
+    width: 24px;
+    height: 24px;
+    margin-bottom: 6px;
+  }
+
+  /* 1 石头 */
+  .ico-stone {
+    background: #7c8fa1;
+    border: 2px solid #334352;
+    box-shadow: inset 3px 3px 0 #a3b5c7, inset -3px -3px 0 #556677;
+  }
+  .ico-stone::after {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 9px;
+    width: 16px;
+    height: 2px;
+    background: #485868;
+    box-shadow: 7px -6px 0 0 #485868;
+  }
+
+  /* 2 原木 */
+  .ico-wood {
+    background: repeating-linear-gradient(180deg, #b88450 0 6px, #7b512c 6px 8px);
+    border: 2px solid #4c3119;
+    box-shadow: inset 2px 2px 0 rgba(255, 224, 179, 0.35);
+  }
+
+  /* 3 雪块 */
+  .ico-snow {
+    background: #e3f3ff;
+    border: 2px solid #6c96b8;
+    box-shadow: inset 3px 3px 0 #fff, inset -3px -4px 0 #b7d7f0;
+  }
+
+  /* 4 火把 */
+  .ico-torch::before {
+    content: "";
+    position: absolute;
+    left: 9px;
+    bottom: 0;
+    width: 6px;
+    height: 14px;
+    background: #9a693d;
+    border: 1px solid #4a2e17;
+  }
+  .ico-torch::after {
+    content: "";
+    position: absolute;
+    left: 7px;
+    top: 1px;
+    width: 10px;
+    height: 10px;
+    background: var(--gold);
+    box-shadow: inset 0 -3px 0 #ff8d3b, 0 0 8px rgba(255, 213, 116, 0.75);
+  }
+
+  /* 5 缺货投掷药水（灰态） */
+  .ico-potion {
+    opacity: 0.45;
+  }
+  .ico-potion::before {
+    content: "";
+    position: absolute;
+    left: 8px;
+    top: 1px;
+    width: 8px;
+    height: 5px;
+    background: #93a3b0;
+    border: 1px solid #4d5c69;
+  }
+  .ico-potion::after {
+    content: "";
+    position: absolute;
+    left: 4px;
+    bottom: 1px;
+    width: 16px;
+    height: 16px;
+    background: linear-gradient(180deg, #8696a3 35%, #5c6a75 35%);
+    border: 2px solid #3c4852;
+  }
+
+  /* 6 空槽标识 */
+  .ico-empty::before,
+  .ico-empty::after {
+    content: "";
+    position: absolute;
+    background: #2f465c;
+  }
+  .ico-empty::before { left: 11px; top: 5px; width: 2px; height: 14px; }
+  .ico-empty::after { left: 5px; top: 11px; width: 14px; height: 2px; }
+
+  /* 7 梯子 */
+  .ico-ladder {
+    width: 18px;
+    border-left: 3px solid #c59560;
+    border-right: 3px solid #c59560;
+    background: repeating-linear-gradient(180deg, transparent 0 4px, #a57543 4px 7px);
+  }
+
+  /* 8 木门 */
+  .ico-door::before {content:"";position:absolute;inset:0 4px;border:2px solid #653a1b;background:repeating-linear-gradient(90deg,#e5b66e 0 3px,#b27740 3px 5px);box-shadow: inset 0 3px #ac6730,inset 0 -3px #ac6730}
+  .ico-door::after {content:"";position:absolute;right:6px;top:12px;width:4px;height:4px;background:#452611}
+
+  /* ==================== B2 世界私人路标 ==================== */
+  .scene-b2 {
+    background: linear-gradient(180deg, #0d1d2d 0%, #1a354d 56%, #294964 56%);
+  }
+
+  /* 雪谷远山与地下矿洞剖面 */
+  .b2-terrain {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .b2-peak {
+    position: absolute;
+    bottom: 72px;
+    left: -10px;
+    width: 140px;
+    height: 58px;
+    background: linear-gradient(135deg, #27445e 0 60%, #1b3146 60%);
+    clip-path: polygon(0 100%, 42% 10%, 100% 100%);
+  }
+
+  .b2-peak.p2 {
+    left: 110px;
+    width: 180px;
+    height: 76px;
+    background: linear-gradient(135deg, #d7ecff 0 24%, #2d4e6b 24%);
+    clip-path: polygon(0 100%, 48% 6%, 100% 100%);
+  }
+
+  .b2-snow-layer {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 46px;
+    height: 28px;
+    background: linear-gradient(180deg, #dff1ff 0 9px, #9bc0dc 9px 14px, #3b5369 14px 28px);
+    border-top: 2px solid #fff;
+  }
+
+  .b2-mine-layer {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 46px;
+    background:
+      repeating-linear-gradient(90deg, #182634 0 24px, #121e29 24px 26px),
+      #152230;
+    border-top: 2px solid #2a3e52;
+  }
+
+  .b2-shaft {
+    position: absolute;
+    left: 22%;
+    bottom: 6px;
+    width: 78px;
+    height: 30px;
+    background: #081018;
+    border: 2px solid #483828;
+    box-shadow: inset 0 4px 0 #6b4e31;
+  }
+
+  .b2-shaft::after {
+    content: "";
+    position: absolute;
+    right: 8px;
+    bottom: 6px;
+    width: 6px;
+    height: 6px;
+    background: var(--gold);
+    box-shadow: -10px -8px 0 #8fe4bd, -22px 2px 0 var(--gold);
+  }
+
+  .b2-beacon {
+    position: absolute;
+    right: 22%;
+    top: 14px;
+    bottom: 58px;
+    width: 10px;
+    background: linear-gradient(180deg, rgba(255, 213, 116, 0.08), rgba(255, 213, 116, 0.72));
+  }
+
+  .b2-beacon::before {
+    content: "";
+    position: absolute;
+    left: -5px;
+    top: 10px;
+    width: 20px;
+    height: 20px;
+    background: var(--gold);
+    border: 2px solid #0d1822;
+    transform: rotate(45deg);
+    box-shadow: 0 0 12px rgba(255, 213, 116, 0.7);
+  }
+
+  .b2-hud-top {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .compass-bar {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    background: rgba(13, 24, 34, 0.9);
+    border: 2px solid var(--mint);
+    font-size: 12px;
+  }
+
+  .dir-arrow {
+    width: 10px;
+    height: 10px;
+    border-top: 3px solid var(--mint);
+    border-right: 3px solid var(--mint);
+    transform: rotate(15deg);
+    display: inline-block;
+  }
+
+  .b2-layer-tag {
+    position: relative;
+    z-index: 1;
+    align-self: flex-start;
+    padding: 3px 8px;
+    background: rgba(9, 17, 25, 0.88);
+    border: 1px solid var(--line);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .wp-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .wp-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .wp-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    background: var(--panel-lo);
+    border: 1px solid var(--line);
+  }
+
+  .wp-item.is-target {
+    border-color: var(--mint);
+    background: #132833;
+  }
+
+  .wp-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .wp-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: #fff;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .wp-coord {
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* ==================== B3 冰雪个人纪录 ==================== */
+  .scene-b3 {
+    background: linear-gradient(180deg, #0b1724 0%, #162f49 52%, #cfe8ff 52%, #a6cce8 100%);
+  }
+
+  .b3-stars {
+    position: absolute;
+    top: 10px;
+    left: 16px;
+    width: 3px;
+    height: 3px;
+    background: #fff;
+    box-shadow: 54px 8px 0 #d4ecff, 118px 4px 0 var(--gold), 205px 14px 0 #fff, 280px 6px 0 #c9e7ff, 360px 12px 0 #fff;
+    pointer-events: none;
+  }
+
+  .b3-mtn {
+    position: absolute;
+    bottom: 66px;
+    left: 0;
+    right: 0;
+    height: 74px;
+    pointer-events: none;
+  }
+
+  .b3-mtn::before {
+    content: "";
+    position: absolute;
+    left: -10px;
+    bottom: 0;
+    width: 58%;
+    height: 70px;
+    background: linear-gradient(180deg, #eff8ff 0 28%, #34587a 28%);
+    clip-path: polygon(0 100%, 44% 8%, 100% 100%);
+  }
+
+  .b3-mtn::after {
+    content: "";
+    position: absolute;
+    right: -12px;
+    bottom: 0;
+    width: 62%;
+    height: 62px;
+    background: linear-gradient(180deg, #e2f2ff 0 24%, #25435f 24%);
+    clip-path: polygon(0 100%, 56% 10%, 100% 100%);
+  }
+
+  .finish-arch {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    background: rgba(13, 24, 34, 0.92);
+    border: 2px solid var(--gold);
+  }
+
+  .checker-strip {
+    height: 8px;
+    width: 100%;
+    background: repeating-linear-gradient(90deg, #fff 0 10px, #0d1822 10px 20px);
+    border: 1px solid var(--line);
+    margin-bottom: 4px;
+  }
+
+  .b3-sled-mini {
+    position: relative;
+    z-index: 1;
+    align-self: flex-end;
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 4px 10px;
+    background: rgba(13, 24, 34, 0.85);
+    border: 1px solid var(--line-hi);
+    font-size: 11px;
+    color: #fff;
+  }
+
+  .mini-sled-art {
+    position: relative;
+    width: 44px;
+    height: 18px;
+    border-bottom: 3px solid #d4e8f7;
+  }
+
+  .mini-sled-art::before {
+    content: "";
+    position: absolute;
+    left: 4px;
+    bottom: 3px;
+    width: 34px;
+    height: 7px;
+    background: #c87b43;
+    border: 1px solid #4e2d15;
+  }
+
+  .mini-sled-art::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+    width: 8px;
+    height: 8px;
+    background: var(--gold);
+    box-shadow: 14px 0 0 var(--mint);
+  }
+
+  .mode-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .mode-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    background: var(--panel-lo);
+    border: 2px solid var(--line);
+    color: var(--muted);
+  }
+
+  .mode-btn.active {
+    background: #2b3a4b;
+    border-color: var(--gold);
+    color: var(--gold);
+  }
+
+  .record-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 7px;
+  }
+
+  .rec-card {
+    padding: 8px 9px;
+    background: var(--panel-lo);
+    border: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .rec-label {
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .rec-val {
+    font-size: 18px;
+    font-weight: 800;
+    color: #fff;
+    line-height: 1.15;
+  }
+
+  .rec-sub {
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .sub-meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 8px;
+    background: rgba(9, 17, 25, 0.6);
+    border: 1px solid var(--line);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* ==================== B4 爬犁助推与换座 ==================== */
+  .scene-b4 {
+    background: linear-gradient(180deg, #0d1c2b 0%, #1c3954 38%, #c6e3f8 38%, #9cc4e2 100%);
+  }
+
+  .b4-hud-top {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .boost-pips {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    background: rgba(13, 24, 34, 0.9);
+    border: 1px solid var(--line-hi);
+    font-size: 11px;
+  }
+
+  .pip {
+    width: 10px;
+    height: 10px;
+    border: 1px solid var(--gold);
+    background: var(--gold);
+  }
+
+  .pip.off {
+    background: transparent;
+    border-color: var(--line-hi);
+  }
+
+  /* 橙色加速带与前后座方块爬犁 */
+  .track-stage {
+    position: relative;
+    z-index: 1;
+    height: 82px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 8px;
+  }
+
+  .orange-pad {
+    position: absolute;
+    left: 6%;
+    right: 6%;
+    bottom: 6px;
+    height: 24px;
+    background: repeating-linear-gradient(-45deg, #ff8b3d 0 12px, #ffd574 12px 22px);
+    border: 2px solid #7d360d;
+    box-shadow: 0 0 16px rgba(255, 146, 72, 0.55);
+    transform: skewX(-24deg);
+  }
+
+  .voxel-sled {
+    position: relative;
+    width: 132px;
+    height: 56px;
+    margin-bottom: 10px;
+  }
+
+  /* 速度尾迹 */
+  .voxel-sled::before {
+    content: "";
+    position: absolute;
+    left: -34px;
+    bottom: 14px;
+    width: 28px;
+    height: 4px;
+    background: var(--gold);
+    box-shadow: -10px 8px 0 var(--mint), -4px -8px 0 #fff;
+  }
+
+  .sled-runner {
+    position: absolute;
+    left: 6px;
+    right: 2px;
+    bottom: 0;
+    height: 6px;
+    background: #d8ecf9;
+    border: 2px solid #2b455d;
+    border-right: 4px solid #fff;
+  }
+
+  .sled-body {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 6px;
+    height: 18px;
+    background: linear-gradient(180deg, #d88a4a 0 60%, #995829 60%);
+    border: 2px solid #45250f;
+    box-shadow: inset 0 2px 0 #f4bc82;
+  }
+
+  .rider {
+    position: absolute;
+    bottom: 24px;
+    width: 24px;
+    height: 28px;
+  }
+
+  .rider.rear { left: 26px; }
+  .rider.front { right: 24px; }
+
+  .rider-body {
+    position: absolute;
+    bottom: 0;
+    left: 3px;
+    width: 18px;
+    height: 14px;
+    border: 2px solid #0d1822;
+  }
+
+  .rider.rear .rider-body { background: #365a7a; box-shadow: inset 0 4px 0 var(--gold); }
+  .rider.front .rider-body { background: #29594c; box-shadow: inset 0 4px 0 var(--mint); }
+
+  .rider-head {
+    position: absolute;
+    top: 0;
+    left: 4px;
+    width: 16px;
+    height: 15px;
+    background: #f5d8bd;
+    border: 2px solid #0d1822;
+  }
+
+  .rider.rear .rider-head { box-shadow: inset 0 5px 0 var(--gold); }
+  .rider.front .rider-head { box-shadow: inset 0 5px 0 var(--mint); }
+
+  .seat-tag {
+    position: absolute;
+    top: -17px;
+    left: -8px;
+    white-space: nowrap;
+    padding: 1px 4px;
+    background: rgba(13, 24, 34, 0.9);
+    border: 1px solid var(--line-hi);
+    font-size: 9px;
+    color: #fff;
+  }
+
+  .timing-box {
+    position: relative;
+    z-index: 2;
+    background: rgba(13, 24, 34, 0.92);
+    border: 1px solid var(--line-hi);
+    padding: 7px 9px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .timing-track-wrap {
+    flex: 1 1 170px;
+    min-width: 0;
+  }
+
+  .timing-labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+
+  .timing-bar {
+    position: relative;
+    height: 12px;
+    background: #0b141d;
+    border: 1px solid var(--line);
+  }
+
+  .timing-sweet {
+    position: absolute;
+    left: 38%;
+    width: 36%;
+    top: 0;
+    bottom: 0;
+    background: linear-gradient(90deg, var(--gold), var(--mint));
+  }
+
+  .timing-needle {
+    position: absolute;
+    left: 58%;
+    top: -3px;
+    bottom: -3px;
+    width: 4px;
+    background: #fff;
+    border: 1px solid #0d1822;
+  }
+
+  .swap-box {
+    padding: 8px 9px;
+    background: var(--panel-lo);
+    border: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .swap-players {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .player-pill {
+    flex: 1 1 150px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 8px;
+    background: var(--bg-deep);
+    border: 1px solid var(--line);
+  }
+
+  /* 667 / 844 手机横屏紧凑适配 */
+  @media (max-height: 460px) and (orientation: landscape) {
+    .stage { padding-top: 8px; padding-bottom: 18px; }
+    .scene { min-height: 158px; padding: 8px 10px; }
+    .hud-body { padding: 9px 10px; gap: 7px; }
+  }
+.b2-beacon{top:55px;right:32%}
+.b2-hud-top .badge.gold,.b1-top>.badge{background:#112437}
+.b2-beacon::before{top:2px}.b3-mtn{overflow:hidden}
+.scene-b1 .hotbar-frame{margin-top:10px}
+.hotbar-frame .slot-lbl{font-size:10px;color:#c2d8ed}
+.hotbar-frame .slot{height:68px}
+.hud-body,.hotbar-head,.toast,.confirm-copy,.badge{line-height:1.45}
+.hotbar-head,.toast,.confirm-copy{font-size:13px}
+.hud-body,.swap-box{gap:12px}
+.badge,.seat-tag{font-size:12px}
+.seat-tag{font-size:11px;left:-15px;top:-21px;padding:2px 3px}
+.player-pill{flex-basis:180px}
+@media(min-width:960px){.shot:first-child .hud-body{justify-content:center;gap:20px}.shot:first-child .toast{margin-top:0}.scene-b1{padding:20px 12px}.shot:first-child .hotbar-frame{padding:13px 9px}.shot:first-child .slot{height:80px}.shot:first-child .slot-lbl{font-size:11px}.shot:first-child .px-ico{transform:scale(1.2)}}
+@media(max-width:440px){.b2-hud-top .badge.gold,.b1-top>.badge{font-size:11px}.preset-tabs .tab-btn{padding:6px 8px}.hotbar-head{font-size:11px}.b2-layer-tag{font-size:11px}}
+</style>
+</head>
+<body>
+<main class="stage">
+  <header class="top-bar">
+    <div class="title-wrap">
+      <span class="chapter-tag"><span class="chapter-dot"></span>P3 第二批</span>
+      <h1 class="main-title">带上行装，去雪场</h1>
+    </div>
+    <div class="hud-meta">
+      <span class="key-pill"><span class="keycap">ESC</span> 返回关闭</span>
+      <span class="key-pill"><span class="keycap">SPACE</span> 后座助推</span>
+      <span class="key-pill">触屏热区 44px+</span>
+      <span class="key-pill">静态预览</span>
+    </div>
+  </header>
+
+  <section class="board-grid" aria-label="P3 第二批实机界面分镜">
+    <!-- ==================== B1 ==================== -->
+    <article class="shot">
+      <div class="shot-head">
+        <div class="shot-id-wrap">
+          <span class="shot-id">B1</span>
+          <h2 class="shot-title">背包快捷栏三套方案</h2>
+        </div>
+        <span class="shot-entry">背包 → 快捷栏</span>
+      </div>
+
+      <div class="scene scene-b1">
+
+        <div class="b1-top">
+          <div class="preset-tabs" role="group" aria-label="三套快捷栏方案">
+            <button type="button" class="tab-btn active demo-focus">
+              <span>建造</span>
+              <span class="sub">已保存</span>
+            </button>
+            <button type="button" class="tab-btn">
+              <span>战斗</span>
+              <span class="sub">已保存</span>
+            </button>
+            <button type="button" class="tab-btn">
+              <span>探险</span>
+              <span class="sub">未保存</span>
+            </button>
+          </div>
+          <span class="badge mint">9、0 号专用槽不变</span>
+        </div>
+
+        <div class="hotbar-frame">
+          <div class="hotbar-head">
+            <span>预览方案「建造」1–8 格</span>
+            <span class="mono">缺货保留位置</span>
+          </div>
+          <div class="slots-grid">
+            <div class="slot selected">
+              <span class="slot-idx">1</span>
+              <span class="px-ico ico-stone" aria-hidden="true"></span>
+              <span class="slot-lbl">石头</span>
+              <span class="slot-qty">64</span>
+            </div>
+            <div class="slot">
+              <span class="slot-idx">2</span>
+              <span class="px-ico ico-wood" aria-hidden="true"></span>
+              <span class="slot-lbl">原木</span>
+              <span class="slot-qty">32</span>
+            </div>
+            <div class="slot">
+              <span class="slot-idx">3</span>
+              <span class="px-ico ico-snow" aria-hidden="true"></span>
+              <span class="slot-lbl">雪块</span>
+              <span class="slot-qty">18</span>
+            </div>
+            <div class="slot">
+              <span class="slot-idx">4</span>
+              <span class="px-ico ico-torch" aria-hidden="true"></span>
+              <span class="slot-lbl">火把</span>
+              <span class="slot-qty">12</span>
+            </div>
+            <div class="slot oos">
+              <span class="slot-idx">5</span>
+              <span class="px-ico ico-potion" aria-hidden="true"></span>
+              <span class="slot-lbl">缺货</span>
+              <span class="slot-qty">0</span>
+            </div>
+            <div class="slot empty">
+              <span class="slot-idx">6</span>
+              <span class="px-ico ico-empty" aria-hidden="true"></span>
+              <span class="slot-lbl">空位</span>
+            </div>
+            <div class="slot">
+              <span class="slot-idx">7</span>
+              <span class="px-ico ico-ladder" aria-hidden="true"></span>
+              <span class="slot-lbl">梯子</span>
+              <span class="slot-qty">16</span>
+            </div>
+            <div class="slot">
+              <span class="slot-idx">8</span>
+              <span class="px-ico ico-door" aria-hidden="true"></span>
+              <span class="slot-lbl">木门</span>
+              <span class="slot-qty">1</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-body">
+        <div class="hotbar-frame"><div class="hotbar-head"><span>当前快捷栏</span><span class="mono">只换位置，数量不变</span></div><div class="slots-grid"><div class="slot">
+              <span class="slot-idx">1</span>
+              <span class="px-ico ico-wood" aria-hidden="true"></span>
+              <span class="slot-lbl">原木</span>
+              <span class="slot-qty">32</span>
+            </div>
+<div class="slot">
+              <span class="slot-idx">2</span>
+              <span class="px-ico ico-stone" aria-hidden="true"></span>
+              <span class="slot-lbl">石头</span>
+              <span class="slot-qty">64</span>
+            </div>
+<div class="slot">
+              <span class="slot-idx">3</span>
+              <span class="px-ico ico-torch" aria-hidden="true"></span>
+              <span class="slot-lbl">火把</span>
+              <span class="slot-qty">12</span>
+            </div>
+<div class="slot">
+              <span class="slot-idx">4</span>
+              <span class="px-ico ico-ladder" aria-hidden="true"></span>
+              <span class="slot-lbl">梯子</span>
+              <span class="slot-qty">16</span>
+            </div>
+<div class="slot">
+              <span class="slot-idx">5</span>
+              <span class="px-ico ico-door" aria-hidden="true"></span>
+              <span class="slot-lbl">木门</span>
+              <span class="slot-qty">1</span>
+            </div>
+<div class="slot">
+              <span class="slot-idx">6</span>
+              <span class="px-ico ico-snow" aria-hidden="true"></span>
+              <span class="slot-lbl">雪块</span>
+              <span class="slot-qty">18</span>
+            </div>
+<div class="slot empty">
+              <span class="slot-idx">7</span>
+              <span class="px-ico ico-empty" aria-hidden="true"></span>
+              <span class="slot-lbl">空位</span>
+            </div>
+<div class="slot oos">
+              <span class="slot-idx">8</span>
+              <span class="px-ico ico-potion" aria-hidden="true"></span>
+              <span class="slot-lbl">缺货</span>
+              <span class="slot-qty">0</span>
+            </div></div></div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-primary">应用「建造」</button>
+          <button type="button" class="btn btn-safe">保存当前</button>
+          <button type="button" class="btn btn-disabled" disabled>探险尚未保存</button>
+        </div>
+
+        <div class="confirm-bar">
+          <span class="confirm-copy">用当前快捷栏覆盖「建造」？</span>
+          <div class="btn-row">
+            <button type="button" class="btn btn-safe">取消</button>
+            <button type="button" class="btn btn-danger">确认覆盖</button>
+          </div>
+        </div>
+
+        <div class="toast">
+          <span class="toast-dot warn"></span>
+          <span>方案里的第 5 格是投掷药水，补货后可用。切换失败保留原布局。</span>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== B2 ==================== -->
+    <article class="shot">
+      <div class="shot-head">
+        <div class="shot-id-wrap">
+          <span class="shot-id">B2</span>
+          <h2 class="shot-title">给自己的世界留路标</h2>
+        </div>
+        <span class="shot-entry">任务 → 导航</span>
+      </div>
+
+      <div class="scene scene-b2">
+        <div class="b2-terrain" aria-hidden="true">
+          <div class="b2-peak"></div>
+          <div class="b2-peak p2"></div>
+          <div class="b2-snow-layer"></div>
+          <div class="b2-mine-layer">
+            <div class="b2-shaft"></div>
+          </div>
+          <div class="b2-beacon"></div>
+        </div>
+
+        <div class="b2-hud-top">
+          <div class="compass-bar">
+            <span class="dir-arrow" aria-hidden="true"></span>
+            <strong>冰湖营地</strong>
+            <span class="mono">东北 42 格</span>
+            <span class="badge mint mono">+4 格</span>
+          </div>
+          <span class="badge gold mono">私人地点 3/5</span>
+        </div>
+
+        <div class="b2-layer-tag mono">到达范围 · 水平 ≤3 格且高差 ≤2 格</div>
+      </div>
+
+      <div class="hud-body">
+        <div class="wp-header">
+          <span class="badge">仅本人可见 · 不传送</span>
+          <button type="button" class="btn btn-primary demo-focus">记住这里</button>
+        </div>
+
+        <div class="wp-list">
+          <div class="wp-item is-target">
+            <div class="wp-info">
+              <div class="wp-name">
+                <span>冰湖营地</span>
+                <span class="badge mint">当前目标</span>
+              </div>
+              <div class="wp-coord mono">东北 42 格 · 高差 +4 格</div>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-safe">改名</button>
+              <button type="button" class="btn btn-danger">删除</button>
+            </div>
+          </div>
+
+          <div class="wp-item">
+            <div class="wp-info">
+              <div class="wp-name">主矿洞二层</div>
+              <div class="wp-coord mono">正西 18 格 · 下层 -8 格</div>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-safe">设为目标</button>
+            </div>
+          </div>
+
+          <div class="wp-item">
+            <div class="wp-info">
+              <div class="wp-name">雪桥南口</div>
+              <div class="wp-coord mono">西南 96 格 · 同层 0 格</div>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-safe">设为目标</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="confirm-bar">
+          <span class="confirm-copy">删除「雪桥南口」前请确认</span>
+          <div class="btn-row">
+            <button type="button" class="btn btn-safe">取消</button>
+            <button type="button" class="btn btn-danger">确认删除</button>
+          </div>
+        </div>
+
+        <div class="toast">
+          <span class="toast-dot err"></span>
+          <span>名称限 1–12 字，不能重名。满 5 处后请先删除旧地点。</span>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== B3 ==================== -->
+    <article class="shot">
+      <div class="shot-head">
+        <div class="shot-id-wrap">
+          <span class="shot-id">B3</span>
+          <h2 class="shot-title">冰雪个人纪录</h2>
+        </div>
+        <span class="shot-entry">选项目 / 终点面板</span>
+      </div>
+
+      <div class="scene scene-b3">
+        <div class="b3-stars" aria-hidden="true"></div>
+        <div class="b3-mtn" aria-hidden="true"></div>
+
+        <div class="finish-arch">
+          <div class="checker-strip" aria-hidden="true"></div>
+          <div>
+            <strong>双人爬犁 冲线结算</strong>
+            <div class="mono" style="font-size:11px;color:#96b0c6">前后座共享本局 · 各自对比历史</div>
+          </div>
+          <span class="badge mint">个人新纪录</span>
+        </div>
+
+        <div class="b3-sled-mini">
+          <div class="mini-sled-art" aria-hidden="true"></div>
+          <span class="mono">本局完赛 10.56 秒 · 首次参赛显示「首次完赛」</span>
+        </div>
+      </div>
+
+      <div class="hud-body">
+        <div class="mode-tabs" role="group" aria-label="个人纪录分组">
+          <button type="button" class="mode-btn active">双人爬犁</button>
+          <button type="button" class="mode-btn">单人爬犁</button>
+          <button type="button" class="mode-btn">缓坡</button>
+          <button type="button" class="mode-btn">旗门</button>
+          <button type="button" class="mode-btn">跳台</button>
+        </div>
+
+        <div class="record-grid">
+          <div class="rec-card">
+            <span class="rec-label">最短用时</span>
+            <span class="rec-val mono">10.56 秒</span>
+            <span class="rec-sub mono">原 11.28 <span class="badge mint">快了 0.72 秒</span></span>
+          </div>
+          <div class="rec-card">
+            <span class="rec-label">最高速度</span>
+            <span class="rec-val mono">68 km/h</span>
+            <span class="rec-sub mono">原 64 <span class="badge mint">+4 km/h</span></span>
+          </div>
+          <div class="rec-card">
+            <span class="rec-label">踩中加速带</span>
+            <span class="rec-val mono">3 次</span>
+            <span class="rec-sub mono">原 2 次 <span class="badge gold">助推不重计</span></span>
+          </div>
+        </div>
+
+        <div class="sub-meta-row">
+          <span class="mono">滑雪分项 穿旗 5　飞跃 2</span>
+          <span>四条自动滑梯仅显本局 不入纪录</span>
+        </div>
+
+        <div class="confirm-bar">
+          <span class="confirm-copy" style="color:#ff9691">同步超时，成绩尚未保存</span>
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary">重试保存</button>
+            <button type="button" class="btn btn-safe">返回雪场</button>
+          </div>
+        </div>
+
+        <div class="toast">
+          <span class="toast-dot"></span>
+          <span>只记录个人完赛成绩，中途离开不更新。</span>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== B4 ==================== -->
+    <article class="shot">
+      <div class="shot-head">
+        <div class="shot-id-wrap">
+          <span class="shot-id">B4</span>
+          <h2 class="shot-title">双人配合助推与换座</h2>
+        </div>
+        <span class="shot-entry">双人爬犁联机</span>
+      </div>
+
+      <div class="scene scene-b4">
+        <div class="b4-hud-top">
+          <span class="badge gold mono">速度 23 格/秒 已达极速</span>
+          <span class="boost-pips">
+            <span class="mono">助推 2/3</span>
+            <span class="pip"></span>
+            <span class="pip"></span>
+            <span class="pip off"></span>
+          </span>
+        </div>
+
+        <div class="track-stage">
+          <div class="orange-pad" aria-hidden="true"></div>
+          <div class="voxel-sled" aria-label="前后双座方块爬犁">
+            <div class="rider rear">
+              <span class="seat-tag">后座助推</span>
+              <div class="rider-head"></div>
+              <div class="rider-body"></div>
+            </div>
+            <div class="rider front">
+              <span class="seat-tag">前座驾驶</span>
+              <div class="rider-head"></div>
+              <div class="rider-body"></div>
+            </div>
+            <div class="sled-body"></div>
+            <div class="sled-runner"></div>
+          </div>
+        </div>
+
+        <div class="timing-box">
+          <div class="timing-track-wrap">
+            <div class="timing-labels mono">
+              <span>早按</span>
+              <span style="color:#8fe4bd">-0.80s ~ +0.25s +12%</span>
+              <span>错过</span>
+            </div>
+            <div class="timing-bar">
+              <div class="timing-sweet"></div>
+              <div class="timing-needle"></div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-gold demo-focus">助推 空格/点按</button>
+        </div>
+      </div>
+
+      <div class="hud-body">
+        <div class="swap-box">
+          <div class="wp-header">
+            <strong style="font-size:13px">再来一局</strong>
+            <span class="badge gold mono">还剩 9 秒选择 · 就绪后倒计时 2 秒</span>
+          </div>
+
+          <div class="swap-players">
+            <div class="player-pill">
+              <span>前座 · 你</span>
+              <span class="badge gold">已选 换座再来</span>
+            </div>
+            <div class="player-pill">
+              <span>后座 · 搭档</span>
+              <span class="badge mint">已选 原座再来</span>
+            </div>
+          </div>
+
+          <div class="confirm-copy" style="color:#ff9691">请选择同一方案，两人同意后发车</div>
+        </div>
+
+        <div class="btn-row">
+          <button type="button" class="btn btn-primary">换座再来</button>
+          <button type="button" class="btn btn-safe">原座再来</button>
+          <button type="button" class="btn btn-safe">取消回结算</button>
+        </div>
+
+        <div class="toast">
+          <span class="toast-dot warn"></span>
+          <span>错过时机或后座不操作，前座仍能照常驾驶。</span>
+        </div>
+      </div>
+    </article>
+  </section>
+</main>
+</body>
+</html>

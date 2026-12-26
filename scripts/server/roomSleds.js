@@ -1,8 +1,9 @@
+import { resetTeam, teamwork, crossBand, pressBand, vote } from './sledCoop.js';
 import { PARK, inPark } from '../snow/layout.js';
 import { advanceRide, sledSeat, startRide } from '../snow/rides.js';
 
 // A seat belongs to a live connection in this room, never to a saved profile.
-export function createRoomSleds({ sendJson, publishPlayer, height, now = () => performance.now() }) {
+export function createRoomSleds({ sendJson, publishPlayer, height, tandem, now = () => performance.now() }) {
   const rides = new Map();
   const seats = new Map();
   let sequence = 0, timer;
@@ -24,14 +25,16 @@ export function createRoomSleds({ sendJson, publishPlayer, height, now = () => p
     const r = s.run;
     const frame = {
       type: 'sled_state', id: s.id, front: s.front.id, rear: s.rear?.id,
-      ready: s.ready, replay: s.replay?.id,
+      ready: s.ready, replay: s.replay?.id, round:s.round ?? 1,
+      team:s.team ? teamwork(s,now()) : undefined,
       run: { x: r.x, y: r.y, z: r.z, yaw: r.yaw, pitch: r.pitch, lean: r.lean,
         time: r.time, speed: r.speed, bestSpeed: r.bestSpeed, progress: r.progress,
         drift: r.drift, count: r.count, flash: r.flash, event: r.event, finished: r.finished }
     };
     for (const p of members(s)) {
       place(s, p);
-      send(p, frame);
+      const result = s.results?.get(p);
+      send(p, result ? {...frame,result} : frame);
       if (changed) publishPlayer(p);
     }
   }
@@ -64,11 +67,15 @@ export function createRoomSleds({ sendJson, publishPlayer, height, now = () => p
     const s = seats.get(p);
     if (s) {
       if (s.id !== msg.id) return;
-      if (msg.action === 'leave') remove(p);
-      if (msg.action === 'again' && s.run.finished && s.replay !== p) {
-        if (!s.replay) s.replay = p;
-        else {
-          s.replay = null;
+      if (s.team && msg.round!==s.round) return;
+      if (msg.action === 'leave') return remove(p);
+      if (msg.action === 'boost') return pressBand(s,p,msg,time);
+      if (msg.action === 'again' && s.run.finished) {
+        const decision = vote(s,p,msg,time);
+        if (!decision) return;
+        if (decision==='same' || decision==='swap') {
+          if (decision==='swap') [s.front,s.rear] = [s.rear,s.front];
+          resetTeam(s);
           s.run = startRide('sled');
           s.ready = 2;
           s.loaded.clear();
@@ -96,6 +103,7 @@ export function createRoomSleds({ sendJson, publishPlayer, height, now = () => p
       const ride = rides.get(msg.id);
       if (!ride || ride.rear || !eligible(ride.front)) return deny();
       ride.rear = p;
+      resetTeam(ride);
       ride.last = ride.loadingSince = time;
       board(ride, p, time);
       snapshot(ride, true);
@@ -108,7 +116,7 @@ export function createRoomSleds({ sendJson, publishPlayer, height, now = () => p
     if (!eligible(p) || msg.weatherActive === false) return remove(p);
     place(s, p);
     const data = msg.sled;
-    if (data?.id !== s.id) return;
+    if (data?.id !== s.id || (s.team && data.round!==s.round)) return;
     s.seen.set(p, now());
     if (data.loaded === true && Math.hypot(msg.x - p.x, msg.z - p.z) < 3) s.loaded.add(p);
     if (p !== s.front || s.ready > 0 || s.run.finished) return;
@@ -127,9 +135,25 @@ export function createRoomSleds({ sendJson, publishPlayer, height, now = () => p
       }
       const dt = Math.min(0.25, (time - s.last) / 1000);
       s.last = time;
-      if (!s.rear || s.loaded.size < 2 || s.run.finished) continue;
+      if (s.run.finished) {
+        if (s.poll) {
+          if (time>=s.poll.until) vote(s,s.front,{round:s.round,ballot:s.ballot,choice:'cancel'},time);
+          snapshot(s);
+        }
+        continue;
+      }
+      if (!s.rear || s.loaded.size < 2) continue;
       if (s.ready > 0) s.ready = Math.max(0, s.ready - dt);
-      else advanceRide(s.run, time - s.seen.get(s.front) < 400 ? s.input : {}, dt);
+      else {
+        advanceRide(s.run,time-s.seen.get(s.front)<400?s.input:{},dt,
+          s.team ? (i,hit,remaining)=>crossBand(s,i,hit,time-remaining*1000) : undefined);
+        if (tandem && s.run.progress===1 && !s.results.size) {
+          for (const rider of members(s)) {
+            const id = 'duo-'+s.id+'-'+s.round;
+            s.results.set(rider,{...tandem(rider,id,s.run),id});
+          }
+        }
+      }
       snapshot(s);
     }
   }

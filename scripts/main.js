@@ -240,7 +240,8 @@ player.onCrouchChanged = (active) => {
 };
 let carpetMs = 0;
 let wasOnOfflineCarpet = false;
-const quests = mpClient.quests = new QuestPanel({ scene,world,player,mpClient,dayNight,forgeUI,hud });
+const quests = mpClient.quests = new QuestPanel({ scene,world,player,mpClient,dayNight,forgeUI,hud,saveManager });
+backpack.bindLayouts(quests.personal);
 const getTerrainId = world.getTerrainBlockId.bind(world);
 const tnt = new TntController({ world, player, mpClient, toolEffects, dropManager, hud, saveManager });
 mpClient.tntController = tnt;

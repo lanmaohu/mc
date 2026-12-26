@@ -1,3 +1,4 @@
+import { readPersonal } from './personalData.js';
 import { creditReason } from './questProgress.js';
 import { Escort } from './escortEvent.js';
 import { boundBed, decorate, exhibits, retractUnsafe, withRecords, withDeath } from './questRecords.js';
@@ -75,7 +76,8 @@ export function readQuestSave(raw) {
   return {
     day: Number.isSafeInteger(raw?.day) ? raw.day : -1,
     records: Array.isArray(raw?.records) ? raw.records.filter(row =>
-      Array.isArray(row) && typeof row[0] === 'string' && row[1] && typeof row[1] === 'object') : []
+      Array.isArray(row) && typeof row[0] === 'string' && row[1] && typeof row[1] === 'object').map(([key,record])=>[key,record.personal ?
+        {...record,personal:readPersonal(record.personal)} : record]) : []
   };
 }
 
@@ -329,6 +331,7 @@ export class QuestWorld {
     const progress = stats ? { kills: stats.kills, assists: stats.assists ?? 0,
       seconds: Math.floor(escort?.joined ? stats.seconds : stats.guardMs / 1000) } : undefined;
     return {
+      personal:record.personal,
       death:record.death, bed:boundBed(this.context.beds,key,this.read),
       duel:record.duel, unlocks:unlocks(record), title:!!record.title,
       display:record.display ?? {}, exhibits:exhibits(this.data), trip:record.trip,

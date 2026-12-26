@@ -1112,7 +1112,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const notice = createRoomNotice({ room, sendJson, saveRoom, activeOwner: inventoryContext.activeOwner });
     const salvage = createSalvageActions(inventoryContext);
     const publishPlayer = player => broadcast({ type: 'player_state', player: serializePlayer(room, player) }, player.id);
-    const sleds = room.sleds ??= createRoomSleds({ sendJson, publishPlayer, height: PLAYER_HEIGHT });
+    const sleds = room.sleds ??= createRoomSleds({ sendJson, publishPlayer, height: PLAYER_HEIGHT, tandem:quests.tandem });
     const armorAction = createArmorActions({
       publishArmor: publishPlayer,
       ...inventoryContext,
@@ -1702,6 +1702,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.atomicCastleGeneration = msg.atomicCastleGeneration === true;
           player.questsSupported = msg.questsSupported === true;
           player.questV3 = msg.questV3 === true;
+          player.sledTeam = msg.sledTeam === true;
           player.largeCastleSupported = msg.largeCastleSupported === true;
           player.monsterBlocksSupported = msg.monsterBlocksSupported === true;
           player.bedsSupported = msg.bedsSupported === true;

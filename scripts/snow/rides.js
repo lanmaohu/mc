@@ -63,7 +63,7 @@ export function startRide(id) {
   return {
     id, mode: route.mode, x: origin.x, y: origin.y, z: origin.z, yaw: 0, pitch: 0,
     speed: 0, lateral: 0, lean: 0, progress: 0, distance: 0, time: 0,
-    air: 0, vy: 0, count: 0, bestSpeed: 0, drift: false, finished: false,
+    air: 0, vy: 0, gates: 0, jumps: 0, count: 0, bestSpeed: 0, drift: false, finished: false,
     cooldown: 0, event: '', flash: 0, jumpHeld: false
   };
 }
@@ -117,6 +117,7 @@ function ski(r, previousZ, jump) {
   if (jump && !r.jumpHeld && !r.air && r.z < FINISH - 4) launch(r, 7.5, '起跳');
   for (const gate of GATES) {
     if (previousZ < gate.z && r.z >= gate.z && Math.abs(r.x - gate.x) <= 2.8) {
+      r.gates++;
       r.count++;
       feedback(r, '穿旗  +1');
     }
@@ -124,6 +125,7 @@ function ski(r, previousZ, jump) {
   for (const ramp of RAMPS) {
     if (previousZ < ramp.z && r.z >= ramp.z && Math.abs(r.x - ramp.x) < 2.4 && r.air < 1) {
       launch(r, 9 + r.speed * 0.09, '腾空！');
+      r.jumps++;
       r.count++;
     }
   }
@@ -209,7 +211,7 @@ function downhill(r, input, dt) {
 }
 
 // Bound the distance per contact check, even on a slow touch device.
-export function advanceRide(r, input, seconds) {
+export function advanceRide(r, input, seconds, onBand) {
   for (let left = seconds; left > 0 && !r.finished; ) {
     const dt = Math.min(1 / 120, left);
     left -= dt;
@@ -231,7 +233,17 @@ export function advanceRide(r, input, seconds) {
     r.flash = Math.max(0, r.flash - dt);
     r.cooldown = Math.max(0, r.cooldown - dt);
     if (r.mode === 'slide') slide(r, dt);
-    else downhill(r, input, dt);
+    else {
+      const from = r.z, count = r.count;
+      downhill(r, input, dt);
+      if (onBand && r.mode==='sled') {
+        const i = BOOSTS.findIndex(pad=>from<pad.z && pad.z<=r.z);
+        if (i!==-1) {
+          const remaining = left + dt*(r.z-BOOSTS[i].z)/(r.z-from);
+          onBand(i,r.count>count,remaining);
+        }
+      }
+    }
     r.bestSpeed = Math.max(r.bestSpeed, r.speed);
     if (r.progress === 1) feedback(r, '冲线！');
   }

@@ -1,3 +1,5 @@
+import { PersonalClient } from './personalClient.js';
+import { placeAction, heightHint } from './placeView.js';
 import { questPage } from './questPrompts.js';
 import { escortHint } from './questProgress.js';
 import { progressCard, updatePanel, ReportShortcut } from './questInterface.js';
@@ -41,8 +43,9 @@ export class QuestPanel {
   flag = banner();
   target = '';
   timer = 0;
-  constructor({ scene, world, player, mpClient, dayNight, forgeUI, hud }) {
+  constructor({ scene, world, player, mpClient, dayNight, forgeUI, hud, saveManager }) {
     Object.assign(this, {scene,world,player,mpClient,dayNight,forgeUI,hud});
+    this.personal = new PersonalClient(this,saveManager);
     this.journey = new JourneyModels(scene);
     this.flag.visible = false;
     scene.add(this.flag);
@@ -66,7 +69,16 @@ export class QuestPanel {
       this.mpClient.noticeBoard.close();
       this.open();
     };
-    this.dialog.addEventListener('cancel', e => { e.preventDefault(); this.close(); });
+    const fitKeyboard = ()=>{
+      if (!this.dialog.open || !this.editPlace) return;
+      const view = window.visualViewport;
+      this.dialog.style.setProperty('--visible-height',view.height+'px');
+      this.dialog.style.top = view.offsetTop+'px';
+      this.dialog.style.bottom = Math.max(0,innerHeight-view.height-view.offsetTop)+'px';
+      this.dialog.querySelector('.q-editor')?.scrollIntoView({block:'nearest'});
+    };
+    window.visualViewport?.addEventListener('resize',fitKeyboard);
+    this.dialog.addEventListener('cancel', e => { e.preventDefault(); this.editPlace ? placeAction(this,'pin-cancel') : this.close(); });
     for (const type of ['keydown','keyup','mousedown','pointerdown','touchstart','touchend']) {
       this.dialog.addEventListener(type, event => event.stopPropagation());
     }
@@ -80,6 +92,7 @@ export class QuestPanel {
   }
 
   reset() {
+    this.personal.reset();
     this.shortcut.clear();
     this.local = this.state = this.pending = null;
     this.skip = this.target = this.feedback = '';
@@ -96,15 +109,15 @@ export class QuestPanel {
 
   points() {
     const gate = southGate(this.mpClient.questSite);
-    return {gate:gate && {...gate,id:[gate.x,gate.y,gate.z].join('/')},
+    return {place:this.state?.personal?.places?.find(p=>p.id===this.selected?.id),gate:gate && {...gate,id:[gate.x,gate.y,gate.z].join('/')},
       bed:this.state?.bed,death:this.player.isDead ? null : this.state?.death};
   }
 
-  mark(kind) {
+  mark(kind,place) {
     this.returnPoint = null;
-    this.selected = selectTarget(kind,this.points());
+    this.selected = selectTarget(kind,place?{place}:this.points());
     this.target = this.selected?.kind ?? '';
-    this.feedback = this.target ? '已标记'+labels[kind] : '已清除导航';
+    this.feedback = this.target ? '已标记'+(place?.name ?? labels[kind]) : '已清除导航';
   }
 
   get pageKey() {
@@ -131,16 +144,22 @@ export class QuestPanel {
   close() {
     if (!this.dialog.open) return;
     this.preview = null;
+    this.editPlace = null;
     this.dialog.close();
     this.player.setInteractionModalOpen(false);
     this.returnFocus?.focus?.({preventScroll:true});
   }
 
   receive(msg) {
+    if (msg.type==='quest_ack' && this.personal.receive(msg)) return;
     if (msg.type === 'quest_state') {
       const old = this.state;
       if (old && old.revision > msg.state.revision) return;
       this.state = msg.state;
+      const deleted = t=>t?.kind==='place' && !this.state.personal?.places.some(p=>p.id===t.id);
+      if (deleted(this.selected)) this.mark('clear');
+      if (deleted(this.returnPoint?.selected)) this.returnPoint = null;
+      if (!old || old.personal?.version!==this.state.personal?.version) this.personal.onChange?.();
       if (this.state.escort?.joined && !this.state.event) this.state.event = this.state.escort;
       if (old?.joined && !this.state.joined && this.returnPoint) {
         this.selected = this.returnPoint.selected;
@@ -173,6 +192,7 @@ export class QuestPanel {
     if (action === 'close') return this.close();
     if (action === 'craft') { this.close(); this.forgeUI.previewArrows(); return; }
     if (action.startsWith('page-')) {
+      this.editPlace = null;
       this.page = action.slice(5);
       try { localStorage.setItem(this.pageKey,this.page); } catch {}
       this.feedback = '';
@@ -184,6 +204,7 @@ export class QuestPanel {
     }
     if (action.startsWith('escort')) return this.submit(action,{trip:this.state?.escort?.id || ''});
     if (action.startsWith('recall-')) return this.submit('recall',{item:action.slice(7)});
+    if (action.startsWith('pin-')) return placeAction(this,action);
     if (action==='place' && this.preview) return this.submit('place',this.preview);
     if (action==='cancel') { this.preview = null; this.feedback = ''; return this.render(); }
     if (action.startsWith('preview-')) {
@@ -227,6 +248,7 @@ export class QuestPanel {
 
   render() {
     if (!this.dialog.open) return;
+    if (!this.editPlace) this.dialog.removeAttribute('style');
     const s = this.state;
     this.status.textContent = this.pending ? '正在同步…' : (this.feedback || s?.message || '');
     if (!s) {
@@ -321,6 +343,8 @@ export class QuestPanel {
       this.feedback = '同步超时，请核对任务状态。';
     }
     if (!mp.connected && !mp.accountGame && mp.canUseOfflineTnt()) {
+      // Do not accept edits against a temporary empty record on the start screen.
+      if (!this.local && !mp.castleGuidanceState) return;
       const key = player.playerName.trim().toUpperCase().slice(0,16);
       if (this.key !== key) { this.reset(); this.key = key; }
       if (!this.local) {
@@ -353,11 +377,14 @@ export class QuestPanel {
     if (this.target && !showingTask) {
       const guide = followTarget(this.selected,this.points(),player.position,yaw);
       if (!guide || guide.arrived) {
-        if (guide?.arrived && !player.isDead) { this.feedback = '已到达'+labels[this.target]; this.hud.showToast(this.feedback,1800); }
+        if (guide?.arrived && !player.isDead) { this.feedback = '已到达'+(this.points().place?.name ?? labels[this.target]); this.hud.showToast(this.feedback,1800); }
         this.target = '';
       } else {
         const arrow = guide.turn || (guide.offset > 0.12 ? '↗' : guide.offset < -0.12 ? '↖' : '↑');
-        text = arrow+' '+(this.target==='gate'?'南门':labels[this.target])+' ' + guide.direction + guide.distance + '格';
+        const place = this.points().place;
+        text = arrow+' '+(place?.name ?? (this.target==='gate'?'南门':labels[this.target]))+' ' +
+          guide.direction + guide.distance + '格' + (place?heightHint(place.y-player.position.y):'');
+        if (place && player.isTouchMode) text = text.replace(' '+guide.direction,'\n'+guide.direction);
       }
     }
     if (event?.kind==='escort' && !player.isDead) {
@@ -370,7 +397,7 @@ export class QuestPanel {
       text = event.absent ? '10秒内返回' : '⚑ ' + event.hp + '/3 · ' + event.wave + '波 · ' + clock.getPhaseInfo().secondsRemaining + 's';
     }
     this.strip.hidden = !text || !playing;
-    this.strip.classList.toggle('tracking-fish',event?.kind==='escort');
+    this.strip.classList.toggle('tracking-fish',event?.kind==='escort' || this.target==='place');
     this.strip.textContent = text;
     this.render();
   }

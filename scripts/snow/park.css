@@ -97,3 +97,16 @@ body.touch-mode #snow-hint { max-width: 45vw; white-space: normal; text-align: c
   #snow-menu .snow-return { grid-column: 4; }
 }
 body.touch-mode #snow-finish strong { white-space: normal; max-width: 80vw; }
+
+#snow-menu section small {display:block;font-size:12px;color:#d1eafc;margin-top:4px;white-space:normal;overflow-wrap:anywhere}
+#snow-menu,#snow-finish {max-width:calc(94vw - env(safe-area-inset-left) - env(safe-area-inset-right));max-height:calc(92dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain}
+#snow-menu {margin:auto;inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#snow-finish {bottom:max(5%,env(safe-area-inset-bottom));pointer-events:auto;touch-action:pan-y;max-width:min(620px,calc(96vw - env(safe-area-inset-left) - env(safe-area-inset-right)));border-top:4px solid #ffcc55}
+#snow-finish button {margin:3px 0}
+#snow-vote,#snow-record {margin:6px auto;color:#a2f8d6;white-space:pre-line;font-size:14px}
+#snow-vote {color:#ffe391}
+#snow-record:empty {display:none}
+#snow-ui #snow-boost {position:absolute;bottom:calc(22% + env(safe-area-inset-bottom));right:calc(8% + env(safe-area-inset-right));padding:12px 20px;background:#ffbc3b;color:#1e2637;border:2px solid #fff1ad;font-weight:800}
+#snow-ui #snow-boost kbd {color:#243653}
+#snow-ui button,#snow-menu button {min-width:44px}
+@media(max-height:460px){#snow-finish {padding:8px;font-size:13px} #snow-vote,#snow-record {margin:3px auto;font-size:12px}}

@@ -1,5 +1,6 @@
 import { PARK, inPark, sledCenter, clamp } from './layout.js';
 import { RIDES, advanceRide, rideOrigin, sledSeat, startRide } from './rides.js';
+import { RecordsView } from './recordsView.js';
 import { SharedSled } from './sharedSled.js';
 import { makeGear, resetPose, ridingPose } from './rider.js';
 import { SnowFX } from './scenery.js';
@@ -45,9 +46,15 @@ function mountUI() {
       </div>
       <div id="snow-flash"></div><div id="snow-hint"></div>
       <button id="snow-leave"><kbd>E</kbd> 退出</button>
+      <button id="snow-boost" hidden><kbd>空格</kbd> 助推</button>
       <div id="snow-finish">
         <strong id="snow-result"></strong>
+        <div id="snow-record" role="status"></div>
+        <div id="snow-vote" hidden></div>
+        <button id="snow-retry" hidden><kbd>T</kbd> 重试保存</button>
+        <button id="snow-swap" hidden><kbd>F</kbd> 换座再来</button>
         <button id="snow-again"><kbd>R</kbd> 再来一次</button>
+        <button id="snow-cancel" hidden><kbd>C</kbd> 取消选择</button>
         <button id="snow-switch"><kbd>J</kbd> 换项目</button>
         <button id="snow-walk"><kbd>E</kbd> 下车</button>
         ${back}
@@ -68,6 +75,7 @@ export class SnowPark {
     mountUI();
     this.menu = byId('menu');
     this.ui = byId('ui');
+    this.records = new RecordsView(this,mp);
     this.shared = mp.sharedSled = new SharedSled(this, mp);
     this.returnButton = byId('entry').querySelector('.snow-return');
     this.portalReadyAt = 0;
@@ -182,6 +190,17 @@ export class SnowPark {
     } else if (!this.ride && e.code === 'KeyE' && this.nearest) {
       if (!e.repeat) this.start(this.nearest);
     } else if (this.ride) {
+      if (e.code==='Space' && this.ride.seat==='rear') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) this.shared.boost();
+        return;
+      }
+      if (this.ride.finished && !e.repeat) {
+        if (e.code==='KeyF') this.shared.replay('swap');
+        if (e.code==='KeyC') this.shared.replay('cancel');
+        if (e.code==='KeyT' && !byId('retry').hidden) this.records.save(this.ride);
+      }
       if (['KeyW','KeyA','KeyS','KeyD','Space','Escape','KeyM'].includes(e.code)) return;
       if (!e.repeat && e.code === 'KeyE') this.exit();
       if (!e.repeat && e.code === 'KeyR' && this.ride?.finished) this.again();
@@ -196,6 +215,7 @@ export class SnowPark {
     this.touch.cancelInput();
     p.setInteractionModalOpen(true);
     this.shared.refresh();
+    this.records.menu();
     this.menu.showModal();
   }
 
@@ -245,6 +265,7 @@ export class SnowPark {
     byId('hint').textContent = this.touch.enabled ? instructions[r.mode] : r.mode === 'slide'
       ? '自动滑行' : 'A / D 转向　W 加速　S 刹车　空格 ' + (r.mode === 'ski' ? '跳跃' : '按住漂移');
     this.place();
+    this.records.start(r);
   }
 
   place() {
@@ -298,6 +319,10 @@ export class SnowPark {
         jump: p.holdingJump || p.snowJumpPressed
       }, dt);
       p.snowJumpPressed = false;
+      if (r.progress===1 && !r.recorded) {
+        this.place();
+        this.records.cross(r);
+      }
     }
     if (!wasFinished) {
       if (r.flash > this.lastFlash) {
@@ -308,8 +333,8 @@ export class SnowPark {
       if (r.finished) {
         p.sound.playLand();
         document.body.classList.add('snow-coasting');
-        byId('result').textContent = `到达终点 · ${r.time.toFixed(2)} 秒 · 最高 ${kmh(r.bestSpeed)} km/h` +
-          (r.mode === 'slide' ? '' : ` · ${r.mode === 'sled' ? '加速' : '穿旗 / 飞跃'} ×${r.count}`);
+        const score = r.mode==='sled'?' · 加速带 '+r.count:r.mode==='ski'?' · 穿旗 '+r.gates+' · 飞跃 '+r.jumps:'';
+        byId('result').textContent = '到达终点 · '+(Math.round(r.time*100)/100).toFixed(2)+' 秒 · 最高 '+kmh(r.bestSpeed)+' km/h'+score;
       }
     }
     this.place();
@@ -361,13 +386,14 @@ export class SnowPark {
 
   render(dt, camera) {
     const p = this.player, r = this.ride;
-    if (this.menu.open) this.shared.refresh();
+    if (this.menu.open) { this.shared.refresh(); this.records.menu(); }
     this.fx.update(dt, camera.position, inPark(p.position.x, p.position.z, 88),
       inPark(p.position.x, p.position.z, 13), p.isActive ? r : null);
     const inside = this.inside;
     this.ui.hidden = !p.isActive || p.interactionModalOpen || !!p.bedRest || (!inside && !this.atSpawnGate);
     if (this.ui.hidden) return;
     byId('entry').hidden = !!r;
+    this.shared.renderBoost(r);
     if (!r) {
       const ready = performance.now() >= this.portalReadyAt;
       byId('go').hidden = inside || !ready;

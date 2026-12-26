@@ -359,10 +359,10 @@ export class MultiplayerClient {
     return { yaw, pitch };
   }
 
-  sendSledAction(action, id) {
+  sendSledAction(action, id, details = {}) {
     if (!this.connected || !this.selfId) return false;
     if (action === 'open' || action === 'join') this.#sendPlayerUpdate();
-    return this.#send({ type: 'sled_action', action, id });
+    return this.#send({ ...details, type: 'sled_action', action, id });
   }
 
   #sendPlayerUpdate() {
@@ -628,6 +628,11 @@ export class MultiplayerClient {
   get questSite() { return this.#largeCastle?.activeSite; }
 
   sendQuest(payload) {
+    if (payload.action==='personal') {
+      if (!this.connected || this.isProfileSaveBlocked(this.player.playerName)) return false;
+      if (payload.op==='apply') payload = this.prepareProfileSave(payload);
+      if (['add','start','finish'].includes(payload.op)) this.#sendPlayerUpdate();
+    }
     return this.connected && this.#send({ ...payload, type: 'quest_action' });
   }
 
@@ -1784,7 +1789,7 @@ export class MultiplayerClient {
         name: this.player.playerName,
         profileSaveSessions: true,
         atomicCastleGeneration: true,
-        questsSupported: true, questV3: true,
+        questsSupported: true, questV3: true, sledTeam: true,
         largeCastleSupported: true,
         monsterBlocksSupported: true,
         bedsSupported: true,

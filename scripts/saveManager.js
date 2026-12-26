@@ -263,6 +263,7 @@ export class SaveManager {
           this.world.offlinePollution = readPollutionState(snapshot.pollution);
           this.world.offlineMonsterBlocks = readOfflineMonsterBlocks(snapshot.monsterBlocks);
           this.world.offlineBeds = readBedState(snapshot.beds, { restore: true });
+          this.world.offlineQuests = snapshot.quests;
           return true;
         }
       }

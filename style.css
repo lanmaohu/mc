@@ -3010,3 +3010,29 @@ body:has(#touch-more-drawer:not([hidden])) #hit-feedback { visibility: hidden; }
   .hit-lines span { font-size: 12px; padding: 2px 7px; }
   .hit-lines { bottom: 0; left: 44px; transform: translateY(50%); justify-items: start; }
 }
+
+#backpack-dialog {
+  max-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 18px);
+  max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 18px);
+  margin:auto; inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
+}
+#layouts {border-top:1px solid #40617a;margin-top:12px;padding-top:10px;font:600 14px system-ui}
+#layouts nav,.layout-controls:not([hidden]) {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#layouts button {font:inherit;color:#e9f5ff;background:#203653;border:1px solid #537993;min-width:50px;min-height:44px;padding:4px 10px;border-radius:5px;cursor:pointer}
+#layouts button[aria-pressed=true] {border-color:#ffd278;color:#ffd278}
+#layouts button:disabled {opacity:.55;cursor:default}
+#layouts [data-layout=apply] {color:#cbffe0;background:#154536;border-color:#7ce3bf}
+#layouts [data-layout=overwrite] {color:#ffa899;background:#421d24}
+#layouts small {display:block;font-size:11px}
+#layouts p {margin:7px 0;font-size:12px;color:#a8c4db}
+#layouts output {display:block;margin-top:6px;color:#ffda8f}
+.layout-grid {display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;margin-bottom:8px}
+.layout-grid>span {display:grid;justify-items:center;align-content:center;gap:2px;border:1px solid #4a6687;background:#16293c;min-height:52px}
+.layout-grid>span.blank {border-style:dashed;color:#83a2bc}
+.layout-grid>span.missing {color:#ff9f99;background:repeating-linear-gradient(-45deg,#1b2735 0 5px,#111d2d 5px 10px)}
+.layout-grid .missing>* {opacity:.45;filter:grayscale(1)}
+.layout-grid .backpack-icon {width:24px;height:24px}
+@media(max-width:480px){.layout-grid {grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+.layout-grid>span {position:relative}
+.layout-grid>span::before {content:attr(data-index);position:absolute;top:2px;left:3px;color:#a2bcd5;font-size:10px}

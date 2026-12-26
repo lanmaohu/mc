@@ -1,3 +1,4 @@
+import { LayoutView } from './layoutView.js';
 import { ARMOR_ITEMS, ARMOR_ITEM_KEYS, armorReduction, normalizeArmor } from './armorRules.js';
 import {
   armorPanelHasContent,
@@ -214,6 +215,18 @@ export class BackpackUI {
     });
   }
 
+  bindLayouts(personal) {
+    this.layouts = new LayoutView(personal,createItemIcon,()=>{
+      this.#selection = undefined;
+      this.#render();
+    });
+    this.dialog.addEventListener('cancel',event=>{
+      if (!this.layouts.confirm) return;
+      event.preventDefault();
+      this.layouts.action('cancel');
+    });
+  }
+
   isOpen() {
     return this.dialog.open;
   }
@@ -224,6 +237,7 @@ export class BackpackUI {
     writeText(this.result, '');
     this.#armorPanelState = resetArmorPanelState(this.#armorHasContent());
     this.#render();
+    this.layouts?.open();
     this.dialog.showModal();
     this.player.setInteractionModalOpen(true);
     return true;
@@ -396,6 +410,7 @@ export class BackpackUI {
   }
 
   #render() {
+    this.layouts?.render();
     this.#renderArmor();
     this.shelf.hidden = !this.#potions.some(({ key }) => this.player.inventory[key] > 0);
     for (const { key, name, icon, button, title } of this.#potions) {

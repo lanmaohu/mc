@@ -106,3 +106,56 @@ test('stale input, death, disconnect and unresponsive clients cannot strand a pa
     assert.equal(b.socket.last.type,'sled_end',cause);
   }
 });
+
+test('team replay keeps votes until a match, cancellation or timeout and rejects delayed controls',t=>{
+  const {a,b,open,join,tick,sleds} = room(t);
+  a.sledTeam = b.sledTeam = true;
+  const id = open();
+  join(id);
+  const input = {round:1,push:1};
+  for(let i=0;i<700 && !a.socket.last.run.finished;i++) tick(50,input,{round:1});
+  assert.ok(a.socket.last.run.finished);
+  assert.equal(a.socket.last.team.boosts,0);
+  const choice = (p,choice,ballot=0)=>sleds.action(p,{action:'again',choice,id,round:1,ballot});
+  choice(a,'swap');
+  choice(a,'swap');
+  choice(b,'same');
+  assert.equal(a.socket.last.team.decision,'conflict');
+  const time = a.socket.last.run.time;
+  for(let i=0;i<60;i++) tick(250,input,input);
+  assert.equal(a.socket.last.team.poll,null);
+  assert.equal(a.socket.last.run.time,time);
+  choice(b,'swap');
+  assert.equal(a.socket.last.round,1);
+  choice(a,'same',1);
+  choice(b,'cancel',1);
+  assert.equal(a.socket.last.team.ballot,2);
+  for(const p of [a,a,b,b]) choice(p,'swap',2);
+  assert.equal(a.socket.last.round,2);
+  assert.equal(b.sledSeat,'front');
+  assert.equal(a.sledSeat,'rear');
+  sleds.action(a,{action:'leave',round:1,id});
+  for(let i=0;i<16;i++) tick(250,{round:2},input);
+  assert.equal(a.socket.last.ready,2);
+  for(let i=0;i<8;i++) tick(250,{round:2},{round:2});
+  assert.equal(a.socket.last.run.time,0);
+  tick(100,{round:2,jump:true,turn:1},{round:2});
+  assert.equal(a.socket.last.run.drift,false);
+  tick(100,{round:2},{round:2,jump:true,turn:1});
+  assert.equal(a.socket.last.run.drift,true);
+  assert.ok(a.socket.last.run.x<45);
+});
+
+test('mixed versions cannot exchange seats and keep the legacy replay',t=>{
+  const {a,b,open,join,tick,sleds} = room(t);
+  a.sledTeam = true;
+  const id = open();
+  join(id);
+  for(let i=0;i<700 && !a.socket.last.run.finished;i++) tick(50,{push:1});
+  assert.ok(a.socket.last.run.finished);
+  assert.equal(a.socket.last.team,undefined);
+  sleds.action(a,{action:'again',choice:'swap',id});
+  sleds.action(b,{action:'again',id});
+  assert.equal(a.sledSeat,'front');
+  assert.equal(a.socket.last.ready,2);
+});
