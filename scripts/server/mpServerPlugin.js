@@ -1701,6 +1701,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (!claim) break;
           player.atomicCastleGeneration = msg.atomicCastleGeneration === true;
           player.questsSupported = msg.questsSupported === true;
+          player.questV3 = msg.questV3 === true;
           player.largeCastleSupported = msg.largeCastleSupported === true;
           player.monsterBlocksSupported = msg.monsterBlocksSupported === true;
           player.bedsSupported = msg.bedsSupported === true;

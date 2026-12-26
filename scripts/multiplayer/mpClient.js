@@ -1784,7 +1784,7 @@ export class MultiplayerClient {
         name: this.player.playerName,
         profileSaveSessions: true,
         atomicCastleGeneration: true,
-        questsSupported: true,
+        questsSupported: true, questV3: true,
         largeCastleSupported: true,
         monsterBlocksSupported: true,
         bedsSupported: true,

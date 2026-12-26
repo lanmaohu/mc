@@ -71,3 +71,53 @@
 #quests .q-actions>h2 {margin:0}
 #quests .q-actions>b {flex-shrink:0}
 @media(max-width:440px){#quests .q-actions span{flex-basis:33%}}
+
+#quests .q-personal {border-left:4px solid #ffd574;background:#102332}
+#quests .q-personal progress {display:block;width:100%;height:14px;accent-color:#8fe4bd;margin:7px 0}
+#quests .q-personal p {margin:5px 0 0;color:#8fe4bd}
+#quests [data-report]:focus {outline:2px solid var(--q-gold);outline-offset:-2px}
+#sleep-confirm {
+  width:min(420px,94vw);box-sizing:border-box;padding:18px;background:#101e2c;
+  color:#efe9da;border:2px solid #ff9691;border-radius:10px;font:15px/1.5 system-ui;
+  max-height:90dvh;overflow:auto;overscroll-behavior:contain;pointer-events:auto
+}
+#sleep-confirm::backdrop {background:#050d18ab}
+#sleep-confirm header,#sleep-confirm footer {display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+#sleep-confirm header {justify-content:space-between;color:#ffd574}
+#sleep-confirm h2 {color:#ff9691;margin:12px 0 6px;font-size:20px}
+#sleep-confirm p {margin:6px 0 14px}
+#sleep-confirm .bed-risk {border-left:3px solid #ff9691;background:#422836;padding:7px}
+#sleep-confirm button,#quest-shortcut {
+  min-height:44px;min-width:44px;box-sizing:border-box;border-radius:6px;
+  padding:8px 14px;font:700 14px system-ui;color:#a1f7d2;pointer-events:auto;touch-action:manipulation;
+  border:2px solid #8fe4bd;background:#133338;cursor:pointer
+}
+#sleep-confirm button:last-child {background:#2b202a;color:#ffb2ab;border-color:#b15b5e}
+#sleep-confirm button:focus,#quest-shortcut:focus-visible {outline:2px solid #ffd574;outline-offset:3px}
+#quest-shortcut {position:fixed;top:calc(env(safe-area-inset-top) + 104px);left:50%;transform:translateX(-50%);z-index:80;max-width:min(92vw,420px);box-shadow:0 4px 12px #08162188}
+#quest-shortcut[hidden],body:has(dialog[open]) #quest-shortcut,body.aiming-throw #quest-shortcut {display:none}
+@media(max-height:510px){#quest-shortcut{top:calc(env(safe-area-inset-top) + 78px);max-width:48vw;font-size:12px;padding:4px 8px}}
+body.touch-mode #compass-bar:has(.tracking-fish:not([hidden])) {
+  width:min(44vw,300px);height:38px;border-radius:6px;visibility:visible
+}
+body.touch-mode #quest-strip.tracking-fish:not([hidden]) {
+  display:flex;justify-content:center;align-items:center;white-space:pre-line;text-align:center;
+  font-size:12px;line-height:16px;color:#a9f5d5
+}
+@media(max-width:430px){body.touch-mode #quest-strip.tracking-fish:not([hidden]){font-size:11px}}
+@media(max-height:510px){body.touch-mode #compass-bar:has(.tracking-fish:not([hidden])){width:36vw;top:calc(var(--edge-t) + 42px)}}
+
+/* A transient announcement used to hide the compass on short screens. Give
+   the escort its own line and leave the centre of the view available. */
+@media (max-height:510px) {
+  body.touch-mode:has(#quest-strip.tracking-fish:not([hidden])) #compass-bar {visibility:visible}
+  body.touch-mode:has(#quest-strip.tracking-fish:not([hidden])) :is(#event-banner,#lightning-warning) {
+    top:calc(var(--edge-t) + 83px); max-height:66px
+  }
+  body.touch-mode:has(#quest-shortcut:not([hidden])) #event-banner {visibility:hidden}
+  body.touch-mode #quest-shortcut {top:calc(var(--edge-t) + 84px);max-width:36vw}
+  body.touch-mode:has(#lightning-warning:not([hidden])) #quest-shortcut {top:auto;bottom:calc(var(--bar-h) + var(--edge-b) + 5px)}
+}
+@media (max-width:580px) and (min-height:511px) {
+  body.touch-mode:has(#quest-shortcut:not([hidden])) #play-objective {margin-top:98px}
+}

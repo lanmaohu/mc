@@ -1,0 +1,1609 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>P3 第一批 · 别让队友掉队</title>
+<style>
+:root {
+  --bg: #0d1822;
+  --panel: #152535;
+  --panel-deep: #101d2a;
+  --panel-lift: #1b2f43;
+  --border: #385168;
+  --border-bright: #567999;
+  --gold: #ffd574;
+  --gold-dim: rgba(255, 213, 116, 0.16);
+  --mint: #8fe4bd;
+  --mint-dim: rgba(143, 228, 189, 0.15);
+  --red: #ff9691;
+  --red-dim: rgba(255, 150, 145, 0.16);
+  --text: #eef5fb;
+  --muted: #9eb6cb;
+  --disabled-bg: #182532;
+  --disabled-text: #62788d;
+  --font-ui: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  line-height: 1.45;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background-image:
+    linear-gradient(rgba(56, 81, 104, 0.14) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 81, 104, 0.14) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.page {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 16px 14px 28px;
+}
+
+/* 顶部紧凑标题栏 */
+.top-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  background: var(--panel);
+  border: 2px solid var(--border);
+  box-shadow: 0 4px 0 #070e15;
+}
+
+.title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.chapter-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  background: var(--gold);
+  color: #0d1822;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  border: 2px solid #fff0c2;
+}
+
+.main-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--gold);
+  letter-spacing: 0.04em;
+  text-shadow: 2px 2px 0 #081018;
+}
+
+.legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--panel-deep);
+  border: 1px solid var(--border);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  display: inline-block;
+  flex: 0 0 auto;
+}
+
+.dot-gold { background: var(--gold); }
+.dot-mint { background: var(--mint); }
+.dot-red { background: var(--red); }
+.dot-dim { background: var(--disabled-text); }
+
+/* 主体网格：390/667/844 单列，1024/1280 两列 */
+.board-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+
+@media (min-width: 1024px) {
+  .page {
+    padding: 20px 20px 30px;
+  }
+  .board-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+  }
+}
+
+/* 分镜卡片 */
+.shot-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--panel);
+  border: 2px solid var(--border);
+  box-shadow: 0 6px 0 #070e15;
+}
+
+.shot-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--panel-deep);
+  border-bottom: 2px solid var(--border);
+}
+
+.shot-id-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.shot-id {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  padding: 2px 7px;
+  background: var(--panel-lift);
+  border: 2px solid var(--gold);
+  color: var(--gold);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.shot-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.shot-state {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+}
+
+.shot-state.is-mint {
+  color: var(--mint);
+  border-color: var(--mint);
+  background: var(--mint-dim);
+}
+
+.shot-state.is-red {
+  color: var(--red);
+  border-color: var(--red);
+  background: var(--red-dim);
+}
+
+.shot-state.is-gold {
+  color: var(--gold);
+  border-color: var(--gold);
+  background: var(--gold-dim);
+}
+
+/* 实机视口容器：背景绝对定位，前景正常流防止裁字重叠 */
+.scene {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 290px;
+  overflow: hidden;
+  background: #0b1620;
+  border-bottom: 2px solid var(--border);
+}
+
+.scene-bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.scene-ui {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 290px;
+  padding: 12px;
+}
+
+/* 通用按钮与焦点禁用态（全部 >= 44x44） */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 13px;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  background: var(--panel-lift);
+  border: 2px solid var(--border-bright);
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.btn:focus-visible,
+.is-focused {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px rgba(255, 213, 116, 0.25), inset 0 -3px 0 rgba(0, 0, 0, 0.35);
+}
+
+.btn-safe {
+  background: #1d3c34;
+  border-color: var(--mint);
+  color: #f4fff9;
+}
+
+.btn-mint {
+  background: #173430;
+  border-color: var(--mint);
+  color: var(--mint);
+}
+
+.btn-danger-secondary {
+  background: rgba(255, 150, 145, 0.08);
+  border-color: rgba(255, 150, 145, 0.65);
+  color: var(--red);
+}
+
+.btn-ghost {
+  background: rgba(16, 29, 42, 0.88);
+  border-color: var(--border-bright);
+  color: var(--text);
+}
+
+.btn:disabled,
+.btn-disabled {
+  background: var(--disabled-bg);
+  border-color: #2a3c4d;
+  color: var(--disabled-text);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.key-cap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  padding: 1px 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: #0d1822;
+  background: var(--gold);
+  border-bottom: 2px solid #b88b32;
+}
+
+.key-cap-dark {
+  background: #22384d;
+  color: var(--gold);
+  border: 1px solid var(--gold);
+  border-bottom-width: 2px;
+}
+
+.focus-tag {
+  font-size: 11px;
+  padding: 1px 5px;
+  background: var(--gold);
+  color: #0d1822;
+  font-weight: 800;
+}
+
+/* 纯 CSS 像素图标 */
+.px-arrow {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+
+.px-arrow::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 6px;
+  width: 8px;
+  height: 4px;
+  background: var(--gold);
+}
+
+.px-arrow::after {
+  content: "";
+  position: absolute;
+  right: 1px;
+  top: 3px;
+  width: 0;
+  height: 0;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 7px solid var(--gold);
+}
+
+.px-up {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-bottom: 6px solid var(--mint);
+}
+
+.px-warn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  background: var(--red);
+  color: #0d1822;
+  font-family: var(--font-mono);
+  font-weight: 900;
+  font-size: 14px;
+  flex: 0 0 auto;
+}
+
+.px-flag-ico {
+  position: relative;
+  width: 14px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+
+.px-flag-ico::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 1px;
+  width: 2px;
+  height: 14px;
+  background: var(--gold);
+}
+
+.px-flag-ico::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 2px;
+  width: 9px;
+  height: 6px;
+  background: var(--mint);
+}
+
+/* 公共 HUD 血量/准星/攻击键 */
+.hud-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hud-vitals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  background: rgba(13, 24, 34, 0.84);
+  border: 1px solid var(--border);
+}
+
+.hearts {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.heart-cell {
+  width: 9px;
+  height: 9px;
+  background: var(--red);
+  box-shadow: inset -2px -2px 0 #c95854;
+}
+
+.heart-cell.is-empty {
+  background: #273b4d;
+  box-shadow: none;
+}
+
+.crosshair {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+}
+
+.crosshair::before,
+.crosshair::after {
+  content: "";
+  position: absolute;
+  background: rgba(238, 245, 251, 0.85);
+}
+
+.crosshair::before {
+  left: 8px;
+  top: 1px;
+  width: 2px;
+  height: 16px;
+}
+
+.crosshair::after {
+  top: 8px;
+  left: 1px;
+  width: 16px;
+  height: 2px;
+}
+
+.touch-atk {
+  min-width: 48px;
+  min-height: 44px;
+  padding: 6px 10px;
+  background: rgba(21, 37, 53, 0.88);
+  border: 2px solid var(--border-bright);
+  color: var(--gold);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+/* ================= A1 山林像素场景 ================= */
+.a1-bg {
+  background: linear-gradient(180deg, #10263a 0%, #17364d 54%, #112a30 54%, #163738 100%);
+}
+
+.a1-hill-far {
+  position: absolute;
+  left: -10px;
+  right: -10px;
+  bottom: 92px;
+  height: 66px;
+  background:
+    linear-gradient(90deg, #183649 0 28%, #1e4256 28% 58%, #163345 58% 100%);
+  border-top: 6px solid #265165;
+}
+
+.a1-hill-mid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 108px;
+  background: #173437;
+  border-top: 8px solid #2c6d5c;
+}
+
+.a1-trail {
+  position: absolute;
+  left: 10%;
+  right: 8%;
+  bottom: 22px;
+  height: 34px;
+  background: repeating-linear-gradient(90deg, #3c4a46 0 18px, #33403d 18px 36px);
+  border-top: 4px solid #596b64;
+  border-bottom: 4px solid #222d2b;
+}
+
+.pine {
+  position: absolute;
+  bottom: 106px;
+  width: 34px;
+  height: 68px;
+}
+
+.pine-1 { left: 6%; }
+.pine-2 { left: 19%; bottom: 112px; transform: scale(0.84); }
+.pine-3 { right: 8%; bottom: 108px; }
+
+.pine::before {
+  content: "";
+  position: absolute;
+  left: 13px;
+  bottom: 0;
+  width: 8px;
+  height: 16px;
+  background: #5b4333;
+}
+
+.pine::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  bottom: 14px;
+  width: 28px;
+  height: 16px;
+  background: #1f574b;
+  box-shadow:
+    4px -14px 0 -2px #266a59,
+    8px -26px 0 -5px #2e7c67,
+    0 0 0 0 #1f574b;
+}
+
+/* A1 像素肥鱼与队友小场景 */
+.a1-stage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 4px 0;
+}
+
+.fish-cluster {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  background: rgba(13, 24, 34, 0.45);
+  border: 2px dashed rgba(143, 228, 189, 0.72);
+}
+
+.aura-label {
+  position: absolute;
+  top: -10px;
+  left: 10px;
+  padding: 0 6px;
+  background: #102430;
+  color: var(--mint);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pixel-fish {
+  position: relative;
+  width: 56px;
+  height: 36px;
+  flex: 0 0 auto;
+}
+
+.fish-body {
+  position: absolute;
+  left: 10px;
+  top: 6px;
+  width: 36px;
+  height: 24px;
+  background: var(--gold);
+  border: 2px solid #9f6f20;
+  box-shadow:
+    inset 0 -6px 0 #e0a742,
+    inset 0 4px 0 #ffebb0;
+}
+
+.fish-tail {
+  position: absolute;
+  left: 0;
+  top: 10px;
+  width: 10px;
+  height: 16px;
+  background: var(--mint);
+  border: 2px solid #3c8c6c;
+}
+
+.fish-fin {
+  position: absolute;
+  left: 20px;
+  top: 0;
+  width: 14px;
+  height: 6px;
+  background: var(--mint);
+  border: 2px solid #3c8c6c;
+  border-bottom: 0;
+}
+
+.fish-eye {
+  position: absolute;
+  right: 14px;
+  top: 12px;
+  width: 5px;
+  height: 5px;
+  background: #0d1822;
+  box-shadow: 2px 0 0 #ffffff;
+}
+
+.voxel-ally {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.ally-pip {
+  padding: 1px 5px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #0d1822;
+  background: var(--mint);
+}
+
+.ally-head {
+  width: 12px;
+  height: 12px;
+  background: #f0c9a5;
+  border: 2px solid #4d3729;
+}
+
+.ally-torso {
+  width: 14px;
+  height: 14px;
+  background: #4e9bc2;
+  border: 2px solid #204961;
+}
+
+/* A1 顶栏追赶方向条 */
+.quest-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  background: rgba(13, 24, 34, 0.9);
+  border: 2px solid var(--gold);
+}
+
+.quest-strip-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.dir-readout {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--gold);
+}
+
+.alt-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  font-size: 12px;
+  color: var(--mint);
+  background: var(--mint-dim);
+  border: 1px solid var(--mint);
+}
+
+.timer-pill {
+  font-size: 12px;
+  color: var(--text);
+  padding: 2px 7px;
+  background: var(--panel-lift);
+  border: 1px solid var(--border-bright);
+}
+
+.hp-track {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.bar-shell {
+  flex: 1 1 90px;
+  height: 10px;
+  background: #0c1722;
+  border: 1px solid var(--border-bright);
+  padding: 1px;
+}
+
+.bar-fill-mint {
+  height: 100%;
+  width: 66.67%;
+  background: linear-gradient(90deg, #54b891, var(--mint));
+}
+
+.bar-fill-gold-60 {
+  height: 100%;
+  width: 60%;
+  background: linear-gradient(90deg, #d89b32, var(--gold));
+}
+
+.bar-fill-mint-100 {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #54b891, var(--mint));
+}
+
+.recover-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  background: rgba(16, 36, 42, 0.92);
+  border: 2px solid var(--mint);
+  font-size: 12px;
+}
+
+.recover-chip strong {
+  color: var(--mint);
+}
+
+/* ================= A2 夜色城墙与方块床 ================= */
+.a2-bg {
+  background: linear-gradient(180deg, #071019 0%, #0f1f30 62%, #13212f 62%, #0e1924 100%);
+}
+
+.a2-stars {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  width: 3px;
+  height: 3px;
+  background: #d8ebff;
+  box-shadow:
+    48px 12px 0 #ffd574,
+    112px 6px 0 #9fc4e8,
+    186px 20px 0 #ffffff,
+    260px 10px 0 #ffd574,
+    340px 22px 0 #9fc4e8,
+    420px 8px 0 #ffffff;
+}
+
+.a2-moon {
+  position: absolute;
+  top: 18px;
+  right: 26px;
+  width: 24px;
+  height: 24px;
+  background: var(--gold);
+  box-shadow: inset -5px -5px 0 #d4a348, 0 0 18px rgba(255, 213, 116, 0.35);
+}
+
+.a2-wall {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 72px;
+  height: 46px;
+  background: repeating-linear-gradient(90deg, #25384b 0 28px, #1e2f40 28px 56px);
+  border-top: 6px solid #3c5670;
+}
+
+.a2-crenels {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 118px;
+  height: 12px;
+  background: repeating-linear-gradient(90deg, #344d66 0 18px, transparent 18px 34px);
+}
+
+.a2-banner-pole {
+  position: absolute;
+  left: 22px;
+  bottom: 118px;
+  width: 4px;
+  height: 46px;
+  background: #8aa3ba;
+}
+
+.a2-banner-flag {
+  position: absolute;
+  left: 26px;
+  bottom: 144px;
+  width: 26px;
+  height: 16px;
+  background: var(--gold);
+  border: 2px solid #b58429;
+  box-shadow: inset 6px 0 0 #ffebb0;
+}
+
+.a2-bed-wrap {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+  width: 92px;
+  height: 52px;
+}
+
+.a2-overhang {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 72px;
+  height: 12px;
+  background: #2f455a;
+  border: 2px solid #527291;
+}
+
+.a2-bed {
+  position: absolute;
+  bottom: 0;
+  right: 4px;
+  width: 82px;
+  height: 24px;
+  background: linear-gradient(90deg, #e2edf7 0 26%, #b84a4d 26% 100%);
+  border: 2px solid #5e3c2c;
+  box-shadow: 0 5px 0 #5e3c2c;
+}
+
+.a2-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.siege-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  background: rgba(13, 24, 34, 0.88);
+  border: 1px solid var(--gold);
+  font-size: 12px;
+  color: var(--gold);
+  font-weight: 700;
+}
+
+.modal-box {
+  width: 100%;
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 13px;
+  background: rgba(18, 32, 46, 0.96);
+  border: 2px solid var(--red);
+  box-shadow: 0 8px 0 rgba(5, 11, 17, 0.72);
+}
+
+.modal-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.modal-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.modal-countdown {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--gold);
+  padding: 2px 7px;
+  background: var(--panel-deep);
+  border: 1px solid var(--gold);
+}
+
+.modal-copy {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--red);
+}
+
+.dual-risk {
+  margin-bottom: 11px;
+  padding: 6px 9px;
+  font-size: 12px;
+  color: #ffd8d6;
+  background: var(--red-dim);
+  border-left: 3px solid var(--red);
+}
+
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ================= A3 守旗进度与分离战报 ================= */
+.a3-bg {
+  background: linear-gradient(180deg, #132436 0%, #1d354c 58%, #13252f 58%, #101e28 100%);
+}
+
+.a3-arch {
+  position: absolute;
+  right: 18px;
+  bottom: 24px;
+  width: 82px;
+  height: 78px;
+  border: 10px solid #2b445b;
+  border-bottom: 0;
+  opacity: 0.65;
+}
+
+.a3-beacon {
+  position: absolute;
+  right: 54px;
+  bottom: 24px;
+  width: 10px;
+  height: 92px;
+  background: linear-gradient(180deg, rgba(143, 228, 189, 0.05), rgba(143, 228, 189, 0.45));
+}
+
+.a3-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+@media (min-width: 560px) {
+  .a3-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.sub-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  background: rgba(16, 29, 42, 0.94);
+  border: 2px solid var(--border);
+}
+
+.sub-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--gold);
+}
+
+.metric-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.metric-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mini-stat {
+  padding: 3px 7px;
+  background: var(--panel-lift);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text);
+}
+
+.mini-stat strong {
+  color: var(--mint);
+}
+
+.escort-ready {
+  padding: 6px 8px;
+  background: var(--mint-dim);
+  border: 1px solid var(--mint);
+  font-size: 12px;
+  color: var(--mint);
+  font-weight: 700;
+}
+
+.result-block {
+  padding: 7px 9px;
+  border-left: 3px solid var(--mint);
+  background: var(--mint-dim);
+  font-size: 12px;
+}
+
+.result-block strong {
+  display: block;
+  color: var(--mint);
+  margin-bottom: 2px;
+}
+
+.result-block.is-miss {
+  border-left-color: var(--red);
+  background: var(--red-dim);
+}
+
+.result-block.is-miss strong {
+  color: var(--red);
+}
+
+/* ================= A4 五标签与通知直达 ================= */
+.a4-bg {
+  background: linear-gradient(180deg, #102334 0%, #19374f 52%, #132b34 52%, #0e1e27 100%);
+}
+
+.a4-grid-floor {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 94px;
+  background-image:
+    linear-gradient(rgba(143, 228, 189, 0.1) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(143, 228, 189, 0.1) 1px, transparent 1px);
+  background-size: 20px 20px;
+  border-top: 4px solid #2b5468;
+}
+
+.toast-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: rgba(14, 28, 40, 0.95);
+  border: 2px solid var(--mint);
+  box-shadow: 0 4px 0 rgba(5, 10, 16, 0.6);
+}
+
+.toast-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.toast-sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.quest-window {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px;
+  background: rgba(21, 37, 53, 0.95);
+  border: 2px solid var(--border-bright);
+}
+
+.qw-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.qw-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.qw-meta strong {
+  font-size: 14px;
+  color: var(--gold);
+}
+
+.qw-meta span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 56px;
+  min-height: 44px;
+  padding: 6px 10px;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--panel-deep);
+  border: 2px solid var(--border);
+  cursor: pointer;
+}
+
+.tab-btn.is-active {
+  color: #0d1822;
+  background: var(--mint);
+  border-color: #d6fff0;
+}
+
+.tab-live-dot {
+  width: 7px;
+  height: 7px;
+  background: #0d1822;
+  display: inline-block;
+}
+
+.a4-body-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+@media (min-width: 560px) {
+  .a4-body-grid {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  }
+}
+
+.memory-card {
+  padding: 8px 10px;
+  background: var(--panel-deep);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.memory-card strong {
+  display: block;
+  color: var(--mint);
+  margin-bottom: 3px;
+}
+
+.fail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--red-dim);
+  border: 1px solid var(--red);
+  font-size: 12px;
+  color: #ffdcd9;
+}
+
+.fail-card strong {
+  color: var(--red);
+}
+
+/* 分镜底部单条异常或初次提示 */
+.tip-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  background: var(--panel-deep);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tip-badge {
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--gold);
+  background: var(--gold-dim);
+  border: 1px solid var(--gold);
+  flex: 0 0 auto;
+}
+
+/* 底部 A5 基线汇总条 */
+.a5-strip {
+  margin-top: 18px;
+  padding: 11px 14px;
+  background: var(--panel);
+  border: 2px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.a5-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.a5-pill {
+  padding: 3px 8px;
+  background: var(--panel-deep);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.sub-panel .bar-shell{flex:0 0 15px;height:15px}
+.a3-grid{align-items:stretch}.sub-panel{gap:12px}
+.next-step{border-left:3px solid #ffd574;padding:7px 10px;background:#142738;color:#f2e4cb;font-size:13px;line-height:1.6}
+.recover-note{font-size:12px;align-self:center;color:#c6daeb}
+.a1-bg{overflow:hidden}.shot-title{letter-spacing:.3px}
+.result-block,.escort-ready,.tip-bar,.mini-stat,.metric-row,.sub-head,.recover-chip,.tab-btn{font-family:system-ui,sans-serif;line-height:1.5}
+.result-block,.escort-ready,.metric-row{font-size:14px}.tip-bar{font-size:13px}
+@media(max-width:480px){.tab-bar{display:grid;grid-template-columns:1fr 1.2fr 1fr 1.2fr 1fr;gap:5px}.tab-btn{min-width:44px;padding:4px 0;gap:2px;font-size:12px}.tip-bar{line-height:1.5}}
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="top-bar">
+    <div class="title-group">
+      <span class="chapter-tag num">P3 第一批</span>
+      <h1 class="main-title">别让队友掉队</h1>
+    </div>
+    <div class="legend-row" aria-label="状态图例">
+      <span class="legend-chip"><span class="dot dot-gold"></span>当前焦点</span>
+      <span class="legend-chip"><span class="dot dot-mint"></span>达标与进行中</span>
+      <span class="legend-chip"><span class="dot dot-red"></span>风险与异常</span>
+      <span class="legend-chip"><span class="dot dot-dim"></span>禁用态</span>
+      <span class="legend-chip num">热区 &ge; 44x44</span>
+    </div>
+  </header>
+
+  <section class="board-grid" aria-label="四个核心游戏分镜">
+    <!-- ================= A1 ================= -->
+    <article class="shot-card">
+      <div class="shot-head">
+        <div class="shot-id-wrap">
+          <span class="shot-id num">A1</span>
+          <h2 class="shot-title">跟上护送队伍</h2>
+        </div>
+        <span class="shot-state is-gold num">距肥鱼 40 格</span>
+      </div>
+
+      <div class="scene">
+        <div class="scene-bg a1-bg">
+          <div class="a1-hill-far"></div>
+          <div class="pine pine-1"></div>
+          <div class="pine pine-2"></div>
+          <div class="pine pine-3"></div>
+          <div class="a1-hill-mid"></div>
+          <div class="a1-trail"></div>
+        </div>
+
+        <div class="scene-ui">
+          <div class="quest-strip">
+            <div class="quest-strip-top">
+              <div class="dir-readout">
+                <span class="px-arrow" aria-hidden="true"></span>
+                <span>护送肥鱼</span>
+                <span class="num">40 格</span>
+                <span class="alt-pill"><span class="px-up" aria-hidden="true"></span><span class="num">高 6 格</span></span>
+              </div>
+              <span class="timer-pill num">剩余 00:38</span>
+            </div>
+            <div class="hp-track">
+              <span>肥鱼血量</span>
+              <div class="bar-shell"><div class="bar-fill-mint"></div></div>
+              <span class="num">2/3 心</span>
+            </div>
+          </div>
+
+          <div class="a1-stage">
+            <div class="fish-cluster">
+              <span class="aura-label num">8 格护送圈</span>
+              <div class="pixel-fish" aria-label="像素肥鱼">
+                <div class="fish-fin"></div>
+                <div class="fish-tail"></div>
+                <div class="fish-body"></div>
+                <div class="fish-eye"></div>
+              </div>
+              <div class="voxel-ally" aria-label="身旁队友">
+                <span class="ally-pip">队友在旁</span>
+                <div class="ally-head"></div>
+                <div class="ally-torso"></div>
+              </div>
+            </div>
+
+            <div class="recover-chip">
+              <strong>回到 8 格内</strong>
+              <span class="num">波次恢复 · 第 2/2 波</span>
+              <span>不显示队友距离与坐标</span>
+            </div>
+          </div>
+
+          <div class="hud-bottom">
+            <div class="hud-vitals">
+              <div class="hearts" aria-label="生命值">
+                <span class="heart-cell"></span>
+                <span class="heart-cell"></span>
+                <span class="heart-cell"></span>
+                <span class="heart-cell"></span>
+                <span class="heart-cell is-empty"></span>
+              </div>
+              <span class="num">80/100</span>
+              <span class="crosshair" aria-hidden="true"></span>
+            </div>
+            <div class="action-row">
+              <span class="recover-note">离队后恢复导航</span>
+              <button type="button" class="btn touch-atk">攻击</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tip-bar">
+        <span class="tip-badge">掉队与堵路</span>
+        <span>全员掉队时提示靠近肥鱼。堵路时显示清障提醒和追赶方向。</span>
+      </div>
+    </article>
+
+    <!-- ================= A2 ================= -->
+    <article class="shot-card">
+      <div class="shot-head">
+        <div class="shot-id-wrap">
+          <span class="shot-id num">A2</span>
+          <h2 class="shot-title">守城睡前确认</h2>
+        </div>
+        <span class="shot-state is-red">默认取消</span>
+      </div>
+
+      <div class="scene">
+        <div class="scene-bg a2-bg">
+          <div class="a2-stars"></div>
+          <div class="a2-moon"></div>
+          <div class="a2-banner-pole"></div>
+          <div class="a2-banner-flag"></div>
+          <div class="a2-crenels"></div>
+          <div class="a2-wall"></div>
+          <div class="a2-bed-wrap">
+            <div class="a2-overhang"></div>
+            <div class="a2-bed"></div>
+          </div>
+        </div>
+
+        <div class="scene-ui">
+          <div class="a2-top-row">
+            <span class="siege-pill"><span class="px-flag-ico" aria-hidden="true"></span>有人正在守城 · 距天亮 <span class="num">00:22</span></span>
+            <span class="shot-state">确认前不占床</span>
+          </div>
+
+          <div class="modal-box" role="dialog" aria-label="跳夜风险确认">
+            <div class="modal-title-row">
+              <span class="modal-title"><span class="px-warn" aria-hidden="true">!</span>跳夜将中止当前守城</span>
+              <span class="modal-countdown num">还剩 8 秒确认</span>
+            </div>
+            <p class="modal-copy">睡觉会中止全队守城，本局无法获胜</p>
+            <div class="dual-risk">床上有方块。睡下会被困住，并可能跳夜。</div>
+            <div class="action-row">
+              <button type="button" class="btn btn-safe is-focused">
+                <span class="focus-tag">默认</span>
+                <span>取消</span>
+                <span class="key-cap">ESC</span>
+              </button>
+              <button type="button" class="btn btn-danger-secondary">仍然睡觉</button>
+              <span class="recover-note">超时自动取消</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tip-bar">
+        <span class="tip-badge">边界保护</span>
+        <span>天亮、换床或换设备后，旧确认失效。夜间沙地床直接爆炸。</span>
+      </div>
+    </article>
+
+    <!-- ================= A3 ================= -->
+    <article class="shot-card">
+      <div class="shot-head">
+        <div class="shot-id-wrap">
+          <span class="shot-id num">A3</span>
+          <h2 class="shot-title">个人贡献与战报</h2>
+        </div>
+        <span class="shot-state is-mint num">守旗 3/5 秒</span>
+      </div>
+
+      <div class="scene">
+        <div class="scene-bg a3-bg">
+          <div class="a3-beacon"></div>
+          <div class="a3-arch"></div>
+        </div>
+
+        <div class="scene-ui">
+          <div class="a3-grid">
+            <div class="sub-panel">
+              <div class="sub-head">
+                <span>个人进度示例</span>
+                <span>仅本人可见</span>
+              </div>
+              <div class="metric-row">
+                <span>守城 · 累计守旗</span>
+                <strong class="num">3/5 秒</strong>
+              </div>
+              <div class="bar-shell"><div class="bar-fill-gold-60"></div></div>
+              <div class="metric-badges">
+                <span class="mini-stat num">击杀 0</span>
+                <span class="mini-stat num">助攻 <strong>0</strong></span>
+              </div>
+              <div class="next-step">再守旗 2 秒，或完成一次击杀或助攻。<br>天亮时要活着留在守城区域。</div><div class="metric-row">
+                <span>护送 · 8 格内陪伴</span>
+                <strong class="num">5/5 秒</strong>
+              </div>
+              <div class="bar-shell"><div class="bar-fill-mint-100"></div></div>
+              <div class="escort-ready">已达标，请陪肥鱼到终点。<br>伏击怪击杀  <span class="num">1</span></div>
+            </div>
+
+            <div class="sub-panel">
+              <div class="sub-head">
+                <span>上一局战报</span>
+                <span>护送结算</span>
+              </div>
+              <div class="result-block">
+                <strong>团队结果 · 护送胜利</strong>
+                <span>肥鱼已护送至终点</span>
+              </div>
+              <div class="result-block is-miss">
+                <strong>个人记录 · 未获得旗帜</strong>
+                <span>队伍已抵达，当时你离肥鱼超过 8 格。</span>
+              </div>
+              <div class="action-row">
+                <div class="next-step"><strong>下次试试</strong><br>和肥鱼一起过终点，保持在 8 格内。</div>
+                <span class="recover-note">已解锁的收藏不会重复发放</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tip-bar">
+        <span class="tip-badge">边界与旧档</span>
+        <span>守旗或陪伴满 5 秒才计入时长达标。旧战报只展示已知结果。</span>
+      </div>
+    </article>
+
+    <!-- ================= A4 ================= -->
+    <article class="shot-card">
+      <div class="shot-head">
+        <div class="shot-id-wrap">
+          <span class="shot-id num">A4</span>
+          <h2 class="shot-title">战报直达与任务菜单</h2>
+        </div>
+        <span class="shot-state is-mint">护送中优先</span>
+      </div>
+
+      <div class="scene">
+        <div class="scene-bg a4-bg">
+          <div class="a4-grid-floor"></div>
+        </div>
+
+        <div class="scene-ui">
+          <div class="toast-bar">
+            <div class="toast-info">
+              <span class="px-flag-ico" aria-hidden="true"></span>
+              <span>护送战报已送达</span>
+              <span class="toast-sub">锁视角按 <span class="key-cap key-cap-dark">Y</span> 查看</span>
+            </div>
+            <button type="button" class="btn btn-mint">点击直达</button>
+          </div>
+
+          <div class="quest-window">
+            <div class="qw-head">
+              <div class="qw-meta">
+                <strong>任务面板 · 护送进行中</strong>
+                <span>空闲时记住上次选择 · 初次打开显示守城</span>
+              </div>
+              <button type="button" class="btn btn-ghost">退出 <span class="key-cap">ESC</span></button>
+            </div>
+
+            <div class="tab-bar" role="tablist" aria-label="五个任务标签">
+              <button type="button" class="tab-btn" role="tab">守城</button>
+              <button type="button" class="tab-btn is-active is-focused" role="tab" aria-selected="true"><span class="tab-live-dot"></span>护送</button>
+              <button type="button" class="tab-btn" role="tab">导航</button>
+              <button type="button" class="tab-btn" role="tab">竞技场</button>
+              <button type="button" class="tab-btn" role="tab">收藏</button>
+            </div>
+
+            <div class="a4-body-grid">
+              <div class="memory-card">
+                <strong>数据刷新不打断操作</strong>
+                <span>停留在护送页时后台更新不强制切页 不跳回顶部</span>
+              </div>
+              <div class="fail-card">
+                <strong>战报加载失败或已过期</strong>
+                <span>战局已更新，重试或从菜单查看最近战报</span>
+                <div class="action-row">
+                  <button type="button" class="btn btn-ghost">重试加载</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hud-bottom">
+            <div class="hud-vitals">
+              <div class="hearts" aria-label="生命值">
+                <span class="heart-cell"></span>
+                <span class="heart-cell"></span>
+                <span class="heart-cell"></span>
+                <span class="heart-cell"></span>
+                <span class="heart-cell"></span>
+              </div>
+              <span class="num">100/100</span>
+              <span class="crosshair" aria-hidden="true"></span>
+            </div>
+            <button type="button" class="btn touch-atk">攻击</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="tip-bar">
+        <span class="tip-badge">防误触与焦点</span>
+        <span>已有弹窗不抢焦点 · 触屏连点通知或标签不触发攻击与转视角</span>
+      </div>
+    </article>
+  </section>
+
+  <footer class="a5-strip" aria-label="整体验收基线">
+    <strong class="num">A5 整体验收基线</strong>
+    <div class="a5-list">
+      <span class="a5-pill">不增常驻按钮</span>
+      <span class="a5-pill">准星 生命 攻击键可见</span>
+      <span class="a5-pill">队友不收个人贡献与私密导航</span>
+      <span class="a5-pill">旧设备不可继续确认跳夜</span>
+    </div>
+  </footer>
+</main>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import { progressCard } from './questInterface.js';
 import { road, emblems } from './questIllustrations.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -45,14 +46,14 @@ export function journey(panel,button,escape,time) {
       !gate || player.position.distanceTo(gate)>5 ? '请先到南门 5 格内' : '';
     const trip = e ? '<div class="q-actions"><h3>肥鱼护送中</h3><span>'+e.count+'/4 人</span><b>'+e.hp+'/3 心 · '+time(e.seconds)+'</b></div>'+
       '<div class="q-track"><i style="left:'+e.percent+'%">◆</i></div><div class="q-stops"><b>南门</b><b>伏击 ①</b><b>伏击 ②</b><b>终点旗</b></div>'+
-      '<p class="q-warn">'+(e.warn?'堵路 5 秒，请清障':e.wait?'靠近到 8 格内，肥鱼才会继续走':'已走 '+e.percent+'% · 第 '+e.wave+' 波')+'</p>'+
+      '<p class="q-warn">'+(e.warn?'堵路 5 秒，请清障':e.wait?'靠近肥鱼才会继续，请回到 8 格内。':'已走 '+e.percent+'% · 第 '+e.wave+' 波')+'</p>'+
       (e.joined ? button('escortExit','退出护送','q-warn') : button('escortJoin',e.count>=4?'队伍已满':'加入护送','q-primary',e.count>=4)) :
       '<h3>把肥鱼送到林间的旗子旁</h3><div class="q-names"><span>限时 60 秒</span><span>1–4 人</span><span>'+
       (phase.isNight?'夜晚':'白天剩 '+time(Math.max(0,Math.floor(left))))+'</span></div>'+
       '<p>白天剩余至少 75 秒可出发。没守过城也可以加入队友的护送。</p>'+
       button('escortStart',error || '发起护送','q-primary',!!error || s.failed);
-    return '<section><h2>'+emblems.escort+' 护送肥鱼</h2>'+road(e?.percent ?? 0)+trip+'</section>'+
-      (last?'<section><h3>'+escape(last.reason)+'</h3><p>'+(last.credit?'已解锁护送纪念旗':last.outcome==='win'?'本次未达到参与条件':'本次护送已结束')+'</p></section>':'')+
+    return progressCard(s,'escort') + '<section><h2>'+emblems.escort+' 护送肥鱼</h2>'+road(e?.percent ?? 0)+trip+'</section>'+
+      (last?'<section data-report tabindex="-1"><h3>队伍 · '+escape(last.reason)+'</h3><p>个人 · '+(last.credit?'护送成功 · 已解锁护送纪念旗':last.outcome==='win'?'未获纪念旗 · '+escape(last.miss || '本次未达到参与条件'):'本次护送已结束')+'</p></section>':'')+
       '<section><h3>一路同行</h3><p>全程 36–48 格，两次伏击各有两只怪。每漏过一只就会少一颗心。跟紧肥鱼，至少保住一颗心到达终点。</p>'+
       '<p>在 8 格内陪伴至少 5 秒或击败一只伏击怪，并陪肥鱼抵达。离队时倒计时继续，全部掉线可在 15 秒内重连。路线堵塞 12 秒会中止。</p></section>';
   }

@@ -1,3 +1,5 @@
+import { askBeforeDawn } from './sleepConfirm.js';
+import { needsSleepConfirmation, sameSleepContext } from './questPrompts.js';
 import { Vector3 } from 'three';
 import { bedDirection } from './bedBlocks.js';
 import { BedPresentation, setBedPose } from './bedPresentation.js';
@@ -8,6 +10,8 @@ import {
 } from './bedState.js';
 
 const failure = {
+  sleep_expired: '守城或床况已变化，请重新确认。',
+  sleep_update: '守城中，请更新游戏后再睡觉。',
   day: '夜间才能睡觉',
   unclaimed: '用武器击床认主',
   claimed: '这张床已有主人',
@@ -56,6 +60,7 @@ export class BedController {
   }
 
   onInit(message) {
+    this.dismissSleep?.();
     this.receiveSnapshot({ state: message.beds });
     const pending = this.#pending;
     if (!pending) return;
@@ -71,6 +76,10 @@ export class BedController {
     if (!pending || result.id !== pending.message.id) return;
     this.#pending = null;
     if (pending.owner !== bedOwner(this.player.playerName)) return;
+    if (result.reason === 'confirm_sleep' && result.token) {
+      this.#confirm(pending.message, result, pending.socket);
+      return;
+    }
     if (result.ok && Number.isSafeInteger(result.count)) {
       this.player.changeBedInventory(result.count - pending.message.inventory.bed);
     }
@@ -89,9 +98,39 @@ export class BedController {
     }
   }
 
-  act(action, target) {
+  #confirm(message, ticket, socket = null) {
+    const {player,mpClient:mp} = this;
+    const name = player.playerName;
+    const local = mp.quests?.local;
+    const day = this.dayNight.dayCount;
+    const valid = () => {
+      if (player.playerName !== name || player.isDead || player.bedRest || !this.dayNight.isNight ||
+          day !== this.dayNight.dayCount || !this.state) return false;
+      const bed = findBed(this.state,message.target);
+      if (!bed || bed.id !== message.bedId || bed.sleeper) return false;
+      if (socket) return mp.connected && socket === mp.socket && mp.quests?.state?.round === ticket.round;
+      return mp.quests?.local === local && local?.run?.id === ticket.round && !mp.connected;
+    };
+    this.dismissSleep = askBeforeDawn(player, {
+      trapped:ticket.trapped,
+      valid,
+      secondsLeft:() => (ticket.expiresAt-Date.now()-(socket ? this.roomOffset ?? 0 : 0))/1000,
+      finish:(yes,expired) => {
+        this.dismissSleep = null;
+        if (yes && valid()) this.act('sleep',message.target,ticket);
+        else {
+          if (socket && mp.connected && socket === mp.socket) {
+            mp.sendTntAction({type:'bed_action',action:'cancel_sleep',confirmSleep:ticket.token});
+          }
+          if (expired) this.#feedback('sleep','sleep_expired');
+        }
+      }
+    });
+  }
+
+  act(action, target, ticket) {
     const { player, mpClient } = this;
-    if (!player.isActive || player.isDead || player.bedRest || !this.saveManager.profileHydrated ||
+    if (this.dismissSleep || this.#pending || !player.isActive || player.isDead || player.bedRest || !this.saveManager.profileHydrated ||
         !validBedPosition(target) || !this.state) return false;
     const position = { x: target.x, y: target.y, z: target.z };
     const owner = bedOwner(player.playerName);
@@ -100,6 +139,7 @@ export class BedController {
     if (!place && !bed) return false;
     const direction = place ? bedDirection(target.dx, target.dz) : bed.direction;
     const message = { type: 'bed_action', id: id(), action, target: position, direction, bedId: bed?.id };
+    if (ticket?.token) message.confirmSleep = ticket.token;
     if (mpClient.connected || mpClient.hasSharedWorld) {
       if (!mpClient.isPollutionProfileReady() || mpClient.isBlockInventoryActionPending() ||
           mpClient.isDoorActionPending() || mpClient.isWeaponUpgradePending()) return true;
@@ -111,7 +151,7 @@ export class BedController {
     }
 
     if (!mpClient.canUseOfflineTnt()) return true;
-    this.#actOffline(message, owner);
+    this.#actOffline(message, owner, ticket);
     return true;
   }
 
@@ -136,7 +176,8 @@ export class BedController {
     return this.#save(state);
   }
 
-  #actOffline({ id: requestId, action, target, direction }, owner) {
+  #actOffline(message, owner, ticket) {
+    const { id: requestId, action, target, direction } = message;
     const place = action === 'place';
     if ((place || action === 'break') && !this.#inventoryReceipt()) return;
     const state = readBedState(this.state);
@@ -155,6 +196,17 @@ export class BedController {
       if (bed.sleeper) return this.#feedback(action, 'occupied');
       if (bed.owner !== owner) return this.#feedback(action, bed.owner ? 'claimed' : 'unclaimed');
       if (!terrain.supported) return this.#feedback(action, 'blocked');
+      const run = this.mpClient.quests?.local?.run;
+      const outcome = bedSleepDecision({ night:true, available:true, ...terrain });
+      const context = {owner,session:'solo',day:this.dayNight.dayCount,round:run?.id,bedId:bed.id,outcome};
+      const now = Date.now();
+      if (ticket) {
+        const aim = this.player.lookupBedTarget(BED_ACTION_REACH);
+        if (!sameSleepContext(ticket,context,now) || !aim || findBed(state,aim)?.id !== bed.id)
+          return this.#feedback(action,'sleep_expired');
+      } else if (needsSleepConfirmation(outcome,!!run)) {
+        return this.#confirm(message,{...context,issuedAt:now,expiresAt:now+10000,trapped:outcome==='trapped'});
+      }
       const result = this.#sleepOffline(state, bed, terrain, { kind: 'player', actor: owner });
       return this.#feedback(action, result ? null : 'save_failed');
     }
@@ -380,6 +432,7 @@ export class BedController {
         else if (!this.dayNight.isNight) prompt = '夜间才能睡觉';
         else if (terrain.sand) prompt = '沙地上的床会爆炸';
         else if (terrain.covered) prompt = '床被压住，睡下后起不来';
+        else if (this.mpClient.quests?.state?.active) prompt = '守城中 · 睡觉前需确认跳夜';
         else prompt = this.player.isTouchMode ? '点「交互」睡觉' : 'E / 右键 · 睡觉';
       }
     }

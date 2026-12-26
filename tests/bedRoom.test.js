@@ -32,7 +32,7 @@ async function startRoom(t, survival = false) {
   let host;
   let holdChecks = false;
   const getBlock = cell => blocks.get(key(cell)) ?? supports.get(key(cell)) ?? (cell.y === origin.y - 1 ? 3 : 0);
-  async function connect(name, token) {
+  async function connect(name, token, v3=false) {
     const socket = new WebSocket(address);
     connections.push(socket);
     const inbox = [];
@@ -59,7 +59,8 @@ async function startRoom(t, survival = false) {
     };
     await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }));
     host ??= socket;
-    send('join', { name, worldModesSupported:true, saveSession: token, profileSaveSessions: true, retrySafeSaveSessions: true, bedsSupported: true });
+    send('join', { name, questV3:v3, questsSupported:v3, largeCastleSupported:v3,
+      atomicCastleGeneration:v3, combatSupported:v3, worldModesSupported:true, saveSession: token, profileSaveSessions: true, retrySafeSaveSessions: true, bedsSupported: true });
     const init = await wait(m => m.type === 'init');
     return { socket, inbox, send, wait, init };
   }
@@ -67,10 +68,10 @@ async function startRoom(t, survival = false) {
     x: point.x, y: point.y + 1.25, z: point.z + 2, yaw: Math.PI,
     pitch: -Math.atan2(1.55, 2), slot, isActive: true, isDead: false, swingSeq
   });
-  const action = (client, verb, point, serial, { bed, stock = 0, sequence = serial } = {}) => {
+  const action = (client, verb, point, serial, { bed, stock = 0, sequence = serial, confirmSleep } = {}) => {
     const id = `action-${serial}`;
     client.send('bed_action', { id, action: verb, target: point, direction: 0,
-      bedId: bed?.id, saveSession: client.init.saveSession, saveSequence: sequence, inventory: { bed: stock } });
+      bedId: bed?.id, confirmSleep, saveSession: client.init.saveSession, saveSequence: sequence, inventory: { bed: stock } });
     return client.wait(m => m.type === 'bed_result' && m.id === id);
   };
   const read = async () => JSON.parse(await readFile(join(saveDir, 'room_bed_test.json'), 'utf8'));
@@ -265,4 +266,49 @@ test('survival refuses manual dawn but a bed advances once and rebases natural h
   assert.equal((await room.read()).dayNight.dayCount, 2);
   host.send('time_sync',{ action:'heartbeat', timeOfDay:0.001, dayCount:2 });
   await guest.wait(m => m.type === 'time_sync' && m.action === 'heartbeat' && m.dayCount === 2);
+});
+
+test('P3 A2 nonparticipant must confirm before interrupting two defenders; stale, cancel, replay',async t=>{
+  const room=await startRoom(t);
+  const defender=await room.connect('Guard',undefined,true);
+  const friend=await room.connect('Backup',undefined,true);
+  const sleeper=await room.connect('Home',undefined,true);
+  room.pose(defender,origin,9);
+  defender.send('large_castle_generate');
+  const {site}=await defender.wait(m=>m.type==='large_castle_generated');
+  room.pose(sleeper,origin,3);
+  assert.ok((await room.action(sleeper,'place',origin,1,{stock:1})).ok);
+  const bed=(await room.read()).beds.beds[0];
+  room.pose(sleeper,origin,9);
+  assert.ok((await room.action(sleeper,'claim',origin,2,{bed})).ok);
+  for(const p of [defender,friend]) {
+    p.send('player_update',{x:site.x,y:site.baseY+2.25,z:site.z+12,slot:9,isActive:true,isDead:false});
+    p.send('quest_action',{action:'join',round:'waiting:-1',request:'join'});
+    const ack=await p.wait(m=>m.type==='quest_ack');assert.ok(!ack.error);
+  }
+  defender.send('time_sync',{timeOfDay:0.61,action:'heartbeat',dayCount:1});
+  await sleeper.wait(m=>m.type==='quest_state' && m.state.active);
+  const sleep=(n,token)=>room.action(sleeper,'sleep',origin,n,{bed,confirmSleep:token});
+  room.pose(friend,origin,9);
+  assert.equal((await room.action(friend,'sleep',origin,31,{bed})).reason,'claimed');
+  const first=await sleep(3);
+  assert.equal(first.reason,'confirm_sleep');
+  assert.ok(first.token);
+  assert.ok(!(await room.read()).beds.beds[0].sleeper);
+  assert(!friend.inbox.some(m=>m.token===first.token));
+  sleeper.send('bed_action',{action:'cancel_sleep',confirmSleep:first.token});
+  assert.equal((await sleep(4,first.token)).reason,'sleep_expired');
+  const second=await sleep(5);
+  room.supports.set(key({...origin,y:origin.y+1}),3);
+  assert.equal((await sleep(6,second.token)).reason,'sleep_expired');
+  const covered=await sleep(7);assert.ok(covered.trapped);
+  room.supports.clear();
+  assert.equal((await sleep(8,covered.token)).reason,'sleep_expired');
+  const accepted=await sleep(9);assert.equal(accepted.trapped,false);
+  assert.equal((await sleep(10,accepted.token)).ok,true);
+  assert.equal((await room.action(friend,'sleep',origin,32,{bed})).reason,'occupied');
+  assert.equal((await sleep(11,accepted.token)).ok,false);
+  await friend.wait(m=>m.type==='quest_state' && m.state.report?.reason==='sleep',6000);
+  assert.equal(sleeper.inbox.filter(m=>m.type==='time_sync'&&m.action==='bed_dawn').length,1);
+  assert.equal((await room.read()).dayNight.dayCount,2);
 });

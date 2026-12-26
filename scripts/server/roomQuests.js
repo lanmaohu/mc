@@ -32,6 +32,8 @@ export function roomQuests({room, activeOwner, saveRoom, sendJson, read, now}) {
   function publish() {
     for (const [key, p] of clients) {
       const state = game.snapshot(key);
+      // The same escort is also the participant's current event. Legacy clients still need both.
+      if (p.questV3 && state.escort?.joined && state.event === state.escort) delete state.event;
       const serialized = JSON.stringify(state);
       if (serialized === p.lastQuest && p.questKey === key) continue;
       p.questKey = key;

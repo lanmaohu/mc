@@ -1,3 +1,6 @@
+import { questPage } from './questPrompts.js';
+import { escortHint } from './questProgress.js';
+import { progressCard, updatePanel, ReportShortcut } from './questInterface.js';
 import * as THREE from 'three';
 import { VoxelMob } from './mobs/voxelMob.js';
 import { MOB_TYPES } from './mobs/mobRegistry.js';
@@ -51,6 +54,7 @@ export class QuestPanel {
     this.body = this.dialog.querySelector('main');
     this.status = this.dialog.querySelector('header span');
     this.strip = document.createElement('span');
+    this.shortcut = new ReportShortcut(this);
     this.strip.id = 'quest-strip';
     this.strip.hidden = true;
     document.getElementById('compass-bar').append(this.strip);
@@ -76,10 +80,11 @@ export class QuestPanel {
   }
 
   reset() {
+    this.shortcut.clear();
     this.local = this.state = this.pending = null;
     this.skip = this.target = this.feedback = '';
     this.page = 'siege';
-    this.selected = this.preview = null;
+    this.selected = this.preview = this.returnPoint = null;
     this.strip.hidden = true;
     this.draw(null);
     this.close();
@@ -96,14 +101,24 @@ export class QuestPanel {
   }
 
   mark(kind) {
+    this.returnPoint = null;
     this.selected = selectTarget(kind,this.points());
     this.target = this.selected?.kind ?? '';
     this.feedback = this.target ? '已标记'+labels[kind] : '已清除导航';
   }
 
-  open() {
+  get pageKey() {
+    const game = this.mpClient.accountGame;
+    return 'mc:quest-tab:' + JSON.stringify([game?.room ?? (this.mpClient.solo ? 'solo' : 'default'),
+      game?.owner, this.player.playerName?.trim().toUpperCase()]);
+  }
+
+  open(notice) {
     if (this.player.isDead || this.player.interactionModalOpen || this.dialog.open) return;
-    this.page = 'siege';
+    let remembered;
+    try { remembered = localStorage.getItem(this.pageKey); } catch {}
+    this.page = questPage(this.state, remembered, notice);
+    this.shortcut.clear();
     this.feedback = '';
     this.returnFocus = document.activeElement;
     this.body.scrollTop = 0;
@@ -126,22 +141,30 @@ export class QuestPanel {
       const old = this.state;
       if (old && old.revision > msg.state.revision) return;
       this.state = msg.state;
-      if (old?.joined && !this.state.joined && this.target === 'gate') this.target = '';
+      if (this.state.escort?.joined && !this.state.event) this.state.event = this.state.escort;
+      if (old?.joined && !this.state.joined && this.returnPoint) {
+        this.selected = this.returnPoint.selected;
+        this.target = this.selected?.kind ?? '';
+        this.returnPoint = null;
+      }
       if (old && this.state.report?.id && old.report?.id !== this.state.report.id) {
-        this.hud.showToast(reportView(this.state.report).title + ' · 菜单 → 任务查看战报', 4000);
+        this.shortcut.show('siege',this.state.report.id,reportView(this.state.report).title);
       } else if (old && !old.failed && this.state.failed) this.hud.showToast(errors.save_failed, 4000);
       else if (this.state.message && old?.message !== this.state.message) this.hud.showToast(this.state.message,4000);
       if (old && this.state.trip && old.trip?.id!==this.state.trip.id)
-        this.hud.showToast(this.state.trip.reason+' · 菜单 → 任务 → 护送',4000);
+        this.shortcut.show('escort',this.state.trip.id,this.state.trip.reason);
       this.draw(this.state.event);
     } else if (this.pending?.request === msg.request) {
       const action = this.pending.action;
       this.pending = null;
       this.feedback = msg.error ? (errors[msg.error] || msg.error) : '';
-      if (!msg.error && action === 'join') this.mark('gate');
+      if (!msg.error && action === 'join') {
+        const selected = this.target ? this.selected : null;
+        this.mark('gate');
+        this.returnPoint = {selected};
+      }
       if (!msg.error && action === 'place') this.preview = null;
       if (!msg.error && action === 'recall') this.feedback = '已收回收藏';
-      if (!msg.error && action === 'leave' && this.target === 'gate') this.target = '';
     }
     this.render();
   }
@@ -151,6 +174,7 @@ export class QuestPanel {
     if (action === 'craft') { this.close(); this.forgeUI.previewArrows(); return; }
     if (action.startsWith('page-')) {
       this.page = action.slice(5);
+      try { localStorage.setItem(this.pageKey,this.page); } catch {}
       this.feedback = '';
       this.preview = null;
       this.body.scrollTop = 0;
@@ -220,6 +244,7 @@ export class QuestPanel {
       button('page-'+k,v,k===this.page?'q-on':'')).join('')+'</nav>';
     const retry = s.failed ? '<section class="q-actions q-warn">'+errors.save_failed+button('retry','重试保存')+'</section>' : '';
     const body = nav + (this.page!=='siege' ? retry+journey(this,button,escapeText,time) : [
+      progressCard(s,'siege'),
       '<div class="q-grid"><section><h3>大石城堡 · 南门集合</h3>', map, '</section>',
       '<section><div class="q-actions"><b>' + (isNight ? '夜晚' : '距入夜') + ' ' + time(secondsRemaining) + '</b>',
       '<span>' + (s.active ? '正在守城' : s.joined ? '已报名' : '可单人挑战') + '</span></div>',
@@ -232,17 +257,18 @@ export class QuestPanel {
       s.event && !s.event.kind ? '<p>第 ' + s.event.wave + ' 波 · 旗耐久 ' + s.event.hp + '/3</p>' : '',
       '</section></div>',
       '<section class="q-actions"><b>南门集合</b><span>' + (guide ? guide.arrived ? '已到达' : guide.direction + ' · ' + guide.distance + ' 格' : '暂不可用') + '</span>',
-      button('gate','重新标记','',!gate), button('clear','清除导航','',!this.target), '</section>',
+      button('gate','重新标记','',!gate), button('clear','清除导航','',!this.target && !this.returnPoint?.selected), '</section>',
       '<section class="q-actions"><b>备战</b><span>' + (this.player.inventory.tree || 0) + ' 原木 + ' + (this.player.inventory.stone || 0) +
         ' 石头 · 可制 ' + arrows * 2 + ' 支箭</span>',button('craft','查看配方'),'</section>',
       retry,
-      report ? '<section><h3>' + report.title + '</h3><p>' + report.detail + (s.report.won ? ' · 已记录守城胜利' : '') +
+      report ? '<section data-report tabindex="-1"><h3>队伍 · ' + report.title + '</h3><p>' + report.detail + (s.report.won ? '</p><p>个人 · 已记录守城胜利' : s.report.miss ? '</p><p class="q-warn">个人 · 本人未获胜利记录。' + escapeText(s.report.miss) : '') +
         '</p><div class="q-names"><span>击杀 ' + report.kills + '</span><span>助攻 ' + report.assists + '</span><span>守旗 ' + report.guardSec + ' 秒</span></div></section>' : ''
     ].join(''));
     if (this.lastContent === body) return;
     const focus = document.activeElement?.dataset.q;
     const top = this.body.scrollTop;
-    this.body.innerHTML = this.lastContent = body;
+    updatePanel(this.body,body);
+    this.lastContent = body;
     this.body.scrollTop = top;
     if (focus && focus !== 'close') (this.body.querySelector('[data-q="' + focus + '"]:not(:disabled)') ||
       this.body.querySelector('button:not(:disabled)'))?.focus({preventScroll:true});
@@ -322,25 +348,29 @@ export class QuestPanel {
     if (this.timer > 0) return;
     this.timer = 0.12;
     let text = '';
-    if (this.target) {
+    const event = this.state?.event;
+    const showingTask = event && (event.kind === 'escort' || player.position.distanceTo(this.flag.position) < 36);
+    if (this.target && !showingTask) {
       const guide = followTarget(this.selected,this.points(),player.position,yaw);
       if (!guide || guide.arrived) {
-        if (guide?.arrived) { this.feedback = '已到达'+labels[this.target]; this.hud.showToast(this.feedback,1800); }
+        if (guide?.arrived && !player.isDead) { this.feedback = '已到达'+labels[this.target]; this.hud.showToast(this.feedback,1800); }
         this.target = '';
       } else {
         const arrow = guide.turn || (guide.offset > 0.12 ? '↗' : guide.offset < -0.12 ? '↖' : '↑');
         text = arrow+' '+(this.target==='gate'?'南门':labels[this.target])+' ' + guide.direction + guide.distance + '格';
       }
     }
-    const event = this.state?.event;
-    if (event?.kind==='escort') {
-      const guide = targetGuide(player.position,yaw,event.flag);
-      const alert = event.warn ? '清障' : event.wait ? (guide.turn || guide.direction)+guide.distance+'格' : '伏击'+event.wave;
-      text = '肥鱼 '+event.hp+'♥ '+event.seconds+'s '+alert;
-    } else if (event && player.position.distanceTo(this.flag.position) < 36) {
+    if (event?.kind==='escort' && !player.isDead) {
+      const hint = escortHint(player.position,yaw,event);
+      text = '肥鱼 '+event.hp+'♥ '+event.seconds+'s　'+hint;
+      if (this.player.isTouchMode) {
+        text = text.replace('　','\n').replaceAll(' · ',' ').replace(/(\d) 格/g,'$1格').replace('向左转','←').replace('向右转','→');
+      }
+    } else if (showingTask && !player.isDead) {
       text = event.absent ? '10秒内返回' : '⚑ ' + event.hp + '/3 · ' + event.wave + '波 · ' + clock.getPhaseInfo().secondsRemaining + 's';
     }
     this.strip.hidden = !text || !playing;
+    this.strip.classList.toggle('tracking-fish',event?.kind==='escort');
     this.strip.textContent = text;
     this.render();
   }

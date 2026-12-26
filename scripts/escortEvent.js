@@ -1,3 +1,4 @@
+import { creditReason } from './questProgress.js';
 import { reserved } from './questRecords.js';
 import { escortEligible, escortStartError, escortStep } from './escortRules.js';
 
@@ -166,7 +167,9 @@ export class Escort {
         const record = w.record(key);
         const credit = state.outcome === 'win' && escortEligible({...stats,near:this.near(key)});
         records.set(key,{...record, escorted:!!record.escorted || credit,
-          trip:{id:r.id,outcome:state.outcome,reason:state.reason,credit}});
+          trip:{id:r.id,outcome:state.outcome,reason:state.reason,credit,
+            ...(state.outcome === 'win' && !credit ? {miss: !r.members.has(key) ? '结算前已退出护送' :
+              creditReason('escort',stats,this.near(key))} : {})}});
       }
       w.mobs.clear();
       this.run = null;

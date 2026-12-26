@@ -1,6 +1,7 @@
 import { resetClock } from './worldClock.js';
 import { randomUUID } from 'node:crypto';
 import { isBedBlock } from '../bedBlocks.js';
+import { needsSleepConfirmation, sameSleepContext } from '../questPrompts.js';
 import { bedSleepDecision, claimBed, sleepDawnDue } from '../bedRules.js';
 import {
   BED_ACTION_REACH, BED_ID, bedEdits, bedKey, bedParts, bedTerrain, canMobUseBed, findBed,
@@ -37,6 +38,7 @@ export function createBedActions({ room, sendJson, broadcast, saveRoom, ownsProf
   const checks = new Map();
   const responses = new Map();
   let pendingDawn = null;
+  const confirmations = new WeakMap();
 
   const apply = (state, edits = [], profileWrite = null, clock = null) => {
     const previous = room.beds;
@@ -125,6 +127,24 @@ export function createBedActions({ room, sendJson, broadcast, saveRoom, ownsProf
       if (bed.owner !== owner) return reply(player, message, bed.owner ? 'claimed' : 'unclaimed');
       if (!terrain.supported) return reply(player, message, 'blocked');
       const outcome = bedSleepDecision({ night: true, available: true, ...terrain });
+      const run = room.questRuntime?.game.run;
+      const context = {owner, session: player.id, bedId: bed.id, round: run?.id,
+        day: room.dayNight.dayCount, outcome};
+      const now = Date.now();
+      if (message.confirmSleep !== undefined) {
+        const ticket = confirmations.get(player);
+        confirmations.delete(player);
+        if (!ticket || ticket.profile !== session || ticket.token !== message.confirmSleep ||
+            !sameSleepContext(ticket, context, now)) return reply(player, message, 'sleep_expired');
+      } else if (needsSleepConfirmation(outcome, !!run)) {
+        if (!player.questV3) return reply(player, message, 'sleep_update');
+        const token = randomUUID();
+        confirmations.set(player, {...context, issuedAt:now, token, profile:session});
+        const data = {type:'bed_result', id:message.id, action, ok:false, reason:'confirm_sleep',
+          token, expiresAt:now + 10000, trapped:outcome === 'trapped', round:run.id};
+        responses.set(player.id, data);
+        return sendJson(player.socket, data);
+      }
       if (outcome === 'explode') {
         const ok = shatter(state, bed, true);
         return reply(player, message, ok ? null : 'save_failed', null, true);
@@ -202,6 +222,10 @@ export function createBedActions({ room, sendJson, broadcast, saveRoom, ownsProf
   return {
     snapshot: () => publicState(room.beds),
     request(player, message) {
+      if (message.action === 'cancel_sleep') {
+        if (confirmations.get(player)?.token === message.confirmSleep) confirmations.delete(player);
+        return;
+      }
       if (!BED_ID.test(message.id ?? '') || !actions.has(message.action) || !validBedPosition(message.target)) return;
       const receipt = player.saveSession?.bedReceipt;
       if (receipt?.id === message.id && receipt.sequence === message.saveSequence && receipt.action === message.action &&

@@ -1,3 +1,4 @@
+import { creditReason } from './questProgress.js';
 import { Escort } from './escortEvent.js';
 import { boundBed, decorate, exhibits, retractUnsafe, withRecords, withDeath } from './questRecords.js';
 import { unlocks } from './keepsakeRules.js';
@@ -292,7 +293,9 @@ export class QuestWorld {
       const eligible = this.members.has(key) && this.present(key) && (stats.kills || stats.assists || guardSec >= 5);
       const won = outcome === 'win' && Boolean(eligible);
       records.set(key, { ...before, won: before.won || won, report: {
-        id: run.id, outcome, reason, kills: stats.kills, assists: stats.assists, guardSec, won
+        id: run.id, outcome, reason, kills: stats.kills, assists: stats.assists, guardSec, won,
+        ...(outcome === 'win' && !won ? {miss: !this.members.has(key) ? '结算前已退出守城' :
+          creditReason('siege', {...stats, seconds:guardSec}, this.present(key))} : {})
       } });
     }
     this.run = null;
@@ -321,11 +324,15 @@ export class QuestWorld {
     }));
     const record = this.record(key);
     const escort = this.escort.snapshot(key);
+    // Send only the active player's own contribution, at the precision used in the UI.
+    const stats = escort?.joined ? this.escort.run.stats.get(key) : member && run?.stats.get(key);
+    const progress = stats ? { kills: stats.kills, assists: stats.assists ?? 0,
+      seconds: Math.floor(escort?.joined ? stats.seconds : stats.guardMs / 1000) } : undefined;
     return {
       death:record.death, bed:boundBed(this.context.beds,key,this.read),
       duel:record.duel, unlocks:unlocks(record), title:!!record.title,
       display:record.display ?? {}, exhibits:exhibits(this.data), trip:record.trip,
-      escort, cooldown:this.escort.cooldown(),
+      escort, progress, cooldown:this.escort.cooldown(),
       revision: this.revision, round: this.round(), roster, joined: !!member, role: member?.role,
       won: !!record?.won, report: record?.report, message: this.message, failed: !!this.pending,
       event: escort?.joined ? escort : member && run ? { flag: run.flag, hp: run.state.hp, wave: run.state.wave,
