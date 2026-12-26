@@ -59,7 +59,7 @@ function setup(t) {
         url: '/mp-ws',
         headers: { 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' }
       }, socket, Buffer.alloc(0));
-      socket.send({ type: 'join', name, profileSaveSessions:true, combatSupported:true, questsSupported:support, largeCastleSupported: support, atomicCastleGeneration: true });
+      socket.send({ type: 'join', name, crouchSupported:true, profileSaveSessions:true, combatSupported:true, questsSupported:support, largeCastleSupported: support, atomicCastleGeneration: true });
       return socket;
     },
     advance(milliseconds) { now += milliseconds; },
@@ -117,4 +117,24 @@ test('A1–A5 room uses active identity and natural day, resets no king, points 
   guest.end();old.end();f.restart();
   const restored=f.connect('Guest');sync(restored,0,2);enroll(restored,'again');
   assert.deepEqual(state(restored).report,report);
+});
+
+test('A1/A5 concurrent commands, stale round and anonymous crouching teammate',async t=>{
+  const f=setup(t);
+  const {host,site}=generate(f);
+  const guest=f.connect('Guest');
+  place(host,site);place(guest,site);
+  await Promise.all([host,guest].map(async p=>enroll(p)));
+  guest.send({type:'player_update',isActive:true,isCrouching:true});
+  sync(host,0.45);
+  const list=state(host).roster;
+  assert.deepEqual(list,[{name:'Host',role:''},{name:'匿名队友',role:''}]);
+  sync(host,0.6);
+  guest.send({type:'quest_action',action:'leave',request:'old',round:'waiting:-1'});
+  assert.equal(guest.last('quest_ack').error,'stale');
+  assert.equal(state(host).roster.length,2);
+  guest.send({type:'quest_action',action:'leave',request:'now',round:state(guest).round});
+  sync(host,0,2);
+  assert.equal(state(guest).won,false);
+  assert.equal(state(host).report.outcome,'win');
 });

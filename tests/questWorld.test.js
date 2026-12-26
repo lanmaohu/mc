@@ -78,3 +78,70 @@ test('A4/A5 committed outcomes survive takeover, failures retry without replayin
   assert.equal(restored.snapshot('A').report.guardSec,6);
   assert.equal(restored.snapshot('B').report,undefined);
 });
+
+test('A3 start gate, death, return grace and late arrival use current coordinates',()=>{
+  for(const [z,alive,start] of [[27,true,true],[27.01,true,false],[12,false,false]]) {
+    const {game,player,step} = setup();
+    Object.assign(player,{z,alive});step();
+    assert.equal(!!game.run,start);
+    if (!start) assert.match(game.message,/改约下一夜/);
+  }
+  const {game,step,player,join,actors}=setup();step();
+  actors.get('B').z=28;join('B');assert.equal(game.targets('B').length,0);
+  actors.get('B').z=27;assert.equal(game.targets('B').length,1);
+  for (const p of actors.values()) p.alive=false;
+  for (let i=0;i<95;i++) step({...night,timeOfDay:0.6+i/750});
+  assert.equal(game.run.state.wave,2);
+  player.alive=true;step({...night,timeOfDay:0.728});
+  assert.equal(game.run.state.absentSince,null);
+  player.alive=false;
+  for (let i=0;i<101;i++) step({...night,timeOfDay:0.73+i/750});
+  assert.equal(game.snapshot('A').report.reason,'empty');
+});
+
+test('A3 avoid obstructed floor and relocate flag, no route means stop with explanation',()=>{
+  const route=siegeRoute(site,(x,y,z)=> x===0 && [18,12].includes(z) ? 3 : read(x,y,z));
+  assert.notEqual(route.at(-1).x,0);
+  assert.ok(!route.some(p=>p.x===0 && p.z===18));
+  const {game,step}=setup({read:(x,y,z)=>z===19?3:read(x,y,z)});
+  step();assert.equal(game.run,null);assert.match(game.message,/挡住/);
+});
+
+test('A4 grant boundary and private saved record survive reload, late results do not count',()=>{
+  for(const [ticks,x,alive,win] of [[49,5,true,false],[50,5,true,true],[55,5.01,true,false],[52,4,false,false]]) {
+    const {game,player,step}=setup();
+    player.x=x;
+    step();
+    const id=game.run.id;
+    for(let i=1;i<ticks;i++) step();
+    player.alive=alive;
+    const savedTime=game.run.stats.get('A').guardMs;
+    player.x=6;
+    step(dawn);
+    const state=game.snapshot('A');
+    assert.equal(state.report.guardSec,Math.floor(savedTime/1000));
+    assert.equal(state.won,win);
+    assert.equal(game.snapshot('B').report,undefined);
+    assert.equal(game.command('A',{action:'join',round:id}),'stale');
+    game.finish('win','dawn');
+    const restored=setup({data:JSON.parse(JSON.stringify(game.data))}).game;
+    assert.equal(restored.snapshot('A').won,win);
+    assert.deepEqual(restored.snapshot('A').report,state.report);
+    assert.equal(restored.snapshot('B').won,false);
+  }
+});
+
+test('A4 assist expires after 10 seconds, repeated snapshots and repeated hits do not multiply it',()=>{
+  for(const elapsed of [10000,10001]){
+    let now=0;
+    const {game,step,join}=setup({now:()=>now});step();join('B');
+    const id=[...game.mobs.keys()][0];
+    game.hit('A',id,5);game.hit('A',id,5);
+    now=elapsed;game.hit('B',id,30);game.hit('B',id,30);step(dawn);
+    const first=game.snapshot('A');
+    assert.equal(first.report.assists,elapsed===10000?1:0);
+    assert.equal(first.won,elapsed===10000);
+    assert.equal(game.snapshot('B').report.kills,1);
+    assert.deepEqual(game.snapshot('A'),first);
+  }
+});

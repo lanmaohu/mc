@@ -51,7 +51,10 @@ export class QuestPanel {
     this.strip.id = 'quest-strip';
     this.strip.hidden = true;
     document.getElementById('compass-bar').append(this.strip);
-    document.getElementById('btn-quests').onclick = () => this.open();
+    const entry = document.getElementById('btn-quests');
+    // Enter/Space on the pause screen must not also request pointer lock.
+    entry.addEventListener('keydown', e => e.stopPropagation());
+    entry.onclick = () => this.open();
     document.getElementById('notice-quests').onclick = () => {
       this.mpClient.noticeBoard.close();
       this.open();
