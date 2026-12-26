@@ -3,6 +3,7 @@ import { CARPET_BLOCK_ID, CARPET_HEIGHT, CARPET_TOP } from './carpetRules.js';
 import { ARENA_LEAF_ID } from './arenaRules.js';
 import { CRAFTING_RECIPES } from './craftingRules.js';
 export { CRAFTING_RECIPES } from './craftingRules.js';
+import { ICE, GLACIER, CRYSTAL, LANTERN, FIR, POWDER } from './snow/layout.js';
 import { terrainBlocks } from './voxelTerrain.js';
 import * as THREE from 'three';
 import { createToolMaterials } from './toolTextures.js';
@@ -74,7 +75,32 @@ function createCarpetTexture() {
   return texture;
 }
 
+function iceMaterial(base, rim, shine) {
+  const pixels = new Uint8Array(16 * 16 * 4);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const edge = x === 0 || y === 0;
+      const glint = [6, 7, 10, 20].includes(x + y);
+      const color = edge ? rim : glint ? shine : base;
+      pixels.set([color >> 16, color >> 8 & 255, color & 255, 255], (y * 16 + x) * 4);
+    }
+  }
+  const map = new THREE.DataTexture(pixels, 16, 16);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.needsUpdate = true;
+  return new THREE.MeshPhongMaterial({ map, shininess: 65, specular: 0x8dcfff,
+    emissive: base, emissiveIntensity: 0.19 });
+}
+
 export const blocks = {
+  lakeIce: { id: ICE, name: '湖冰', material: iceMaterial(0x7bc9f6, 0x9fddff, 0x8cd5ff) },
+  glacier: { id: GLACIER, name: '冰砖', material: iceMaterial(0x57c6ec, 0xb1f5ff, 0x83dffe) },
+  crystal: { id: CRYSTAL, name: '蓝冰', material: iceMaterial(0x3669c0, 0x598dea, 0x497ed6) },
+  lantern: { id: LANTERN, name: '冰灯', material: new THREE.MeshBasicMaterial({ color: 0xffd476 }) },
+  fir: { id: FIR, name: '雪松', material: new THREE.MeshLambertMaterial({ color: 0x246058 }) },
+  powder: { id: POWDER, name: '积雪', material: new THREE.MeshLambertMaterial({
+    map: textures.snow, emissive: 0x1d365c, emissiveIntensity: 0.45
+  }) },
   ...bedBlockModels,
   empty: {
     ...terrainBlocks.empty,
@@ -368,6 +394,8 @@ const BLOCK_DROP_MAP = {
   [blocks.jungleGrass.id]: 'grass',
   [blocks.dirt.id]: 'dirt',
   [blocks.snow.id]: 'snow',
+  [POWDER]: 'snow',
+  [FIR]: 'leaves',
   [blocks.tree.id]: 'tree',
   [blocks.jungleTree.id]: 'tree',
   [blocks.leaves.id]: 'leaves',

@@ -1,3 +1,4 @@
+import { inPark } from '../snow/layout.js';
 import { combatTarget } from '../bowFlight.js';
 import * as THREE from 'three';
 import { LARGE_CASTLE_KING_TYPE } from '../largeCastleLayout.js';
@@ -361,6 +362,7 @@ export class MobManager {
       const dist = minDist + Math.random() * (maxDist - minDist);
       const tx = centerPos.x + Math.cos(angle) * dist;
       const tz = centerPos.z + Math.sin(angle) * dist;
+      if (natural && inPark(tx, tz)) continue;
       if (this.canSpawnMobAt(typeKey, tx, floorY, tz)) {
         const position = new THREE.Vector3(tx, floorY, tz);
         if (natural && !canSpawnInNightTerrain(this.world, position)) continue;
@@ -397,7 +399,7 @@ export class MobManager {
   }
 
   #indoorPositionAvailable(position, radius, height, target, players, castleSite) {
-    if (!target || isWithinCastleVolume(castleSite, position) ||
+    if (!target || inPark(position.x, position.z) || isWithinCastleVolume(castleSite, position) ||
         Math.abs(target.position.y - target.height - position.y) > INDOOR_SPAWN_MAX_HEIGHT_DIFF ||
         Math.hypot(target.position.x - position.x, target.position.z - position.z) > INDOOR_SPAWN_MAX_DISTANCE ||
         players.some(({ position: player }) =>

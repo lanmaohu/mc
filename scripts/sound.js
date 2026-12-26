@@ -135,8 +135,11 @@ export class SoundFX {
     return this.muted;
   }
 
-  setRain(phase, sheltered, active) {
-    if (!active || document.hidden || this.muted || (phase !== 'rain' && phase !== 'storm')) {
+  // Snow and rain are mutually exclusive. Shape the same filtered noise
+  // loop into the sound of runners scraping the track and air rushing by.
+  setRain(phase, sheltered, active, ride = null) {
+    const sliding = phase === 'snow' && ride && ride.speed > 0.5;
+    if (!active || document.hidden || this.muted || (!sliding && phase !== 'rain' && phase !== 'storm')) {
       this.#stopRain();
       return;
     }
@@ -151,7 +154,10 @@ export class SoundFX {
       rain.stopTimer = null;
     }
 
-    const profile = RAIN_PROFILES[phase];
+    const profile = sliding ? {
+      volume: Math.min(0.23, ride.speed * 0.009 + Math.abs(ride.lateral) * 0.004),
+      cutoff: Math.round((ride.air ? 280 : 650) + ride.speed * (ride.mode === 'ski' ? 130 : 88))
+    } : RAIN_PROFILES[phase];
     const volume = profile.volume * (sheltered ? SHELTERED_RAIN_VOLUME : 1);
     const cutoff = sheltered ? SHELTERED_RAIN_CUTOFF : profile.cutoff;
     if (rain.volume !== volume) {

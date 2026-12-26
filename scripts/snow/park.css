@@ -1,0 +1,73 @@
+.compass-snow { background: #184372; color: #bcf9ff; padding: 3px 4px; border-radius: 4px; }
+#snow-ui, #snow-menu {
+  --ink: #102e50;
+  font: 600 15px/1.4 system-ui, sans-serif;
+  color: #f6fcff;
+  font-variant-numeric: tabular-nums;
+}
+#snow-ui { position: fixed; inset: 0; z-index: 24; pointer-events: none; }
+#snow-ui [hidden], #snow-ui[hidden] { display: none; }
+#snow-ui button, #snow-menu button {
+  appearance: none; cursor: pointer; color: inherit; font: inherit;
+  border-radius: 9px; background: #12375af5; border: 1px solid #b0e7ff80;
+  pointer-events: auto; min-height: 44px; padding: 7px 14px; touch-action: manipulation;
+}
+#snow-ui button:hover, #snow-menu button:hover, #snow-menu button:focus-visible { background: #236397; outline-color: #fdce51; }
+#snow-ui kbd, #snow-menu kbd { color: #ffe391; font: 800 14px system-ui; }
+#snow-menu {
+  width: min(440px, 86vw); max-height: 84dvh; padding: 0; background: #102e50;
+  border: 2px solid #bcf6ff; border-radius: 16px; box-shadow: 0 14px 60px #00183185;
+}
+#snow-menu::backdrop { background: #08223f5e; }
+#snow-menu header { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; background: #174c75; }
+#snow-menu h2 { margin: 0; font-size: 22px; letter-spacing: 2px; }
+#snow-menu section { padding: 14px 18px 18px; display: grid; gap: 8px; grid-template-columns: 1fr 1fr; }
+#snow-menu p { grid-column: 1/-1; margin: 5px 0 0; font-size: 13px; color: #b2ddfa; }
+#snow-menu section button { text-align: left; border-left: 5px solid var(--course); padding: 9px; background-color: #194269; }
+#snow-menu kbd { margin-right: 8px; }
+#snow-entry, #snow-hint, #snow-meter, #snow-finish, #snow-flash {
+  position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  color: #fff; background: #092743e8; border-radius: 12px; box-shadow: 0 3px 18px #0924402e;
+}
+#snow-entry { bottom: calc(var(--slot-size) + 146px); display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; background: none; }
+#snow-ui #snow-board { background: #ffce58; color: #102e50; }
+#snow-meter { top: max(14px, env(safe-area-inset-top)); width: min(350px, 68vw); padding: 8px 16px 12px; border-top: 3px solid var(--course); }
+#snow-meter div { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+#snow-meter b { font-size: 22px; font-style: italic; }
+#snow-meter small { font-size: 12px; font-weight: 500; color: #b7deef; }
+#snow-meter i { display: block; height: 4px; background: #527591; margin-top: 7px; }
+#snow-meter em { display: block; background: var(--course); height: 100%; transform-origin: left; }
+#snow-hint { bottom: 21px; padding: 9px 16px; font-size: 14px; }
+#snow-flash { top: 26%; padding: 6px 16px; color: #ffe487; font-size: 18px; }
+#snow-finish { bottom: 9%; text-align: center; padding: 13px; }
+#snow-finish strong { display: block; margin-bottom: 10px; }
+#snow-finish button:first-of-type { color: #102e50; background: #ffcc55; border-color: #ffdf87; }
+#snow-finish button:first-of-type kbd { color: inherit; }
+#snow-leave { position: absolute; right: max(14px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); }
+body.snow-riding :is(#survival-top,#toolbar-container,#crosshair,#compass-bar,#info,#survival-bottom,#touch-quick-bar,#touch-more-drawer,#center-prompts,#held-item-label,#play-objective,#event-banner,#throw-button,#btn-touch-crouch,#btn-touch-action,#btn-touch-place,#hud-toast) { display: none !important; }
+body.snow-riding #touch-actions #btn-touch-jump { grid-area: main; background: #fcca56; color: #102e50; font-weight: bold; }
+body.snow-coasting :is(#touch-actions,#touch-joystick-zone) { visibility: hidden; }
+body.touch-mode :is(#snow-ui,#snow-menu) kbd { display: none; }
+body.touch-mode #snow-entry { top: calc(var(--edge-t) + 83px); bottom: auto; }
+body.touch-mode #snow-hint { max-width: 45vw; white-space: normal; text-align: center; font-size: 12px; bottom: 8px; }
+@media (max-height: 520px) {
+  #snow-menu { max-height: 94dvh; }
+  #snow-menu section { padding: 4px 12px 10px; gap: 5px; }
+  #snow-menu header { padding: 4px 12px; }
+  #snow-flash { top: 24%; font-size: 14px; }
+}
+@media (max-width: 560px) {
+  #snow-menu section button, #snow-ui { font-size: 13px; }
+  #snow-menu section { gap: 6px; padding: 10px; }
+  #snow-meter { left: 10px; transform: none; width: 62vw; padding: 6px 10px 9px; }
+  #snow-meter b { font-size: 17px; }
+  #snow-meter div { gap: 4px; }
+  #snow-finish button { padding: 6px 10px; }
+}
+@media (max-height: 460px) and (min-width: 600px) {
+  #snow-menu { width: min(90vw, 720px); }
+  #snow-menu section { grid-template-columns: repeat(4,1fr); }
+  #snow-menu section button { font-size: 14px; }
+  #snow-menu section p { margin-top: 1px; }
+}
+body.touch-mode #snow-finish strong { white-space: normal; max-width: 80vw; }

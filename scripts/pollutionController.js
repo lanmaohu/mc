@@ -1,3 +1,4 @@
+import { protectedSnowCell } from './snow/layout.js';
 import { arenaCanEdit, arenaProtects } from './arenaRules.js';
 import { blockEditKey } from './multiplayer/blockEdits.js';
 import { POLLUTION_BLOCK_ID, isPollutionPosition, pollutionReadCells } from './pollutionRules.js';
@@ -145,7 +146,7 @@ export class PollutionController {
 
   #readOffline(origin, x, y, z) {
     const site = this.world.arenaSite;
-    if (arenaProtects(site, x, y, z) ||
+    if (protectedSnowCell(x, y, z) || arenaProtects(site, x, y, z) ||
         arenaCanEdit(site, x, y, z) !== arenaCanEdit(site, origin.x, origin.y, origin.z)) return 5;
     const chest = this.mpClient.castleGuidanceState?.chest;
     if (chest?.x === x && chest.y === y && chest.z === z) return 5;
