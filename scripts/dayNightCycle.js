@@ -268,6 +268,7 @@ export class DayNightCycle {
    * @param {THREE.Vector3} playerPosition
    */
   skipToNight(playerPosition) {
+    this.onQuestSkip?.('manual');
     if (!this.isNight) {
       this.timeOfDay = 0.60;
       this.update(0, playerPosition, false);
@@ -279,6 +280,7 @@ export class DayNightCycle {
    * @param {THREE.Vector3} playerPosition
    */
   skipToDay(playerPosition) {
+    this.onQuestSkip?.('manual');
     this.timeOfDay = 0.0;
     this.#syncPhaseFlags();
     this.#applyVisuals(playerPosition);

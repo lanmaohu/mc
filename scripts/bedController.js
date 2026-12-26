@@ -251,6 +251,7 @@ export class BedController {
       for (const bed of state.beds) if (bed.sleeper && !bed.sleeper.trapped) delete bed.sleeper;
       if (this.#save(state, edits)) {
         this.#pendingDawn = null;
+        this.dayNight.onQuestSkip?.('sleep');
         this.dayNight.timeOfDay = 0;
         this.dayNight.update(0, this.player.position, false);
       }

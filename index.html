@@ -429,6 +429,7 @@
           <button type="button" class="save-btn save-btn-primary" id="btn-save-now">💾 立即存档</button>
           <button type="button" class="save-btn" id="btn-load-now">📂 读取存档</button>
           <button type="button" class="save-btn" data-team-damage aria-pressed="false" disabled>我可攻击队友 · 同步中</button>
+          <button type="button" class="save-btn" id="btn-quests" aria-haspopup="dialog">⚑ 任务</button>
           <button type="button" class="save-btn" id="btn-pause-backpack" aria-haspopup="dialog">! 背包</button>
           <button type="button" class="save-btn" id="btn-pause-skip-first-night" hidden>跳过引导</button>
           <button type="button" class="save-btn" id="btn-replay-guide" hidden>重看引导</button>
@@ -492,6 +493,7 @@
   <div id="potion-hud" hidden></div>
   <dialog id="notice-dialog" aria-labelledby="notice-title">
     <h2 id="notice-title">公用告示牌</h2>
+    <button type="button" id="notice-quests" class="save-btn">⚑ 查看任务</button>
     <ol id="notice-history" aria-label="最近 6 条留言"></ol>
     <label for="notice-text">留言</label>
     <textarea id="notice-text" rows="2" placeholder="给同房间的玩家留言"></textarea>

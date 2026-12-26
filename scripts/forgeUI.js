@@ -266,6 +266,17 @@ export class ForgeUI {
     return this.modal && !this.modal.classList.contains('forge-modal-hidden');
   }
 
+  previewArrows() {
+    if (this.#busy()) return;
+    this.open();
+    if (!this.isOpen()) return;
+    this.#setInventoryMode('craft');
+    this.#filter('combat', false);
+    this.#selected = 'arrow';
+    this.#changeQuantity(Math.max(1, maxCraftCount(this.player.inventory, 'arrow')));
+    this.#craftCards.get('arrow')?.button.focus();
+  }
+
   open() {
     if (!this.modal || this.player.isDead || this.player.interactionModalOpen) return;
 

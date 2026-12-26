@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>小虫子的世界 / 任务</title>
+<style>
+:root{--bg:#0d1822;--p:#152535;--p2:#1b2f43;--bd:#2c4660;--tx:#f2ead8;--mu:#a9bfd4;--yw:#ffd574;--ok:#8fe4bd;--er:#f47b74}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px;background:#101e2b;border-bottom:1px solid var(--bd);flex-wrap:wrap}
+.w{max-width:1200px;margin:0 auto;padding:12px;display:grid;gap:12px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.s2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.c{position:relative;background:var(--p);border:1px solid var(--bd);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.id{position:absolute;top:10px;right:10px;font-size:12px;font-weight:700;color:var(--yw);background:#203549;border:1px solid #496682;border-radius:4px;padding:2px 7px}
+.h{font-size:15px;font-weight:700;padding-right:52px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tb{display:flex;gap:6px;border-bottom:1px solid var(--bd);padding-bottom:8px;flex-wrap:wrap;align-items:center}
+.t,.b,.ch{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:44px;min-width:44px;padding:0 12px;border-radius:6px;border:1px solid var(--bd);font-size:14px;font-weight:700;text-align:center}
+.t{background:#10202f;color:var(--mu)}.t.on,.ch.on{background:#233b52;border-color:var(--yw);color:var(--yw)}
+.b.p{background:var(--yw);color:#141d26;border-color:#ffe6a8}.b.s{background:#1f354b;color:var(--tx)}.b.d{background:#2c1d24;color:var(--er);border-color:#8a4547}
+.ch{background:#122232;font-weight:600}
+.foc{outline:2px solid var(--yw);outline-offset:3px;box-shadow:0 0 0 2px var(--bg),0 0 0 3px var(--tx)}
+.bx{background:var(--p2);border:1px solid var(--bd);border-radius:6px;padding:9px;display:flex;flex-direction:column;gap:7px;min-width:0}
+.r{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.f{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tg,.ct{font-size:12px;border-radius:4px;padding:2px 6px;border:1px solid var(--bd);background:#10202f}
+.ct{color:var(--yw);background:#263329;border-color:#5c633b}
+.ok{color:var(--ok)}.er{color:var(--er)}.yw{color:var(--yw)}.mu{color:var(--mu)}.sm{font-size:12px}
+.ob{border-color:#3a7a63;color:var(--ok);background:#122b29}.eb{border-color:#8a4547;color:var(--er);background:#2a1b22}.yb{border-color:#8a7239;color:var(--yw);background:#2a2518}
+.st3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
+.st{background:#122232;border:1px solid var(--bd);border-radius:6px;padding:6px 4px}
+.n{font-size:19px;font-weight:700;line-height:1.15}
+.hud{background:#0b151e;border:2px solid #35526d;border-radius:14px;padding:10px 20px;display:grid;gap:8px}
+.ht{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:var(--p);border:1px solid var(--bd);border-radius:6px;padding:6px 10px}
+.hm{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;min-height:100px;background:#11202e;border:1px dashed #2e4b66;border-radius:8px;padding:8px}
+.xh{width:24px;height:24px;position:relative;margin:0 auto}.xh i{position:absolute;background:var(--tx)}.xh .x{left:0;right:0;top:11px;height:2px}.xh .y{top:0;bottom:0;left:11px;width:2px}
+.hb{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center}
+.z{min-height:50px;border:1px dashed #4a6b8a;border-radius:8px;background:#10202e;display:flex;align-items:center;justify-content:center;color:var(--mu);font-size:12px;padding:6px;text-align:center}
+.pp{display:inline-flex;gap:3px;vertical-align:middle}.pp i{width:10px;height:10px;border:1px solid #8a7239;background:#1d2e3d;display:inline-block}.pp .on{background:var(--yw)}
+.m3{max-width:356px;width:100%;margin:0 auto;border:2px solid #3c5c7a;border-radius:12px;padding:10px;background:#0f1d2a;display:flex;flex-direction:column;gap:8px}
+svg{max-width:100%;height:auto;display:block}.ic{width:18px;height:18px;flex:none}
+@media(max-width:760px){.g2,.s2,.hm,.hb{grid-template-columns:1fr}.hud{padding:8px}}
+.quest{color:var(--yw);font-size:20px;line-height:1.4}.join{flex-direction:row;gap:8px}.sm{font-size:13px}.h{font-size:17px}.c>.bx{padding:12px}.top{max-width:1176px;margin:12px auto 0;border-radius:8px;border:1px solid var(--bd)}.tg,.ct{padding:3px 7px}.w{padding-top:12px}.c>svg{border-radius:6px}.sm.mu{line-height:1.6}.foc{margin:4px}.g2:first-child .c:nth-child(2){justify-content:space-between}.s2 .bx{justify-content:space-between}.g2:nth-child(2) .c:first-child{justify-content:space-between}.g2:first-child .c:first-child{justify-content:center}
+@media(max-width:760px){.w{padding:8px}.top{margin:8px 8px 0}.c{padding:10px}.c>.bx{padding:9px}.hm{grid-template-columns:1fr 24px 1fr;gap:4px;padding:5px}.hm .bx{padding:5px;gap:4px}.hm .sm{font-size:12px}.hb{grid-template-columns:1fr auto 1fr}.hb .sm{font-size:12px}.hb .z{padding:3px;font-size:12px}.hud{padding:5px}.ht{gap:5px;font-size:12px}.g2:first-child .c:first-child{justify-content:start}}
+</style>
+</head>
+<body>
+<header class="top">
+<div class="f"><b>小虫子的世界　/　任务</b><span class="tg yb">第一批 · 守城夜</span></div>
+<div class="f"><span class="tg mu">Tab 切换焦点</span><span class="tg mu">Esc 退出</span><span class="b s">退出</span></div>
+</header>
+<main class="w">
+<section class="g2">
+<div class="c">
+<span class="id">示意</span>
+<div class="h">大石城堡俯视示意<span class="tg">南门集合</span></div>
+<svg viewBox="0 0 240 192" shape-rendering="crispEdges">
+<rect width="240" height="192" fill="#173838"/>
+<rect x="40" y="32" width="160" height="104" fill="#1b363e"/><path d="M40 77H200V88H40ZM115 50H125V136H115Z" fill="#3c5154"/><g transform="translate(9 15)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(9 32)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(14 44)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(10 82)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(9 129)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(15 161)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(27 169)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(43 164)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(58 177)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(193 171)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(212 164)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(228 148)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(231 128)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(230 100)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(229 76)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(228 51)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(231 24)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(230 10)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(180 3)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(64 4)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(50 57)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(58 73)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(51 105)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(57 113)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(183 83)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(187 69)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g><g transform="translate(190 106)"><path fill="#1a3c36" d="M-6 3H6V12H-6Z"/><path fill="#387362" d="M-5 0H5V3H7V9H-7V3H-5Z"/><path fill="#549673" d="M-5 0H4V2H-3V5H-6V2H-5Z"/></g>
+<path d="M52 20h136v12H52zM28 44h12v80H28zM200 44h12v80h-12zM52 136h52v12H52zM136 136h52v12h-52z" fill="#455f78"/><path fill="#6d8496" d="M52 20H188V23H52ZM28 44H31V124H28ZM200 44H203V124H200ZM52 136H104V139H52ZM136 136H188V139H136Z"/>
+<path d="M20 12h32v32H20zM188 12h32v32h-32zM20 124h32v32H20zM188 124h32v32h-32z" fill="#5a7896"/><g transform="translate(20 12)"><path fill="#8ba8be" d="M0 0H32V2H2V32H0Z"/><rect x="10" y="10" width="12" height="12" fill="#294358"/><rect x="13" y="13" width="6" height="6" fill="#f5c96f"/></g><g transform="translate(188 12)"><path fill="#8ba8be" d="M0 0H32V2H2V32H0Z"/><rect x="10" y="10" width="12" height="12" fill="#294358"/><rect x="13" y="13" width="6" height="6" fill="#f5c96f"/></g><g transform="translate(20 124)"><path fill="#8ba8be" d="M0 0H32V2H2V32H0Z"/><rect x="10" y="10" width="12" height="12" fill="#294358"/><rect x="13" y="13" width="6" height="6" fill="#f5c96f"/></g><g transform="translate(188 124)"><path fill="#8ba8be" d="M0 0H32V2H2V32H0Z"/><rect x="10" y="10" width="12" height="12" fill="#294358"/><rect x="13" y="13" width="6" height="6" fill="#f5c96f"/></g>
+<path d="M24 16h8v8h-8zM40 16h8v8h-8zM192 16h8v8h-8zM208 16h8v8h-8zM24 144h8v8h-8zM40 144h8v8h-8zM192 144h8v8h-8zM208 144h8v8h-8z" fill="#7d9bb8"/>
+<rect x="64" y="36" width="112" height="24" fill="#2a445d" stroke="#6283a3"/>
+<rect x="74" y="66" width="92" height="32" fill="#33516d" stroke="#7b9dbf"/>
+<rect x="112" y="96" width="16" height="3" fill="#e1b663"/>
+<rect x="108" y="104" width="24" height="22" fill="#2c2d23" stroke="#ffd574"/>
+<rect x="117" y="107" width="3" height="16" fill="#f2ead8"/>
+<rect x="120" y="107" width="10" height="7" fill="#ffd574"/>
+<rect x="104" y="136" width="32" height="12" fill="#22384c"/>
+<rect x="104" y="146" width="32" height="2" fill="#ffd574"/>
+<line x1="120" y1="174" x2="120" y2="130" stroke="#f47b74" stroke-width="3" stroke-dasharray="5 3"/>
+<polygon points="120,124 114,133 126,133" fill="#ffd574"/>
+<rect x="105" y="174" width="8" height="8" fill="#f47b74"/>
+<rect x="127" y="174" width="8" height="8" fill="#f47b74"/>
+<g font-size="11" text-anchor="middle" fill="#f2ead8">
+<text x="120" y="52">北厅</text>
+<text x="120" y="86">中央王殿</text>
+<text x="154" y="119" fill="#ffd574">守护旗</text>
+<text x="80" y="163">南门</text>
+<text x="156" y="182" fill="#f47b74">来袭</text>
+</g>
+</svg>
+<div class="f"><span class="tg">四角塔楼</span><span class="tg">北厅/王殿</span><span class="tg yb">门内南庭守旗</span><span class="tg eb">南门→旗路线</span></div>
+</div>
+<div class="c">
+<span class="id">A1</span>
+<div class="h">公用告示牌 · 报名<span class="tg">也可从菜单报名</span></div>
+<div class="tb"><span class="t">留言 6/6</span><span class="t on">任务</span><span class="sm mu">走近公用牌即可留言，每条最多 60 字</span></div>
+<div class="bx">
+<div class="r"><span class="ct">白天 · 准备守城</span><span class="yw">白天还剩 <b>01:35</b></span><span class="tg">不必进竞技场</span></div>
+<div class="f"><span class="sm mu">已报名</span><span class="tg">小石</span><span class="tg">阿青</span><span class="tg mu">匿名队友</span></div>
+<b class="quest">今晚，在南门守住一面旗</b><div class="mu">天黑前到城里集合。挡住三波来袭的怪物，旗子守到自然天亮就赢了。</div><span class="b p">报名并标记南门</span>
+</div>
+<div class="s2">
+<div class="bx">
+<span class="ct">已报名 · 选择分工</span>
+<div class="f"><span class="ch on">近战</span><span class="ch">远程</span><span class="ch">补给</span></div>
+<div class="sm mu">小石 · 远程　阿青 · 补给</div><span class="b d">取消报名</span>
+</div>
+<div class="bx">
+<span class="ct">首次报名</span>
+<span class="tg ob">还没有队友，可单人守城</span>
+<div class="sm mu">其他玩家可以在开局后加入。</div>
+</div>
+</div>
+<div class="bx r join"><div><b>守城已经开始</b><div class="sm mu">进城或到南门 5 格内才算到场。</div></div><span class="b s">中途加入</span></div>
+</div>
+</section>
+<section class="g2">
+<div class="c">
+<span class="id">A2</span>
+<div class="h">南门集合与备战</div>
+<div class="bx">
+<div class="r"><span class="ct">罗盘</span><b class="yw">南门 · 向北 86 格</b><span class="tg yb">◀ 向左转</span></div>
+<div class="r"><span class="sm mu">只指向固定南门，不会传送</span><div class="f"><span class="b s">重新标记</span><span class="b s">清除</span></div></div>
+</div>
+<div class="s2">
+<div class="bx"><span class="ct">抵达南门</span><span class="tg ob">已到达（≤3格·高差≤2格）</span><div class="sm mu">自动收起引导</div></div>
+<div class="bx"><span class="ct">暂不可用</span><span class="tg eb">无可用城堡</span><div class="sm mu">这座城堡还没有生成。</div></div>
+</div>
+<div class="bx">
+<div class="r"><b>备战 · 背包材料</b><div class="f"><span class="ch">近战</span><span class="ch on">远程</span><span class="ch">补给</span></div></div>
+<div class="r">
+<div class="f">
+<svg class="ic" viewBox="0 0 16 16" shape-rendering="crispEdges"><rect x="2" y="3" width="12" height="10" fill="#7b4d2b"/><rect x="4" y="5" width="8" height="6" fill="#b37847"/><rect x="6" y="7" width="4" height="2" fill="#e2b887"/></svg><span>2 原木 +</span>
+<svg class="ic" viewBox="0 0 16 16" shape-rendering="crispEdges"><rect x="2" y="3" width="12" height="10" fill="#5d7082"/><rect x="4" y="4" width="8" height="6" fill="#8fa5ba"/><rect x="5" y="5" width="3" height="2" fill="#c8d8e6"/></svg><span>2 石头 →</span>
+<svg class="ic" viewBox="0 0 16 16" shape-rendering="crispEdges"><rect x="3" y="11" width="2" height="2" fill="#f2ead8"/><rect x="5" y="9" width="2" height="2" fill="#c9975b"/><rect x="7" y="7" width="2" height="2" fill="#c9975b"/><rect x="9" y="5" width="2" height="2" fill="#c9975b"/><rect x="10" y="2" width="4" height="4" fill="#dbe6f0"/></svg><b class="ok">可制 4 支箭</b>
+</div>
+<span class="b s foc">查看配方</span>
+</div>
+<div class="sm mu">先看制作预览，确认后才扣除材料。</div>
+</div>
+</div>
+<div class="c">
+<span class="id">A4</span>
+<div class="h">我的守城战报</div>
+<div class="tg yb">任务已结束 · 查看战报或稍后再看</div>
+<div class="bx">
+<div class="r"><span class="ct">清晨 · 胜利</span><b class="ok">城守住了</b><span class="tg ob">已记录首胜</span></div>
+<div class="sm mu">天亮时，守护旗还剩 2/3 耐久。你的贡献已记录，本局不计积分。</div>
+<div class="st3"><div class="st"><div class="n yw">2</div><div class="sm mu">有效击杀</div></div><div class="st"><div class="n ok">1</div><div class="sm mu">助攻</div></div><div class="st"><div class="n">24秒</div><div class="sm mu">守旗时长</div></div></div>
+<div class="f"><span class="b p">再约一局</span><span class="b s">关闭</span></div>
+</div>
+<div class="s2">
+<div class="bx"><span class="ct">失守</span><b class="er">旗子倒了</b><div class="sm mu">有 3 只怪物闯进了旗圈。</div><span class="b s">再约一局</span></div>
+<div class="bx"><span class="ct">中止</span><b class="yw">本局中止</b><div class="sm mu">有人睡觉跳过了夜晚，本局不计胜负。</div><span class="b s">再约一局</span></div>
+</div>
+</div>
+</section>
+<section class="c">
+<span class="id">A3</span>
+<div class="h">守城夜 · 手机横屏<span class="tg">667×375 / 844×390 安全区</span><span class="tg ob">准星与操作区留空</span></div>
+<div class="hud">
+<div class="ht">
+<span>夜晚还剩 <b class="yw">00:12</b></span>
+<span class="f"><svg class="ic" viewBox="0 0 16 16" shape-rendering="crispEdges"><rect x="3" y="2" width="2" height="12" fill="#f2ead8"/><rect x="5" y="2" width="8" height="6" fill="#ffd574"/><rect x="5" y="6" width="8" height="2" fill="#d99f26"/></svg>旗耐久 <b class="yw">2/3</b> <span class="pp"><i class="on"></i><i class="on"></i><i></i></span></span>
+<span class="tg yb">第 3 波</span>
+<span class="ok">♥ 100/100</span>
+</div>
+<div class="hm">
+<div class="bx"><span class="ct">守住南侧庭院</span><div class="f"><svg class="ic" viewBox="0 0 16 16" shape-rendering="crispEdges"><rect x="2" y="12" width="12" height="2" fill="#5a7896"/><rect x="6" y="3" width="2" height="9" fill="#f2ead8"/><rect x="8" y="3" width="6" height="5" fill="#ffd574"/></svg><b class="er">▼ 南门来袭</b></div><div class="sm mu">每只怪靠近旗子 1.5 格内，旗子损失 1 点耐久。</div></div>
+<div class="xh"><i class="x"></i><i class="y"></i></div>
+<div class="bx"><span class="tg eb">道路被堵时</span><div class="sm mu">正在寻找其他路线。无路可走时，本局中止。</div></div>
+</div>
+<div class="hb">
+<div class="z">移动</div>
+<div class="sm mu" style="text-align:center">队伍暂时离开了<br>请在 10 秒内返回</div>
+<div class="z">攻击 / 交互</div>
+</div>
+</div>
+</section>
+<section class="c">
+<span class="id">A5</span>
+<div class="h">小屏布局与操作反馈</div>
+<div class="g2">
+<div class="m3">
+<div class="r"><span class="ct">390×844 · 手机竖屏</span><span class="sm mu">白天 · 备战</span></div>
+<div class="bx"><span class="sm mu">已报名的队友</span><b>喜欢在北厅门口守夜的小石头</b><div class="r"><span class="yw">白天 01:35</span><span class="tg ob">南门集合</span></div><span class="b p">报名并标记南门</span></div>
+</div>
+<div class="bx">
+<div class="r"><span class="ct">等待同步</span><span class="tg yb">正在核对报名信息…</span></div>
+<div class="bx" style="border-color:#8a4547">
+<div class="r"><span class="ct">保存失败</span><b class="er">未能保存本局结果，请重试。</b></div>
+<div class="f"><span class="b p foc">重试保存</span><span class="sm yw">按 Enter 确认</span></div>
+</div>
+<div class="f"><span class="tg ob">键盘操作</span><span class="tg">Tab 切换按钮</span><span class="tg">Esc 回到上个入口</span></div>
+</div>
+</div>
+</section>
+</main>
+</body>
+</html>

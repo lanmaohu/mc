@@ -155,6 +155,7 @@ export function saveOfflineWorld(world, castle, edits = []) {
     signs: [...(world.signs?.entries.values() ?? [])].filter(sign =>
       world.getTerrainBlockId(sign.x, sign.y, sign.z) === sign.blockId &&
       !edits.some(edit => blockEditKey(edit) === blockEditKey(sign))),
+    quests: world.offlineQuests ?? readOfflineWorld()?.quests,
     notice: world.offlineNotice ?? readOfflineWorld()?.notice,
     arena
   });

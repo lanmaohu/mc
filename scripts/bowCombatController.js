@@ -1,3 +1,4 @@
+import { directAttackDamage } from './potions.js';
 import { teamDamageView } from './combatFeedback.js';
 import * as THREE from 'three';
 import { BOW_TIERS, readBowTier } from './weaponTiers.js';
@@ -380,10 +381,12 @@ export class BowCombatController {
     }
 
     for (const [id, arrow] of this.#arrows) {
-      const hit = advanceArrowFlight(arrow, dt, arrow.offline ? this.mobManager.bowTargets() : [],
+      const hit = advanceArrowFlight(arrow, dt, arrow.offline ? [...this.mobManager.bowTargets(), ...(this.mpClient.quests?.targets() ?? [])] : [],
         arrow.offline ? (x, y, z) => this.#terrainHeight(x, y, z) : () => false);
       if (hit) {
-        if (hit.kind === 'target') this.mobManager.applyClientMobDamage({
+        const quests = this.mpClient.quests;
+        if (hit.kind === 'target' && !quests?.local?.hit(quests.key, hit.id,
+          directAttackDamage(BOW_TIERS[arrow.bowTier].damage,arrow.attackBoosted))) this.mobManager.applyClientMobDamage({
           mobId: hit.id, weapon: 'bow', bowTier: arrow.bowTier, attackBoosted: arrow.attackBoosted, knockback: 0,
           attackerId: 'local', attackerName: this.player.playerName
         }, this.player);

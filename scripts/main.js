@@ -2,6 +2,7 @@ import { ArmorController } from './armorController.js';
 import { carpetHealing, isStandingOnCarpet } from './carpetRules.js';
 import { SalvageController } from './salvageController.js';
 import { ThrowController } from './throwController.js';
+import { QuestPanel } from './questPanel.js';
 import { BowCombatController } from './bowCombatController.js';
 import * as THREE from 'three';
 import Stats from 'three/examples/jsm/libs/stats.module.js';
@@ -237,6 +238,7 @@ player.onCrouchChanged = (active) => {
 };
 let carpetMs = 0;
 let wasOnOfflineCarpet = false;
+const quests = mpClient.quests = new QuestPanel({ scene,world,player,mpClient,dayNight,forgeUI,hud });
 const getTerrainId = world.getTerrainBlockId.bind(world);
 const tnt = new TntController({ world, player, mpClient, toolEffects, dropManager, hud, saveManager });
 mpClient.tntController = tnt;
@@ -344,6 +346,7 @@ player.setCombatHandler((weaponStats) => {
   if (player.activeSlot === 9 && !forgeUI.isOpen() && feiyu.canOpenFrom(player.camera, weaponStats.reach) && feiyuShop.open()) {
     return { interaction: true };
   }
+  if (quests.melee(weaponStats)) return {hit:true};
   const hit = mobManager.tryPlayerAttack(player, weaponStats);
   if (!hit.hit && player.activeSlot === 9) {
     if (mpClient.tryFistClaim(weaponStats.reach)) return { interaction: true };
@@ -450,6 +453,7 @@ mobManager.onMobKilled = (mob, attackerName, fist) => {
 player.onDeath = (killerName) => {
   mpClient.arenaController?.onDeath();
   if (world.signs?.dialog.open) world.signs.dialog.close();
+  quests.close();
   mpClient.noticeBoard?.close();
   beds.death();
   backpack.close();
@@ -680,6 +684,7 @@ function animate() {
   updatePlayHints();
   player.camera.getWorldDirection(compassForwardVec);
   const compassYaw = Math.atan2(-compassForwardVec.x, -compassForwardVec.z);
+  quests.update(dt,compassYaw,playing);
   hud.updateCompass(computeCompassMarkers(player.position, compassYaw, mpClient.compassTargets), playing);
   hud.update(player, dayNight, mobManager);
   hud.updateWeather(weatherState);

@@ -323,6 +323,7 @@ export function createBedActions({ room, sendJson, broadcast, saveRoom, ownsProf
       if (apply(state, [], null, clock)) {
         pendingDawn = null;
         resetClock(room);
+        room.questRuntime?.tick('sleep');
         broadcast({ type: 'time_sync', timeOfDay: 0, dayCount: clock.dayCount, action: 'bed_dawn' });
       }
     }

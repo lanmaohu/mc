@@ -107,7 +107,7 @@ export function createRoomCombat({
   }
 
   function targetsFor(attacker, allowPlayers) {
-    const targets = [...mobTargets];
+    const targets = [...mobTargets, ...(room.questRuntime?.game.targets(activeOwner(attacker)) ?? [])];
     if (!allowPlayers) return targets;
     const inside = arenaSpace(attacker);
     for (const player of room.players.values()) {
@@ -121,7 +121,8 @@ export function createRoomCombat({
 
   function melee(attacker, arenaRound) {
     const time = now();
-    if (!eligible(attacker) || !teamDamageEnabled(attacker) || attacker.slot !== 9 ||
+    if (!teamDamageEnabled(attacker) && !room.questRuntime?.game.targets(activeOwner(attacker)).length) return;
+    if (!eligible(attacker) || attacker.slot !== 9 ||
         (arenaSpace(attacker) && arenaRound !== room.arena.round) ||
         attacker.swingSeq <= attacker.lastMeleeSwing || time - attacker.lastMeleeAt < 300) return;
     attacker.lastMeleeSwing = attacker.swingSeq;
@@ -130,7 +131,12 @@ export function createRoomCombat({
     const stats = getWeaponStats(readWeaponTier(profile));
     const origin = { x: attacker.x, y: attacker.y, z: attacker.z };
     const direction = aimDirection(attacker.yaw, attacker.pitch);
-    const target = sweepImpact(origin, translate(origin, direction, stats.reach), targetsFor(attacker, true), solidAt);
+    const target = sweepImpact(origin, translate(origin, direction, stats.reach), targetsFor(attacker, teamDamageEnabled(attacker)), solidAt);
+    if (target?.kind === 'target' && typeof target.id === 'string') {
+      room.questRuntime?.game.hit(activeOwner(attacker), target.id,
+        directAttackDamage(stats.damage, hasAttackPotion(profile)));
+      return;
+    }
     if (target?.kind === 'target' && typeof target.id === 'object' &&
         !crossesArena(origin, translate(origin, direction, target.t * stats.reach))) {
       damagePlayer(attacker, target.id, directAttackDamage(stats.damage, hasAttackPotion(profile)), arenaRound);
@@ -368,6 +374,7 @@ export function createRoomCombat({
     const { player: attacker, potion, arenaRound } = shot;
     for (const { id } of splashTargets(shot, hit, targets, solidAt)) {
       if (typeof id !== 'object') {
+        if (room.questRuntime?.game.hit(shot.ownerKey, id, potion.damage)) continue;
         const host = room.players.get(room.hostId);
         if (host?.joined) sendJson(host.socket, {
           type: 'mob_damage', mobId: id, damage: potion.damage, knockback: 0, weapon: potion.key,
@@ -463,6 +470,7 @@ export function createRoomCombat({
       if (hit.kind !== 'target' || !sameOwner) continue;
       const stats = BOW_TIERS[arrow.bowTier];
       const damage = directAttackDamage(stats.damage, arrow.attackBoosted);
+      if (room.questRuntime?.game.hit(arrow.ownerKey, hit.id, damage)) continue;
       if (typeof hit.id === 'object') {
         const victim = hit.id;
         const applied = damagePlayer(attacker, victim, damage, arrow.arenaRound, 'direct', 'arrow', arrow.velocity);

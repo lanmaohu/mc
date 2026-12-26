@@ -11,6 +11,7 @@ import { readArrowCraftCount, reconcileArrowCraftMaterials } from '../bowFlight.
 import { BOW_SLOT } from '../rangedCombatRules.js';
 import { createRoomCombat, readCombatReceipt } from './roomCombat.js';
 import { createRoomArena, readRoomArena, visibleArenaBlock } from './roomArena.js';
+import { roomQuests } from './roomQuests.js';
 import { naturalBlockId } from './combatTerrain.js';
 import { NOTICE_MAX_LENGTH, readNoticeState } from '../noticeRules.js';
 import { createRoomNotice } from './roomNotice.js';
@@ -254,6 +255,7 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
   let sharedScore = { kills: 0, score: 0 };
   let wildlife = createWildlifeState();
   let castle = createCastleState();
+  let quests;
   let largeCastle = null;
   let arena = null;
   let notice = readNoticeState();
@@ -270,7 +272,7 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
       return {
         worldMode: resolveWorldMode({ exists: false, override }),
         blockChanges, blockEditSequences, profileSaveSessions, guides, profiles, originals, dayNight, sharedScore, wildlife, castle,
-        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops, pollution, largeCastle, beds, arena, notice
+        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops, pollution, largeCastle, beds, arena, notice, quests
       };
     }
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
@@ -279,6 +281,7 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
     if (typeof raw?.feiyuLandmarksVersion === 'string') feiyuLandmarksVersion = raw.feiyuLandmarksVersion;
     wildlife = createWildlifeState(raw?.wildlife);
     castle = createCastleState(raw?.castle);
+    quests = raw.quests;
     largeCastle = readLargeCastle(raw?.largeCastle);
     arena = readRoomArena(raw?.arena);
     notice = readNoticeState(raw?.notice);
@@ -451,7 +454,7 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
   }
   return {
     worldMode, blockChanges, blockEditSequences, profileSaveSessions, guides, profiles, originals, dayNight, sharedScore, wildlife, castle,
-    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops, pollution, largeCastle, beds, arena, notice
+    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops, pollution, largeCastle, beds, arena, notice, quests
   };
 }
 
@@ -496,6 +499,7 @@ function persistRoomNow(saveDir, room, scores = room) {
       largeCastle: room.largeCastle,
       arena: room.arena,
       notice: room.notice,
+      quests: room.quests,
       tnt: room.tnt,
       beds: room.beds,
       doorDrops: readDoorDrops(room.doorDrops),
@@ -766,7 +770,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       for (const { socket, batch, player } of room.blockAcks.splice(0)) {
         acknowledgeBlockBatch(room, socket, batch, player);
       }
-      if (room.players.size === 0 && room.key !== 'default') {
+      if (room.players.size === 0 && room.key !== 'default' && !room.questRuntime?.game.run && !room.questRuntime?.game.pending) {
         blockCache.discard(room);
         rooms.delete(room.key);
       }
@@ -936,6 +940,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       updateFeiyuTimers(room, Date.now());
       room.bedRuntime?.tick(Date.now());
       room.combatRuntime?.tick();
+      room.questRuntime?.tick();
       for (const player of room.players.values()) {
         if (!player.carpetSupported || !player.joined) continue;
         updateCarpetHealing(room, player, now);
@@ -1026,6 +1031,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         largeCastle: loaded.largeCastle,
         arena: loaded.arena,
         notice: loaded.notice,
+        quests: loaded.quests,
         largeCastleNextSearch: 0,
         castleGuardDirty: loaded.castleGuardDirty,
         tnt: loaded.tnt,
@@ -1088,6 +1094,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       ownsProfileWrite: (player, key, payload) => ownsProfileWrite(room, player, key, payload),
       readProfileForSave: (key, payload, name) => readProfileForSave(room, key, payload, name)
     };
+    const quests = room.questRuntime ??= roomQuests({
+      ...inventoryContext, now: options.questNow,
+      read: (x,y,z) => authoritativeEdit(room,{x,y,z}).blockId
+    });
     const notice = createRoomNotice({ room, sendJson, saveRoom, activeOwner: inventoryContext.activeOwner });
     const salvage = createSalvageActions(inventoryContext);
     const publishPlayer = player => broadcast({ type: 'player_state', player: serializePlayer(room, player) }, player.id);
@@ -1555,7 +1565,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       if (room.players.size === 0) {
         if (room.dirty || room.saveTimer) {
           saveRoom(room);
-        } else if (room.key !== 'default') {
+        } else if (room.key !== 'default' && !room.questRuntime?.game.run && !room.questRuntime?.game.pending) {
           blockCache.discard(room);
           rooms.delete(room.key);
         }
@@ -1677,6 +1687,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const claim = claimProfile(player, cleanName, msg.saveSession);
           if (!claim) break;
           player.atomicCastleGeneration = msg.atomicCastleGeneration === true;
+          player.questsSupported = msg.questsSupported === true;
           player.largeCastleSupported = msg.largeCastleSupported === true;
           player.monsterBlocksSupported = msg.monsterBlocksSupported === true;
           player.bedsSupported = msg.bedsSupported === true;
@@ -1749,6 +1760,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           console.log(`[MP-JOIN] ${player.id} -> ${formatRoomSummary(room)}`);
           break;
         }
+
+        case 'quest_action':
+          quests.handle(player, msg);
+          break;
 
         case 'player_update': {
           if (!player.joined) break;
@@ -2293,6 +2308,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const prevDay = room.dayNight.dayCount;
           if (Number.isFinite(msg.timeOfDay)) room.dayNight.timeOfDay = msg.timeOfDay;
           if (Number.isFinite(msg.dayCount)) room.dayNight.dayCount = msg.dayCount;
+          quests.tick(msg.action === 'heartbeat' ? '' : 'manual');
           if (room.dayNight.dayCount !== prevDay || msg.action === 'skip_night' || msg.action === 'skip_day') {
             scheduleRoomSave(room, 4000);
           }

@@ -445,6 +445,7 @@ export class MultiplayerClient {
     const prevName = this.player.playerName;
     const changed = prevName !== name;
     if (sendUpdate && changed) {
+      this.quests?.reset();
       this.onPlayerNameWillChange?.(prevName, name);
       this.#readyProfileKey = null;
       this.#clearDoorDrops();
@@ -616,6 +617,12 @@ export class MultiplayerClient {
     return this.#offlineCastle || (this.connected && this.#castleJoined) ? this.#castle : null;
   }
 
+  get questSite() { return this.#largeCastle?.activeSite; }
+
+  sendQuest(payload) {
+    return this.connected && this.#send({ ...payload, type: 'quest_action' });
+  }
+
   get compassTargets() {
     const targets = [];
     const smallSite = this.castleGuidanceState?.site;
@@ -708,6 +715,8 @@ export class MultiplayerClient {
     const snapshot = readOfflineWorld();
     this.arenaController.restoreOffline(snapshot?.arena);
     this.world.signs?.replace(snapshot?.signs);
+    this.world.offlineQuests = snapshot?.quests;
+    this.quests?.reset();
     this.world.offlineNotice = snapshot?.notice;
     this.noticeBoard?.useOffline(snapshot?.notice);
     this.#largeCastle.restoreOffline(snapshot?.largeCastle);
@@ -1592,6 +1601,8 @@ export class MultiplayerClient {
     clearOfflineWorld();
     this.arenaController.restoreOffline(null);
     this.world.signs?.replace([]);
+    this.world.offlineQuests = undefined;
+    this.quests?.reset();
     this.world.offlineNotice = undefined;
     this.noticeBoard?.useOffline();
     this.world.offlineFists?.clear();
@@ -1765,6 +1776,7 @@ export class MultiplayerClient {
         name: this.player.playerName,
         profileSaveSessions: true,
         atomicCastleGeneration: true,
+        questsSupported: true,
         largeCastleSupported: true,
         monsterBlocksSupported: true,
         bedsSupported: true,
@@ -1826,6 +1838,7 @@ export class MultiplayerClient {
       this.armorController?.disconnect();
       this.player.setCrouching?.(false);
       this.arenaController.disconnect();
+      this.quests?.reset();
       this.noticeBoard?.disconnect();
       this.#requestedVanguardDay = 0;
       this.#sentBlockBatches.clear();
@@ -2088,6 +2101,7 @@ export class MultiplayerClient {
           this.mobManager.animalsAuthoritative = this.isHost;
         }
         this.arenaController.receiveRoom(msg.arena);
+        this.quests?.reset();
         this.noticeBoard?.useRoom(this.#gameplayRoomKey, msg.arenaNotice);
         this.#replaceRoomWorld(msg.blocks || []);
         this.#replaceRoomFists(msg.blocks ?? []);
@@ -2168,7 +2182,8 @@ export class MultiplayerClient {
         this.armorController?.disconnect();
         this.player.setCrouching?.(false);
         this.arenaController.disconnect();
-        this.noticeBoard?.disconnect();
+        this.quests?.reset();
+      this.noticeBoard?.disconnect();
         const profileKey = normalizeProfileKey(msg.name || this.player.playerName);
         this.#displacedProfile = profileKey;
         this.#readyProfileKey = null;
@@ -2298,6 +2313,10 @@ export class MultiplayerClient {
       case 'salvage_result': this.salvageController?.receive(msg); break;
       case 'armor_result': this.armorController?.receive(msg); break;
 
+      case 'quest_state':
+      case 'quest_ack':
+        this.quests?.receive(msg);
+        break;
       case 'arena_notice_state':
         this.noticeBoard?.receive(msg.notice);
         break;
