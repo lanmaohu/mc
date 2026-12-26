@@ -1,3 +1,6 @@
+import { Escort } from './escortEvent.js';
+import { boundBed, decorate, exhibits, retractUnsafe, withRecords, withDeath } from './questRecords.js';
+import { unlocks } from './keepsakeRules.js';
 import { canStartSiege, startSiege, stepSiege } from './siegeRules.js';
 import { publicRoster } from './rallyView.js';
 import { combatTarget } from './bowFlight.js';
@@ -78,6 +81,8 @@ export function readQuestSave(raw) {
 // One instance per world, independent of the host connection. Only durable
 // outcomes enter the world save. A restart never replays an interrupted wave.
 export class QuestWorld {
+  context = {};
+  inspectAt = 0;
   members = new Map();
   mobs = new Map();
   run = null;
@@ -86,21 +91,44 @@ export class QuestWorld {
   message = '';
   constructor({ data, persist, read, clock, now = () => performance.now() }) {
     this.data = readQuestSave(data);
+    this.escort = new Escort(this);
     this.persist = persist;
     this.read = read;
     this.now = now;
     this.last = now();
-    this.clock = { timeOfDay: clock.timeOfDay, dayCount: clock.dayCount };
+    this.clock = { timeOfDay: clock.timeOfDay, dayCount: clock.dayCount, dayDuration:clock.dayDuration };
   }
 
-  updateContext(site, actors) {
+  record(key) { return this.data.records.find(([k])=>k===key)?.[1] ?? {}; }
+
+  edit(key,patch) {
+    const next = withRecords(this.data,[[key,patch]]);
+    if (!this.persist(next)) return 'save_failed';
+    this.data = next;
+    this.revision++;
+    return '';
+  }
+
+  died(key,p) {
+    const record = withDeath(this.record(key),p);
+    this.pending = withRecords(this.pending ?? this.data,[[key,{death:record.death}]]);
+    this.retry();
+    this.revision++;
+  }
+
+  updateContext(site, actors, context = {}) {
+    this.context = context;
     this.site = site;
     this.actors = actors;
+    if (this.now()>=this.inspectAt) {
+      this.inspectAt = this.now()+500;
+      retractUnsafe(this);
+    }
   }
 
   present(key) {
     const p = this.actors.get(key);
-    return !!(p?.alive && this.site && (isInsideLargeCastle(this.site, p) || near(p, southGate(this.site), 5)));
+    return !!(p?.alive && p.active!==false && this.site && (isInsideLargeCastle(this.site, p) || near(p, southGate(this.site), 5)));
   }
 
   command(key, msg) {
@@ -108,6 +136,9 @@ export class QuestWorld {
     if (msg.action === 'retry') return this.retry() ? '' : 'save_failed';
     if (this.pending) return 'save_failed';
     if (msg.round !== this.round()) return 'stale';
+    if (['escortStart','escortJoin','escortExit'].includes(msg.action))
+      return this.escort.command(key,msg.action,msg.trip ?? '');
+    if (['place','recall','wear','removeTitle'].includes(msg.action)) return decorate(this,key,msg);
     const current = this.members.get(key);
     if (msg.action === 'leave') {
       this.members.delete(key);
@@ -156,12 +187,22 @@ export class QuestWorld {
   }
 
   targets(key) {
-    if (!this.run || !this.members.has(key) || !this.present(key)) return [];
+    if (this.escort.run ? !this.escort.near(key) : !this.run || !this.members.has(key) || !this.present(key)) return [];
     return [...this.mobs.values()].map(m => combatTarget(m.id, m, 0.45, 1.85));
   }
 
   hit(key, id, damage) {
     const m = this.mobs.get(id);
+    if (this.escort.run) {
+      if (!m || !this.escort.near(key) || !(damage>0)) return false;
+      m.hp -= damage;
+      if (m.hp<=0) {
+        this.mobs.delete(id);
+        this.escort.run.stats.get(key).kills++;
+      }
+      this.revision++;
+      return true;
+    }
     if (!m || !this.members.has(key) || !this.present(key) || !(damage > 0)) return false;
     const now = this.now();
     m.hp = Math.max(0, m.hp - damage);
@@ -182,8 +223,9 @@ export class QuestWorld {
     const dt = Math.max(0, Math.min(250, now - this.last));
     this.last = now;
     const prev = this.clock;
-    this.clock = { timeOfDay: clock.timeOfDay, dayCount: clock.dayCount };
+    this.clock = { timeOfDay: clock.timeOfDay, dayCount: clock.dayCount, dayDuration:clock.dayDuration };
     const night = clock.timeOfDay >= 0.6;
+    this.escort.tick(skip,night);
     for (const [key, member] of this.members) {
       if (this.actors.has(key)) delete member.gone;
       else if (now - (member.gone ??= now) >= 10000) {
@@ -277,11 +319,16 @@ export class QuestWorld {
       const actor = this.actors.get(k);
       return { name: actor?.name, role: row.role, hidden: !actor || actor.hidden };
     }));
-    const record = this.data.records.find(([k]) => k === key)?.[1];
+    const record = this.record(key);
+    const escort = this.escort.snapshot(key);
     return {
+      death:record.death, bed:boundBed(this.context.beds,key,this.read),
+      duel:record.duel, unlocks:unlocks(record), title:!!record.title,
+      display:record.display ?? {}, exhibits:exhibits(this.data), trip:record.trip,
+      escort, cooldown:this.escort.cooldown(),
       revision: this.revision, round: this.round(), roster, joined: !!member, role: member?.role,
       won: !!record?.won, report: record?.report, message: this.message, failed: !!this.pending,
-      event: member && run ? { flag: run.flag, hp: run.state.hp, wave: run.state.wave,
+      event: escort?.joined ? escort : member && run ? { flag: run.flag, hp: run.state.hp, wave: run.state.wave,
         absent: run.state.absentSince != null,
         mobs: [...this.mobs.values()].map(({ id,x,y,z,hp }) => ({id,x,y,z,hp})) } : null,
       active: !!run

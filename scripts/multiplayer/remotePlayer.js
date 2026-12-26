@@ -236,7 +236,7 @@ export class RemotePlayer extends THREE.Group {
   }
 
   #redrawNameplate() {
-    const key = `${this.displayName ?? this.name}|${Math.ceil(this.hp)}|${this.isDead}|${this.armorColor}|${this.teamDamage}`;
+    const key = `${this.guardian}|${this.displayName ?? this.name}|${Math.ceil(this.hp)}|${this.isDead}|${this.armorColor}|${this.teamDamage}`;
     if (key === this.#lastPlateKey) return;
     this.#lastPlateKey = key;
 
@@ -254,7 +254,7 @@ export class RemotePlayer extends THREE.Group {
     ctx.fillStyle = '#fde047';
     ctx.font = 'bold 22px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`★ ${this.displayName ?? this.name} ${this.teamDamage ? '[友伤开启]' : '[队友]'}`, w / 2, 31, w - 18);
+    ctx.fillText(`★ ${this.guardian ? '南门守护者 · ' : ''}${this.displayName ?? this.name} ${this.teamDamage ? '[友伤开启]' : '[队友]'}`, w / 2, 31, w - 18);
 
     if (this.isDead) {
       ctx.fillStyle = '#fca5a5';
@@ -294,6 +294,7 @@ export class RemotePlayer extends THREE.Group {
       this.armorAppearance = state.armorAppearance ?? null;
       this.avatarArmor.update(this.armorAppearance);
     }
+    if (Object.hasOwn(state,'guardian')) this.guardian = state.guardian === true;
     if (typeof state.name === 'string' && state.name) {
       const oldSkin = this.skinType;
       this.name = state.name;

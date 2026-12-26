@@ -193,7 +193,9 @@ export function createRoomCombat({
       room.personalScores = next;
     }
     const cleanup = deaths.length ? arena?.stageDeath(deaths[0].target, arenaRound) : null;
+    const journal = room.questRuntime?.stage(hits,origin,!!cleanup);
     if (saveRoom(room) === null) {
+      journal?.rollback();
       cleanup?.rollback();
       room.personalScores = scores;
       for (const { target, previous, key, before } of hits) {
@@ -204,6 +206,7 @@ export function createRoomCombat({
       sendJson(attacker.socket, { type: 'combat_notice', reason: 'save_failed' });
       return;
     }
+    journal?.commit();
     cleanup?.commit();
     for (const { target, source, points, impulse, received, previous } of hits) {
       if (target.isDead) {

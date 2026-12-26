@@ -770,7 +770,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       for (const { socket, batch, player } of room.blockAcks.splice(0)) {
         acknowledgeBlockBatch(room, socket, batch, player);
       }
-      if (room.players.size === 0 && room.key !== 'default' && !room.questRuntime?.game.run && !room.questRuntime?.game.pending) {
+      if (room.players.size === 0 && room.key !== 'default' && !room.questRuntime?.game.run && !room.questRuntime?.game.escort.run && !room.questRuntime?.game.pending) {
         blockCache.discard(room);
         rooms.delete(room.key);
       }
@@ -1053,6 +1053,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     id: p.id,
     name: p.name,
     displayName: p.displayName,
+    guardian: Boolean(!p.isCrouching &&
+      !(room.profiles.get(getActiveOwnerKey(room,p))?.potionEffects?.invisibilityPotion > Date.now()) &&
+      room.questRuntime?.game.record(getActiveOwnerKey(room,p)).title),
     role: p.grant?.user.role,
     color: p.color,
     armorAppearance: armorAppearance(room.profiles.get(getActiveOwnerKey(room, p))?.armor),
@@ -1565,7 +1568,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       if (room.players.size === 0) {
         if (room.dirty || room.saveTimer) {
           saveRoom(room);
-        } else if (room.key !== 'default' && !room.questRuntime?.game.run && !room.questRuntime?.game.pending) {
+        } else if (room.key !== 'default' && !room.questRuntime?.game.run && !room.questRuntime?.game.escort.run && !room.questRuntime?.game.pending) {
           blockCache.discard(room);
           rooms.delete(room.key);
         }
@@ -1763,11 +1766,13 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
         case 'quest_action':
           quests.handle(player, msg);
+          if (player.joined && ['wear','removeTitle'].includes(msg.action)) publishPlayer(player);
           break;
 
         case 'player_update': {
           if (!player.joined) break;
           const wasDead = player.isDead;
+          const oldHp = player.hp;
           if (player.arenaPositionRound === undefined || msg.arenaRound >= player.arenaPositionRound) {
             player.arenaPositionRound = undefined;
             if (Number.isFinite(msg.x)) player.x = msg.x;
@@ -1792,24 +1797,29 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             player.hp = Math.max(0, Math.min(player.maxHp, msg.hp + pendingHealing));
           }
           if (acceptsHealth && typeof msg.isDead === 'boolean') player.isDead = msg.isDead;
-          if (!wasDead && player.isDead) {
-            const profile = room.profiles.get(getActiveOwnerKey(room, player));
-            if (profile) profile.potionEffects = {};
-          }
           if (typeof msg.isActive === 'boolean') player.isActive = msg.isActive;
           player.isCrouching = player.crouchSupported && player.isActive && !player.isDead &&
             msg.weatherActive !== false && msg.isCrouching === true;
           if (player.arenaSupported) {
             arena.ensure(player);
             arena.updatePresence(player);
-            if (!wasDead && player.isDead) {
-              const cleanup = arena.stageDeath(player, msg.arenaRound);
-              if (cleanup) {
-                if (saveRoom(room) === null) {
-                  cleanup.rollback();
-                  player.isDead = wasDead;
-                } else cleanup.commit();
-              }
+          }
+          if (!wasDead && player.isDead) {
+            const key = getActiveOwnerKey(room,player);
+            const profile = room.profiles.get(key);
+            const effects = profile?.potionEffects;
+            if (profile) profile.potionEffects = {};
+            const cleanup = player.arenaSupported && arena.stageDeath(player,msg.arenaRound);
+            const journal = quests.stage([{target:player,key}],'other',!!cleanup);
+            if (saveRoom(room) === null) {
+              journal.rollback();
+              if (cleanup) cleanup.rollback();
+              player.isDead = wasDead;
+              player.hp = oldHp;
+              if (profile) profile.potionEffects = effects;
+            } else {
+              journal.commit();
+              if (cleanup) cleanup.commit();
             }
           }
           if (!player.isActive || player.isDead || msg.weatherActive === false) combat.clearDraw(player);

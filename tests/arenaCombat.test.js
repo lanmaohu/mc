@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { roomQuests } from '../scripts/server/roomQuests.js';
 import { arenaContains } from '../scripts/arenaRules.js';
 import { CARPET_HEIGHT } from '../scripts/carpetRules.js';
 import { sweepImpact } from '../scripts/rangedCombatRules.js';
@@ -30,6 +31,7 @@ function createCombatFixture(random) {
       };
     }
   };
+  room.arenaRuntime = arena;
   const combat = createRoomCombat({
     room, arena, random, now: () => time,
     sendJson: (id, message) => events.push({ id, ...message }),
@@ -412,4 +414,72 @@ test('outside attacks do not reveal the player, sync is read only and arena lock
   combat.handle(a, { type:'combat_toggle_sync', enabled:false, requestId:'3' });
   assert.deepEqual([events.at(-1).enabled, events.at(-1).arenaInside, events.at(-1).requestId],[true,false,'3']);
   assert.equal(b.hp,70);
+});
+
+function attachQuests(room){
+  room.dayNight={dayCount:1,timeOfDay:0};
+  room.questRuntime=roomQuests({room,read:()=>0,saveRoom:()=>true,activeOwner:p=>p.id,sendJson:()=>{}});
+  return key=>room.questRuntime.game.snapshot(key);
+}
+
+test('B2 confirmed private arena report: overkill, actual transfer, save rollback and single double knock-out',()=>{
+  const {combat,player,room,tick,failSave,swing,events}=createCombatFixture(()=>0);
+  const state=attachQuests(room);
+  const a=player('A'),b=player('B',{x:7});
+  b.hp=8;
+  room.personalScores.set('B',97);
+  combat.handle(a,equipBottle(room,a,'harmPotion'));
+  tick(150);
+  const first=state('A').duel;
+  assert.deepEqual(first.sources,{melee:0,arrow:0,throw:8,counter:0});
+  assert.deepEqual([first.dealt,first.kills,first.net,state('B').duel.net,state('B').duel.taken],[8,1,9,-9,8]);
+  assert.equal(state('A').death,undefined);
+  assert.equal(state('B').death.x,7);
+  assert.equal(state('C').duel,undefined);
+  combat.handle(b,{type:'combat_respawn'});
+  room.profiles.get('B').armor={chest:'diamondChestplate'};
+  a.hp=b.hp=10;a.slot=9;
+  failSave(true);swing(a);
+  assert.deepEqual(state('A').duel,first);
+  assert.equal(state('A').death,undefined);
+  failSave(false);swing(a);
+  assert.equal(events.filter(e=>e.type==='arena_reset').length,2);
+  assert.equal(state('B').duel.sources.counter,10);
+  assert.equal(state('A').duel.sources.melee,10);
+  assert.equal(state('A').duel.kills,1);
+  assert.equal(state('B').duel.kills,1);
+  assert.equal(state('A').death.x,5);
+  assert.ok(state('A').duel.reason.includes('双杀'));
+  assert.equal(state('B').death.id,2);
+});
+
+test('B2 poison ticks transfer confirmed points, but only bottle damage enters the report',()=>{
+  const {combat,player,room,tick}=createCombatFixture();
+  const state=attachQuests(room);
+  const a=player('A'),b=player('B',{x:7});
+  b.hp=33;
+  room.personalScores.set('B',97);
+  combat.handle(a,equipBottle(room,a,'poisonPotion'));
+  tick(150);
+  assert.equal(state('A').duel,undefined);
+  tick(1000);
+  const d=state('A').duel;
+  assert.deepEqual([d.sources.throw,d.dealt,d.kills,d.net,state('B').duel.taken],[30,30,1,9,30]);
+  tick(20000);
+  assert.deepEqual(state('A').duel,d);
+});
+
+test('B2 actual arrow damage is private and cannot affect the next reset',()=>{
+  const {player,room,fire,tick}=createCombatFixture();
+  const state=attachQuests(room);
+  const a=player('A'),b=player('B',{x:7});
+  b.hp=8;
+  fire(a);
+  tick(150);
+  assert.equal(state('A').duel.sources.arrow,8);
+  assert.equal(state('B').duel.taken,8);
+  assert.deepEqual(Object.keys(state('B').duel).sort(),['dealt','kills','net','reason','sources','taken']);
+  assert.ok(!JSON.stringify(state('B').duel).includes('"A"'));
+  tick(10000);
+  assert.equal(state('A').duel.kills,1);
 });

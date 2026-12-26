@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>小虫子的世界 / 任务 · 第二批 B1-B5</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0d1822;color:#f3ebd9;font:14px/1.45 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+svg{shape-rendering:crispEdges;display:block;flex:0 0 auto}
+.w{max-width:1240px;margin:0 auto;padding:12px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#152535;border:1px solid #2d4863;border-radius:8px;padding:8px 12px;margin-bottom:12px}
+.br{font-weight:700;letter-spacing:.4px}
+.fl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tb{display:inline-flex; align-items:center; min-height:44px; padding:5px 10px;border-radius:6px;border:1px solid #2b4560;background:#101e2b;color:#b8c9da;font-size:12px}
+.tb.on{background:#ffd574;color:#101c27;border-color:#ffe7a8;font-weight:700}
+.k{font-size:12px;color:#b8c9da;background:#0e1b27;border:1px solid #2b445d;border-radius:4px;padding:3px 7px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.s2{grid-column:1/-1}
+.c{position:relative;background:#152535;border:1px solid #2e4a66;border-radius:10px;padding:14px}
+.id{position:absolute;top:10px;right:10px;font-size:12px;font-weight:700;padding:2px 8px;border-radius:4px;background:#0e1b27;border:1px solid #395a7a;color:#ffd574}
+.ct{font-size:15px;font-weight:700;margin:0 0 10px;padding-right:44px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sub{font-size:12px;color:#b4c6d8}
+.num{font-variant-numeric:tabular-nums;font-weight:700}
+.hr{display:grid;grid-template-columns:1.25fr 1fr;gap:12px}
+.r3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}
+.r2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.bx{background:#101e2b;border:1px solid #274058;border-radius:8px;padding:10px}
+.bx.sel{border-color:#ffd574;background:#182b3e}
+.cx{display:inline-block;font-size:12px;font-weight:700;padding:2px 7px;border-radius:4px;background:#1b3146;color:#d6e3ef;margin-bottom:6px}
+.ok{color:#8fe4bd}.wn{color:#ffd574}.er{color:#ff8686}
+.pl{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:3px 8px;border-radius:4px;border:1px solid #2c4762;background:#132333}
+.pl.ok{border-color:#3d846c;background:#132e2c}.pl.wn{border-color:#9e7d34;background:#2b2517}.pl.er{border-color:#96434b;background:#2e1a21}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 14px;border-radius:7px;font-size:14px;font-weight:700;border:1px solid #355573;background:#1c3145;color:#f3ebd9;text-align:center}
+.btn.pri{background:#ffd574;color:#101c27;border-color:#ffe7ab}
+.btn.okb{background:#163832;color:#8fe4bd;border-color:#44997c}
+.btn.erb{background:#381d25;color:#ff9494;border-color:#9d4752}
+.btn.dis{background:#111f2c;color:#7e93a7;border-color:#23394e}
+.foc{box-shadow:0 0 0 2px #0d1822,0 0 0 4px #ffd574,0 0 0 6px #8fe4bd}
+.hud{background:#0e1b27;border:1px solid #365674;border-radius:8px;padding:10px}
+.ht{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.rd{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;background:#162939;border:1px solid #2b4863;border-radius:6px;padding:8px 4px;margin:8px 0;text-align:center}
+.nd{font-size:12px;display:flex;flex-direction:column;align-items:center;gap:3px}
+.bar{height:6px;background:#243d54;border-radius:3px;overflow:hidden;margin:6px 0}
+.bar i{display:block;height:100%;width:53%;background:#ffd574}
+.st4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0}
+.st{background:#0e1b27;border:1px solid #263f57;border-radius:6px;padding:8px;text-align:center}
+.st b{display:block;font-size:18px;margin-top:2px}
+.it{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.ic{width:44px;height:44px;flex:0 0 44px;background:#0e1b27;border:1px solid #2d4964;border-radius:6px;display:flex;align-items:center;justify-content:center}
+.la{background:#0b151e;border:2px solid #355472;border-radius:14px;padding:8px;display:grid;grid-template-columns:54px 1fr 54px;gap:6px}
+.sf{border:1px dashed #4a6b8a;border-radius:6px;padding:3px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;font-size:12px;color:#93adc4;text-align:center}
+.pd{width:44px;height:44px;border-radius:50%;border:1px solid #4c6f8f;background:#16293b;display:flex;align-items:center;justify-content:center;font-size:12px;color:#f3ebd9}
+.lm{display:flex;flex-direction:column;justify-content:space-between;gap:6px;background:#122231;border:1px solid #274159;border-radius:8px;padding:8px}
+.mt{margin-top:8px}
+@media(max-width:780px){.g,.hr,.r3,.r2{grid-template-columns:1fr}.st4{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:460px){.w{padding:8px}.c{padding:10px}.la{grid-template-columns:50px 1fr 50px;padding:6px}}
+.quest{display:block;color:#ffd574;font-size:20px;line-height:1.45;margin:12px 0 6px}.hr>.sel .sub{font-size:14px;line-height:1.65}.hr>.sel .fl.mt{margin:15px 0}.join,.split{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0;margin-top:8px;border-top:1px solid #304b61}.split b,.join b{color:#f3ebd9}.join{padding-bottom:0}.road{width:100%;height:auto;border-radius:6px;margin:8px auto}.sub{font-size:13px}.r3 .mt{margin-top:12px}.ct{font-size:17px}.foc{margin:3px}.rd{margin:6px 0 10px}.rd .nd{justify-content:center}@media(max-width:520px){.top>.fl:nth-child(2){display:grid;width:100%;grid-template-columns:1fr 1fr}.tb{justify-content:center}.nd .sub{font-size:12px}.la .lm{padding:5px}.br{font-size:16px}}</style>
+</head>
+<body>
+<div class="w">
+<div class="top">
+  <div class="br">小虫子的世界　/　任务</div>
+  <div class="fl"><span class="tb on">B3 护送肥鱼</span><span class="tb">B1 回家导航</span><span class="tb">B2 竞技场</span><span class="tb">B4 收藏</span></div>
+  <div class="fl"><span class="k">Tab 焦点</span><span class="k">Enter 确认</span><span class="k">Esc 退出</span></div>
+</div>
+
+<div class="g">
+  <section class="c s2">
+    <span class="id">B3</span>
+    <div class="ct">护送肥鱼 <span class="pl ok">每房同时 1 局 · 与夜间守城互斥</span></div>
+    <div class="hr">
+      <div class="hud">
+        <span class="cx">途中 · 第一次伏击后</span>
+        <div class="ht">
+          <div class="fl">
+            <svg width="42" height="28" viewBox="0 0 18 12"><rect x="0" y="3" width="2" height="6" fill="#ff9d5c"/><rect x="2" y="4" width="2" height="4" fill="#ff9d5c"/><rect x="4" y="2" width="10" height="8" fill="#ffb86c"/><rect x="6" y="1" width="6" height="10" fill="#ffd574"/><rect x="6" y="8" width="6" height="2" fill="#f5ead6"/><rect x="7" y="0" width="4" height="1" fill="#ff8686"/><rect x="14" y="3" width="3" height="6" fill="#ffb86c"/><rect x="13" y="4" width="2" height="2" fill="#0d1822"/><rect x="17" y="6" width="1" height="2" fill="#ff8686"/><rect x="9" y="5" width="2" height="2" fill="#d97e42"/></svg>
+            <div><div class="num">肥鱼护送中</div><div class="sub">路线 42 格 · 队友就在身边</div></div>
+          </div>
+          <div class="fl">
+            <svg width="56" height="18" viewBox="0 0 28 9"><path d="M1 1h2v1h2V1h2v1h1v3H7v1H6v1H5v1H3V7H2V6H1V5H0V2h1z" fill="#ff8686"/><path transform="translate(10 0)" d="M1 1h2v1h2V1h2v1h1v3H7v1H6v1H5v1H3V7H2V6H1V5H0V2h1z" fill="#ff8686"/><path transform="translate(20 0)" d="M1 1h2v1h2V1h2v1h1v3H7v1H6v1H5v1H3V7H2V6H1V5H0V2h1z" fill="#35516b"/></svg>
+            <span class="num wn">2/3 心</span>
+            <span class="pl wn num">剩 00:34</span>
+          </div>
+        </div>
+        <svg class="road" viewBox="0 0 320 54" aria-label="从南门出发，穿过两处林间伏击点抵达终点旗">
+<rect width="320" height="54" fill="#224d49"/><path fill="#32685a" d="M0 16H51V9H90V16H180V10H212V16H320V39H218V44H182V39H60V44H0Z"/>
+<path d="M0 21H63V17H124V24H190V16H257V21H320V35H250V31H200V39H115V32H69V36H0Z" fill="#97744f"/>
+<path d="M0 21H63V17H124V24H190V16H257V21H320V32H250V28H200V36H115V29H69V33H0Z" fill="#ddbc83"/>
+<g transform="translate(24 3)"><path fill="#193e36" d="M-5 3H5V6H9V13H6V16H-6V13H-9V6H-5Z"/><path fill="#499264" d="M-6 0H5V3H8V9H3V12H-5V9H-9V3H-6Z"/><path fill="#87c271" d="M-6 0H3V3H-4V6H-8V3H-6Z"/></g><g transform="translate(43 -4)"><path fill="#193e36" d="M-5 3H5V6H9V13H6V16H-6V13H-9V6H-5Z"/><path fill="#499264" d="M-6 0H5V3H8V9H3V12H-5V9H-9V3H-6Z"/><path fill="#87c271" d="M-6 0H3V3H-4V6H-8V3H-6Z"/></g><g transform="translate(118 -2)"><path fill="#193e36" d="M-5 3H5V6H9V13H6V16H-6V13H-9V6H-5Z"/><path fill="#499264" d="M-6 0H5V3H8V9H3V12H-5V9H-9V3H-6Z"/><path fill="#87c271" d="M-6 0H3V3H-4V6H-8V3H-6Z"/></g><g transform="translate(138 4)"><path fill="#193e36" d="M-5 3H5V6H9V13H6V16H-6V13H-9V6H-5Z"/><path fill="#499264" d="M-6 0H5V3H8V9H3V12H-5V9H-9V3H-6Z"/><path fill="#87c271" d="M-6 0H3V3H-4V6H-8V3H-6Z"/></g><g transform="translate(178 -3)"><path fill="#193e36" d="M-5 3H5V6H9V13H6V16H-6V13H-9V6H-5Z"/><path fill="#499264" d="M-6 0H5V3H8V9H3V12H-5V9H-9V3H-6Z"/><path fill="#87c271" d="M-6 0H3V3H-4V6H-8V3H-6Z"/></g><g transform="translate(237 -5)"><path fill="#193e36" d="M-5 3H5V6H9V13H6V16H-6V13H-9V6H-5Z"/><path fill="#499264" d="M-6 0H5V3H8V9H3V12H-5V9H-9V3H-6Z"/><path fill="#87c271" d="M-6 0H3V3H-4V6H-8V3H-6Z"/></g><g transform="translate(270 5)"><path fill="#193e36" d="M-5 3H5V6H9V13H6V16H-6V13H-9V6H-5Z"/><path fill="#499264" d="M-6 0H5V3H8V9H3V12H-5V9H-9V3H-6Z"/><path fill="#87c271" d="M-6 0H3V3H-4V6H-8V3H-6Z"/></g><g transform="translate(294 -6)"><path fill="#193e36" d="M-5 3H5V6H9V13H6V16H-6V13H-9V6H-5Z"/><path fill="#499264" d="M-6 0H5V3H8V9H3V12H-5V9H-9V3H-6Z"/><path fill="#87c271" d="M-6 0H3V3H-4V6H-8V3H-6Z"/></g><g transform="translate(29 41)"><path fill="#193e36" d="M-5 3H5V6H9V13H6V16H-6V13H-9V6H-5Z"/><path fill="#499264" d="M-6 0H5V3H8V9H3V12H-5V9H-9V3H-6Z"/><path fill="#87c271" d="M-6 0H3V3H-4V6H-8V3H-6Z"/></g><g transform="translate(64 39)"><path fill="#193e36" d="M-5 3H5V6H9V13H6V16H-6V13H-9V6H-5Z"/><path fill="#499264" d="M-6 0H5V3H8V9H3V12H-5V9H-9V3H-6Z"/><path fill="#87c271" d="M-6 0H3V3H-4V6H-8V3H-6Z"/></g><g transform="translate(84 36)"><path fill="#193e36" d="M-5 3H5V6H9V13H6V16H-6V13H-9V6H-5Z"/><path fill="#499264" d="M-6 0H5V3H8V9H3V12H-5V9H-9V3H-6Z"/><path fill="#87c271" d="M-6 0H3V3H-4V6H-8V3H-6Z"/></g><g transform="translate(140 45)"><path fill="#193e36" d="M-5 3H5V6H9V13H6V16H-6V13H-9V6H-5Z"/><path fill="#499264" d="M-6 0H5V3H8V9H3V12H-5V9H-9V3H-6Z"/><path fill="#87c271" d="M-6 0H3V3H-4V6H-8V3H-6Z"/></g><g transform="translate(198 42)"><path fill="#193e36" d="M-5 3H5V6H9V13H6V16H-6V13H-9V6H-5Z"/><path fill="#499264" d="M-6 0H5V3H8V9H3V12H-5V9H-9V3H-6Z"/><path fill="#87c271" d="M-6 0H3V3H-4V6H-8V3H-6Z"/></g><g transform="translate(239 35)"><path fill="#193e36" d="M-5 3H5V6H9V13H6V16H-6V13H-9V6H-5Z"/><path fill="#499264" d="M-6 0H5V3H8V9H3V12H-5V9H-9V3H-6Z"/><path fill="#87c271" d="M-6 0H3V3H-4V6H-8V3H-6Z"/></g><g transform="translate(264 42)"><path fill="#193e36" d="M-5 3H5V6H9V13H6V16H-6V13H-9V6H-5Z"/><path fill="#499264" d="M-6 0H5V3H8V9H3V12H-5V9H-9V3H-6Z"/><path fill="#87c271" d="M-6 0H3V3H-4V6H-8V3H-6Z"/></g><g transform="translate(313 34)"><path fill="#193e36" d="M-5 3H5V6H9V13H6V16H-6V13H-9V6H-5Z"/><path fill="#499264" d="M-6 0H5V3H8V9H3V12H-5V9H-9V3H-6Z"/><path fill="#87c271" d="M-6 0H3V3H-4V6H-8V3H-6Z"/></g>
+<path fill="#677d8e" d="M3 11H9V15H14V11H20V15H25V11H31V38H21V24H13V38H3Z"/><path d="M3 17H31V20H3Z" fill="#aac3cc"/>
+<path fill="#ffda68" d="M292 8H295V36H292Z"/><path fill="#ffcc5a" d="M295 8H312V12H309V15H312V19H295Z"/>
+<g transform="translate(94 13)"><path fill="#902f44" d="M-6 0H-4V3H4V0H6V6H8V14H5V17H-5V14H-8V6H-6Z"/><rect x="-6" y="4" width="12" height="9" fill="#ef7164"/><path fill="#122034" d="M-5 7H-2V9H-5ZM2 7H5V9H2Z"/></g><g transform="translate(223 13)"><path fill="#902f44" d="M-6 0H-4V3H4V0H6V6H8V14H5V17H-5V14H-8V6H-6Z"/><rect x="-6" y="4" width="12" height="9" fill="#ef7164"/><path fill="#122034" d="M-5 7H-2V9H-5ZM2 7H5V9H2Z"/></g>
+<g transform="translate(169 13)"><path fill="#b17938" d="M-16 5H-11V8H-8V4H-4V0H4V3H9V6H13V9H16V16H11V19H-7V16H-12V19H-16Z"/><path fill="#ffa653" d="M-16 5H-11V8H-8V4H-4V0H4V3H9V6H13V9H16V14H11V17H-7V14H-12V17H-16Z"/><path fill="#ffedac" d="M-4 4H5V15H-4Z"/><rect x="7" y="7" width="3" height="4" fill="#101f32"/><path fill="#fffce2" d="M-4 -8H4V-5H2V-3H-2V-5H-4Z"/></g>
+</svg><div class="bar"><i></i></div>
+        <div class="rd">
+          <div class="nd"><span class="ok">南门</span><span class="sub">起点</span></div>
+          <div class="nd"><svg width="16" height="16" viewBox="0 0 10 10"><rect x="2" y="2" width="6" height="6" fill="#ff8686"/><rect x="1" y="4" width="8" height="3" fill="#ff8686"/><rect x="3" y="4" width="1" height="1" fill="#0d1822"/><rect x="6" y="4" width="1" height="1" fill="#0d1822"/></svg><span class="er">伏击① 1/3</span></div>
+          <div class="nd"><svg width="24" height="16" viewBox="0 0 18 12"><rect x="0" y="3" width="2" height="6" fill="#ff9d5c"/><rect x="4" y="2" width="10" height="8" fill="#ffd574"/><rect x="14" y="3" width="3" height="6" fill="#ffb86c"/><rect x="13" y="4" width="2" height="2" fill="#0d1822"/></svg><span class="wn">肥鱼位置</span></div>
+          <div class="nd"><svg width="16" height="16" viewBox="0 0 10 10"><rect x="2" y="2" width="6" height="6" fill="#ff8686"/><rect x="1" y="4" width="8" height="3" fill="#ff8686"/><rect x="3" y="4" width="1" height="1" fill="#0d1822"/><rect x="6" y="4" width="1" height="1" fill="#0d1822"/></svg><span class="er">伏击② 2/3</span></div>
+          <div class="nd"><svg width="16" height="18" viewBox="0 0 10 12"><rect x="2" y="1" width="1" height="10" fill="#d9cbb0"/><rect x="1" y="10" width="3" height="1" fill="#8fa7bd"/><rect x="3" y="1" width="6" height="5" fill="#ffd574"/><rect x="4" y="3" width="3" height="2" fill="#ff8686"/></svg><span class="wn">终点旗</span></div>
+        </div>
+        <div class="r2">
+          <div class="bx"><span class="cx">队伍掉队时</span><div class="wn">靠近到 8 格内，肥鱼才会继续走</div><div class="sub">倒计时继续，全部掉线可在 15 秒内重连</div></div>
+          <div class="bx"><span class="cx">路线受阻时</span><div class="er">堵路 5 秒 · 请清障</div><div class="sub">先绕行，连续 12 秒无路则中止</div></div>
+        </div>
+      </div>
+
+      <div class="bx sel">
+        <span class="cx">出发前 · 南门 5 格内</span>
+        <div class="fl"><span class="pl ok num">白天剩 01:35</span><span class="pl num">限时 60 秒</span><span class="pl num">1–4 人</span></div>
+        <div class="sub mt"><b class="quest">把肥鱼送到林间的旗子旁</b>全程 36–48 格。途中有两次伏击，每次两只怪。每漏过一只，肥鱼就会少一颗心。<br>守住至少一颗心抵达终点，赢取护送纪念旗。</div>
+        <div class="fl mt"><div class="btn pri foc">发起护送</div><span class="sub">也可独自出发</span></div>
+        <div class="sub mt">跟随至少 5 秒或击败一只任务怪，并陪肥鱼到达终点。<div class="join"><div><b>队伍已经出发？</b><br>没守过城也能中途加入。</div><div class="btn">加入护送</div></div></div>
+      </div>
+    </div>
+
+    <div class="r3">
+      <div class="bx"><span class="cx">未解锁</span><div class="er">尚未完成首次守城胜利</div><div class="sub">先守住城堡一晚，或加入队友的护送。</div><div class="mt"><div class="btn dis">暂不可发起</div></div></div>
+      <div class="bx"><span class="cx">天快黑了</span><div class="er">等下一个清晨</div><div class="sub">白天剩余不足 75 秒，请待清晨再出发</div><div class="mt"><div class="btn dis">等待清晨</div></div></div>
+      <div class="bx"><span class="cx">到达终点</span><div class="ok num">护送成功 · 剩 2/3 心</div><div class="sub">获得「护送纪念旗」，可在家中陈列。</div><div class="mt"><div class="btn okb">15 秒后可重试</div></div></div>
+    </div>
+  </section>
+
+  <section class="c">
+    <span class="id">B1</span>
+    <div class="ct">回家导航 <span class="pl">私密罗盘 · 坐标仅发本人</span></div>
+    <div class="bx sel">
+      <span class="cx">当前目标 · 南门集合</span>
+      <div class="it">
+        <div class="fl">
+          <div class="ic"><svg width="26" height="26" viewBox="0 0 14 14"><rect x="2" y="2" width="10" height="10" fill="#15293b"/><rect x="6" y="2" width="2" height="5" fill="#ffd574"/><rect x="5" y="4" width="4" height="2" fill="#ffd574"/><rect x="6" y="7" width="2" height="5" fill="#6c88a3"/></svg></div>
+          <div><div class="num wn">朝北 86 格（N ↑）</div><div class="sub">水平 ≤3 格且高差 ≤2 格自动提示到达并收起</div></div>
+        </div>
+        <div class="fl"><div class="btn">切换目标</div><div class="btn erb">清除目标</div></div>
+      </div>
+    </div>
+    <div class="mt" style="display:grid;gap:8px">
+      <div class="bx sel it"><div><b>南门集合</b><div class="sub ok">正在导航 · 只指路，不传送</div></div><div class="btn pri">已选</div></div>
+      <div class="bx it"><div><b>我的床</b><div class="sub er">用武器敲一下还没有主人的床即可绑定。</div></div><div class="btn dis">不可用</div></div>
+      <div class="bx it"><div><b>上次阵亡处</b><div class="sub">只有你能看见上次阵亡的位置</div></div><div class="btn">设为目标</div></div>
+    </div>
+    <div class="sub mt">同一时间只指向一个目标。切换房间后，重新选择即可。</div>
+  </section>
+
+  <section class="c">
+    <span class="id">B2</span>
+    <div class="ct">竞技场上一局 <span class="pl">离场可看 · 无排行榜</span></div>
+    <div class="bx">
+      <span class="cx">我的战报</span>
+      <div class="fl"><span class="pl er">有人在场内阵亡，掩体已重置</span><span class="sub">个人记录</span></div>
+      <div class="st4">
+        <div class="st"><span class="sub">造成伤害</span><b class="num ok">36</b></div>
+        <div class="st"><span class="sub">受到伤害</span><b class="num er">28</b></div>
+        <div class="st"><span class="sub">击杀</span><b class="num">0</b></div>
+        <div class="st"><span class="sub">积分变化</span><b class="num er">−9</b></div>
+      </div>
+      <div class="sub"><div class="split"><span>受到的直伤</span><b>近战 20　弓箭 8　投掷 0　反击 0</b></div><div class="split"><span>积分</span><b>97 → 88</b></div>只统计场内玩家直接命中造成的实际扣血，不计持续伤害、怪物和 TNT。</div>
+    </div>
+    <div class="bx mt">
+      <span class="cx">首次进入或单机</span>
+      <div><b>还没有完成对局</b></div>
+      <div class="sub">联机对局结束后，回来查看个人战报。</div>
+    </div>
+  </section>
+
+  <section class="c">
+    <span class="id">B4</span>
+    <div class="ct">成就与收藏 <span class="pl">纯外观 · 无属性收益</span></div>
+    <div style="display:grid;gap:8px">
+      <div class="bx it">
+        <div class="fl">
+          <div class="ic"><svg width="26" height="26" viewBox="0 0 14 14"><rect x="4" y="2" width="6" height="5" fill="#ffd574"/><rect x="2" y="3" width="2" height="3" fill="#e2b24e"/><rect x="10" y="3" width="2" height="3" fill="#e2b24e"/><rect x="6" y="7" width="2" height="3" fill="#ffd574"/><rect x="4" y="10" width="6" height="2" fill="#8fa7bd"/></svg></div>
+          <div><b>守城奖杯</b><div class="sub ok">已摆在家里 · 本世界限一件</div></div>
+        </div>
+        <div class="btn">远程收回</div>
+      </div>
+      <div class="bx">
+        <div class="it">
+          <div class="fl">
+            <div class="ic"><svg width="26" height="26" viewBox="0 0 14 14"><rect x="3" y="1" width="2" height="12" fill="#d9cbb0"/><rect x="5" y="2" width="7" height="6" fill="#ffd574"/><rect x="6" y="4" width="4" height="2" fill="#ff8686"/></svg></div>
+            <div><b>护送纪念旗</b><div class="sub wn">已解锁 · 待预览落点</div></div>
+          </div>
+          <div class="btn pri">预览陈列</div>
+        </div>
+        <div class="split"><span class="sub ok">预览 · 脚下有支撑，前方空地可用</span><div class="btn okb">确认摆放</div></div><div class="pl er">位置被占用时，请换一块有支撑的空地。</div>
+      </div>
+      <div class="bx">
+        <div class="it">
+          <div class="fl">
+            <div class="ic"><svg width="26" height="26" viewBox="0 0 14 14"><rect x="3" y="2" width="8" height="7" fill="#8fe4bd"/><rect x="4" y="9" width="6" height="2" fill="#8fe4bd"/><rect x="6" y="11" width="2" height="1" fill="#8fe4bd"/><rect x="6" y="4" width="2" height="3" fill="#ffd574"/></svg></div>
+            <div><b>称号 · 南门守护者</b><div class="sub ok">佩戴中 · 隐身或下蹲时一起隐藏</div></div>
+          </div>
+          <div class="btn">卸下</div>
+        </div>
+        <div class="sub mt">解锁条件　守城和护送各成功一次。</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="c">
+    <span class="id">B5</span>
+    <div class="ct">小屏布局与操作反馈</div>
+    <div class="bx">
+      <span class="cx">手机小横屏布局示意（667×375 / 844×390）</span>
+      <div class="la">
+        <div class="sf"><span>左手</span><div class="pd">左移</div></div>
+        <div class="lm">
+          <div class="fl" style="justify-content:space-between"><span class="pl wn num">肥鱼 2/3心 00:34</span><span class="pl num">N 86格</span></div>
+          <div class="sub">下一波伏击在前面，别离肥鱼太远。</div>
+        </div>
+        <div class="sf"><span>右手</span><div class="pd" style="background:#ffd574;color:#101c27;border-color:#ffe7a8">交互</div></div>
+      </div>
+    </div>
+    <div class="r3">
+      <div class="bx"><span class="cx">等待同步</span><div class="wn">跨设备同步中…</div><div class="sub">正在核对上次进度</div></div>
+      <div class="bx"><span class="cx">失败可重试</span><div class="er">保存失败</div><div class="sub">已保留原有进度</div><div class="mt"><div class="btn erb">重试</div></div></div>
+      <div class="bx"><span class="cx">可见焦点</span><div class="sub">按 Esc 返回</div><div class="mt"><div class="btn pri foc">佩戴称号</div></div></div>
+    </div>
+  </section>
+</div>
+</div>
+</body>
+</html>

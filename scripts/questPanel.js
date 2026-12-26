@@ -8,6 +8,8 @@ import { directAttackDamage } from './potions.js';
 import { combatTarget, translate } from './bowFlight.js';
 import { sweepImpact } from './rangedCombatRules.js';
 import { isSolidBlockId } from './voxelTerrain.js';
+import { labels, tabs, journey, JourneyModels } from './journeyView.js';
+import { followTarget, selectTarget } from './returnTarget.js';
 import './quests.css';
 
 const errors = { no_site:'大石城堡还没有生成，请稍后查看。', not_ready:'等待角色同步，请稍后重试。',
@@ -38,6 +40,7 @@ export class QuestPanel {
   timer = 0;
   constructor({ scene, world, player, mpClient, dayNight, forgeUI, hud }) {
     Object.assign(this, {scene,world,player,mpClient,dayNight,forgeUI,hud});
+    this.journey = new JourneyModels(scene);
     this.flag.visible = false;
     scene.add(this.flag);
     this.dialog = document.createElement('dialog');
@@ -75,14 +78,35 @@ export class QuestPanel {
   reset() {
     this.local = this.state = this.pending = null;
     this.skip = this.target = this.feedback = '';
+    this.page = 'siege';
+    this.selected = this.preview = null;
     this.strip.hidden = true;
     this.draw(null);
     this.close();
   }
 
+  onDeath() {
+    if (this.local && this.key) this.local.died(this.key,this.player.position);
+  }
+
+  points() {
+    const gate = southGate(this.mpClient.questSite);
+    return {gate:gate && {...gate,id:[gate.x,gate.y,gate.z].join('/')},
+      bed:this.state?.bed,death:this.player.isDead ? null : this.state?.death};
+  }
+
+  mark(kind) {
+    this.selected = selectTarget(kind,this.points());
+    this.target = this.selected?.kind ?? '';
+    this.feedback = this.target ? '已标记'+labels[kind] : '已清除导航';
+  }
+
   open() {
     if (this.player.isDead || this.player.interactionModalOpen || this.dialog.open) return;
+    this.page = 'siege';
+    this.feedback = '';
     this.returnFocus = document.activeElement;
+    this.body.scrollTop = 0;
     this.player.setInteractionModalOpen(true);
     this.dialog.showModal();
     this.render();
@@ -91,6 +115,7 @@ export class QuestPanel {
 
   close() {
     if (!this.dialog.open) return;
+    this.preview = null;
     this.dialog.close();
     this.player.setInteractionModalOpen(false);
     this.returnFocus?.focus?.({preventScroll:true});
@@ -106,12 +131,16 @@ export class QuestPanel {
         this.hud.showToast(reportView(this.state.report).title + ' · 菜单 → 任务查看战报', 4000);
       } else if (old && !old.failed && this.state.failed) this.hud.showToast(errors.save_failed, 4000);
       else if (this.state.message && old?.message !== this.state.message) this.hud.showToast(this.state.message,4000);
+      if (old && this.state.trip && old.trip?.id!==this.state.trip.id)
+        this.hud.showToast(this.state.trip.reason+' · 菜单 → 任务 → 护送',4000);
       this.draw(this.state.event);
     } else if (this.pending?.request === msg.request) {
       const action = this.pending.action;
       this.pending = null;
-      this.feedback = msg.error ? (errors[msg.error] || errors.not_ready) : '';
-      if (!msg.error && action === 'join') this.target = 'gate';
+      this.feedback = msg.error ? (errors[msg.error] || msg.error) : '';
+      if (!msg.error && action === 'join') this.mark('gate');
+      if (!msg.error && action === 'place') this.preview = null;
+      if (!msg.error && action === 'recall') this.feedback = '已收回收藏';
       if (!msg.error && action === 'leave' && this.target === 'gate') this.target = '';
     }
     this.render();
@@ -120,9 +149,36 @@ export class QuestPanel {
   action(action) {
     if (action === 'close') return this.close();
     if (action === 'craft') { this.close(); this.forgeUI.previewArrows(); return; }
-    if (action === 'gate' || action === 'clear') {
-      this.target = action === 'clear' ? '' : action;
-      this.feedback = this.target ? '已标记城堡南门' : '已清除导航';
+    if (action.startsWith('page-')) {
+      this.page = action.slice(5);
+      this.feedback = '';
+      this.preview = null;
+      this.body.scrollTop = 0;
+      this.render();
+      this.body.querySelector('[data-q="'+action+'"]')?.focus({preventScroll:true});
+      return;
+    }
+    if (action.startsWith('escort')) return this.submit(action,{trip:this.state?.escort?.id || ''});
+    if (action.startsWith('recall-')) return this.submit('recall',{item:action.slice(7)});
+    if (action==='place' && this.preview) return this.submit('place',this.preview);
+    if (action==='cancel') { this.preview = null; this.feedback = ''; return this.render(); }
+    if (action.startsWith('preview-')) {
+      const p = this.player.position;
+      const dir = this.player.camera.getWorldDirection(new THREE.Vector3());
+      dir.y = 0;
+      dir.normalize();
+      const x = Math.round(p.x+dir.x*2), z = Math.round(p.z+dir.z*2);
+      const level = Math.round(p.y-this.player.height+0.5);
+      const y = [level,level-1,level+1].find(v=>this.world.getTerrainBlockId(x,v-1,z) &&
+        !this.world.getTerrainBlockId(x,v,z)) ?? level;
+      this.preview = {item:action.slice(8),point:{x,y,z}};
+      this.feedback = '';
+      this.render();
+      this.body.querySelector('[data-q="place"]')?.focus();
+      return;
+    }
+    if (Object.hasOwn(labels,action) || action==='clear') {
+      this.mark(action);
       return this.render();
     }
     const role = Object.hasOwn(roles, action) ? action : '';
@@ -160,7 +216,10 @@ export class QuestPanel {
     const arrows = maxCraftCount(this.player.inventory,'arrow');
     const rows = s.roster.map(row => '<span>' + escapeText(row.name) + (roles[row.role] ? ' · ' + roles[row.role] : '') + '</span>').join('');
     const report = s.report && reportView(s.report);
-    const body = [
+    const nav = '<nav aria-label="任务分类">'+Object.entries(tabs).map(([k,v])=>
+      button('page-'+k,v,k===this.page?'q-on':'')).join('')+'</nav>';
+    const retry = s.failed ? '<section class="q-actions q-warn">'+errors.save_failed+button('retry','重试保存')+'</section>' : '';
+    const body = nav + (this.page!=='siege' ? retry+journey(this,button,escapeText,time) : [
       '<div class="q-grid"><section><h3>大石城堡 · 南门集合</h3>', map, '</section>',
       '<section><div class="q-actions"><b>' + (isNight ? '夜晚' : '距入夜') + ' ' + time(secondsRemaining) + '</b>',
       '<span>' + (s.active ? '正在守城' : s.joined ? '已报名' : '可单人挑战') + '</span></div>',
@@ -170,16 +229,16 @@ export class QuestPanel {
       s.joined ? '<div class="q-actions">' + Object.entries(roles).map(([k,v]) =>
         button(k, v, s.role === k ? 'q-on' : '')).join('') + button('leave',s.active ? '退出本局' : '取消报名','q-warn') + '</div>'
         : button('join',s.active ? '中途加入' : report || isNight ? '再约一局' : '报名并标记南门','q-primary',!gate || s.failed),
-      s.event ? '<p>第 ' + s.event.wave + ' 波 · 旗耐久 ' + s.event.hp + '/3</p>' : '',
+      s.event && !s.event.kind ? '<p>第 ' + s.event.wave + ' 波 · 旗耐久 ' + s.event.hp + '/3</p>' : '',
       '</section></div>',
       '<section class="q-actions"><b>南门集合</b><span>' + (guide ? guide.arrived ? '已到达' : guide.direction + ' · ' + guide.distance + ' 格' : '暂不可用') + '</span>',
       button('gate','重新标记','',!gate), button('clear','清除导航','',!this.target), '</section>',
       '<section class="q-actions"><b>备战</b><span>' + (this.player.inventory.tree || 0) + ' 原木 + ' + (this.player.inventory.stone || 0) +
         ' 石头 · 可制 ' + arrows * 2 + ' 支箭</span>',button('craft','查看配方'),'</section>',
-      s.failed ? '<section class="q-actions q-warn">' + errors.save_failed + button('retry','重试保存') + '</section>' : '',
+      retry,
       report ? '<section><h3>' + report.title + '</h3><p>' + report.detail + (s.report.won ? ' · 已记录守城胜利' : '') +
         '</p><div class="q-names"><span>击杀 ' + report.kills + '</span><span>助攻 ' + report.assists + '</span><span>守旗 ' + report.guardSec + ' 秒</span></div></section>' : ''
-    ].join('');
+    ].join(''));
     if (this.lastContent === body) return;
     const focus = document.activeElement?.dataset.q;
     const top = this.body.scrollTop;
@@ -190,14 +249,15 @@ export class QuestPanel {
   }
 
   draw(event) {
+    this.journey.draw(this.state?.exhibits,this.state?.escort);
     this.flag.visible = !!event;
-    if (event) this.flag.position.copy(event.flag);
+    if (event) this.flag.position.copy(event.goal ?? event.flag);
     const active = new Set();
     for (const m of event?.mobs ?? []) {
       active.add(m.id);
       let model = this.models.get(m.id);
       if (!model) {
-        const config = {...MOB_TYPES.patrolZombie, name:'攻城先锋', maxHealth:40};
+        const config = {...MOB_TYPES.patrolZombie, name:event.kind ? '伏击者' : '攻城先锋', maxHealth:40};
         model = new VoxelMob(config, new THREE.Vector3(m.x,m.y,m.z), m.id, m.hp);
         this.scene.add(model);
         this.models.set(m.id,model);
@@ -250,9 +310,11 @@ export class QuestPanel {
           }});
       }
       if (playing) this.elapsed += dt * 1000;
-      this.local.updateContext(mp.questSite,new Map([[key,{...player.position, name:player.playerName,alive:!player.isDead}]]));
+      this.local.updateContext(mp.questSite,new Map([[key,{...player.position, name:player.playerName,alive:!player.isDead}]]),
+        {arena:world.arenaSite,castle:mp.castleGuidanceState?.site,beds:world.offlineBeds});
       if (playing || this.skip) this.local.tick(clock,this.skip);
-      if (this.state?.revision !== this.local.revision) this.receive({type:'quest_state',state:this.local.snapshot(key)});
+      if (this.state?.revision !== this.local.revision || this.timer<=dt && (this.dialog.open ||
+        this.target==='bed' || this.state?.cooldown)) this.receive({type:'quest_state',state:this.local.snapshot(key)});
     }
     this.skip = '';
     this.timer -= dt;
@@ -260,17 +322,21 @@ export class QuestPanel {
     this.timer = 0.12;
     let text = '';
     if (this.target) {
-      const guide = targetGuide(player.position,yaw,southGate(mp.questSite));
+      const guide = followTarget(this.selected,this.points(),player.position,yaw);
       if (!guide || guide.arrived) {
-        if (guide?.arrived) { this.feedback = '已到达南门'; this.hud.showToast(this.feedback,1800); }
+        if (guide?.arrived) { this.feedback = '已到达'+labels[this.target]; this.hud.showToast(this.feedback,1800); }
         this.target = '';
       } else {
         const arrow = guide.turn || (guide.offset > 0.12 ? '↗' : guide.offset < -0.12 ? '↖' : '↑');
-        text = arrow + ' 南门 ' + guide.direction + guide.distance + '格';
+        text = arrow+' '+(this.target==='gate'?'南门':labels[this.target])+' ' + guide.direction + guide.distance + '格';
       }
     }
     const event = this.state?.event;
-    if (event && player.position.distanceTo(this.flag.position) < 36) {
+    if (event?.kind==='escort') {
+      const guide = targetGuide(player.position,yaw,event.flag);
+      const alert = event.warn ? '清障' : event.wait ? (guide.turn || guide.direction)+guide.distance+'格' : '伏击'+event.wave;
+      text = '肥鱼 '+event.hp+'♥ '+event.seconds+'s '+alert;
+    } else if (event && player.position.distanceTo(this.flag.position) < 36) {
       text = event.absent ? '10秒内返回' : '⚑ ' + event.hp + '/3 · ' + event.wave + '波 · ' + clock.getPhaseInfo().secondsRemaining + 's';
     }
     this.strip.hidden = !text || !playing;

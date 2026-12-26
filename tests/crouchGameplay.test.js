@@ -218,6 +218,14 @@ test('remote crouching keeps the model and equipment visible while hiding only t
     remote.update(0.1, far);
     assertRemoteVisibility(remote, standing);
     assertNameAndHealthDrawing(remote, 'guest');
+    remote.applyNetworkState({guardian:true});
+    remote.update(0.1,far);
+    assertNameAndHealthDrawing(remote, '南门守护者');
+    remote.applyNetworkState({isInvisible:true});
+    assertRemoteVisibility(remote,hidden);
+    remote.applyNetworkState({isInvisible:false});
+    remote.update(0.1,far);
+    assertRemoteVisibility(remote,standing);
 
     remote.update(0.1, new Vector3(5, 5.5, 0));
     assertRemoteVisibility(remote, { ...standing, beacon: false });

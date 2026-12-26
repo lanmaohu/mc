@@ -451,6 +451,7 @@ mobManager.onMobKilled = (mob, attackerName, fist) => {
 };
 
 player.onDeath = (killerName) => {
+  quests.onDeath();
   mpClient.arenaController?.onDeath();
   if (world.signs?.dialog.open) world.signs.dialog.close();
   quests.close();

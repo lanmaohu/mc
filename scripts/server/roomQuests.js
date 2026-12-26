@@ -1,3 +1,4 @@
+import { combatJournal } from './combatJournal.js';
 import { QuestWorld } from '../questWorld.js';
 
 export function roomQuests({room, activeOwner, saveRoom, sendJson, read, now}) {
@@ -22,10 +23,10 @@ export function roomQuests({room, activeOwner, saveRoom, sendJson, read, now}) {
       if (!key) continue;
       clients.set(key, p);
       const invisible = room.profiles.get(key)?.potionEffects?.invisibilityPotion > Date.now();
-      actors.set(key, {x:p.x, y:p.y, z:p.z, alive: !p.isDead && p.isActive,
+      actors.set(key, {x:p.x, y:p.y, z:p.z, alive: !p.isDead, active:p.isActive,
         hidden: invisible || p.isCrouching, name: p.displayName ?? p.name });
     }
-    game.updateContext(room.largeCastle?.site, actors);
+    game.updateContext(room.largeCastle?.site, actors, {arena:room.arena?.site, castle:room.castle?.site, beds:room.beds});
   }
 
   function publish() {
@@ -56,16 +57,18 @@ export function roomQuests({room, activeOwner, saveRoom, sendJson, read, now}) {
     sendJson(player.socket, {type:'quest_ack', request:msg.request, error:seen.get(msg.request)});
   }
 
+  let idleAt = 0;
   function tick(skip) {
-    if (!game.run && !game.members.size && !game.pending && !skip &&
+    if (game.now()<idleAt && !game.run && !game.escort.run && !game.members.size && !game.pending && !skip &&
         ![...room.players.values()].some(p => p.questsSupported && p.joined && activeOwner(p) && (!p.lastQuest || p.questKey !== activeOwner(p)))) {
       game.clock = {...room.dayNight};
       game.last = game.now();
       return;
     }
+    idleAt = game.now()+350;
     refresh();
     game.tick(room.dayNight, skip);
     publish();
   }
-  return {game, handle, tick};
+  return {game, handle, tick, stage:combatJournal(room,game,activeOwner)};
 }
