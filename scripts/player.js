@@ -473,16 +473,21 @@ export class Player {
     this.#cameraShake = Math.min(0.28, Math.max(this.#cameraShake, intensity));
   }
 
-  setInteractionModalOpen(open) {
-    if (open) this.throwController?.cancel();
-    this.interactionModalOpen = open;
-    if (!open) return;
+  clearHeldInputs() {
+    this.throwController?.cancel();
     this.setCrouching(false);
     this.#clearMoveKeys();
     for (const key of Object.keys(this.lookKeys)) this.lookKeys[key] = false;
     this.sprinting = false;
     this.holdingJump = false;
     this.#holdingMine = false;
+    this.#glide.set(0, 0, 0);
+  }
+
+  setInteractionModalOpen(open) {
+    this.interactionModalOpen = open;
+    if (!open) return;
+    this.clearHeldInputs();
     if (this.controls.isLocked) this.controls.unlock();
   }
 

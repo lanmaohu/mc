@@ -4,6 +4,7 @@ import {
   slope, sledCenter
 } from './layout.js';
 import { RIDES } from './rides.js';
+import { SPAWN_GATE, PARK_GATE, findSnowLanding } from './portal.js';
 
 const white = '#f5fcff', navy = '#153966', orange = '#ff842e';
 const box = new THREE.BoxGeometry();
@@ -202,6 +203,66 @@ export function createScenery() {
   return group;
 }
 
+// The gates are scenery, so existing blocks and the route on foot stay intact.
+function portalGate(homeward) {
+  const gate = new THREE.Group();
+  const bright = homeward ? '#ffdf81' : '#94faff';
+  const mid = homeward ? '#f9983c' : '#25bfe8';
+  const dark = homeward ? '#973e32' : '#1552ae';
+  const pieces = [];
+  const block = (...args) => pieces.push(args);
+  for (const side of [-1, 1]) {
+    block(side * 1.25, 1.35, 0, 0.4, 2.7, 0.48, dark);
+    block(side * 1.06, 1.3, 0, 0.12, 2.6, 0.52, bright);
+    for (const y of [0.3, 2.46]) {
+      block(side * 1.25, y, 0, 0.64, 0.52, 0.66, mid);
+      block(side * 1.25, y + 0.3, 0, 0.7, 0.12, 0.7, white);
+    }
+    block(side * 1.25, 1.4, 0, 0.45, 0.24, 0.54, bright);
+    block(side * 0.87, 2.55, 0, 0.32, 0.35, 0.5, bright);
+  }
+  block(0, 0.06, 0, 2.2, 0.12, 1.3, bright);
+  block(0, 2.77, 0, 2.1, 0.26, 0.5, mid);
+  block(0, 3.47, 0, 3.65, 0.15, 0.55, white);
+  const frame = new THREE.InstancedMesh(box, new THREE.MeshBasicMaterial(), pieces.length);
+  pieces.forEach(([x, y, z, w, h, d, color], i) => {
+    frame.setMatrixAt(i, new THREE.Matrix4().makeScale(w, h, d).setPosition(x, y, z));
+    frame.setColorAt(i, new THREE.Color(color));
+  });
+  const title = homeward ? '返回出生点' : '冰雪大世界';
+  sign(gate, title, 0, 3.13, 0.1, 3.52);
+  sign(gate, title, 0, 3.13, -0.1, 3.52, Math.PI);
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 84;
+  const ctx = canvas.getContext('2d');
+  const glow = ctx.createLinearGradient(0, 0, 0, 84);
+  glow.addColorStop(0, dark);
+  glow.addColorStop(0.65, mid);
+  glow.addColorStop(1, bright);
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 64, 84);
+  ctx.fillStyle = '#ffffff85';
+  for (let i = 0; i < 36; i++) ctx.fillRect(i * 23 % 64, i * 47 % 84, 2, 2);
+  const symbol = homeward
+    ? ['000010000','000111000','001111100','011111110','111111111','011111110','011000110','011000110','011000110']
+    : ['100010001','010111010','001010100','010111010','111111111','010111010','001010100','010111010','100010001'];
+  ctx.fillStyle = white;
+  symbol.forEach((row, y) => [...row].forEach((cell, x) => {
+    if (cell === '1') ctx.fillRect(14 + x * 4, 22 + y * 4, 4, 4);
+  }));
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.magFilter = THREE.NearestFilter;
+  const veil = new THREE.Mesh(new THREE.PlaneGeometry(2.04, 2.64),
+    new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
+  veil.position.y = 1.32;
+  gate.add(frame, veil);
+  gate.rotation.y = homeward ? -1.85 : 0.28;
+  gate.visible = false;
+  return { gate, veil, target: homeward ? PARK_GATE : SPAWN_GATE };
+}
+
 // Signposts use the current surface, without writing blocks into older builds.
 function waypost(text, x, z) {
   const post = new THREE.Group();
@@ -291,14 +352,16 @@ export class SnowFX {
     this.world = world;
     this.tracks = new Tracks(scene);
     this.bounce = new THREE.HemisphereLight(0xc3eaff, 0xb2c9ff, 0);
+    this.spawnGate = portalGate(false);
+    this.parkGate = portalGate(true);
+    this.gates = [this.spawnGate, this.parkGate];
     this.posts = [
-      waypost('❄ 冰雪大世界 ↗', 31, 25),
       waypost('❄ 雪场 ↑', 52, 14),
       waypost('❄ 雪场 ↑', 52, -24),
       waypost('❄ 雪场 ↑', 52, -64),
       waypost('↖ 冰雪大世界', 52, -102)
     ];
-    scene.add(this.bounce, ...this.posts);
+    scene.add(this.bounce, ...this.posts, ...this.gates.map(entry => entry.gate));
     const count = touch ? 380 : 850;
     this.flakes = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
     for (let i = 0; i < this.flakes.array.length; i++) this.flakes.array[i] = Math.random() * 32;
@@ -322,6 +385,18 @@ export class SnowFX {
   }
 
   update(dt, camera, near, snowfall, ride) {
+    for (const entry of this.gates) {
+      const { gate, target, veil } = entry;
+      gate.visible = Math.hypot(camera.x - target.x, camera.z - target.z) < 48;
+      if (!gate.visible) continue;
+      if (entry.revision !== this.world.terrainRevision) {
+        entry.spot = findSnowLanding(this.world, target, 2);
+        entry.revision = this.world.terrainRevision;
+        if (entry.spot) gate.position.copy(entry.spot);
+      }
+      gate.visible = !!entry.spot;
+      veil.material.opacity = 0.82 + 0.09 * Math.sin(performance.now() * 0.0025);
+    }
     for (const post of this.posts) {
       const { x, z } = post.position;
       post.visible = false;

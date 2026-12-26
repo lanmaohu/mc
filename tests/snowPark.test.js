@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { naturalBlockId } from '../scripts/server/combatTerrain.js';
 import { createTerrainParams, VoxelTerrain } from '../scripts/voxelTerrain.js';
 import { CASTLE_SPAWN } from '../scripts/castleBuilder.js';
+import {
+  SPAWN_GATE, SPAWN_EXIT, PARK_GATE, PARK_EXIT, findSnowLanding, nearSnowGate
+} from '../scripts/snow/portal.js';
 import { RIDES, startRide, advanceRide } from '../scripts/snow/rides.js';
 import {
   PARK, GATES, BOOSTS, SLED_WIDTH, SKI_LEFT, SKI_RIGHT, ICE, POWDER,
@@ -10,6 +13,52 @@ import {
 } from '../scripts/snow/layout.js';
 
 const block = (x, y, z) => naturalBlockId(x + PARK.x, y, z + PARK.z);
+
+const portalWorld = (getTerrainBlockId = naturalBlockId) => ({
+  chunkSize: { height: 32 }, params: createTerrainParams(), getTerrainBlockId
+});
+
+test('both snow portals are in reach on arrival, on a solid floor with headroom', () => {
+  const world = portalWorld();
+  for (const [gate, exit] of [[SPAWN_GATE, SPAWN_EXIT], [PARK_GATE, PARK_EXIT]]) {
+    assert.deepEqual(findSnowLanding(world, gate, 2), gate);
+    assert.deepEqual(findSnowLanding(world, exit), exit);
+    const player = { position: { ...exit, y: exit.y + 1.75 }, height: 1.75 };
+    assert.ok(nearSnowGate(player, gate));
+    assert.ok(!nearSnowGate(player, null));
+    assert.ok(naturalBlockId(exit.x, Math.floor(exit.y), exit.z));
+    for (const dy of [1, 2]) assert.equal(naturalBlockId(exit.x, Math.floor(exit.y) + dy, exit.z), 0);
+    player.position.y -= 6;
+    assert.ok(!nearSnowGate(player, gate));
+    player.position.y += 6;
+    player.position.x += 18;
+    assert.ok(!nearSnowGate(player, gate));
+  }
+  assert.ok(inPark(PARK_EXIT.x, PARK_EXIT.z));
+  assert.ok(protectedSnowCell(PARK_GATE.x, 7, PARK_GATE.z));
+  assert.deepEqual({ x: SPAWN_EXIT.x, z: SPAWN_EXIT.z }, CASTLE_SPAWN);
+});
+
+test('snow return respects saved builds, falls back beside hazards and refuses blocked landings', () => {
+  const { x, z } = SPAWN_EXIT;
+  for (const column of [
+    y => y <= 8 ? 3 : 0, // deep excavation
+    y => y === 16 ? 19 : y <= 15 ? 1 : 0, // TNT
+    y => y === 15 ? 13 : 0, // cactus
+    y => y <= 30 ? 3 : 0, // no headroom
+    () => null // unknown column
+  ]) {
+    const world = portalWorld((bx, by, bz) => bx === x && bz === z ? column(by) : naturalBlockId(bx, by, bz));
+    const spot = findSnowLanding(world, SPAWN_EXIT);
+    assert.ok(spot);
+    assert.equal(Math.hypot(spot.x - x, spot.z - z), 1);
+    assert.equal(spot.y, 15.5);
+  }
+  assert.equal(findSnowLanding(portalWorld(() => 3), SPAWN_EXIT), null);
+  assert.equal(findSnowLanding(portalWorld(() => 0), SPAWN_EXIT), null);
+  const carpet = portalWorld((x, y, z) => y === 16 ? 33 : naturalBlockId(x, y, z));
+  assert.equal(findSnowLanding(carpet, SPAWN_EXIT).y, 15.7);
+});
 
 test('walkable northern bridge, frozen lake and castle share the existing world', () => {
   const distance = CASTLE_SPAWN.z - (PARK.z + 70);

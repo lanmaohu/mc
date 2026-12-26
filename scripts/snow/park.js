@@ -2,6 +2,7 @@ import { PARK, inPark, sledCenter, clamp } from './layout.js';
 import { RIDES, advanceRide, rideOrigin, startRide } from './rides.js';
 import { makeGear, resetPose, ridingPose } from './rider.js';
 import { SnowFX } from './scenery.js';
+import { SPAWN_EXIT, PARK_EXIT, SPAWN_GATE, findSnowLanding, nearSnowGate } from './portal.js';
 import './park.css';
 
 const modes = { slide: '滑梯', ski: '滑雪', sled: '爬犁' };
@@ -15,6 +16,7 @@ const instructions = {
 };
 
 function mountUI() {
+  const back = '<button class="snow-return"><kbd>K</kbd> 返回出生点</button>';
   const buttons = keys.map((key, i) =>
     `<button data-ride="${key}" style="--course:${RIDES[key].color}"><kbd>${i + 1}</kbd>${RIDES[key].name}</button>`);
   document.body.insertAdjacentHTML('beforeend', `
@@ -24,12 +26,15 @@ function mountUI() {
         <p>城堡滑梯 · 坐稳，自动出发</p>${buttons.slice(0, 4).join('')}
         <p>雪山滑雪 · 自由转向，穿旗或飞跃跳台</p>${buttons.slice(4, 7).join('')}
         <p>冰槽爬犁 · 追逐橙色加速带，压弯漂移</p>${buttons[7]}
+        ${back}
       </section>
     </dialog>
     <div id="snow-ui" hidden>
       <div id="snow-entry">
+        <button id="snow-go" hidden>❄ <kbd>K</kbd> 直达冰雪大世界</button>
         <button id="snow-open">❄ 冰雪大世界　<kbd>J</kbd> 选项目</button>
         <button id="snow-board" hidden></button>
+        ${back}
       </div>
       <div id="snow-meter">
         <div><span id="snow-route"></span><b><span id="snow-speed"></span> <small>km/h</small></b><small id="snow-time"></small></div>
@@ -42,6 +47,7 @@ function mountUI() {
         <button id="snow-again"><kbd>R</kbd> 再来一次</button>
         <button id="snow-switch"><kbd>J</kbd> 换项目</button>
         <button id="snow-walk"><kbd>E</kbd> 下车</button>
+        ${back}
       </div>
     </div>`);
 }
@@ -59,9 +65,13 @@ export class SnowPark {
     mountUI();
     this.menu = byId('menu');
     this.ui = byId('ui');
+    this.returnButton = byId('entry').querySelector('.snow-return');
+    this.portalReadyAt = 0;
     for (const element of [this.menu, this.ui]) {
       for (const type of ['mousedown', 'touchstart']) element.addEventListener(type, e => e.stopPropagation());
+      for (const button of element.querySelectorAll('.snow-return')) button.onclick = () => this.travel(SPAWN_EXIT);
     }
+    byId('go').onclick = () => this.travel(PARK_EXIT);
     byId('board').onclick = () => this.start(this.nearest);
     byId('open').onclick = byId('switch').onclick = () => this.open();
     byId('leave').onclick = byId('walk').onclick = () => this.exit();
@@ -92,8 +102,60 @@ export class SnowPark {
       : { id: 'snow', x: PARK.x, z: PARK.z + 70, label: '❄雪场 ', kind: 'snow' };
   }
 
+  get atSpawnGate() {
+    // A build can displace the decorative arch. Keep the spawn usable too.
+    return nearSnowGate(this.player, SPAWN_EXIT, 2.5) || nearSnowGate(this.player, this.fx.spawnGate.spot);
+  }
+
+  get destination() {
+    const p = this.player;
+    if (!p.isActive || p.bedRest || (p.interactionModalOpen && !this.menu.open) ||
+        (this.ride && !this.ride.finished)) return null;
+    if (this.inside) return SPAWN_EXIT;
+    return this.atSpawnGate ? PARK_EXIT : null;
+  }
+
+  travel(destination) {
+    if (!destination || destination !== this.destination || performance.now() < this.portalReadyAt) return;
+    const p = this.player;
+    const homeward = destination === SPAWN_EXIT;
+    const spot = findSnowLanding(p.world, destination);
+    this.close();
+    if (!spot) {
+      const warning = '目的地附近没有安全落点，暂时无法传送';
+      if (this.ride) byId('result').textContent = warning;
+      else p.hud?.showToast(warning, 2400);
+      return;
+    }
+    this.exit();
+    this.touch.cancelInput();
+    p.clearHeldInputs();
+    p.velocity.set(0, 0, 0);
+    p.knockbackVelocity.set(0, 0, 0);
+    p.onLadder = false;
+    p.onGround = true;
+    p.position.set(spot.x, spot.y + p.height, spot.z);
+    const target = homeward ? SPAWN_GATE : PARK;
+    p.lookAtPosition(target.x, p.position.y, target.z);
+    p.world.update(p);
+    // Both arrivals lie on chunk boundaries. The frame budget may have
+    // loaded the equally close neighbouring chunk first.
+    const { chunk } = p.world.worldToChunkCoords(spot.x, spot.y, spot.z);
+    const ground = p.world.getChunk(chunk.x, chunk.z);
+    if (!ground.loaded) ground.generate();
+    this.portalReadyAt = performance.now() + 850;
+    p.sound.playUiClick();
+    p.hud?.showToast(homeward ? '已返回出生点' : '已到达冰雪大世界', 1600);
+  }
+
   key(e) {
     if (e.altKey || e.metaKey || e.ctrlKey || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
+    if (e.code === 'KeyK' && this.destination) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) this.travel(this.destination);
+      return;
+    }
     if (this.menu.open) {
       const id = keys[Number(e.key) - 1];
       if (id || e.code === 'KeyJ') {
@@ -268,13 +330,18 @@ export class SnowPark {
 
   render(dt, camera) {
     const p = this.player, r = this.ride;
-    this.ui.hidden = !p.isActive || p.interactionModalOpen || !!p.bedRest || !this.inside;
     this.fx.update(dt, camera.position, inPark(p.position.x, p.position.z, 88),
       inPark(p.position.x, p.position.z, 13), p.isActive ? r : null);
+    const inside = this.inside;
+    this.ui.hidden = !p.isActive || p.interactionModalOpen || !!p.bedRest || (!inside && !this.atSpawnGate);
     if (this.ui.hidden) return;
     byId('entry').hidden = !!r;
     if (!r) {
-      const id = this.nearest;
+      const ready = performance.now() >= this.portalReadyAt;
+      byId('go').hidden = inside || !ready;
+      byId('open').hidden = !inside;
+      this.returnButton.hidden = !inside || !ready || !nearSnowGate(p, this.fx.parkGate.spot);
+      const id = inside && this.nearest;
       byId('board').hidden = !id;
       if (id) byId('board').textContent = (this.touch.enabled ? '' : 'E ') + '出发 · ' + RIDES[id].name;
     }

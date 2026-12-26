@@ -29,8 +29,20 @@
   position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap;
   color: #fff; background: #092743e8; border-radius: 12px; box-shadow: 0 3px 18px #0924402e;
 }
-#snow-entry { bottom: calc(var(--slot-size) + 146px); display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; background: none; }
+#snow-entry {
+  bottom: calc(var(--slot-size) + 146px); display: flex; gap: 4px; flex-wrap: wrap;
+  justify-content: center; background: none; width: max-content; max-width: 94vw;
+}
 #snow-ui #snow-board { background: #ffce58; color: #102e50; }
+#snow-ui #snow-go {
+  background: linear-gradient(#165d98, #12386a); border: 2px solid #91efff;
+  box-shadow: 0 0 0 3px #072c5566, inset 0 2px #ffffff24;
+}
+#snow-ui #snow-go:hover { background: #216ca8; }
+#snow-ui .snow-return, #snow-menu .snow-return {
+  color: #ffedbd; background: #553725f5; border: 1px solid #ffc776; text-align: center;
+}
+#snow-ui .snow-return:hover, #snow-menu .snow-return:hover { background: #81421d; }
 #snow-meter { top: max(14px, env(safe-area-inset-top)); width: min(350px, 68vw); padding: 8px 16px 12px; border-top: 3px solid var(--course); }
 #snow-meter div { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 #snow-meter b { font-size: 22px; font-style: italic; }
@@ -39,7 +51,7 @@
 #snow-meter em { display: block; background: var(--course); height: 100%; transform-origin: left; }
 #snow-hint { bottom: 21px; padding: 9px 16px; font-size: 14px; }
 #snow-flash { top: 26%; padding: 6px 16px; color: #ffe487; font-size: 18px; }
-#snow-finish { bottom: 9%; text-align: center; padding: 13px; }
+#snow-finish { bottom: 9%; text-align: center; padding: 13px; max-width: 94vw; white-space: normal; width: max-content; box-sizing: border-box; }
 #snow-finish strong { display: block; margin-bottom: 10px; }
 #snow-finish button:first-of-type { color: #102e50; background: #ffcc55; border-color: #ffdf87; }
 #snow-finish button:first-of-type kbd { color: inherit; }
@@ -48,7 +60,11 @@ body.snow-riding :is(#survival-top,#toolbar-container,#crosshair,#compass-bar,#i
 body.snow-riding #touch-actions #btn-touch-jump { grid-area: main; background: #fcca56; color: #102e50; font-weight: bold; }
 body.snow-coasting :is(#touch-actions,#touch-joystick-zone) { visibility: hidden; }
 body.touch-mode :is(#snow-ui,#snow-menu) kbd { display: none; }
-body.touch-mode #snow-entry { top: calc(var(--edge-t) + 83px); bottom: auto; }
+body.touch-mode #snow-entry { bottom: calc(var(--controls-b) + 35px); }
+body.touch-mode:has(#touch-more-drawer:not([hidden])) #snow-entry { visibility: hidden; }
+@media (max-width: 580px) and (orientation: portrait) {
+  body.touch-mode #snow-entry { bottom: calc(var(--controls-b) + 160px); }
+}
 body.touch-mode #snow-hint { max-width: 45vw; white-space: normal; text-align: center; font-size: 12px; bottom: 8px; }
 @media (max-height: 520px) {
   #snow-menu { max-height: 94dvh; }
