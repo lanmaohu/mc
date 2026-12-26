@@ -1,3 +1,4 @@
+import { inPark, protectedSnowCell } from '../snow/layout.js';
 import { parseWorldModes, resolveWorldMode, worldCapabilities } from '../worldModeRules.js';
 import { resetClock, acceptHeartbeat } from './worldClock.js';
 import { RoomBlocks, blockCache } from './roomBlocks.js';
@@ -1072,6 +1073,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     isActive: p.isActive,
     isInvisible: !p.isDead && room.profiles.get(getActiveOwnerKey(room, p))?.potionEffects?.invisibilityPotion > Date.now(),
     isCrouching: Boolean(p.isCrouching && p.isActive && !p.isDead),
+    snowRide: p.isDead ? null : p.snowRide ?? null,
     swingSeq: p.swingSeq,
     heldItemKey: p.heldItemKey,
     teamDamage: Boolean(p.arenaInside || p.teamDamage),
@@ -1114,8 +1116,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const largeCastle = room.largeCastleRuntime ??= createRoomLargeCastle({
       room, sendJson, saveRoom, now: options.largeCastleNow ?? (() => performance.now())
     });
-    const canEdit = (player, { x, y, z }, round) => arena.canEdit(player, x, y, z, round);
-    const canAffect = (cell, origin) => arenaCanAffect(room.arena?.site, origin, cell);
+    const canEdit = (player, { x, y, z }, round) => !protectedSnowCell(x, y, z) && arena.canEdit(player, x, y, z, round);
+    const canAffect = (cell, origin) => !protectedSnowCell(cell.x, cell.y, cell.z) && arenaCanAffect(room.arena?.site, origin, cell);
     const beds = room.bedRuntime ??= createBedActions({ room, sendJson, broadcast, saveRoom, ownsProfileWrite,
       readProfileForSave, canEdit });
     const doors = createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile, ownsProfileWrite, canEdit });
@@ -1798,6 +1800,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           }
           if (acceptsHealth && typeof msg.isDead === 'boolean') player.isDead = msg.isDead;
           if (typeof msg.isActive === 'boolean') player.isActive = msg.isActive;
+          player.snowRide = !player.isDead && inPark(player.x, player.z) &&
+            ['slide', 'ski', 'sled'].includes(msg.snowRide) ? msg.snowRide : null;
           player.isCrouching = player.crouchSupported && player.isActive && !player.isDead &&
             msg.weatherActive !== false && msg.isCrouching === true;
           if (player.arenaSupported) {

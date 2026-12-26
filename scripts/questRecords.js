@@ -1,3 +1,4 @@
+import { inPark, protectedSnowCell } from './snow/layout.js';
 import { FEIYU_LANDMARK_SITES } from './feiyuLandmarkLayout.js';
 import { arenaCanEdit, arenaProtects } from './arenaRules.js';
 import { bedIsIntact } from './bedState.js';
@@ -38,7 +39,8 @@ export function exhibits(data) {
 
 export function reserved(context,x,y,z) {
   const {arena,castle} = context;
-  return (castle && Math.abs(x-castle.x)<=16 && Math.abs(z-castle.z)<=16) ||
+  return inPark(x,z) || protectedSnowCell(x,y,z) || protectedSnowCell(x,y-1,z) ||
+    (castle && Math.abs(x-castle.x)<=16 && Math.abs(z-castle.z)<=16) ||
     arenaCanEdit(arena,x,y,z) || arenaProtects(arena,x,y,z) ||
     (Math.abs(x-32)<=2 && Math.abs(z-32)<=2) ||
     FEIYU_LANDMARK_SITES.some(v=>Math.abs(v.x-x)<=10 && Math.abs(v.z-z)<=10);

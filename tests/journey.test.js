@@ -140,6 +140,9 @@ test('B4 first placement wins, failure is retryable, supports and building edits
   const {game,act,advance,terrain,a,b,fail,save}=fixture({records:[['A',{won:true,escorted:true}],['B',{won:true}]]});
   Object.assign(a,{x:45,z:62});Object.assign(b,{x:45,z:62});
   const point={x:45,y:11,z:64},cup={item:'cup',point};
+  Object.assign(a,{x:32,z:-218});
+  assert.match(act('place','A',{item:'cup',point:{x:32,y:11,z:-216}}),/保护区/);
+  Object.assign(a,{x:45,z:62});
   assert.equal(act('wear'),'');
   assert.ok(act('wear','B'));
   assert.ok(act('place','B',{item:'flag',point}));
@@ -192,4 +195,31 @@ test('B3 exactly 75 seconds, near boundary and no durable unlock until a failed 
   assert.equal(act('retry'),'');
   assert.equal(fixture(save()).game.snapshot('A').unlocks.title,true);
   assert.equal(save().records.filter(([k])=>k==='A').length,1);
+});
+
+test('B3 a nearby corpse cannot move the fish, night abort clears live mobs and retry rechecks the daylight',()=>{
+  const {game,a,act,advance}=fixture();
+  assert.equal(act('escortStart'),'');
+  for(let i=0;i<180 && !game.mobs.size;i++){
+    Object.assign(a,game.escort.run.at);
+    advance(100);
+  }
+  assert.equal(game.mobs.size,2);
+  const at={...game.escort.run.at};
+  Object.assign(a,at,{alive:false});
+  for(let i=0;i<5;i++) advance(100);
+  assert.deepEqual(game.escort.run.at,at);
+  assert.equal(game.snapshot('A').escort.wait,true);
+  advance(100,{timeOfDay:.6,dayCount:1});
+  assert.equal(game.snapshot('A').trip.outcome,'abort');
+  assert.match(game.snapshot('A').trip.reason,/夜间/);
+  assert.equal(game.snapshot('A').cooldown,15);
+  assert.equal(game.mobs.size,0);
+  assert.equal(game.snapshot('A').event,null);
+  Object.assign(a,{x:0,y:12,z:22,alive:true});
+  advance(15000,{timeOfDay:.23,dayCount:2});
+  assert.equal(game.snapshot('A').cooldown,0);
+  assert.equal(act('escortStart'),'等下一个清晨');
+  advance(100,{timeOfDay:0,dayCount:3});
+  assert.equal(act('escortStart'),'');
 });

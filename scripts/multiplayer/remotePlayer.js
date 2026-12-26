@@ -1,3 +1,4 @@
+import { makeGear, resetPose, ridingPose } from '../snow/rider.js';
 import { attachAvatarArmor } from '../avatarArmor.js';
 import { BOW_SLOT } from '../rangedCombatRules.js';
 import { createBowModel } from '../bowModel.js';
@@ -359,6 +360,19 @@ export class RemotePlayer extends THREE.Group {
       this.#swingTimer = 0.28;
     }
 
+    if (snap || this.isDead || Object.hasOwn(state, 'snowRide')) {
+      const mode = this.isDead ? null : state.snowRide;
+      if (this.snowGear && this.snowGear.name !== mode) {
+        this.remove(this.snowGear);
+        this.snowGear = null;
+        this.bodyGroup.position.y = 0;
+        resetPose(this.bodyGroup, this);
+      }
+      if (!this.snowGear && ['slide', 'ski', 'sled'].includes(mode)) {
+        this.snowGear = makeGear(mode);
+        this.add(this.snowGear);
+      }
+    }
     this.bodyGroup.visible = !this.isDead;
     this.#redrawNameplate();
   }
@@ -404,6 +418,11 @@ export class RemotePlayer extends THREE.Group {
       this.rightArmPivot.rotation.x = -0.35 - 1.25 * Math.sin((this.#swingTimer / 0.28) * Math.PI);
     } else {
       this.rightArmPivot.rotation.x = -0.25 + Math.sin(this.#walkPhase) * 0.15;
+    }
+
+    if (this.snowGear) {
+      this.bodyGroup.position.y = ridingPose(this, this.snowGear.name);
+      this.snowGear.rotation.x = this.bodyGroup.rotation.x = -this.targetPitch;
     }
 
     if (this.#beaconMat) {

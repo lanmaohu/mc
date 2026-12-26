@@ -1,3 +1,4 @@
+import { protectedSnowCell } from './snow/layout.js';
 import { arenaCanAffect } from './arenaRules.js';
 import {
   igniteTntState, prepareTntDetonation, readTntState, settleOfflineTntPickup,
@@ -234,7 +235,7 @@ export class TntController {
     if (fuse && this.#allowRetry(fuse.id, now)) {
       const { cells, loot } = this.toolEffects.planTntExplosion(fuse);
       const blast = prepareTntDetonation(state, fuse, cells, loot, () => this.#newId(), now,
-        cell => !arenaCanAffect(this.world.arenaSite, fuse, cell));
+        cell => protectedSnowCell(cell.x, cell.y, cell.z) || !arenaCanAffect(this.world.arenaSite, fuse, cell));
       if (blast && this.#commitOffline(blast.state, blast.edits)) {
         const ownsFuse = ownerKey(this.player.playerName) === fuse.owner;
         this.toolEffects.showTntExplosion(fuse, this.player, {

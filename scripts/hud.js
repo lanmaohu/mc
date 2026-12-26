@@ -4,6 +4,7 @@ const MOB_COUNT_INTERVAL_MS = 250;
 
 const WEATHER_LABELS = {
   clear: '晴天',
+  snow: '飘雪',
   rain: '小雨',
   storm: '雷暴'
 };

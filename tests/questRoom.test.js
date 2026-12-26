@@ -165,6 +165,13 @@ test('B1/B3/B5 room: two guards, personal snapshot, real terrain escort, disconn
   assert.equal(command(guest,'escortJoin','join',trip),'');
   assert.equal(state(guest).escort.count,2);
   assert.equal(state(legacy),undefined);
+  legacy.send({type:'quest_action',action:'escortJoin',request:'old-client',round:state(host).round,trip});
+  legacy.send({type:'quest_action',action:'wear',request:'old-title',round:state(host).round});
+  assert.equal(legacy.last('quest_ack'),undefined);
+  assert.equal(legacy.last('quest_state'),undefined);
+  assert.equal(state(host).escort.count,2);
+  leave(legacy);
+  assert.ok(host.last('player_state'));
   guest.end();f.advance(2000);sync(host,.01,2);
   const rejoin=f.connect('Guest');
   place(rejoin,site,0,22);

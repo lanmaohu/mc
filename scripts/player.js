@@ -130,6 +130,7 @@ export class Player {
   velocity = new THREE.Vector3();
   knockbackVelocity = new THREE.Vector3();
   #worldVelocity = new THREE.Vector3();
+  #glide = new THREE.Vector3();
 
   camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 160);
   cameraHelper = new THREE.CameraHelper(this.camera);
@@ -344,6 +345,10 @@ export class Player {
 
   jump() {
     if (!this.isActive || this.bedRest || this.interactionModalOpen || this.onLadder) return;
+    if (this.snowRide) {
+      this.snowJumpPressed = true;
+      return;
+    }
     const extra = this.potions.active('doubleJumpPotion');
     if (!this.onGround && !(extra && this.potions.canJumpAgain)) return;
     this.potions.canJumpAgain = this.onGround && extra;
@@ -492,6 +497,16 @@ export class Player {
     }
     if (this.attackCooldown > 0) {
       this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+    }
+
+    if (this.snowRide) {
+      this.#holdingMine = false;
+      this.#glide.set(0, 0, 0);
+      this.selectionHelper.visible = false;
+      this.#placementGhost.visible = false;
+      this.tool.container.visible = false;
+      this.updateBoundsHelper();
+      return;
     }
 
     if (this.#holdingMine && this.isActive && !this.interactionModalOpen && !this.isDead && this.activeSlot === 0) {
@@ -699,8 +714,23 @@ export class Player {
         (this.potions.active('speedPotion') ? 1.3 : 1);
       this.velocity.x = this.input.x * speedMultiplier;
       this.velocity.z = this.input.z * speedMultiplier;
-      this.controls.moveRight(this.velocity.x * dt);
-      this.controls.moveForward(this.velocity.z * dt);
+      const ice = this.onGround && this.world.getBlock(
+        Math.round(this.position.x), Math.floor(this.position.y - this.height), Math.round(this.position.z)
+      )?.id === blocks.lakeIce.id;
+      if (ice) {
+        // Keep momentum in world space even when the player turns the camera.
+        const yaw = Math.atan2(this.camera.matrix.elements[8], this.camera.matrix.elements[10]);
+        const c = Math.cos(yaw), s = Math.sin(yaw);
+        const { x, z } = this.velocity;
+        const grip = 1 - Math.exp(-(this.isCrouching ? 10 : x || z ? 3 : 1.25) * dt);
+        this.#glide.x += ((x * c - z * s) * 1.55 - this.#glide.x) * grip;
+        this.#glide.z += ((-x * s - z * c) * 1.55 - this.#glide.z) * grip;
+        this.position.addScaledVector(this.#glide, dt);
+      } else {
+        this.#glide.set(0, 0, 0);
+        this.controls.moveRight(this.velocity.x * dt);
+        this.controls.moveForward(this.velocity.z * dt);
+      }
 
       if (this.knockbackVelocity.lengthSq() > 0.0001) {
         this.position.x += this.knockbackVelocity.x * dt;
@@ -1088,7 +1118,7 @@ export class Player {
   }
 
   getActiveCamera() {
-    return this.bedRest || this.viewMode === 'third_person_back' ? this.thirdPersonCamera : this.camera;
+    return this.snowRide || this.bedRest || this.viewMode === 'third_person_back' ? this.thirdPersonCamera : this.camera;
   }
 
   #updateThirdPersonView(dt) {
@@ -1378,6 +1408,7 @@ export class Player {
   }
 
   onWheel(event) {
+    if (this.snowRide) return;
     if (!this.isActive || this.interactionModalOpen) return;
     const idx = TOOLBAR_ORDER.indexOf(this.activeSlot);
     const dir = event.deltaY > 0 ? 1 : -1;
@@ -1598,6 +1629,7 @@ export class Player {
    * 主动作（左键 / 触屏主按钮）：挥剑砍怪、铁镐挖矿或放方块
    */
   primaryAction() {
+    if (this.snowRide) return;
     if (!this.isActive || this.interactionModalOpen || this.bedRest) return;
 
     if (this.heldPotion) return this.throwController?.press();
@@ -1751,6 +1783,7 @@ export class Player {
    * 副动作（右键 / 触屏放置按钮）：优先交互（开门/点 TNT），否则消耗库存放置 1-8 号方块或工具
    */
   secondaryAction() {
+    if (this.snowRide) return;
     if (!this.isActive || this.interactionModalOpen || this.bedRest) return;
     if (this.onFeiyuInteract?.()) return;
     if (this.interactTargetBlock()) return;
@@ -2092,6 +2125,7 @@ export class Player {
   }
 
   onMouseDown(event) {
+    if (this.snowRide) return;
     if (!this.isActive || this.interactionModalOpen) return;
     if (performance.now() - this.#lastTouchActionTime < 450) return;
     if (event.target?.closest?.('.lil-gui, #overlay, #death-overlay, #toolbar, #touch-controls, [data-team-damage]')) return;

@@ -1,3 +1,4 @@
+import { SnowPark } from './snow/park.js';
 import { ArmorController } from './armorController.js';
 import { carpetHealing, isStandingOnCarpet } from './carpetRules.js';
 import { SalvageController } from './salvageController.js';
@@ -135,6 +136,7 @@ const toolEffects = new ToolEffectsManager(scene, world, sound, mobManager, drop
 player.toolEffects = toolEffects;
 
 const touchControls = new TouchControls(player, dayNight, hud);
+const snowPark = new SnowPark(scene, player, touchControls);
 const mpClient = new MultiplayerClient(scene, world, player, dayNight, mobManager, hud, weather);
 touchControls.onTeleportTeammate = () => mpClient.teleportToTeammate();
 
@@ -452,6 +454,8 @@ mobManager.onMobKilled = (mob, attackerName, fist) => {
 
 player.onDeath = (killerName) => {
   quests.onDeath();
+  snowPark.close();
+  snowPark.exit();
   mpClient.arenaController?.onDeath();
   if (world.signs?.dialog.open) world.signs.dialog.close();
   quests.close();
@@ -538,6 +542,7 @@ document.addEventListener('keydown', (event) => {
 
 // 暴露全局调试对象，便于浏览器控制台测试与新手观察状态
 window.__GAME__ = {
+  snowPark,
   scene,
   world,
   player,
@@ -622,7 +627,12 @@ function animate() {
 
   if (playing) {
     touchControls.update(dt);
-    if (!player.bedRest) physics.update(dt, player, world);
+    if (snowPark.ride) snowPark.step(dt);
+    else if (!player.bedRest) {
+      const previousY = player.position.y;
+      physics.update(dt, player, world);
+      if (snowPark.inside) snowPark.fx.supportWalker(player, previousY);
+    }
     player.update(world, dt);
     world.update(player);
 
@@ -631,6 +641,7 @@ function animate() {
   }
 
   const activeCamera = playing ? player.getActiveCamera() : orbitCamera;
+  snowPark.render(dt, activeCamera);
   const weatherActive = playing && !document.hidden;
   let weatherState = weather.update(dt, weatherActive && !weatherTest);
   if (weatherTest) {
@@ -638,13 +649,15 @@ function animate() {
     if (testState.phase === weatherTest.phase) weatherState = testState;
     else selectWeatherTest('auto');
   }
+  if (snowPark.inside) weatherState = { phase: 'snow', speedMultiplier: 1, warningSeconds: null };
   player.weatherSpeedMultiplier = weatherState.speedMultiplier;
   const lightningFlash = weatherVisuals.update(dt, activeCamera.position, weatherState);
   dayNight.setWeather(weatherState.phase, lightningFlash);
   dayNight.update(advanceSurvival ? dt : 0, player.position, advanceSurvival);
 
   const sheltered = weatherState.exposure === 'sheltered';
-  sound.setRain(weatherState.phase, sheltered, weatherActive);
+  const run = snowPark.ride;
+  sound.setRain(weatherState.phase, sheltered, weatherActive, run && !run.finished ? run : null);
   if (weatherState.impact) sound.playThunder(sheltered);
 
   if (advanceSurvival) {
@@ -686,7 +699,7 @@ function animate() {
   player.camera.getWorldDirection(compassForwardVec);
   const compassYaw = Math.atan2(-compassForwardVec.x, -compassForwardVec.z);
   quests.update(dt,compassYaw,playing);
-  hud.updateCompass(computeCompassMarkers(player.position, compassYaw, mpClient.compassTargets), playing);
+  hud.updateCompass(computeCompassMarkers(player.position, compassYaw, [...mpClient.compassTargets, snowPark.compass]), playing);
   hud.update(player, dayNight, mobManager);
   hud.updateWeather(weatherState);
   touchControls.updateDetails();

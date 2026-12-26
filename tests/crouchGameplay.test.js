@@ -221,6 +221,13 @@ test('remote crouching keeps the model and equipment visible while hiding only t
     remote.applyNetworkState({guardian:true});
     remote.update(0.1,far);
     assertNameAndHealthDrawing(remote, '南门守护者');
+    const {nameplate}=remoteParts(remote);
+    nameplate.visible=false;
+    assert.equal(visibleObjects(remote).has(nameplate),false);
+    assert.equal(remote.children.filter(child=>child.isSprite && child.visible).length,0);
+    nameplate.visible=true;
+    assert.equal(visibleObjects(remote).has(nameplate),true);
+    assertNameAndHealthDrawing(remote,'南门守护者');
     remote.applyNetworkState({isInvisible:true});
     assertRemoteVisibility(remote,hidden);
     remote.applyNetworkState({isInvisible:false});
@@ -364,6 +371,35 @@ test('death hides the body and equipment, keeps the death marker, and restores t
     remote.applyNetworkState({ isDead: false, isCrouching: false });
     remote.update(0.1, far);
     assertRemoteVisibility(remote, standing);
+  } finally {
+    remote.dispose();
+  }
+});
+
+test('remote ski and seated poses preserve the player’s armor and restore held items on exit', () => {
+  const remote = new RemotePlayer({
+    id: 'skier', name: 'Skier', x: 32, y: 15, z: -200, slot: 9, armorAppearance: fullArmor
+  });
+  try {
+    const weapon = remote.handMount.children[0];
+    for (const snowRide of ['ski', 'sled', 'slide']) {
+      remote.applyNetworkState({ snowRide, pitch: -0.3 });
+      remote.update(0.05);
+      assert.equal(remote.snowGear.name, snowRide);
+      assert.equal(remote.handMount.visible, false);
+      assert.ok(remote.bodyGroup.getObjectByName('armor-helmet'));
+      assert.equal(remote.leftLegPivot.rotation.x < -1, snowRide !== 'ski');
+      remote.applyNetworkState({ isInvisible: true });
+      assert.ok(!visibleObjects(remote).has(remote.snowGear));
+      remote.applyNetworkState({ isInvisible: false });
+    }
+    remote.applyNetworkState({ snowRide: null });
+    remote.update(0.05);
+    assert.equal(remote.snowGear, null);
+    assert.equal(remote.bodyGroup.rotation.x, 0);
+    assert.equal(remote.bodyGroup.position.y, 0);
+    assert.equal(remote.handMount.visible, true);
+    assert.equal(remote.handMount.children[0], weapon);
   } finally {
     remote.dispose();
   }

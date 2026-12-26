@@ -1,4 +1,5 @@
 import { SimplexNoise } from 'three/examples/jsm/math/SimplexNoise.js';
+import { generateSnowPark } from './snow/layout.js';
 import { RNG } from './rng.js';
 import { TORCH_BLOCK_ID } from './inventoryModel.js';
 
@@ -97,6 +98,7 @@ export class VoxelTerrain {
         Array.from({ length: width }, () => ({ id: terrainBlocks.empty.id, instanceId: null }))));
     this.generateTerrain(rng);
     this.generateClouds(rng);
+    generateSnowPark(this);
     return this.data;
   }
 

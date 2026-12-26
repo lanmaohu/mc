@@ -1,3 +1,4 @@
+import { inPark } from './snow/layout.js';
 import { LIGHTNING_DAMAGE, LIGHTNING_RADIUS, pickLightningSpot, WeatherSchedule } from './weatherSchedule.js';
 import { getWeatherSurfaceY } from './weatherTerrain.js';
 
@@ -89,7 +90,7 @@ export class WeatherController {
       exposure = surface !== null && position.y < surface ? 'sheltered' : 'exposed';
     }
 
-    if (impact && queued.hasNotice && exposure === 'exposed' &&
+    if (!inPark(position.x, position.z) && impact && queued.hasNotice && exposure === 'exposed' &&
         distanceSquared(position, impact) <= LIGHTNING_RADIUS ** 2 &&
         Number.isFinite(getWeatherSurfaceY(this.world, impact.x, impact.z))) {
       if (this.player.armor?.head === 'diamondHelmet') {

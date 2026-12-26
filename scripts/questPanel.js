@@ -310,10 +310,11 @@ export class QuestPanel {
           }});
       }
       if (playing) this.elapsed += dt * 1000;
+      const bedChanged = this.local.context.beds !== world.offlineBeds;
       this.local.updateContext(mp.questSite,new Map([[key,{...player.position, name:player.playerName,alive:!player.isDead}]]),
         {arena:world.arenaSite,castle:mp.castleGuidanceState?.site,beds:world.offlineBeds});
       if (playing || this.skip) this.local.tick(clock,this.skip);
-      if (this.state?.revision !== this.local.revision || this.timer<=dt && (this.dialog.open ||
+      if (bedChanged || this.state?.revision !== this.local.revision || this.timer<=dt && (this.dialog.open ||
         this.target==='bed' || this.state?.cooldown)) this.receive({type:'quest_state',state:this.local.snapshot(key)});
     }
     this.skip = '';

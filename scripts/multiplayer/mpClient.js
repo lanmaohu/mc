@@ -378,6 +378,7 @@ export class MultiplayerClient {
       maxHp: this.player.maxHealth,
       isDead: this.player.isDead,
       isCrouching: this.player.isCrouching === true,
+      snowRide: this.player.snowRide ?? null,
       arenaRound: this.arenaController.round,
       isActive: this.player.isActive,
       weatherActive: this.player.isActive && !document.hidden,

@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { Texture, TextureLoader, Vector3 } from 'three';
 import { createServer as createViteServer } from 'vite';
+import { ICE, PARK } from '../scripts/snow/layout.js';
 import { BlockEditOutbox } from '../scripts/multiplayer/blockEdits.js';
 import { attachMultiplayerWebSocket } from './roomFixture.js';
 
@@ -490,4 +491,29 @@ test('an upgrade with a lost reply resumes without rolling back existing backpac
   const resumedSave = resumedSocket.sent.find((msg) => msg.type === 'save_progress');
   assert.deepEqual(resumedSave.inventory, { stone: 7, coal: 6, iron: 6 });
   assert.equal(resumedSave.weaponTier, 2);
+});
+
+test('snow equipment is visible to teammates only inside the park and tracks reject edits', async t => {
+  const saveDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mc-snow-room-'));
+  const server = new EventEmitter();
+  attachMultiplayerWebSocket(server, { saveDir });
+  const rider = joinRoom(server, 'Rider');
+  const witness = joinRoom(server, 'Witness');
+  t.after(async () => {
+    rider.destroy();
+    witness.destroy();
+    server.emit('close');
+    await fs.rm(saveDir, { recursive: true, force: true });
+  });
+  const pose = (snowRide, z = PARK.z) => {
+    rider.send({ type: 'player_update', x: PARK.x, y: 12, z, isActive: true, snowRide });
+    return witness.messages.findLast(msg => msg.type === 'player_state').player.snowRide;
+  };
+  for (const mode of ['ski', 'slide', 'sled']) assert.equal(pose(mode), mode);
+  assert.equal(pose('unknown'), null);
+  assert.equal(pose('sled', 32), null);
+  const lake = { x: PARK.x, y: 7, z: PARK.z + 51, blockId: 0 };
+  rider.send({ type: 'block_change', ...lake });
+  assert.equal(witness.messages.some(msg => msg.type === 'block_change' && msg.z === lake.z), false);
+  assert.equal(rider.messages.findLast(msg => msg.type === 'block_change').blockId, ICE);
 });
