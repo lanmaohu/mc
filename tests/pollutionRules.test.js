@@ -33,7 +33,7 @@ test('pollution constants and safe integer positions match the integration contr
   assert.equal(isPollutionPosition({ x: 10, y: 31, z: -20 }), true);
   for (const position of [
     null,
-    { x: 0, y: 0, z: 0 },
+    { x: 0, y: -4, z: 0 },
     { x: 0, y: 32, z: 0 },
     { x: 0, y: 1.5, z: 0 },
     { x: Number.MAX_SAFE_INTEGER + 1, y: 2, z: 0 }
@@ -120,11 +120,11 @@ test('the exact whitelist converts, while protected and same-template blocks rem
     );
   }
 
-  const yZero = new Map([['0,1,0', 21], ['0,0,0', 2]]);
+  const floor = new Map([['0,-3,0', 21], ['0,-4,0', 2]]);
   assert.deepEqual(
     planPollutionStep(
-      { position: { x: 0, y: 1, z: 0 }, templateId: null, round: 0 },
-      reader(yZero),
+      { position: { x: 0, y: -3, z: 0 }, templateId: null, round: 0 },
+      reader(floor),
       throwingRandom()
     ),
     { edits: [], next: null }

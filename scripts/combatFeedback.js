@@ -28,7 +28,7 @@ const TEAM_DAMAGE_LABEL = '我可攻击队友';
 const TEAM_DAMAGE_OFF = '只限制我出手，别人仍能攻击我。';
 const TEAM_DAMAGE_ON = '击败队友可获得对方 10% 个人积分，向下取整（97 分转 9 分，9 分转 0 分）。';
 const TNT_EXCEPTION = 'TNT 不受开关限制，会炸伤自己和队友。';
-const THROW_POTION_ARMOR_RULE = '无视护甲与抗性';
+const THROW_POTION_ARMOR_RULE = '无视护甲与抗性，无敌时免疫';
 
 function mergeKey(kind) {
   return kind === 'poisonPotion' || kind === 'poison' ? 'poison' : kind;

@@ -1,3 +1,4 @@
+import { BEDROCK_Y } from '../worldBounds.js';
 import * as THREE from 'three';
 import { getLargeCastleKingPost, isInsideThroneRoom } from '../largeCastleLayout.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -34,7 +35,7 @@ export function createMobArrow() {
  * @returns {boolean}
  */
 export function isSolidBlockAt(world, bx, by, bz) {
-  if (by < 0) return true;
+  if (by <= BEDROCK_Y) return true;
   if (by >= world.chunkSize.height) return false;
   return isSolidBlockId(world.getTerrainBlockId(bx, by, bz));
 }
@@ -655,7 +656,7 @@ export class VoxelMob extends THREE.Group {
     const bx = Math.floor(this.position.x + 0.5);
     const bz = Math.floor(this.position.z + 0.5);
     const startY = Math.min(world.chunkSize.height - 1, Math.floor(this.position.y) + 8);
-    for (let by = startY; by >= 0; by--) {
+    for (let by = startY; by >= BEDROCK_Y; by--) {
       if (isSolidBlockAt(world, bx, by, bz)) {
         return by + 0.5;
       }
@@ -1112,8 +1113,8 @@ export class VoxelMob extends THREE.Group {
       }
     }
 
-    if (this.position.y < 1.5) {
-      this.position.y = 1.5;
+    if (this.position.y < BEDROCK_Y + 0.5) {
+      this.position.y = BEDROCK_Y + 0.5;
       this.vy = 0;
       this.onGround = true;
     }

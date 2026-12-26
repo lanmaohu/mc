@@ -5,6 +5,7 @@ import { CRAFTING_RECIPES } from './craftingRules.js';
 export { CRAFTING_RECIPES } from './craftingRules.js';
 import { ICE, GLACIER, CRYSTAL, LANTERN, FIR, POWDER } from './snow/layout.js';
 import { terrainBlocks } from './voxelTerrain.js';
+import { BEDROCK_ID } from './worldBounds.js';
 import * as THREE from 'three';
 import { createToolMaterials } from './toolTextures.js';
 import { THROW_POTIONS } from './throwPotions.js';
@@ -92,7 +93,29 @@ function iceMaterial(base, rim, shine) {
     emissive: base, emissiveIntensity: 0.19 });
 }
 
+function bedrockMaterial() {
+  const pixels = new Uint8Array(16 * 16 * 4);
+  const shades = [28, 44, 62, 83, 112];
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const seam = (y + Math.floor(x / 4)) % 5 === 0;
+      const v = seam ? 18 : shades[(x * 13 + y * 7 + (x ^ y) * 3 + x * y) % shades.length];
+      pixels.set([v, v + 4, v + 12, 255], (y * 16 + x) * 4);
+    }
+  }
+  const map = new THREE.DataTexture(pixels, 16, 16);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.needsUpdate = true;
+  return new THREE.MeshLambertMaterial({ map });
+}
+
+const doorGeometry = new THREE.BoxGeometry(0.96, 1, 0.16);
+// Mirror the back UVs so the handle and hinges stay on the same physical sides.
+const doorUV = doorGeometry.getAttribute('uv');
+for (let i = 20; i < 24; i++) doorUV.setX(i, 1 - doorUV.getX(i));
+
 export const blocks = {
+  bedrock: { id: BEDROCK_ID, name: '基岩', material: bedrockMaterial() },
   lakeIce: { id: ICE, name: '湖冰', material: iceMaterial(0x7bc9f6, 0x9fddff, 0x8cd5ff) },
   glacier: { id: GLACIER, name: '冰砖', material: iceMaterial(0x57c6ec, 0xb1f5ff, 0x83dffe) },
   crystal: { id: CRYSTAL, name: '蓝冰', material: iceMaterial(0x3669c0, 0x598dea, 0x497ed6) },
@@ -254,7 +277,8 @@ export const blocks = {
     visible: true,
     isSolid: true,
     isOpaque: false,
-    geometry: new THREE.BoxGeometry(0.96, 1.0, 0.16),
+    geometry: doorGeometry,
+    upperMaterial: toolMats.doorUpper,
     material: toolMats.door
   },
   doorOpen: {
@@ -263,7 +287,8 @@ export const blocks = {
     visible: true,
     isSolid: false,
     isOpaque: false,
-    geometry: new THREE.BoxGeometry(0.96, 1.0, 0.16),
+    geometry: doorGeometry,
+    upperMaterial: toolMats.doorUpper,
     material: toolMats.door
   },
   tnt: {

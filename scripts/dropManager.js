@@ -1,3 +1,4 @@
+import { MIN_DROP_Y } from './worldBounds.js';
 import * as THREE from 'three';
 import { blocks, isSolidBlockId } from './blocks';
 import { isWithinCastleKeyReach } from './castleState.js';
@@ -263,10 +264,10 @@ export class DropManager {
         drop.velocity.y -= 14 * dt;
         drop.group.position.addScaledVector(drop.velocity, dt);
 
-        if (drop.group.position.y < 0.72) {
+        if (drop.group.position.y < MIN_DROP_Y) {
           drop.onGround = true;
-          drop.group.position.y = 0.72;
-          drop.groundY = 0.72;
+          drop.group.position.y = MIN_DROP_Y;
+          drop.groundY = MIN_DROP_Y;
           drop.velocity.set(0, 0, 0);
           continue;
         }

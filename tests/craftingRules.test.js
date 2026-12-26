@@ -1,4 +1,4 @@
-import { PotionController, POTION_KEYS, readPotionEffects, damageAfterResistance } from '../scripts/potions.js';
+import { PotionController, POTION_KEYS, readPotionEffects, damageAfterResistance, isInvulnerable } from '../scripts/potions.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ARROW_RECIPE_COST } from '../scripts/bowFlight.js';
@@ -96,6 +96,26 @@ test('every timed potion lasts exactly 60 seconds and refreshing never adds rema
     assert.deepEqual(readPotionEffects({ [key]: 999999 }, 1000), { [key]: 61000 });
   }
   assert.deepEqual(readPotionEffects({ healthPotion: 999999 }, 1000), {});
+});
+
+test('diamond immunity uses the actual worn pieces and the three-second drink timer', () => {
+  const armor = { head: 'diamondHelmet', chest: 'diamondChestplate', legs: 'diamondLeggings', feet: 'diamondBoots' };
+  const potions = new PotionController();
+  const p = { inventory: { resistancePotion: 2 }, spendResource(key) { return this.inventory[key]-- > 0; } };
+  assert.ok(potions.start('resistancePotion', p, 0));
+  potions.update(p, 2999);
+  assert.equal(isInvulnerable(armor, potions.effects, 2999), false);
+  potions.update(p, 3000);
+  assert.ok(isInvulnerable(armor, potions.effects, 3000));
+  for (const slot of Object.keys(armor)) {
+    assert.equal(isInvulnerable({ ...armor, [slot]: null }, potions.effects, 3001), false);
+  }
+  assert.ok(isInvulnerable(armor, potions.effects, 62999));
+  assert.equal(isInvulnerable(armor, potions.effects, 63000), false);
+  assert.ok(potions.start('resistancePotion', p, 50000));
+  potions.update(p, 53000);
+  assert.ok(isInvulnerable(armor, potions.effects, 112999));
+  assert.equal(isInvulnerable(armor, potions.effects, 113000), false);
 });
 
 test('resistance rounds remaining damage and expires even without a HUD update', () => {

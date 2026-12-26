@@ -1,6 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getDoorCells, getDoorPlacement, isDoorBlock } from '../scripts/doorRules.js';
+import { doorAxis, doorPose, getDoorCells, getDoorPlacement, isDoorBlock } from '../scripts/doorRules.js';
+
+test('the full frame determines a single hinge, with camera fallback for a tie', () => {
+  const base = { x: 0, y: 5, z: 0 };
+  const jambs = new Map([['-1,5,0', 3], ['0,6,-1', 3], ['0,6,1', 3]]);
+  assert.equal(doorAxis(terrainReader(jambs), base), 'z');
+  assert.equal(doorAxis(() => 0, base, { x: 1, z: 0 }), 'z');
+  assert.equal(doorAxis(() => 0, base, { x: 0, z: -1 }), 'x');
+  for (const axis of ['x', 'z']) {
+    const closed = doorPose(axis, false);
+    const opened = doorPose(axis, true);
+    assert.equal(Math.abs(closed.rotation - opened.rotation), Math.PI / 2);
+    for (const pose of [closed, opened]) {
+      assert.ok(Math.abs(pose.dx - 0.4 * Math.cos(pose.rotation) + 0.4) < 1e-9);
+      assert.ok(Math.abs(pose.dz + 0.4 * Math.sin(pose.rotation) + 0.4) < 1e-9);
+    }
+  }
+});
 
 function terrainReader(cells) {
   return (x, y, z) => cells.get(`${x},${y},${z}`) ?? null;
@@ -66,7 +83,7 @@ test('placement enforces integer coordinates and the vertical world bounds', () 
   const clear = () => 0;
   for (const position of [
     { x: 0.5, y: 2, z: 0 },
-    { x: 0, y: 0, z: 0 },
+    { x: 0, y: -4, z: 0 },
     { x: 0, y: 6, z: 0, height: 7 },
     { x: Number.MAX_SAFE_INTEGER + 1, y: 2, z: 0 }
   ]) {
@@ -124,7 +141,8 @@ test('legacy runs stop at terrain, world bounds, marks, and unrelated solids', (
     { x: 0, y: 5, z: 0, blockId: 17 },
     { x: 0, y: 6, z: 0, blockId: 18 }
   ]);
-  assert.deepEqual(getDoorCells(getBlockId, getDoorBase, { x: 0, y: 6, z: 0 }, 7), []);
+  assert.deepEqual(getDoorCells(getBlockId, getDoorBase, { x: 0, y: 6, z: 0 }, 7).map(c => c.y), [5, 6]);
+  assert.deepEqual(getDoorCells(getBlockId, getDoorBase, { x: 0, y: 7, z: 0 }, 7), []);
 });
 
 test('marked stacked doors pair only with their exact same-base counterpart', () => {

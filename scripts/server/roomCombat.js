@@ -1,4 +1,5 @@
-import { directAttackDamage, hasAttackPotion, damageAfterResistance } from '../potions.js';
+import { BEDROCK_Y } from '../worldBounds.js';
+import { directAttackDamage, hasAttackPotion, damageAfterResistance, isInvulnerable } from '../potions.js';
 import { throwPotion, POISON_DAMAGE, POISON_TICKS } from '../throwPotions.js';
 import { advanceThrow, splashTargets, startThrow } from '../throwFlight.js';
 import { armorDamage } from '../armorRules.js';
@@ -98,7 +99,7 @@ export function createRoomCombat({
 
   function validActor(player) {
     return player?.combatSupported && !player.isDead && player.hp > 0 &&
-      Math.abs(player.x) <= 1e7 && Math.abs(player.z) <= 1e7 && player.y >= 0 && player.y <= 128 &&
+      Math.abs(player.x) <= 1e7 && Math.abs(player.z) <= 1e7 && player.y > BEDROCK_Y && player.y <= 128 &&
       activeOwner(player);
   }
 
@@ -149,8 +150,15 @@ export function createRoomCombat({
     if (!attackerKey || !victimKey || attackerKey === victimKey || victim.isDead || room.team?.canHit(attacker,victim)===false) return;
     const direction = !['poison', 'burn'].includes(origin) && arena?.inArena(victim) && arena.inArena(attacker)
       ? impactDirection(victim, attacker, velocity) : undefined;
-    const armor = room.profiles.get(victimKey)?.armor;
-    const counter = kind === 'direct' && armor?.chest === 'diamondChestplate' && !attacker.isDead && attacker.hp > 0 && random() < 0.1;
+    const victimProfile = room.profiles.get(victimKey);
+    const armor = victimProfile?.armor;
+    if (isInvulnerable(armor, victimProfile?.potionEffects)) {
+      // Consume an existing tick on schedule, but don't start new burns or poison.
+      return origin === 'burn' || origin === 'poison';
+    }
+    const attackerProfile = room.profiles.get(attackerKey);
+    const counter = kind === 'direct' && armor?.chest === 'diamondChestplate' && !attacker.isDead && attacker.hp > 0 &&
+      !isInvulnerable(attackerProfile?.armor, attackerProfile?.potionEffects) && random() < 0.1;
     const hits = [];
     const scores = room.personalScores;
 

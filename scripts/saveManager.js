@@ -1,3 +1,4 @@
+import { MIN_BUILD_Y } from './worldBounds.js';
 import { transferSave } from './transferSave.js';
 import { blocks, isSolidBlockId } from './blocks';
 import { DEFAULT_HOTBAR, normalizeHotbar } from './inventoryModel.js';
@@ -1003,7 +1004,7 @@ export class SaveManager {
 
     if (!stuck) return;
 
-    for (let y = Math.max(1, feetY); y <= this.world.chunkSize.height - 3; y++) {
+    for (let y = Math.max(MIN_BUILD_Y, feetY); y <= this.world.chunkSize.height - 3; y++) {
       const b0 = this.world.getBlock(x, y, z);
       const b1 = this.world.getBlock(x, y + 1, z);
       const below = this.world.getBlock(x, y - 1, z);

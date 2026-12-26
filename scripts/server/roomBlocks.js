@@ -22,7 +22,7 @@ export function snapshotBlocks(blocks) {
   return Array.from(blocks.values(), block => {
     const cell = [block.x, block.y, block.z, block.blockId];
     if (block.fist) cell.push({ ownerKey: block.fist.ownerKey });
-    else if (block.doorBase !== undefined) cell.push({ doorBase: block.doorBase });
+    else if (block.doorBase !== undefined) cell.push({ doorBase: block.doorBase, doorAxis: block.doorAxis });
     else if (block.blockId === SIGN_BLOCK_ID) cell.push({ signId: block.signId, text: block.text });
     return cell;
   });

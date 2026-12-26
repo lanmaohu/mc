@@ -1,3 +1,4 @@
+import { BEDROCK_Y } from './worldBounds.js';
 import * as THREE from 'three';
 import { BED_BLAST_DAMAGE, BED_BLAST_RADIUS } from './bedState.js';
 import { blocks, getBlockDrops, isSolidBlockId } from './blocks.js';
@@ -102,7 +103,7 @@ export class ToolEffectsManager {
       const drops = getBlockDrops(blockId, { natural: !hasWorldEdit(this.world, { x, y, z }) });
       if (drops.length === 0) continue;
       let floor = y - 1;
-      while (floor > 0 && (blastArea.has(blockEditKey({ x, y: floor, z })) ||
+      while (floor > BEDROCK_Y && (blastArea.has(blockEditKey({ x, y: floor, z })) ||
           !isSolidBlockId(this.world.getTerrainBlockId(x, floor, z)))) floor -= 1;
       for (const type of drops) {
         if (type === 'coal' || type === 'iron' || Math.random() < 0.35) {

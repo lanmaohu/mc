@@ -1,3 +1,4 @@
+import { MIN_BUILD_Y, MIN_DROP_Y } from '../worldBounds.js';
 import { randomUUID } from 'node:crypto';
 import {
   getDoorCells, getDoorPlacement, isDoorBlock, isWithinDoorDropReach, ROOM_DOOR_DROP_MS
@@ -10,12 +11,12 @@ const ACTIONS = new Set(['place', 'toggle', 'break']);
 
 function validPosition(position) {
   return position && [position.x, position.y, position.z].every(Number.isSafeInteger) &&
-    position.y >= 1 && position.y < HEIGHT;
+    position.y >= MIN_BUILD_Y && position.y < HEIGHT;
 }
 
 export function readDoorBase(block, meta) {
   const base = meta?.doorBase;
-  return isDoorBlock(block.blockId) && Number.isSafeInteger(base) && base >= 1 && base < HEIGHT &&
+  return isDoorBlock(block.blockId) && Number.isSafeInteger(base) && base >= MIN_BUILD_Y && base < HEIGHT &&
     (block.y === base || block.y === base + 1) ? base : undefined;
 }
 
@@ -25,7 +26,7 @@ export function readDoorDrops(value, now = Date.now()) {
   return value.filter(drop => {
     if (typeof drop?.id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(drop.id) || ids.has(drop.id) ||
         typeof drop.owner !== 'string' || drop.owner.length < 1 || drop.owner.length > 16 ||
-        !Number.isSafeInteger(drop.x) || !Number.isFinite(drop.y) || drop.y < 0 || drop.y >= HEIGHT ||
+        !Number.isSafeInteger(drop.x) || !Number.isFinite(drop.y) || drop.y < MIN_DROP_Y || drop.y >= HEIGHT ||
         !Number.isSafeInteger(drop.z) || !Number.isSafeInteger(drop.expiresAt) || drop.expiresAt <= now) return false;
     ids.add(drop.id);
     return true;
@@ -206,8 +207,14 @@ export function createDoorActions({ room, sendJson, saveRoom, readProfileForSave
         const cells = getDoorCells(getBlockId, getDoorBase, position, HEIGHT);
         const open = getBlockId(position.x, position.y, position.z) === 17;
         const blockId = action === 'break' ? 0 : open ? 18 : 17;
+        if (blockId === 17 && cells.some(overlaps)) {
+          result(player, requestId, { ok: false, reason: 'blocked' });
+          return;
+        }
+        const axis = readCell(position.x, position.y, position.z)?.doorAxis ??
+          (position.doorAxis === 'x' || position.doorAxis === 'z' ? position.doorAxis : undefined);
         const edits = cells.map(cell => ({
-          ...cell, blockId, ...(blockId ? { doorBase: getDoorBase(cell.x, cell.y, cell.z) ?? cells[0].y } : {})
+          ...cell, blockId, ...(blockId ? { doorBase: getDoorBase(cell.x, cell.y, cell.z) ?? cells[0].y, doorAxis: axis } : {})
         }));
         finish(player, message, edits, open);
       }
@@ -222,7 +229,10 @@ export function createDoorActions({ room, sendJson, saveRoom, readProfileForSave
       const { message } = record;
       const edits = ok === true && Date.now() <= record.expires &&
         getDoorPlacement(getBlockId, message.doorPosition, HEIGHT, overlaps);
-      finish(target, message, edits && edits.map(edit => ({ ...edit, doorBase: message.doorPosition.y })));
+      const axis = message.doorPosition.doorAxis;
+      finish(target, message, edits && edits.map(edit => ({
+        ...edit, doorBase: message.doorPosition.y, ...(axis === 'x' || axis === 'z' ? { doorAxis: axis } : {})
+      })));
     },
     remove(id) {
       requests.delete(id);

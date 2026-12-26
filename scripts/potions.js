@@ -1,3 +1,5 @@
+import { DIAMOND_ARMOR } from './armorRules.js';
+
 export const DRINK_MS = 3000;
 export const EFFECT_MS = 60000;
 
@@ -8,7 +10,7 @@ export const POTIONS = [
   { key: 'doubleJumpPotion', name: '二段跳药水', icon: '🪽', ingredient: 'dirt', effect: '起跳后可再跳一次' },
   { key: 'invisibilityPotion', name: '隐身药水', icon: '👻', ingredient: 'door', effect: '隐身并摆脱怪物追击，攻击不显形' },
   { key: 'attackPotion', name: '攻击药水', icon: '⚔️', ingredient: 'torch', effect: '近战和弓箭直接伤害 +20%' },
-  { key: 'resistancePotion', name: '抗性药水', icon: '🛡️', ingredient: 'iron', effect: '护甲结算后再减伤 40%' }
+  { key: 'resistancePotion', name: '抗性药水', icon: '🛡️', ingredient: 'iron', effect: '护甲结算后再减伤 40%，穿齐钻石套装时无敌' }
 ];
 
 export const POTION_KEYS = POTIONS.map(item => item.key);
@@ -19,6 +21,12 @@ export function hasAttackPotion(profile) {
 
 export function directAttackDamage(damage, boosted) {
   return boosted ? Math.round(damage * 1.2) : damage;
+}
+
+// Derive this at impact time so armor changes never restart the potion clock.
+export function isInvulnerable(armor, effects, now = Date.now()) {
+  return effects?.resistancePotion > now &&
+    DIAMOND_ARMOR.every(({ slot, key }) => armor?.[slot] === key);
 }
 
 // Apply once to the remaining damage, including hits that bypass armor.

@@ -99,49 +99,35 @@ export function createToolMaterials() {
   ];
 
   // 3. 木门（实木竖纹板 + 铁合页 + 黄铜把手 + 上半部镂空观察窗格）
-  const doorTex = paintCanvasTexture((ctx) => {
-    px(ctx, 0, 0, 16, 16, '#8b5a2b');
-    // 竖木板拼接纹理
-    for (const x of [3, 7, 11, 15]) {
-      px(ctx, x, 0, 1, 16, '#663d1b');
-    }
-    px(ctx, 1, 1, 2, 14, '#9c6a3b');
-    px(ctx, 5, 1, 2, 14, '#9c6a3b');
-    px(ctx, 9, 1, 2, 14, '#9c6a3b');
-    px(ctx, 13, 1, 2, 14, '#9c6a3b');
-
-    // 外框包边
-    px(ctx, 0, 0, 16, 1, '#543013');
-    px(ctx, 0, 15, 16, 1, '#543013');
-    px(ctx, 0, 0, 1, 16, '#543013');
-    px(ctx, 15, 0, 1, 16, '#543013');
-
-    // 2x2 观察窗格（镂空透明）
-    ctx.clearRect(3, 2, 4, 2);
-    ctx.clearRect(9, 2, 4, 2);
-    ctx.clearRect(3, 5, 4, 2);
-    ctx.clearRect(9, 5, 4, 2);
-
-    // 左侧铁合页 & 右侧金色门把手
-    px(ctx, 0, 3, 2, 2, '#334155');
-    px(ctx, 0, 11, 2, 2, '#334155');
-    px(ctx, 12, 9, 2, 2, '#facc15');
-    px(ctx, 12, 10, 1, 1, '#b45309');
-  });
-  const doorFaceMat = new THREE.MeshLambertMaterial({
-    map: doorTex,
-    alphaTest: 0.5,
-    side: THREE.DoubleSide
-  });
-  const doorEdgeMat = new THREE.MeshLambertMaterial({ color: 0x6b421c });
-  const door = [
-    doorEdgeMat,
-    doorEdgeMat,
-    doorEdgeMat,
-    doorEdgeMat,
-    doorFaceMat,
-    doorFaceMat
-  ];
+  const doorEdge = new THREE.MeshLambertMaterial({ color: 0x6b421c });
+  function doorPanel(upper) {
+    const map = paintCanvasTexture((ctx) => {
+      px(ctx, 0, 0, 16, 16, '#633819');
+      for (let x = 1; x < 15; x += 3) {
+        px(ctx, x, 0, 2, 16, '#a96c36');
+        px(ctx, x, 0, 1, 16, '#bd8246');
+      }
+      for (const y of [0, 14]) {
+        px(ctx, 0, y, 16, 2, '#593116');
+        px(ctx, 1, y, 14, 1, '#915426');
+      }
+      if (upper) {
+        px(ctx, 2, 2, 12, 10, '#482b1b');
+        for (const x of [3, 9]) for (const y of [3, 8]) ctx.clearRect(x, y, 4, 3);
+      } else {
+        px(ctx, 11, 2, 3, 4, '#4b3323');
+        px(ctx, 11, 3, 3, 2, '#ffc64c');
+        px(ctx, 11, 3, 2, 1, '#fff1ad');
+      }
+      const hinge = upper ? 2 : 12;
+      px(ctx, 0, hinge, 3, 2, '#343540');
+      px(ctx, 1, hinge, 1, 1, '#b4bac1');
+    });
+    const face = new THREE.MeshLambertMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide });
+    return [doorEdge, doorEdge, doorEdge, doorEdge, face, face];
+  }
+  const door = doorPanel(false);
+  const doorUpper = doorPanel(true);
 
   // 4. TNT 炸药（红底竖条雷管束 + 白色腰带 + 像素黑字 "TNT"）
   const tntSideTex = paintCanvasTexture((ctx) => {
@@ -205,5 +191,5 @@ export function createToolMaterials() {
     tntSideMat
   ];
 
-  return { ladder, torch, door, tnt };
+  return { ladder, torch, door, doorUpper, tnt };
 }

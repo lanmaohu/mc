@@ -1,3 +1,4 @@
+import { BEDROCK_Y } from './worldBounds.js';
 import { CASTLE_BLOCK, CASTLE_SPAWN } from './castleBuilder.js';
 import { FEIYU_LANDMARK_SITES } from './feiyuLandmarkLayout.js';
 import { bedParts } from './bedState.js';
@@ -144,7 +145,7 @@ function gateLane(site, z) {
 
 export function arenaProtects(site, x, y, z) {
   return Boolean(site) && Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(z) &&
-    insideFootprint(site, x, z) && y > 0 && y < WORLD_HEIGHT &&
+    insideFootprint(site, x, z) && y > BEDROCK_Y && y < WORLD_HEIGHT &&
     !arenaCanEdit(site, x, y, z);
 }
 

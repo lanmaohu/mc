@@ -1,3 +1,4 @@
+import { BEDROCK_Y } from '../worldBounds.js';
 import { randomUUID } from 'node:crypto';
 import { newDuel,duelStep } from '../duelRules.js';
 import { pingWait,pingAlive,sortPings } from '../teamPingRules.js';
@@ -35,7 +36,7 @@ export function roomTeam({room,activeOwner,sendJson,saveRoom,read,arena,now=Date
     const times=histories.get(key)??[], delay=pingWait(times,at);
     if (delay) return error(p,'请等 '+Math.ceil(delay/1000)+' 秒再标记');
     const cell=m.foot?{x:Math.round(p.x),y:Math.floor(p.y-1.75),z:Math.round(p.z)}:m.cell;
-    if (!cell || ![cell.x,cell.y,cell.z].every(Number.isSafeInteger) || cell.y<0 || cell.y>=32 ||
+    if (!cell || ![cell.x,cell.y,cell.z].every(Number.isSafeInteger) || cell.y<BEDROCK_Y || cell.y>=32 ||
         range(p,cell)>3.9 || (!m.foot && (!read(cell.x,cell.y,cell.z)||!visibleCell(p,cell,read)))) return error(p,'标记位置已变化');
     histories.set(key,[...times.filter(t=>at-t<10000),at]);
     marks.set(key,{at,kind:m.kind,x:cell.x,y:cell.y,z:cell.z,name:p.displayName??p.name});

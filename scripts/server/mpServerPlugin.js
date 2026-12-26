@@ -1,3 +1,4 @@
+import { BEDROCK_Y, BEDROCK_ID } from '../worldBounds.js';
 import { roomTeam } from './roomTeam.js';
 import { lineAction } from './roomLine.js';
 import { rallyRequest } from './roomRally.js';
@@ -193,7 +194,7 @@ function sanitizeProfileData(raw, fallbackName = '') {
       Number.isFinite(px) &&
       Number.isFinite(py) &&
       Number.isFinite(pz) &&
-      py >= 0 &&
+      py > BEDROCK_Y &&
       py <= 128
     ) {
       position = {
@@ -365,9 +366,9 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
         blockId = Number(blockId);
         if (
           Number.isFinite(bx) &&
-          Number.isFinite(by) &&
+          Number.isFinite(by) && by > BEDROCK_Y &&
           Number.isFinite(bz) &&
-          Number.isFinite(blockId)
+          Number.isFinite(blockId) && blockId !== BEDROCK_ID
         ) {
           const block = { x: bx, y: by, z: bz, blockId };
           if (blockId === SIGN_BLOCK_ID) {
@@ -384,7 +385,11 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
             };
           }
           const doorBase = readDoorBase(block, metadata ?? item);
-          if (doorBase !== undefined) block.doorBase = doorBase;
+          if (doorBase !== undefined) {
+            block.doorBase = doorBase;
+            const axis = (metadata ?? item).doorAxis;
+            if (axis === 'x' || axis === 'z') block.doorAxis = axis;
+          }
           blockChanges.set(blockEditKey(block), block);
         }
       }
@@ -1133,8 +1138,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     });
     const team=room.team??=roomTeam({...inventoryContext,arena,now:options.teamNow,
       read:(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId});
-    const canEdit = (player, { x, y, z }, round) => team.canEdit(player,{x,y,z}) && !protectedSnowCell(x, y, z) && arena.canEdit(player, x, y, z, round);
-    const canAffect = (cell, origin) => !protectedSnowCell(cell.x, cell.y, cell.z) && arenaCanAffect(room.arena?.site, origin, cell);
+    const canEdit = (player, { x, y, z }, round) => y > BEDROCK_Y && team.canEdit(player,{x,y,z}) && !protectedSnowCell(x, y, z) && arena.canEdit(player, x, y, z, round);
+    const canAffect = (cell, origin) => cell.y > BEDROCK_Y && !protectedSnowCell(cell.x, cell.y, cell.z) && arenaCanAffect(room.arena?.site, origin, cell);
     const beds = room.bedRuntime ??= createBedActions({ room, sendJson, broadcast, saveRoom, ownsProfileWrite,
       readProfileForSave, canEdit });
     const doors = createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile, ownsProfileWrite, canEdit });
@@ -1207,7 +1212,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       const previous = room.blockChanges.get(key);
       const placingCarpet = block.blockId === CARPET_BLOCK_ID;
       const editingCarpet = placingCarpet || previous?.blockId === CARPET_BLOCK_ID;
-      if (block.blockId === terrainBlocks.diamondOre.id || block.blockId === ARENA_LEAF_ID || !canEdit(player, block, arenaRound) ||
+      if (block.blockId === BEDROCK_ID || block.blockId === terrainBlocks.diamondOre.id || block.blockId === ARENA_LEAF_ID || !canEdit(player, block, arenaRound) ||
           (editingCarpet && !player.carpetSupported) ||
           (placingCarpet && !isCarpetSupport(authoritativeEdit(room, { ...block, y: block.y - 1 }).blockId, isSolidBlockId))) {
         if (!excludeSource) sendJson(player.socket, {

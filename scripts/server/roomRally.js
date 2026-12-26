@@ -1,3 +1,4 @@
+import { BEDROCK_Y } from '../worldBounds.js';
 import { visibleTeammate, landingRisk, canConfirmLanding } from '../teleportSafety.js';
 import { arenaContains } from '../arenaRules.js';
 import { isSolidBlockId, terrainBlocks } from '../voxelTerrain.js';
@@ -13,7 +14,7 @@ export function rallySpot({room,read,source,target,blocked=()=>false},fixed=null
   const base=Math.round(target.y-HEIGHT-.5);
   const fuses=room.tnt?.fuses ?? [];
   const cell = (x,y,z)=>{
-    if (![x,y,z].every(Number.isSafeInteger) || y<1 || y>29 || Math.hypot(x-target.x,z-target.z)>3.5) return null;
+    if (![x,y,z].every(Number.isSafeInteger) || y<BEDROCK_Y || y>29 || Math.hypot(x-target.x,z-target.z)>3.5) return null;
     const floor=read(x,y,z), feet=read(x,y+1,z), head=read(x,y+2,z);
     if (!Number.isInteger(floor) || !isSolidBlockId(floor) || dangers.has(floor) || floor<0 || feet==null || head==null ||
         isSolidBlockId(feet) || isSolidBlockId(head)) return null;
@@ -37,7 +38,7 @@ export function rallySpot({room,read,source,target,blocked=()=>false},fixed=null
     warning ??= found;
   }
   if (warning) return warning;
-  for (const [dx,dz] of offsets) for (let y=29;y>=1;y--) {
+  for (const [dx,dz] of offsets) for (let y=29;y>=BEDROCK_Y;y--) {
     const found=cell(x0+dx,y,z0+dz);
     if (!found) continue;
     if (!found.risk.arena && !found.risk.ids.length) return found;

@@ -1,3 +1,4 @@
+import { MIN_BUILD_Y } from './worldBounds.js';
 import { arenaPlayerOverlaps } from './arenaRules.js';
 import { isSolidBlockId } from './voxelTerrain.js';
 
@@ -17,7 +18,7 @@ export function visibleCell(origin,cell,read) {
 
 export function lineReason(cell,origin,read,editable,players) {
   const {x,y,z}=cell;
-  if (![x,y,z].every(Number.isSafeInteger)||y<1||y>=32||!editable(cell)) return '此处受保护';
+  if (![x,y,z].every(Number.isSafeInteger)||y<MIN_BUILD_Y||y>=32||!editable(cell)) return '此处受保护';
   if (Math.hypot(origin.x-x,origin.y-y,origin.z-z)>4.5) return '超过 4.5 格';
   if (read(x,y,z)!==0) return '位置被占用';
   if (players.some(p=>arenaPlayerOverlaps(p,cell))) return '玩家挡住了';

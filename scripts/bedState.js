@@ -1,3 +1,4 @@
+import { BEDROCK_Y, MIN_BUILD_Y } from './worldBounds.js';
 import { BED_DIRECTIONS, BED_TOP, bedBlockId, isBedBlock } from './bedBlocks.js';
 import { bedCells, inspectBed } from './bedRules.js';
 import { MOB_TYPES } from './mobs/mobRegistry.js';
@@ -30,12 +31,12 @@ export function bedParts(bed) {
 export function validBedPosition(value) {
   return Boolean(value && Number.isSafeInteger(value.x) && Number.isSafeInteger(value.z) &&
     Math.abs(value.x) < 2 ** 30 && Math.abs(value.z) < 2 ** 30 &&
-    Number.isInteger(value.y) && value.y >= 1 && value.y < BED_HEIGHT);
+    Number.isInteger(value.y) && value.y >= MIN_BUILD_Y && value.y < BED_HEIGHT);
 }
 
 export function bedTerrain(bed, getBlock) {
   return inspectBed(bedParts(bed), (x, y, z) =>
-    y < 0 || y >= BED_HEIGHT ? 0 : getBlock(x, y, z),
+    y < BEDROCK_Y || y >= BED_HEIGHT ? 0 : getBlock(x, y, z),
   { isSolid: isBedSolid, isSand: id => id === 8 });
 }
 

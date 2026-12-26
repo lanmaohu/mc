@@ -1,3 +1,4 @@
+import { BEDROCK_Y, subsoilId } from '../worldBounds.js';
 import { CARPET_BLOCK_ID, CARPET_HEIGHT } from '../carpetRules.js';
 import { blockEditKey } from '../multiplayer/blockEdits.js';
 import { createTerrainParams, isSolidBlockId, VoxelTerrain } from '../voxelTerrain.js';
@@ -9,7 +10,8 @@ const naturalChunks = new Map();
 
 export function naturalBlockId(x, y, z) {
   const { width, height } = CHUNK_SIZE;
-  if (y < 0 || y >= height) return 0;
+  if (y < 0) return subsoilId(y);
+  if (y >= height) return 0;
   const origin = { x: Math.floor(x / width) * width, y: 0, z: Math.floor(z / width) * width };
   const key = `${origin.x},${origin.z}`;
   let chunk = naturalChunks.get(key);
@@ -24,7 +26,7 @@ export function naturalBlockId(x, y, z) {
 
 export function createCombatTerrainReader(getBlockChanges) {
   return (x, y, z) => {
-    if (y < 0) return true;
+    if (y <= BEDROCK_Y) return true;
     const edit = getBlockChanges().get(blockEditKey({ x, y, z }));
     const blockId = edit?.blockId ?? naturalBlockId(x, y, z);
     return blockId === CARPET_BLOCK_ID ? CARPET_HEIGHT : isSolidBlockId(blockId);

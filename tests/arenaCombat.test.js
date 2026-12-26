@@ -6,6 +6,66 @@ import { CARPET_HEIGHT } from '../scripts/carpetRules.js';
 import { sweepImpact } from '../scripts/rangedCombatRules.js';
 import { createRoomCombat, impactDirection } from '../scripts/server/roomCombat.js';
 
+const fullDiamond = {
+  head: 'diamondHelmet', chest: 'diamondChestplate', legs: 'diamondLeggings', feet: 'diamondBoots'
+};
+
+test('diamond immunity stops melee and counters without registering hits and ends at expiry', t => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const { player, room, events, swing } = createCombatFixture(() => 0);
+  const a = player('A');
+  const b = player('B', { x: 7 });
+  Object.assign(room.profiles.get('B'), { armor: fullDiamond, potionEffects: { resistancePotion: 61000 } });
+  now = 60999;
+  swing(a);
+  assert.deepEqual([a.hp, b.hp], [100, 100]);
+  assert.ok(!events.some(e => e.hit || e.counter));
+  Object.assign(room.profiles.get('A'), { armor: fullDiamond, potionEffects: { resistancePotion: 81000 } });
+  now++;
+  swing(a);
+  assert.deepEqual([a.hp, b.hp], [100, 88]);
+  assert.ok(!events.some(e => e.counter));
+});
+
+test('immune hits do not apply a delayed burn or poison and splash still hits others', () => {
+  for (const item of ['harmPotion', 'poisonPotion', 'fireArrow']) {
+    const { player, room, combat, events, fire, tick } = createCombatFixture();
+    const a = player('A');
+    const b = player('B', { x: 7 });
+    const c = player('C', { x: 7, z: 6.5 });
+    Object.assign(room.profiles.get('B'), { armor: fullDiamond, potionEffects: { resistancePotion: Date.now() + 60000 } });
+    if (item === 'fireArrow') {
+      room.profiles.get('A').bowTier = 3;
+      fire(a);
+    } else combat.handle(a, equipBottle(room, a, item));
+    tick(150);
+    assert.equal(b.hp, 100);
+    if (item !== 'fireArrow') assert.ok(c.hp < 100);
+    room.profiles.get('B').potionEffects = {};
+    tick(11000);
+    assert.equal(b.hp, 100);
+    assert.ok(!events.some(e => e.id === 'B' && (e.hit || e.poisoned)));
+  }
+});
+
+test('poison ticks during immunity are consumed and never charged on removal', () => {
+  const { player, room, combat, tick } = createCombatFixture();
+  const a = player('A');
+  const b = player('B', { x: 7 });
+  combat.handle(a, equipBottle(room, a, 'poisonPotion'));
+  tick(150);
+  assert.equal(b.hp, 70);
+  Object.assign(room.profiles.get('B'), { armor: fullDiamond, potionEffects: { resistancePotion: Date.now() + 60000 } });
+  tick(9000);
+  assert.equal(b.hp, 70);
+  room.profiles.get('B').armor = { ...fullDiamond, feet: 'ironBoots' };
+  tick(1000);
+  assert.equal(b.hp, 67);
+  tick(11000);
+  assert.equal(b.hp, 67);
+});
+
 function createCombatFixture(random) {
   let time = 0;
   let failSave = false;

@@ -1,3 +1,4 @@
+import { BEDROCK_Y, MIN_DROP_Y } from './worldBounds.js';
 import { INVENTORY_KEYS } from './inventoryModel.js';
 
 export const TNT_BLOCK_ID = 19;
@@ -41,7 +42,7 @@ function readTntPickup(value) {
 }
 
 export function isTntCoordinate(cell) {
-  return [cell?.x, cell?.y, cell?.z].every(Number.isSafeInteger) && cell.y > 0 && cell.y < TNT_WORLD_HEIGHT;
+  return [cell?.x, cell?.y, cell?.z].every(Number.isSafeInteger) && cell.y > BEDROCK_Y && cell.y < TNT_WORLD_HEIGHT;
 }
 
 const sameCell = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z;
@@ -52,7 +53,7 @@ export function readTntState(raw) {
     Number.isSafeInteger(value.dueAt) && (value.duration === TNT_FUSE_MS || value.duration === TNT_CHAIN_MS)) : [];
   const drops = Array.isArray(raw?.drops) ? raw.drops.filter(value =>
     isTntId(value?.id) && itemTypes.includes(value.type) && Number.isSafeInteger(value.x) &&
-    Number.isSafeInteger(value.z) && value.y >= 0.72 && value.y < TNT_WORLD_HEIGHT && Number.isSafeInteger(value.expiresAt) && validOwner(value.owner)) : [];
+    Number.isSafeInteger(value.z) && value.y >= MIN_DROP_Y && value.y < TNT_WORLD_HEIGHT && Number.isSafeInteger(value.expiresAt) && validOwner(value.owner)) : [];
   const ignitions = Array.isArray(raw?.ignitions) ? raw.ignitions.filter(value =>
     isTntId(value?.id) && validOwner(value.owner)).slice(-receiptLimit) : [];
   const effects = Array.isArray(raw?.effects) ? raw.effects.flatMap(value => {
@@ -111,7 +112,7 @@ export function prepareTntDetonation(state, fuse, cells, loot, nextId, now, isPr
   const destroyed = cells.filter(cell => cell.blockId !== 0 && cell.blockId !== cloudId);
   const drops = [];
   for (const entry of loot) {
-    if (!entry || !itemTypes.includes(entry.type) || !Number.isFinite(entry.y) || entry.y < 0.72 ||
+    if (!entry || !itemTypes.includes(entry.type) || !Number.isFinite(entry.y) || entry.y < MIN_DROP_Y ||
       !Number.isSafeInteger(entry.fromY) || entry.y > entry.fromY + 0.72 || !destroyed.some(cell =>
         cell.x === entry.x && cell.z === entry.z && cell.y === entry.fromY && cell.blockId !== TNT_BLOCK_ID)) return null;
     if (isProtected({ x: entry.x, y: entry.fromY, z: entry.z })) continue;

@@ -1,3 +1,5 @@
+import { MIN_BUILD_Y } from './worldBounds.js';
+import { isSolidBlockId } from './voxelTerrain.js';
 const DOOR_CLOSED = 17;
 const DOOR_OPEN = 18;
 export const ROOM_DOOR_DROP_MS = 180000;
@@ -21,8 +23,8 @@ function isValidDoorPosition(position, height) {
       isSafeCoordinate(position.y) &&
       isSafeCoordinate(position.z) &&
       isSafeCoordinate(height) &&
-      position.y >= 1 &&
-      position.y + 1 < height
+      position.y >= MIN_BUILD_Y &&
+      position.y < height
   );
 }
 
@@ -39,11 +41,33 @@ export function isDoorBlock(blockId) {
   return blockId === DOOR_CLOSED || blockId === DOOR_OPEN;
 }
 
+// Inspect both jambs at both heights. In open space the door faces its builder.
+export function doorAxis(read, { x, y, z }, aim = { x: 0, z: 1 }) {
+  let score = 0;
+  for (const level of [y, y + 1]) {
+    for (const side of [-1, 1]) {
+      const across = read(x + side, level, z);
+      const along = read(x, level, z + side);
+      if (isSolidBlockId(across) || isDoorBlock(across)) score++;
+      if (isSolidBlockId(along) || isDoorBlock(along)) score--;
+    }
+  }
+  if (score) return score > 0 ? 'x' : 'z';
+  return Math.abs(aim.x) > Math.abs(aim.z) ? 'z' : 'x';
+}
+
+export function doorPose(axis, open) {
+  // Both orientations rotate around the same corner, entirely inside one cell.
+  return (axis === 'x') !== open
+    ? { dx: 0, dz: -0.4, rotation: 0 }
+    : { dx: -0.4, dz: 0, rotation: -Math.PI / 2 };
+}
+
 export function getDoorPlacement(getBlockId, position, height, overlaps = () => false) {
   if (
     typeof getBlockId !== 'function' ||
     typeof overlaps !== 'function' ||
-    !isValidDoorPosition(position, height)
+    !isValidDoorPosition(position, height) || position.y + 1 >= height
   ) {
     return null;
   }
@@ -77,7 +101,7 @@ export function getDoorCells(getBlockId, getDoorBase, position, height) {
     }
 
     const counterpartY = y === base ? base + 1 : base;
-    if (counterpartY < 1 || counterpartY >= height) {
+    if (counterpartY < MIN_BUILD_Y || counterpartY >= height) {
       return [cellAt(x, y, z, targetId)];
     }
 
@@ -98,7 +122,7 @@ export function getDoorCells(getBlockId, getDoorBase, position, height) {
   let bottom = y;
   let top = y;
 
-  while (bottom - 1 >= 1) {
+  while (bottom - 1 >= MIN_BUILD_Y) {
     const nextY = bottom - 1;
     const nextId = getBlockId(x, nextY, z);
     if (!isDoorBlock(nextId) || getDoorBase(x, nextY, z) !== undefined) break;

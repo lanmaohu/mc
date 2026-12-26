@@ -1,3 +1,4 @@
+import { BEDROCK_Y } from './worldBounds.js';
 import { TORCH_BLOCK_ID } from './inventoryModel.js';
 
 export const MONSTER_BLOCK_ACTIVATION_RADIUS = 50;
@@ -77,7 +78,7 @@ function liveEnemyCount(source, mobs) {
 function getTorchStatus(source, worldHeight, getBlockId) {
   if (
     !Number.isSafeInteger(worldHeight) ||
-    source.y < 0 ||
+    source.y <= BEDROCK_Y ||
     source.y >= worldHeight ||
     typeof getBlockId !== 'function'
   ) {
@@ -87,7 +88,7 @@ function getTorchStatus(source, worldHeight, getBlockId) {
   let missing = false;
   for (const [dx, dy, dz] of ADJACENT_FACES) {
     const y = source.y + dy;
-    if (y < 0 || y >= worldHeight) continue;
+    if (y < BEDROCK_Y || y >= worldHeight) continue;
     const blockId = getBlockId(source.x + dx, y, source.z + dz);
     if (blockId === TORCH_BLOCK_ID) return 'blocked';
     if (!Number.isSafeInteger(blockId)) missing = true;

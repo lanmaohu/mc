@@ -1,3 +1,4 @@
+import { BEDROCK_Y } from './worldBounds.js';
 import { blocks, isSolidBlockId } from './blocks.js';
 
 export function getSpawnFloorY(feetY) {
@@ -16,7 +17,7 @@ export function getSpawnBodyBounds(x, feetY, z, radius, height) {
 
 export function isSpawnSpaceClear(world, x, feetY, z, radius, height) {
   const { minX, maxX, minZ, maxZ, minY, maxY } = getSpawnBodyBounds(x, feetY, z, radius, height);
-  if (![minX, maxX, minZ, maxZ, minY, maxY].every(Number.isSafeInteger) || minY < 0) return false;
+  if (![minX, maxX, minZ, maxZ, minY, maxY].every(Number.isSafeInteger) || minY <= BEDROCK_Y) return false;
 
   for (let by = minY; by <= maxY && by < world.chunkSize.height; by++) {
     for (let bx = minX; bx <= maxX; bx++) {
@@ -40,7 +41,7 @@ export function canSpawnOnFloor(world, x, feetY, z, radius, height) {
   const floor = Math.floor(feetY);
   if (
     !Number.isSafeInteger(bx) || !Number.isSafeInteger(bz) ||
-    feetY !== floor + 0.5 || floor < 0 || floor >= world.chunkSize.height
+    feetY !== floor + 0.5 || floor < BEDROCK_Y || floor >= world.chunkSize.height
   ) return false;
 
   const id = world.getTerrainBlockId(bx, floor, bz);

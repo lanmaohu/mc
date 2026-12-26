@@ -274,7 +274,7 @@ export class TouchControls {
         }
         this.#holdingAction = !this.player.heldPotion;
         this.#actionRepeatTimer = 0.28;
-        this.player.primaryAction();
+        if (this.player.primaryAction() === true) this.#holdingAction = false;
       },
       (cancelled) => {
         this.#holdingAction = false;
@@ -289,7 +289,7 @@ export class TouchControls {
       () => {
         this.#holdingPlace = true;
         this.#placeRepeatTimer = 0.26;
-        this.player.secondaryAction();
+        if (this.player.secondaryAction() === true) this.#holdingPlace = false;
       },
       () => {
         this.#holdingPlace = false;
@@ -500,7 +500,7 @@ export class TouchControls {
     if (this.#holdingAction && !this.player.heldPotion && this.player.activeSlot !== BOW_SLOT) {
       this.#actionRepeatTimer -= dt;
       if (this.#actionRepeatTimer <= 0) {
-        this.player.primaryAction();
+        if (this.player.primaryAction() === true) this.#holdingAction = false;
         this.#actionRepeatTimer = this.player.activeSlot === 0 ? 0.26 : 0.34;
       }
     }
@@ -508,7 +508,7 @@ export class TouchControls {
     if (this.#holdingPlace && this.player.activeSlot >= 1 && this.player.activeSlot <= 8) {
       this.#placeRepeatTimer -= dt;
       if (this.#placeRepeatTimer <= 0) {
-        this.player.secondaryAction();
+        if (this.player.secondaryAction() === true) this.#holdingPlace = false;
         this.#placeRepeatTimer = 0.24;
       }
     }

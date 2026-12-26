@@ -7,7 +7,7 @@ import {
   toggleArmorPanelState,
 } from './armorPanelState.js';
 import { THROW_HINT, THROW_POTIONS } from './throwPotions.js';
-import { POTIONS, POTION_KEYS } from './potions.js';
+import { POTIONS, POTION_KEYS, isInvulnerable } from './potions.js';
 import { RESOURCE_NAMES } from './blocks.js';
 import { DEFAULT_HOTBAR, INVENTORY_KEYS, HOTBAR_KEYS } from './inventoryModel.js';
 
@@ -81,7 +81,7 @@ export function renderHotbar(player) {
 }
 
 const ITEM_DESCRIPTIONS = {
-  ...Object.fromEntries(THROW_POTIONS.map(item => [item.key, `${THROW_HINT}。${item.effect}，无视护甲与抗性。`])),
+  ...Object.fromEntries(THROW_POTIONS.map(item => [item.key, `${THROW_HINT}。${item.effect}，无视护甲与抗性，无敌时免疫。`])),
   sign: '放置后点击写字，也可以右键或按 E 编辑。用铁镐挖下回收。',
   carpet: '铺在承重方块上，厚度为 1/5 格。站在上面每完整一秒恢复 1 点生命。',
   bed: '横占两格；拿 9 号武器击床认主设重生点，夜晚可跳过黑夜（沙地上会爆炸）。',
@@ -402,7 +402,8 @@ export class BackpackUI {
       }
       if (potions.active(key, now)) {
         const seconds = Math.ceil((potions.effects[key] - now) / 1000);
-        captions.push(`${icon} ${name.replace('药水', '')} ${seconds}s`);
+        const immune = key === 'resistancePotion' && isInvulnerable(this.player.armor, potions.effects, now);
+        captions.push(`${icon} ${immune ? '无敌' : name.replace('药水', '')} ${seconds}s`);
       }
     }
     this.potionHud.hidden = captions.length === 0;

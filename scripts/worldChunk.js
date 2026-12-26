@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { doorAxis, doorPose, isDoorBlock } from './doorRules.js';
 import { VoxelTerrain } from './voxelTerrain.js';
+import { BEDROCK_Y, MIN_BUILD_Y, subsoilId } from './worldBounds.js';
 import { blocks, isSolidBlockId, isOpaqueBlockId } from './blocks';
 
 const geometry = new THREE.BoxGeometry();
@@ -8,6 +10,10 @@ const BLOCK_BY_ID = new Map(
     .filter((b) => b.id !== blocks.empty.id)
     .map((b) => [b.id, b])
 );
+// Separate the two materials without introducing new saved door block IDs.
+for (const door of [blocks.doorClosed, blocks.doorOpen]) {
+  BLOCK_BY_ID.set(door.id + ':upper', { ...door, material: door.upperMaterial ?? door.material });
+}
 const _rotQuat = new THREE.Quaternion();
 const _euler = new THREE.Euler();
 const _pos = new THREE.Vector3();
@@ -21,6 +27,7 @@ export class WorldChunk extends THREE.Group {
     * }[][][]}
   */
   data = [];
+  #subsoil = [];
   onTorchChange = null;
   #torchKeys = new Set();
 
@@ -51,8 +58,13 @@ export class WorldChunk extends THREE.Group {
    * Pulls any changes from the data store and applies them to the data model
    */
   loadPlayerChanges() {
+    // Keep negative layers separate from the generator's fixed-size cache.
+    const area = this.size.width ** 2;
+    this.#subsoil = Array.from({ length: -BEDROCK_Y * area }, (_, i) => ({
+      id: subsoilId(BEDROCK_Y + Math.floor(i / area)), instanceId: null
+    }));
     for (let x = 0; x < this.size.width; x++) {
-      for (let y = 0; y < this.size.height; y++) {
+      for (let y = MIN_BUILD_Y; y < this.size.height; y++) {
         for (let z = 0; z < this.size.width; z++) {
           if (this.dataStore.contains(this.position.x, this.position.z, x, y, z)) {
             const blockId = this.dataStore.get(this.position.x, this.position.z, x, y, z);
@@ -89,15 +101,24 @@ export class WorldChunk extends THREE.Group {
     return block ? isSolidBlockId(block.id) : false;
   }
 
-  #doorSpansX(x, y, z) {
-    if (this.#hasSolidAt(x - 1, y, z) || this.#hasSolidAt(x + 1, y, z)) return true;
-    if (this.#hasSolidAt(x, y, z - 1) || this.#hasSolidAt(x, y, z + 1)) return false;
-    const belowId = this.getBlock(x, y - 1, z)?.id;
-    if (belowId === blocks.doorClosed.id || belowId === blocks.doorOpen.id) {
-      if (this.#hasSolidAt(x - 1, y - 1, z) || this.#hasSolidAt(x + 1, y - 1, z)) return true;
-      if (this.#hasSolidAt(x, y - 1, z - 1) || this.#hasSolidAt(x, y - 1, z + 1)) return false;
+  #meshKey(x, y, z, cell) {
+    if (!isDoorBlock(cell.id)) return cell.id;
+    const wx = x + this.position.x, wz = z + this.position.z;
+    const saved = this.doorBases?.get(`${wx},${y},${wz}`);
+    let base = saved?.doorBase;
+    if (!Number.isSafeInteger(base)) {
+      // Unmarked legacy doors are paired from the bottom of the column.
+      let bottom = y;
+      while (isDoorBlock(this.getBlock(x, bottom - 1, z)?.id) &&
+          !this.doorBases?.has(`${wx},${bottom - 1},${wz}`)) bottom--;
+      base = y - (y - bottom) % 2;
     }
-    return true;
+    cell.doorAxis = saved?.doorAxis ?? doorAxis((a, b, c) =>
+      this.getBlock(a, b, c)?.id ?? this.readNeighbor?.(a + this.position.x, b, c + this.position.z),
+      { x, y: base, z });
+    // Keep the original mesh key through a removal, even if the lower half is already gone.
+    cell.doorMesh = y === base ? cell.id : cell.id + ':upper';
+    return cell.doorMesh;
   }
 
   #computeInstanceMatrix(x, y, z, blockId, targetMatrix) {
@@ -134,18 +155,11 @@ export class WorldChunk extends THREE.Group {
       } else {
         py = y - 0.16;
       }
-    } else if (blockId === blocks.doorClosed.id) {
-      rotY = this.#doorSpansX(x, y, z) ? 0 : Math.PI / 2;
-    } else if (blockId === blocks.doorOpen.id) {
-      if (this.#doorSpansX(x, y, z)) {
-        px = x - 0.40;
-        pz = z + 0.40;
-        rotY = Math.PI / 2;
-      } else {
-        px = x + 0.40;
-        pz = z - 0.40;
-        rotY = 0;
-      }
+    } else if (isDoorBlock(blockId)) {
+      const pose = doorPose(this.getBlock(x, y, z).doorAxis, blockId === blocks.doorOpen.id);
+      px += pose.dx;
+      pz += pose.dz;
+      rotY = pose.rotation;
     }
 
     _euler.set(0, rotY, 0);
@@ -164,11 +178,11 @@ export class WorldChunk extends THREE.Group {
 
     this.generateWater();
 
-    const maxCount = this.size.width * this.size.width * this.size.height;
+    const maxCount = this.size.width ** 2 * (this.size.height - BEDROCK_Y);
     const exposedById = new Map();
 
     for (let x = 0; x < this.size.width; x++) {
-      for (let y = 0; y < this.size.height; y++) {
+      for (let y = BEDROCK_Y; y < this.size.height; y++) {
         for (let z = 0; z < this.size.width; z++) {
           const blockId = this.getBlock(x, y, z).id;
           if (blockId === blocks.empty.id) continue;
@@ -179,10 +193,11 @@ export class WorldChunk extends THREE.Group {
           }
 
           if (!isOpaqueBlockId(blockId) || !this.isBlockObscured(x, y, z)) {
-            let list = exposedById.get(blockId);
+            const key = this.#meshKey(x, y, z, this.getBlock(x, y, z));
+            let list = exposedById.get(key);
             if (!list) {
               list = [];
-              exposedById.set(blockId, list);
+              exposedById.set(key, list);
             }
             list.push({ x, y, z });
           }
@@ -204,7 +219,7 @@ export class WorldChunk extends THREE.Group {
 
       for (let i = 0; i < list.length; i++) {
         const { x, y, z } = list[i];
-        this.#computeInstanceMatrix(x, y, z, blockId, matrix);
+        this.#computeInstanceMatrix(x, y, z, blockType.id, matrix);
         mesh.setMatrixAt(i, matrix);
         this.setBlockInstanceId(x, y, z, i);
       }
@@ -233,7 +248,7 @@ export class WorldChunk extends THREE.Group {
     }
 
     if (existing.count >= existing.instanceMatrix.count) {
-      const maxCount = this.size.width * this.size.width * this.size.height;
+      const maxCount = this.size.width ** 2 * (this.size.height - BEDROCK_Y);
       if (existing.instanceMatrix.count >= maxCount) return null;
 
       const nextCap = Math.min(maxCount, existing.instanceMatrix.count * 2 + 64);
@@ -266,6 +281,7 @@ export class WorldChunk extends THREE.Group {
   */
   getBlock(x, y, z) {
     if (this.inBounds(x, y, z)) {
+      if (y < 0) return this.#subsoil[((y - BEDROCK_Y) * this.size.width + x) * this.size.width + z];
       return this.data[x][y][z];
     } else {
       return null;
@@ -280,6 +296,7 @@ export class WorldChunk extends THREE.Group {
    * @param {number} blockId 
    */
   addBlock(x, y, z, blockId) {
+    if (y <= BEDROCK_Y) return;
     const existing = this.getBlock(x, y, z);
     if (!existing || existing.id === blockId) return;
 
@@ -309,6 +326,7 @@ export class WorldChunk extends THREE.Group {
    * @param {number} z 
    */
   removeBlock(x, y, z) {
+    if (y <= BEDROCK_Y) return;
     const block = this.getBlock(x, y, z);
     if (block && block.id !== blocks.empty.id) {
       if (block.id === blocks.torch.id) {
@@ -334,7 +352,8 @@ export class WorldChunk extends THREE.Group {
     if (!block || block.id === blocks.empty.id || block.instanceId === null) return;
 
     // Get the mesh and instance id of the block
-    const mesh = this.children.find((instanceMesh) => instanceMesh.name === block.id);
+    const key = isDoorBlock(block.id) ? block.doorMesh : block.id;
+    const mesh = this.children.find((instanceMesh) => instanceMesh.name === key);
     if (!mesh || mesh.count <= 0) return;
     const instanceId = block.instanceId;
 
@@ -374,7 +393,7 @@ export class WorldChunk extends THREE.Group {
     // Verify the block exists, it isn't an empty block type, and it doesn't already have an instance
     if (block && block.id !== blocks.empty.id && block.instanceId === null) {
       // Get or lazily allocate/grow the mesh for this block id
-      const mesh = this.#ensureMeshForBlock(block.id);
+      const mesh = this.#ensureMeshForBlock(this.#meshKey(x, y, z, block));
       if (!mesh || mesh.count >= mesh.instanceMatrix.count) return;
       const instanceId = mesh.count++;
       this.setBlockInstanceId(x, y, z, instanceId);
@@ -396,9 +415,8 @@ export class WorldChunk extends THREE.Group {
     * @param {number} id
     */
   setBlockId(x, y, z, id) {
-    if (this.inBounds(x, y, z)) {
-      this.data[x][y][z].id = id;
-    }
+    const cell = this.getBlock(x, y, z);
+    if (cell && y > BEDROCK_Y) cell.id = id;
   }
 
 
@@ -410,9 +428,8 @@ export class WorldChunk extends THREE.Group {
     * @param {number} instanceId
     */
   setBlockInstanceId(x, y, z, instanceId) {
-    if (this.inBounds(x, y, z)) {
-      this.data[x][y][z].instanceId = instanceId;
-    }
+    const cell = this.getBlock(x, y, z);
+    if (cell) cell.instanceId = instanceId;
   }
 
   /**
@@ -424,7 +441,7 @@ export class WorldChunk extends THREE.Group {
     */
   inBounds(x, y, z) {
     if (x >= 0 && x < this.size.width &&
-      y >= 0 && y < this.size.height &&
+      y >= BEDROCK_Y && y < this.size.height &&
       z >= 0 && z < this.size.width) {
       return true;
     } else {
@@ -452,7 +469,7 @@ export class WorldChunk extends THREE.Group {
 
     return (
       isOpaqueBlockId(up) &&
-      isOpaqueBlockId(down) &&
+      (y === BEDROCK_Y || isOpaqueBlockId(down)) &&
       isOpaqueBlockId(left) &&
       isOpaqueBlockId(right) &&
       isOpaqueBlockId(forward) &&

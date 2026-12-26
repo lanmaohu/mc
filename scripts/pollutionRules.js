@@ -1,3 +1,4 @@
+import { MIN_BUILD_Y } from './worldBounds.js';
 export const POLLUTION_BLOCK_ID = 21;
 export const POLLUTION_DELAY_MS = 1000;
 export const POLLUTION_CHANCES = Object.freeze([0.50, 0.25, 0.15, 0.10, 0.05, 0]);
@@ -69,7 +70,7 @@ export function isPollutionPosition(position = {}) {
     isSafeCoordinate(y) &&
     isSafeCoordinate(z) &&
     Math.abs(x) <= Number.MAX_SAFE_INTEGER - 2 && Math.abs(z) <= Number.MAX_SAFE_INTEGER - 2 &&
-    y >= 1 &&
+    y >= MIN_BUILD_Y &&
     y <= 31
   );
 }

@@ -1,6 +1,7 @@
 import { protectedSnowCell } from './snow/layout.js';
 import { arenaCanEdit, arenaContains, arenaProtects } from './arenaRules.js';
 import { createTerrainParams } from './voxelTerrain.js';
+import { BEDROCK_Y, subsoilId } from './worldBounds.js';
 import * as THREE from 'three';
 import { WorldChunk } from './worldChunk';
 import { DataStore } from './dataStore';
@@ -14,6 +15,7 @@ export class World extends THREE.Group {
   arenaRound = null;
 
   canEditTerrain(x, y, z, position) {
+    if (y <= BEDROCK_Y || y >= this.chunkSize.height) return false;
     if (position && this.teamCanEdit?.(x,y,z)===false) return false;
     if (protectedSnowCell(x, y, z) || arenaProtects(this.arenaSite, x, y, z)) return false;
     if (!arenaCanEdit(this.arenaSite, x, y, z) || !position) return true;
@@ -272,6 +274,8 @@ export class World extends THREE.Group {
    */
   generateChunk(x, z) {
     const chunk = new WorldChunk(this.chunkSize, this.params, this.dataStore);
+    chunk.doorBases = this.doorBases;
+    chunk.readNeighbor = (x, y, z) => this.getTerrainBlockId(x, y, z);
     chunk.position.set(
       x * this.chunkSize.width,
       0,
@@ -315,7 +319,8 @@ export class World extends THREE.Group {
   // Wildlife simulation reads terrain independently of the local view distance.
   getTerrainBlockId(x, y, z) {
     const { width, height } = this.chunkSize;
-    if (y < 0 || y >= height) return null;
+    if (y < BEDROCK_Y || y >= height) return null;
+    if (y === BEDROCK_Y) return blocks.bedrock.id;
 
     const { chunk, block: local } = this.worldToChunkCoords(x, y, z);
     const rendered = this.getChunk(chunk.x, chunk.z);
@@ -325,6 +330,7 @@ export class World extends THREE.Group {
     const originZ = chunk.z * width;
     const changedId = this.dataStore.get(originX, originZ, local.x, y, local.z);
     if (changedId !== undefined) return changedId;
+    if (y < 0) return subsoilId(y);
 
     const { ids } = this.#getNaturalTerrain(chunk.x, chunk.z);
     return ids[(local.x * height + y) * width + local.z];
@@ -431,6 +437,7 @@ export class World extends THREE.Group {
     const width = this.chunkSize.width;
     const affected = new Map();
     for (const edit of edits) {
+      if (edit.y <= BEDROCK_Y) continue;
       const { chunk, block } = this.worldToChunkCoords(edit.x, edit.y, edit.z);
       this.dataStore.set(chunk.x * width, chunk.z * width, block.x, block.y, block.z, edit.id ?? edit.blockId);
       affected.set(`${chunk.x},${chunk.z}`, chunk);
@@ -462,10 +469,12 @@ export class World extends THREE.Group {
    * @param {number} blockId 
    * @param {boolean} notify
    */
-  addBlock(x, y, z, blockId, notify = true) {
+  addBlock(x, y, z, blockId, notify = true, door = null) {
+    if (y <= BEDROCK_Y || blockId === blocks.bedrock.id) return;
     if (notify && !this.canEditTerrain(x, y, z)) return;
     this.#terrainRevision++;
-    this.doorBases.delete(`${x},${y},${z}`);
+    if (door && Number.isSafeInteger(door.doorBase)) this.doorBases.set(`${x},${y},${z}`, door);
+    else this.doorBases.delete(`${x},${y},${z}`);
     const coords = this.worldToChunkCoords(x, y, z);
     const chunkWorldX = coords.chunk.x * this.chunkSize.width;
     const chunkWorldZ = coords.chunk.z * this.chunkSize.width;
@@ -505,12 +514,11 @@ export class World extends THREE.Group {
    * @param {boolean} notify
    */
   removeBlock(x, y, z, notify = true) {
+    if (y <= BEDROCK_Y) return;
     if (notify && !this.canEditTerrain(x, y, z)) return;
     this.doorBases.delete(`${x},${y},${z}`);
     const coords = this.worldToChunkCoords(x, y, z);
 
-    // Don't allow removing the first layer of blocks
-    if (coords.block.y === 0) return;
     this.#terrainRevision++;
 
     const chunkWorldX = coords.chunk.x * this.chunkSize.width;

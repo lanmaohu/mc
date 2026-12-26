@@ -75,9 +75,9 @@ test('MB-03: each face pauses spawning and removing the last torch starts a fres
 });
 
 test('MB-03: skip neighbors beyond the world boundary', () => {
-  for (const y of [0, 15]) {
+  for (const y of [-3, 0, 15]) {
     const getBlockId = (x, height, z) => {
-      assert.ok(height >= 0 && height < 16);
+      assert.ok(height >= -4 && height < 16);
       return AIR;
     };
     assert.equal(run(new MonsterBlockSpawner(), 5, {

@@ -1,3 +1,4 @@
+import { MIN_BUILD_Y } from './worldBounds.js';
 const NON_SOLID_IDS = new Set([0, 9, 15, 16, 18]);
 
 function isSolid(id) {
@@ -30,7 +31,7 @@ export function findTeammateTeleportSpot(getBlockId, targetPos, targetYaw, fallb
       const tz = targetPos.z + Math.sin(a) * r;
       for (const dy of [0, -1, 1, -2, 2]) {
         const y = baseFeetY + dy;
-        if (y < 1) continue;
+        if (y < MIN_BUILD_Y) continue;
         if (isStandable(getBlockId, tx, y, tz)) {
           return { x: tx, y: y - 0.5, z: tz, sameFloor: true };
         }

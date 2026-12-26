@@ -1,3 +1,4 @@
+import { BEDROCK_Y } from './worldBounds.js';
 import { armorAppearance } from './armorAppearance.js';
 import { attachAvatarArmor } from './avatarArmor.js';
 import { ARMOR_ITEM_KEYS, armorDamage, normalizeArmor } from './armorRules.js';
@@ -33,10 +34,10 @@ import { DEFAULT_HOTBAR, INVENTORY_KEYS, assignHotbarItem, normalizeHotbar } fro
 import { createThrowBottle } from './throwBottle.js';
 import { throwPotion } from './throwPotions.js';
 import { renderHotbar } from './backpackUI.js';
-import { getDoorCells, getDoorPlacement, isDoorBlock } from './doorRules.js';
+import { doorAxis, doorPose, getDoorCells, getDoorPlacement, isDoorBlock } from './doorRules.js';
 import { blockEditKey } from './multiplayer/blockEdits.js';
 import { hasWorldEdit } from './offlineWorld.js';
-import { PotionController, readPotionEffects, damageAfterResistance } from './potions.js';
+import { PotionController, readPotionEffects, damageAfterResistance, isInvulnerable } from './potions.js';
 import { BOW_TIERS, readBowTier, WEAPON_TIERS, getWeaponStats, readWeaponTier } from './weaponTiers.js';
 import { readOfflineTntReceipts } from './tntState.js';
 import { readPollutionLedger, pollutionLedgerDelta, isPollutionRequestId } from './pollutionState.js';
@@ -102,6 +103,7 @@ export class Player {
   onFullDoorPlaced = null;
   #inventoryListeners = [];
   #lastEmptyHintTime = 0;
+  #bedrockHintUntil = 0;
   #lastPosText = '';
   #moveKeys = { w: false, a: false, s: false, d: false };
   #lastBuildSlot = 1;
@@ -650,7 +652,7 @@ export class Player {
 
       this.hitCell=this.selectedCoords.clone();
       if (this.activeBlockId !== blocks.empty.id) {
-        this.selectedCoords.add(intersection.normal);
+        this.selectedCoords.add(intersection.normal.clone().transformDirection(blockMatrix));
         this.selectedCoords.set(
           Math.round(this.selectedCoords.x),
           Math.round(this.selectedCoords.y),
@@ -659,9 +661,24 @@ export class Player {
       }
 
       const slotDef = this.getSlotItem(this.activeSlot);
-      this.selectionHelper.position.copy(this.selectedCoords);
       const showBox = this.activeSlot === 0 || Boolean(slotDef && this.inventory[slotDef.key] > 0);
-      this.selectionHelper.visible = showBox;
+      const helper = this.selectionHelper;
+      helper.visible = showBox && slotDef?.key !== 'door' && this.selectedCoords.y > BEDROCK_Y;
+      helper.position.copy(this.selectedCoords);
+      helper.rotation.set(0, 0, 0);
+      helper.scale.set(1, 1, 1);
+      helper.material.opacity = 0.3;
+      if (this.activeSlot === 0 && isDoorBlock(world.getBlock(this.hitCell.x, this.hitCell.y, this.hitCell.z)?.id)) {
+        // Highlight the whole panel, even when the crosshair lands on just one half.
+        const cells = getDoorCells((x, y, z) => world.getBlock(x, y, z)?.id,
+          (x, y, z) => world.doorBases.get(blockEditKey({ x, y, z }))?.doorBase,
+          this.hitCell, world.chunkSize.height);
+        helper.position.copy(localPos).add(chunk.position);
+        if (cells.length === 2) helper.position.y = cells[0].y + 0.5;
+        helper.quaternion.setFromRotationMatrix(blockMatrix);
+        helper.scale.set(0.96, cells.length || 1, 0.17);
+        helper.material.opacity = 0.1;
+      }
       this.#updatePlacementGhost(world, slotDef, showBox);
     } else {
       this.selectedCoords = null;
@@ -679,10 +696,13 @@ export class Player {
     const { x, y, z } = this.selectedCoords;
     let cells = [];
     let valid = false;
+    let pose;
     if (slotDef.key === 'door') {
-      const placement = getDoorPlacement((bx, by, bz) => world.getBlock(bx, by, bz)?.id ?? blocks.empty.id, { x, y, z });
-      cells = placement ? getDoorCells(placement.base) : [{ x, y, z }, { x, y: y + 1, z }];
-      valid = Boolean(placement && !cells.some((c) => this.#wouldBlockOverlapPlayer(c)));
+      const read = (bx, by, bz) => world.getBlock(bx, by, bz)?.id;
+      const placement = getDoorPlacement(read, { x, y, z }, world.chunkSize.height, c => this.#wouldBlockOverlapPlayer(c));
+      cells = placement ?? [{ x, y, z }, { x, y: y + 1, z }];
+      valid = Boolean(placement);
+      pose = doorPose(doorAxis(read, { x, y, z }, this.camera.getWorldDirection(new THREE.Vector3())), false);
     } else if (slotDef.key === 'bed') {
       const aim = this.camera.getWorldDirection(new THREE.Vector3());
       const horizontal = Math.abs(aim.x) >= Math.abs(aim.z)
@@ -701,8 +721,14 @@ export class Player {
     const mat = valid ? GHOST_VALID_MAT : GHOST_INVALID_MAT;
     for (const c of cells) {
       const m = new THREE.Mesh(HELD_BLOCK_GEO, mat);
-      m.position.set(c.x, slotDef.key === 'bed' ? c.y - 0.22 : c.y, c.z);
-      m.scale.set(0.98, slotDef.key === 'bed' ? 0.56 : 0.98, 0.98);
+      if (pose) {
+        m.position.set(c.x + pose.dx, c.y, c.z + pose.dz);
+        m.scale.set(0.96, 1, 0.16);
+        m.rotation.y = pose.rotation;
+      } else {
+        m.position.set(c.x, c.y - 0.22, c.z);
+        m.scale.set(0.98, 0.56, 0.98);
+      }
       this.#placementGhost.add(m);
     }
     this.#placementGhost.visible = true;
@@ -746,8 +772,8 @@ export class Player {
 
       this.position.y += this.velocity.y * dt;
 
-      if (this.position.y < 0) {
-        this.position.y = 0;
+      if (this.position.y < BEDROCK_Y) {
+        this.position.y = BEDROCK_Y;
         this.velocity.y = 0;
       }
     }
@@ -1283,7 +1309,7 @@ export class Player {
    * 玩家受到伤害与击退
    */
   takeDamage(amount, knockbackDir, knockbackPower = 6, sourceName = '怪物', hitMeta = null) {
-    if (this.isDead) return;
+    if (this.isDead || isInvulnerable(this.armor, this.potions.effects)) return;
     const { volleyId, arrowIndex } = hitMeta ?? {};
     const isVolley = typeof volleyId === 'string' && volleyId.length > 0 &&
       Number.isInteger(arrowIndex) && arrowIndex >= 0 && arrowIndex < 3;
@@ -1438,8 +1464,8 @@ export class Player {
         break;
       case 'KeyE':
         event.preventDefault();
-        if (!this.onFeiyuInteract?.()) {
-          this.interactTargetBlock();
+        if (!event.repeat && !this.onFeiyuInteract?.()) {
+          this.interactTargetBlock({ throughDoorway: true });
         }
         break;
       case 'KeyQ':
@@ -1586,11 +1612,24 @@ export class Player {
     return { x: Math.round(local.x), y: Math.round(local.y), z: Math.round(local.z) };
   }
 
-  interactTargetBlock({ doors = true, tnt = true } = {}) {
+  interactTargetBlock({ doors = true, tnt = true, throughDoorway = false } = {}) {
     if (!this.isActive || this.bedRest) return false;
     if (doors && this.onNoticeInteract?.()) return true;
     this.#interactRaycaster.setFromCamera(CENTER_SCREEN, this.camera);
     const intersections = this.#interactRaycaster.intersectObject(this.world, true);
+    // Once the leaf swings aside, E or an empty-handed tap can still hit the opening.
+    if (doors && throughDoorway) {
+      const ray = this.#interactRaycaster;
+      const limit = intersections[0]?.distance ?? ray.far;
+      const cell = new THREE.Vector3();
+      for (let d = 0; d < limit; d += 0.1) {
+        ray.ray.at(d, cell).round();
+        if (this.world.getBlock(cell.x, cell.y, cell.z)?.id === blocks.doorOpen.id) {
+          this.#actOnDoor('toggle', cell);
+          return true;
+        }
+      }
+    }
     if (intersections.length === 0) return false;
 
     const hit = intersections[0];
@@ -1686,7 +1725,14 @@ export class Player {
 
       if (this.selectedCoords) {
         const { x, y, z } = this.selectedCoords;
-        if (y <= 0) return;
+        if (y <= BEDROCK_Y) {
+          const now = performance.now();
+          if (now >= this.#bedrockHintUntil) {
+            this.hud?.showToast?.('已到世界底部，基岩无法挖掘', 1500);
+            this.#bedrockHintUntil = now + 1500;
+          }
+          return;
+        }
         const coverTargetId = this.world.getBlock(x, y, z)?.id;
         if (this.onArenaCoverBreak?.({ x, y, z })) {
           if (coverTargetId) {
@@ -1782,7 +1828,7 @@ export class Player {
       }
     }
 
-    this.secondaryAction();
+    return this.secondaryAction();
   }
 
   /**
@@ -1793,7 +1839,7 @@ export class Player {
     if (this.snowRide) return;
     if (!this.isActive || this.interactionModalOpen || this.bedRest) return;
     if (this.onFeiyuInteract?.()) return;
-    if (this.interactTargetBlock()) return;
+    if (this.interactTargetBlock({ throughDoorway: !this.getHeldPlacementKey() })) return true;
 
     const slotDef = this.getSlotItem(this.activeSlot);
     if (!slotDef || this.heldPotion) return;
@@ -1823,7 +1869,7 @@ export class Player {
     }
     if (slotDef.key === 'door') {
       this.#actOnDoor('place', this.selectedCoords);
-      return;
+      return true;
     }
     const existing = this.world.getBlock(x, y, z);
     if (!existing || existing.id !== blocks.empty.id) return;
@@ -1888,13 +1934,20 @@ export class Player {
       this.showDoorFailure();
       return;
     }
-    if (this.onRoomDoorAction?.(action, position)) return;
-
     const open = !placing && getId(x, y, z) === blocks.doorClosed.id;
+    if (action === 'toggle' && !open && cells.some(cell => this.#wouldBlockOverlapPlayer(cell))) {
+      this.hud?.showToast?.('请先让开门口再关门', 1500);
+      return;
+    }
+    const axis = placing
+      ? doorAxis(getId, position, this.camera.getWorldDirection(new THREE.Vector3()))
+      : this.world.doorBases.get(blockEditKey(cells[0]))?.doorAxis ?? doorAxis(getId, cells[0]);
+    if (this.onRoomDoorAction?.(action, { ...position, doorAxis: axis })) return;
+
     const blockId = action === 'break' ? blocks.empty.id : open ? blocks.doorOpen.id : blocks.doorClosed.id;
     const edits = cells.map(cell => ({
       ...cell, blockId,
-      ...(blockId ? { doorBase: getBase(cell.x, cell.y, cell.z) ?? cells[0].y } : {})
+      ...(blockId ? { doorBase: getBase(cell.x, cell.y, cell.z) ?? cells[0].y, doorAxis: axis } : {})
     }));
     if (this.saveOfflineDoorAction?.(edits) === false) {
       this.showDoorFailure();
@@ -1902,8 +1955,7 @@ export class Player {
     }
     for (const edit of edits) {
       if (edit.blockId) {
-        this.world.addBlock(edit.x, edit.y, edit.z, edit.blockId);
-        this.world.doorBases.set(blockEditKey(edit), edit);
+        this.world.addBlock(edit.x, edit.y, edit.z, edit.blockId, true, edit);
       } else {
         this.world.removeBlock(edit.x, edit.y, edit.z);
       }
@@ -2083,7 +2135,7 @@ export class Player {
       const px = Number(data.position.x);
       const py = Number(data.position.y);
       const pz = Number(data.position.z);
-      if (Number.isFinite(px) && Number.isFinite(py) && Number.isFinite(pz) && py >= 1 && py <= 64) {
+      if (Number.isFinite(px) && Number.isFinite(py) && Number.isFinite(pz) && py >= BEDROCK_Y + 0.5 + this.height && py <= 64) {
         this.position.set(px, py, pz);
         this.velocity.set(0, 0, 0);
         this.knockbackVelocity.set(0, 0, 0);

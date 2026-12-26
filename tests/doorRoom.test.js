@@ -74,9 +74,9 @@ function setup(t) {
   };
 }
 
-function action(socket, requestId, verb, y, door, saveSequence, x = 32) {
+function action(socket, requestId, verb, y, door, saveSequence, x = 32, doorAxis) {
   socket.send({
-    type: 'door_action', requestId, action: verb, doorPosition: { x, y, z: 35 },
+    type: 'door_action', requestId, action: verb, doorPosition: { x, y, z: 35, doorAxis },
     position: {x:32,y:22.25,z:32}, inventory: { door }, saveSequence, saveSession: socket.getMessage('init').saveSession
   });
 }
@@ -112,6 +112,55 @@ test('placing a complete door saves both cells and one debit before confirming, 
   const returned = connect('Guest', token);
   assert.equal(returned.getMessage('init').doorReceipt?.requestId, 'Guest');
   assert.deepEqual(returned.getMessage('init').blocks.map(b=>b.doorBase), [21,21]);
+});
+
+test('door axis survives either half being toggled and a restart, and occupants prevent closing', t => {
+  const { connect, restart, readDisk } = setup(t);
+  const owner = connect('Owner');
+  const guest = connect('Guest');
+  owner.send({ type: 'player_update', x: 32, y: 22.25, z: 32 });
+  action(owner, 'new', 'place', 21, 1, 1, 32, 'z');
+  confirm(owner, true);
+  action(owner, 'open', 'toggle', 22, 0, 2);
+  assert.deepEqual(guest.getMessage('door_blocks').edits.map(c => [c.y, c.blockId, c.doorAxis]),
+    [[21, 18, 'z'], [22, 18, 'z']]);
+  guest.send({ type: 'player_update', x: 32, y: 22.25, z: 35 });
+  action(owner, 'occupied', 'toggle', 21, 0, 3);
+  assert.equal(owner.getMessage('door_result').reason, 'blocked');
+  assert.deepEqual(readDisk().blocks.map(b => b[3]), [18, 18]);
+  guest.send({ type: 'player_update', x: 32, y: 22.25, z: 33 });
+  action(owner, 'close', 'toggle', 21, 0, 4);
+  assert.equal(owner.getMessage('door_result').ok, true);
+  restart();
+  const back = connect('Owner', owner.getMessage('init').saveSession);
+  assert.deepEqual(back.getMessage('init').blocks.map(c => [c.y, c.blockId, c.doorAxis]),
+    [[21, 17, 'z'], [22, 17, 'z']]);
+});
+
+test('underground mining and profile survive a room restart without exposing the void', t => {
+  const { connect, restart, readDisk } = setup(t);
+  const host = connect('Digger');
+  const position = { x: 32, y: -1.75, z: 32 };
+  host.send({ type: 'player_update', ...position });
+  for (const y of [0, -1, -2, -3, -4]) {
+    host.send({ type: 'block_change', x: 32, y, z: 32, blockId: 0 });
+  }
+  assert.equal(host.getMessage('block_change').blockId, 43);
+  for (const y of [-3, -2]) host.send({ type: 'block_change', x: 32, y, z: 35, blockId: 0 });
+  const token = host.getMessage('init').saveSession;
+  host.send({
+    type: 'door_action', requestId: 'underground', action: 'place',
+    doorPosition: { x: 32, y: -3, z: 35, doorAxis: 'x' },
+    position, inventory: { door: 1 }, saveSequence: 1, saveSession: token
+  });
+  confirm(host, true);
+  assert.equal(host.getMessage('door_result').ok, true);
+  assert.deepEqual(readDisk().profiles.DIGGER.position, position);
+  restart();
+  const init = connect('Digger', token).getMessage('init');
+  assert.deepEqual(init.savedProfile.position, position);
+  assert.deepEqual(init.blocks.filter(b => b.z === 32).map(b => b.y), [0, -1, -2, -3]);
+  assert.deepEqual(init.blocks.filter(b => b.z === 35).map(b => b.doorBase), [-3, -3]);
 });
 
 test('a rejected ceiling, blocked standing space and failed write leave the door and inventory untouched', (t) => {
@@ -173,7 +222,7 @@ test('offline placement commits both block cells and matching tags in the same w
     };
   };
   const world = makeWorld();
-  const edits = [21, 22].map(y => ({ x: 4, y, z: 5, blockId: 17, doorBase: 21 }));
+  const edits = [21, 22].map(y => ({ x: 4, y, z: 5, blockId: 17, doorBase: 21, doorAxis: 'z' }));
   assert.equal(saveOfflineWorld(world, null, edits), true);
   const restored = makeWorld();
   const snapshot = readOfflineWorld();
@@ -181,6 +230,7 @@ test('offline placement commits both block cells and matching tags in the same w
   restoreOfflineDoors(restored, snapshot);
   assert.deepEqual(edits.map(e => restored.getTerrainBlockId(e.x,e.y,e.z)), [17,17]);
   assert.deepEqual([...restored.doorBases.values()].map(e => e.doorBase), [21,21]);
+  assert.deepEqual([...restored.doorBases.values()].map(e => e.doorAxis), ['z','z']);
 });
 
 test('a mined door remains claimable by its miner after a lost reply, handoff and restart', t => {

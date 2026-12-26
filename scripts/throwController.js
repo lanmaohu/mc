@@ -1,3 +1,4 @@
+import { BEDROCK_Y } from './worldBounds.js';
 import * as THREE from 'three';
 import { arenaContains } from './arenaRules.js';
 import { combatTarget, PLAYER_COMBAT_HEIGHT, PLAYER_COMBAT_RADIUS } from './bowFlight.js';
@@ -49,7 +50,7 @@ export class ThrowController {
   }
 
   #solidAt = (x, y, z) => {
-    if (y < 0) return true;
+    if (y <= BEDROCK_Y) return true;
     const id = this.world.getTerrainBlockId(x, y, z);
     return id === CARPET_BLOCK_ID ? CARPET_HEIGHT : isSolidBlockId(id);
   };

@@ -1,3 +1,4 @@
+import { BEDROCK_Y } from './worldBounds.js';
 import { directAttackDamage } from './potions.js';
 import { teamDamageView } from './combatFeedback.js';
 import * as THREE from 'three';
@@ -361,7 +362,7 @@ export class BowCombatController {
   }
 
   #terrainHeight(x, y, z) {
-    if (y < 0) return true;
+    if (y <= BEDROCK_Y) return true;
     const blockId = this.world.getTerrainBlockId(x, y, z);
     return blockId === CARPET_BLOCK_ID ? CARPET_HEIGHT : isSolidBlockId(blockId);
   }

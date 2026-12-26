@@ -1,3 +1,4 @@
+import { MIN_BUILD_Y } from './worldBounds.js';
 import { DataStore } from './dataStore.js';
 import { isDoorBlock } from './doorRules.js';
 import { FIST_BLOCK_ID } from './inventoryModel.js';
@@ -94,7 +95,7 @@ export function restoreOfflineFists(world, snapshot) {
   for (const record of Array.isArray(snapshot?.fists) ? snapshot.fists : []) {
     if (!record || !isFistOwner(record.ownerKey)) continue;
     const { x, y, z, ownerKey } = record;
-    if (![x, y, z].every(Number.isSafeInteger) || y < 1 || y >= world.chunkSize.height ||
+    if (![x, y, z].every(Number.isSafeInteger) || y < MIN_BUILD_Y || y >= world.chunkSize.height ||
         world.getTerrainBlockId(x, y, z) !== FIST_BLOCK_ID) continue;
     const block = { x, y, z, ownerKey };
     const key = blockEditKey(block);
@@ -107,7 +108,7 @@ export function restoreOfflineDoors(world, snapshot) {
   world.doorBases.clear();
   for (const record of Array.isArray(snapshot?.doors) ? snapshot.doors : []) {
     if (!record || ![record.x, record.y, record.z, record.doorBase].every(Number.isSafeInteger) ||
-        record.y < 1 || record.y >= world.chunkSize.height || record.doorBase < 1 ||
+        record.y < MIN_BUILD_Y || record.y >= world.chunkSize.height || record.doorBase < MIN_BUILD_Y ||
         (record.doorBase !== record.y && record.doorBase !== record.y - 1) ||
         !isDoorBlock(world.getTerrainBlockId(record.x, record.y, record.z))) continue;
     world.doorBases.set(blockEditKey(record), record);
@@ -136,7 +137,7 @@ export function saveOfflineWorld(world, castle, edits = []) {
     if (Number.isSafeInteger(edit.doorBase)) doorBases.set(key, edit);
     else doorBases.delete(key);
   }
-  const doors = [...doorBases.values()].map(({ x, y, z, doorBase }) => ({ x, y, z, doorBase }));
+  const doors = [...doorBases.values()].map(({ x, y, z, doorBase, doorAxis }) => ({ x, y, z, doorBase, doorAxis }));
   const largeCastle = world.offlineLargeCastle === undefined ? readOfflineWorld()?.largeCastle : world.offlineLargeCastle;
   const offlineArena = world.offlineArena;
   const editedArena = offlineArena && edits.length > 0

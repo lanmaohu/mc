@@ -110,8 +110,10 @@ test('TNT clears a five-block sphere, including diagonal boundaries but not the 
   for (const { x, y, z } of cells) assert.ok(Math.hypot(x - start.x, y - start.y, z - start.z) <= 5);
   assert.ok(keys.has(key({ ...start, x: start.x + 3, z: start.z - 4 })));
   assert.ok(!keys.has(key({ ...start, x: start.x + 5, z: start.z + 1 })));
-  for (const y of [1, 31]) {
-    assert.ok(getTntBlastCells({ ...start, y }).every(cell => cell.y > 0 && cell.y < 32));
+  for (const y of [-3, 0, 1, 31]) {
+    const blast = getTntBlastCells({ ...start, y });
+    assert.ok(blast.every(cell => cell.y > -4 && cell.y < 32));
+    assert.ok(blast.some(cell => cell.y === y));
   }
 });
 

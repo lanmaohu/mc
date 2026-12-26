@@ -1933,14 +1933,14 @@ export class MultiplayerClient {
   }
 
   #applyBlockEdit(edit) {
-    const { x, y, z, blockId, doorBase } = edit;
+    const { x, y, z, blockId } = edit;
     this.world.signs?.receive(edit);
     if (blockId === blocks.empty.id) {
       this.world.removeBlock(x, y, z, false);
     } else {
-      this.world.addBlock(x, y, z, blockId, false);
+      this.world.addBlock(x, y, z, blockId, false, isDoorBlock(blockId) ? edit : null);
     }
-    this.#rememberDoorBase({ x, y, z, blockId, doorBase });
+    this.#rememberDoorBase(edit);
   }
 
   #replaceRoomWorld(blocks) {
