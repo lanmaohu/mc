@@ -184,6 +184,7 @@ const backpackButton = document.getElementById('btn-backpack-open');
 const pauseBackpackButton = document.getElementById('btn-pause-backpack');
 
 function openBackpack() {
+  if (mpClient.salvageController?.actionPending) return hud.showToast('正在确认工作台操作', 1500);
   if (player.isDead || player.interactionModalOpen) return;
   backpack.open();
 }
@@ -219,6 +220,13 @@ player.bowCombat = mpClient.bowCombat = bowCombat;
 player.throwController = new ThrowController({ scene, world, player, mobManager, mpClient, saveManager, hud });
 const salvage = new SalvageController(player, mpClient, saveManager);
 mpClient.salvageController = salvage;
+salvage.onChecked = text => {
+  if (forgeUI.isOpen()) {
+    forgeUI.craftHint.textContent = text;
+    forgeUI.count.value = '1';
+    forgeUI.refreshModalContent();
+  }
+};
 player.salvageItem = (key, quantity) => salvage.request(key, quantity);
 player.armorController = mpClient.armorController = new ArmorController(player, mpClient, saveManager);
 const crouchStatus = document.getElementById('crouch-status');

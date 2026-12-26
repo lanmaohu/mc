@@ -70,6 +70,17 @@ export const CRAFTING_RECIPES = Object.freeze([
 
 const RECIPES_BY_KEY = new Map(CRAFTING_RECIPES.map((recipe) => [recipe.key, recipe]));
 
+const RECIPE_CATEGORY_BY_KEY = new Map([
+  ...['bed', 'pollution', 'ladder', 'torch', 'door', 'carpet', 'sign']
+    .map((key) => [key, 'building']),
+  ...['arrow', 'fist', 'tnt']
+    .map((key) => [key, 'combat']),
+  ...[...POTIONS, ...THROW_POTIONS]
+    .map(({ key }) => [key, 'potion']),
+  ...IRON_ARMOR
+    .map(({ key }) => [key, 'armor'])
+]);
+
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -81,6 +92,130 @@ function setOwn(target, key, value) {
     configurable: true,
     writable: true
   });
+}
+
+function isValidRecipe(recipe) {
+  if (!isRecord(recipe)
+    || !Number.isSafeInteger(recipe.outputCount)
+    || recipe.outputCount <= 0
+    || !isRecord(recipe.cost)) {
+    return false;
+  }
+
+  return Object.entries(recipe.cost).every(([resource, cost]) =>
+    Boolean(resource) && Number.isSafeInteger(cost) && cost > 0);
+}
+
+function hasValidInventoryCounts(inventory) {
+  return isRecord(inventory)
+    && Object.keys(inventory).every((key) => {
+      const count = inventory[key];
+      return Number.isSafeInteger(count) && count >= 0;
+    });
+}
+
+function findRecipe(key) {
+  return typeof key === 'string' ? RECIPES_BY_KEY.get(key) ?? null : null;
+}
+
+export function recipeCategory(key) {
+  return typeof key === 'string' ? RECIPE_CATEGORY_BY_KEY.get(key) ?? null : null;
+}
+
+function readInventoryCount(inventory, key) {
+  return Object.hasOwn(inventory, key) ? inventory[key] : 0;
+}
+
+export function maxCraftCount(inventory, key) {
+  const recipe = findRecipe(key);
+  if (!isValidRecipe(recipe) || !hasValidInventoryCounts(inventory)) return 0;
+
+  let maximum = MAX_SAFE_INTEGER_BIGINT;
+  const outputCount = BigInt(recipe.outputCount);
+  const outputCap = MAX_SAFE_INTEGER_BIGINT / outputCount;
+  if (maximum > outputCap) maximum = outputCap;
+
+  for (const [resource, amount] of Object.entries(recipe.cost)) {
+    const possible = BigInt(readInventoryCount(inventory, resource))
+      / BigInt(amount);
+    if (possible < maximum) maximum = possible;
+  }
+
+  const sameItemCost = Object.hasOwn(recipe.cost, recipe.key)
+    ? BigInt(recipe.cost[recipe.key])
+    : 0n;
+  if (outputCount > sameItemCost) {
+    const room = MAX_SAFE_INTEGER_BIGINT
+      - BigInt(readInventoryCount(inventory, recipe.key));
+    const possible = room / (outputCount - sameItemCost);
+    if (possible < maximum) maximum = possible;
+  }
+
+  return Number(maximum);
+}
+
+function craftPreview(ok, cost, output, missing, delta) {
+  return { ok, cost, output, missing, delta };
+}
+
+function failedCraftPreview(cost, output, missing) {
+  return craftPreview(false, cost, output, missing, {});
+}
+
+export function previewCraft(inventory, key, count) {
+  const recipe = findRecipe(key);
+  if (!isValidRecipe(recipe)
+    || !hasValidInventoryCounts(inventory)
+    || !Number.isSafeInteger(count)
+    || count <= 0) {
+    return null;
+  }
+
+  const cost = {};
+  const missing = {};
+  let hasMissing = false;
+
+  for (const [resource, amount] of Object.entries(recipe.cost)) {
+    const total = BigInt(amount) * BigInt(count);
+    if (total > MAX_SAFE_INTEGER_BIGINT) return null;
+    const numericTotal = Number(total);
+    setOwn(cost, resource, numericTotal);
+
+    const stock = readInventoryCount(inventory, resource);
+    if (stock < numericTotal) {
+      setOwn(missing, resource, numericTotal - stock);
+      hasMissing = true;
+    }
+  }
+
+  const totalOutput = BigInt(recipe.outputCount) * BigInt(count);
+  if (totalOutput > MAX_SAFE_INTEGER_BIGINT) return null;
+  const output = Number(totalOutput);
+  if (hasMissing) return failedCraftPreview(cost, output, missing);
+
+  const delta = {};
+  for (const [resource, amount] of Object.entries(cost)) {
+    setOwn(delta, resource, -amount);
+  }
+
+  const outputChange = BigInt(delta[recipe.key] ?? 0) + totalOutput;
+  if (outputChange === 0n) {
+    delete delta[recipe.key];
+  } else if (outputChange < -MAX_SAFE_INTEGER_BIGINT
+    || outputChange > MAX_SAFE_INTEGER_BIGINT) {
+    return failedCraftPreview(cost, output, missing);
+  } else {
+    setOwn(delta, recipe.key, Number(outputChange));
+  }
+
+  for (const [resource, change] of Object.entries(delta)) {
+    const next = BigInt(readInventoryCount(inventory, resource)) + BigInt(change);
+    if (next < 0n || next > MAX_SAFE_INTEGER_BIGINT) {
+      return failedCraftPreview(cost, output, missing);
+    }
+  }
+
+  return craftPreview(true, cost, output, missing, delta);
 }
 
 function calculateSalvageAmount(quantity, cost, outputCount) {
@@ -117,10 +252,20 @@ export function previewSalvage(recipe, quantity) {
   return preview;
 }
 
-function readInventoryCount(inventory, key) {
-  if (!Object.hasOwn(inventory, key)) return 0;
-  const count = inventory[key];
-  return Number.isSafeInteger(count) && count >= 0 ? count : null;
+export function minimumSalvageCount(key) {
+  const recipe = findRecipe(key);
+  if (!isValidRecipe(recipe)) return null;
+
+  let minimum = null;
+  const output = BigInt(recipe.outputCount) * 10n;
+  for (const amount of Object.values(recipe.cost)) {
+    const unit = BigInt(amount) * 7n;
+    const needed = (output + unit - 1n) / unit;
+    if (needed > MAX_SAFE_INTEGER_BIGINT) return null;
+    if (minimum === null || needed < minimum) minimum = needed;
+  }
+
+  return minimum === null ? null : Number(minimum);
 }
 
 export function getSalvageChange(inventory, key, quantity) {
@@ -137,8 +282,10 @@ export function getSalvageChange(inventory, key, quantity) {
   const refunds = previewSalvage(recipe, quantity);
   if (refunds === null) return { ok: false, reason: 'invalid' };
 
-  const stock = readInventoryCount(inventory, key);
-  if (stock === null) return { ok: false, reason: 'invalid' };
+  const stock = Object.hasOwn(inventory, key) ? inventory[key] : 0;
+  if (!Number.isSafeInteger(stock) || stock < 0) {
+    return { ok: false, reason: 'invalid' };
+  }
   if (stock < quantity) return { ok: false, reason: 'stock' };
 
   const refundEntries = Object.entries(refunds);
@@ -147,8 +294,10 @@ export function getSalvageChange(inventory, key, quantity) {
   const delta = {};
   const startingCounts = new Map([[key, stock]]);
   for (const [resource, amount] of refundEntries) {
-    const current = readInventoryCount(inventory, resource);
-    if (current === null) return { ok: false, reason: 'invalid' };
+    const current = Object.hasOwn(inventory, resource) ? inventory[resource] : 0;
+    if (!Number.isSafeInteger(current) || current < 0) {
+      return { ok: false, reason: 'invalid' };
+    }
     startingCounts.set(resource, current);
     setOwn(delta, resource, amount);
   }

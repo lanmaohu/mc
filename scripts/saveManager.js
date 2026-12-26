@@ -720,13 +720,16 @@ export class SaveManager {
     return savedLocally;
   }
 
-  commitOfflineInventory(change) {
+  commitOfflineInventory(change, batch = null) {
     const name = this.player.playerName;
     if (!this.#profileHydrated || this.mpClient.isProfileSaveBlocked(name)) return false;
     const profile = { ...this.player.serializeProgress(), name, updatedAt: Date.now() };
+    if (batch) Object.assign(profile, { hotbar: batch.hotbar, arrowCraftCount: batch.arrowCraftCount });
     Object.assign(profile.inventory, change);
     if (!this.#writeLocalProfile(name, profile)) return false;
-    this.player.applyInventoryChange(change);
+    if (batch) this.player.hotbar = profile.hotbar;
+    this.player.applyInventoryChange(change, profile.arrowCraftCount);
+    if (batch) this.player.selectSlot(this.player.activeSlot);
     return true;
   }
 
@@ -812,6 +815,10 @@ export class SaveManager {
   }
 
   saveNow(manual = true) {
+    if (this.mpClient.salvageController?.actionPending) {
+      this.hud?.showToast?.('正在确认工作台操作，请稍候', 1800);
+      return;
+    }
     if (this.mpClient.isProfileSaveBlocked(this.player.playerName)) {
       if (manual) this.hud?.showToast?.('这个角色已在另一处登录', 2200);
       return;
@@ -844,6 +851,10 @@ export class SaveManager {
   }
 
   loadNow() {
+    if (this.mpClient.salvageController?.actionPending) {
+      this.hud?.showToast?.('正在确认工作台操作，请稍候', 1800);
+      return;
+    }
     if (this.mpClient.isDoorActionPending?.()) {
       this.hud?.showToast?.('正在确认木门操作，请稍后再读取存档', 2200);
       return;
@@ -881,6 +892,10 @@ export class SaveManager {
   }
 
   resetCurrentProfile() {
+    if (this.mpClient.salvageController?.actionPending) {
+      this.hud?.showToast?.('正在确认工作台操作，请稍候', 1800);
+      return;
+    }
     const name = this.player.playerName;
     if (this.mpClient.isProfileSaveBlocked(name)) return;
     if (this.mpClient.isDoorActionPending?.(name)) {

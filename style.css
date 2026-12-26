@@ -2880,3 +2880,87 @@ body.touch-mode #notice-touch { min-height: 44px; }
     visibility: hidden;
   }
 }
+
+/* Workbench · keep recipe choices separate from the purchase action. */
+#forge-modal {
+  width: 100%; height: 100dvh; box-sizing: border-box;
+  padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+           max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+}
+#forge-modal .forge-modal-content { width: min(100%, 800px); max-width: 800px; max-height: 100%; color: #eef2e6; }
+#forge-modal .forge-header, .forge-body > * { flex-shrink: 0; }
+#forge-modal .forge-body { overscroll-behavior: contain; gap: 10px; }
+#forge-modal :is(input, select, button), #backpack-armor-toggle {
+  min-height: 44px; min-width: 44px; box-sizing: border-box; touch-action: manipulation;
+}
+#forge-modal :is(input, select) { font-size: 16px; }
+#forge-modal :is(input, select):focus-visible { outline: 2px solid #38e8ff; }
+#craft-filters, .salvage-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+#craft-filters button, #craft-stepper > *, .salvage-filter button, #craft-clear, #backpack-armor-toggle {
+  padding: 6px 10px; background: #152535; border: 1px solid #476382; color: #e4eef9;
+  font-size: 14px; font-weight: 600; border-radius: 7px; cursor: pointer;
+}
+#craft-filters #craft-available { margin-left: auto; }
+#craft-filters [aria-pressed="true"], #craft-grid [aria-pressed="true"], .salvage-filter [aria-pressed="true"] {
+  border-color: #ffd574; background: #3e3424; color: #ffd574;
+}
+#craft-filters #craft-available[aria-pressed="true"], .salvage-filter [aria-pressed="true"] { color: #8fe4bd; border-color: currentColor; background: #133836; }
+#workbench { display: grid; grid-template-columns: 44% minmax(0,1fr); gap: 12px; align-items: start; }
+#craft-grid {
+  grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; max-height: clamp(185px,42dvh,400px);
+  padding: 4px; overflow-y: auto; scroll-padding: 5px; align-content: start;
+}
+#craft-grid .craft-card {
+  cursor: pointer; background: #101e30; border: 1px solid #355168; color: #e4eef9;
+  display: flex; flex-direction: column; gap: 5px; align-items: start; padding: 10px 8px;
+  border-radius: 8px; text-align: left; overflow-wrap: anywhere; font-size: 12px;
+}
+#craft-grid .craft-card .craft-card-title { font-size: 14px; color: inherit; overflow-wrap: anywhere; }
+#craft-grid .craft-card[aria-pressed="true"] { border-color: #ffd574; color: #ffd574; background: #403323; }
+#craft-grid .craft-card[hidden], #craft-grid[hidden], #craft-details[hidden], #backpack-armor-grid[hidden] { display: none; }
+#craft-grid .backpack-armor-icon { width: 24px; height: 24px; vertical-align: middle; display: inline-block; }
+#craft-details, #craft-empty { background: #0c1928; border: 1px solid #365572; padding: 14px; border-radius: 9px; overflow-wrap: anywhere; }
+#craft-empty { grid-column: 1/-1; }
+#craft-details { display: grid; gap: 10px; font-size: 14px; line-height: 1.5; }
+#craft-title { font-size: 16px; color: #ffd574; }
+#craft-desc, .wb-muted { color: #b5c5d9; font-size: 13px; }
+#craft-stepper { display: grid; grid-template-columns: 44px minmax(0,1fr) 44px minmax(72px,auto); gap: 6px; }
+#craft-stepper #craft-count { width: 100%; cursor: text; text-align: center; font-size: 16px; appearance: textfield; }
+#craft-count::-webkit-inner-spin-button { appearance: none; }
+#craft-max { max-width: 128px; overflow-wrap: anywhere; }
+#craft-costs { font-variant-numeric: tabular-nums; }
+.wb-short { color: #ff9b95; }
+.wb-ready, #forge-modal #forge-salvage-preview { color: #8fe4bd; }
+#craft-confirm, #btn-forge-salvage:not(:disabled) {
+  background: #ffd574; border: 1px solid #ffe0a2; color: #37250c; border-radius: 7px;
+  box-shadow: inset 0 -3px #d09839; font-size: 15px; cursor: pointer; font-weight: bold;
+}
+#forge-modal button:disabled { opacity: .6; cursor: default; }
+#craft-confirm:disabled { background: #36465a; border-color: #51617a; box-shadow: none; color: #fff; }
+#forge-modal .forge-craft-footer { margin: 0; flex-wrap: wrap; }
+#backpack-armor-toggle { margin-right: auto; }
+@media (max-width: 760px) {
+  #craft-grid { grid-template-columns: 1fr; }
+  #workbench { grid-template-columns: 38% minmax(0, 1fr); }
+  #forge-modal .forge-body { padding: 9px; }
+  #craft-filters button { font-size: 13px; padding: 4px 7px; }
+  #forge-modal .forge-res-bar { padding: 7px; font-size: 12px; gap: 5px; }
+}
+@media (max-width: 600px) {
+  #workbench { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  #craft-grid { grid-template-columns: repeat(2,minmax(0,1fr)); max-height: 155px; }
+  #craft-grid .craft-card { padding: 7px; }
+  #craft-filters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  #craft-filters #craft-available { margin: 0; }
+  #craft-details { gap: 6px; padding: 10px; }
+}
+@media (max-height: 480px) {
+  #forge-modal .forge-res-bar { display: none; }
+  #forge-modal #craft-desc { order: 6; }
+  #forge-modal #craft-costs { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 13px; }
+  #forge-modal .forge-body { padding: 6px 10px; gap: 6px; }
+  #forge-craft-panel { gap: 5px; }
+  #craft-grid { max-height: 180px; }
+  #craft-details { gap: 5px; padding: 9px; }
+  #forge-modal .forge-body > .forge-inventory-panel { padding-bottom: 10px; }
+}

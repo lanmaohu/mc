@@ -497,7 +497,7 @@
     <div id="notice-status" role="status"></div>
   </dialog>
 
-  <div id="forge-modal" class="forge-modal-hidden">
+  <div id="forge-modal" role="dialog" aria-modal="true" aria-label="制作工作台" class="forge-modal-hidden">
     <div class="forge-modal-content">
       <div class="forge-header">
         <h2>制作工作台 · 西游神兵炉</h2>
@@ -521,14 +521,44 @@
           <button type="button" data-forge-mode="enhance" aria-controls="forge-enhance-panel" aria-pressed="false">强化</button>
         </div>
         <section id="forge-craft-panel" class="forge-inventory-panel" aria-label="制作">
-          <div class="forge-section-title">🛠️ 实用生存工具制作（空槽自动装备，也可在背包分配）</div>
-          <div id="craft-grid" class="craft-grid"></div>
+          <div id="craft-filters" aria-label="配方筛选" role="group">
+            <button type="button" data-category="all">全部</button>
+            <button type="button" data-category="building">建筑</button>
+            <button type="button" data-category="combat">战斗</button>
+            <button type="button" data-category="potion">药水</button>
+            <button type="button" data-category="armor">盔甲</button>
+            <button type="button" id="craft-available" aria-pressed="false">能制作</button>
+          </div>
+          <div id="workbench">
+            <div id="craft-grid" class="craft-grid" aria-label="选择配方"></div>
+            <div id="craft-empty" hidden>材料不足，当前分类没有能制作的物品。
+              <button type="button" id="craft-clear">清除筛选</button>
+            </div>
+            <div id="craft-details">
+              <strong id="craft-title"></strong>
+              <div id="craft-desc"></div>
+              <div id="craft-stepper">
+                <button type="button" data-step="-1" aria-label="减少次数">−</button>
+                <input id="craft-count" type="number" min="1" step="1" value="1" inputmode="numeric" aria-label="制作次数">
+                <button type="button" data-step="1" aria-label="增加次数">＋</button>
+                <button type="button" id="craft-max">最大</button>
+              </div>
+              <div id="craft-costs" aria-live="polite"></div>
+              <div id="craft-output"></div>
+              <button type="button" id="craft-confirm">确认制作</button>
+            </div>
+          </div>
           <div class="forge-craft-footer">
             <span id="forge-craft-hint" role="status"></span>
             <button type="button" class="touch-pill" id="btn-forge-go-backpack" hidden>去背包装备</button>
           </div>
         </section>
         <section id="forge-salvage-panel" class="forge-inventory-panel" aria-label="分解" hidden>
+          <div class="salvage-filter">
+            <button type="button" id="salvage-available" aria-pressed="false">可返还</button>
+            <button type="button" id="salvage-clear" hidden>清除筛选</button>
+            每种材料返还 70%，向下取整
+          </div>
           <div class="salvage-options">
             <label for="forge-salvage-item">物品
               <select id="forge-salvage-item"></select>
@@ -541,6 +571,10 @@
                 <button type="button" data-salvage-step="1" aria-label="增加数量">＋</button>
               </div>
             </div>
+          </div>
+          <div class="salvage-filter">
+            <span id="salvage-minimum"></span>
+            <button type="button" id="salvage-select-min">选最少数量</button>
           </div>
           <p id="forge-salvage-preview" aria-live="polite"></p>
           <button type="button" class="craft-btn" id="btn-forge-salvage" disabled>分解</button>
@@ -620,6 +654,7 @@
     <section class="backpack-armor" aria-labelledby="backpack-armor-title">
       <div class="backpack-armor-heading">
         <h3 id="backpack-armor-title">盔甲</h3>
+        <button type="button" id="backpack-armor-toggle" aria-controls="backpack-armor-grid" aria-expanded="false">展开</button>
         <output id="backpack-armor-total" aria-live="polite">总减伤 0%</output>
       </div>
       <div id="backpack-armor-grid"></div>

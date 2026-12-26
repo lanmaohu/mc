@@ -1727,6 +1727,7 @@ export class MultiplayerClient {
         arenaNoticeSupported: true,
         signsSupported: true,
         salvageSupported: true,
+        batchCraftSupported: true,
         armorSupported: true,
         crouchSupported: true,
         carpetSupported: true,
@@ -2077,7 +2078,7 @@ export class MultiplayerClient {
         const initRes = this.onInitReceived?.(msg, { isReconnect });
         this.arenaController.resolvePosition();
         this.bowCombat?.initialize(msg.combat, msg.savedProfile, msg.profileName);
-        this.salvageController?.initialize(msg.salvageSupported, msg.savedProfile);
+        this.salvageController?.initialize(msg.salvageSupported, msg.savedProfile, msg);
         this.armorController?.initialize(msg.armorSupported, msg.savedProfile);
         this.pollutionController?.onInit(msg);
         this.monsterBlockController?.onInit(msg);
@@ -2246,6 +2247,7 @@ export class MultiplayerClient {
       case 'bow_result': this.bowCombat?.receiveResult(msg); break;
       case 'bow_shot': this.bowCombat?.addArrow(msg); break;
       case 'bow_impact': this.bowCombat?.receiveImpact(msg); break;
+      case 'craft_result':
       case 'salvage_result': this.salvageController?.receive(msg); break;
       case 'armor_result': this.armorController?.receive(msg); break;
 

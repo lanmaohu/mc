@@ -1,9 +1,24 @@
 import { ARMOR_ITEM_KEYS, DIAMOND_ARMOR, IRON_ARMOR, armorReduction } from './armorRules.js';
 import { CRAFTING_RECIPES, RESOURCE_NAMES } from './blocks';
-import { previewSalvage } from './craftingRules.js';
+import { getSalvageChange, maxCraftCount, minimumSalvageCount, previewCraft, previewSalvage, recipeCategory } from './craftingRules.js';
 import { getSkin } from './characterModels.js';
 import { POTION_KEYS } from './potions.js';
 import { BOW_TIERS, WEAPON_TIERS } from './weaponTiers.js';
+
+function unit(key) {
+  if (recipeCategory(key) === 'potion') return '瓶';
+  return ({ torch: '支', arrow: '支', door: '扇', ironHelmet: '顶', ironBoots: '双', ironLeggings: '条',
+    ironChestplate: '件', ladder: '架', bed: '张', sign: '块' })[key] ?? '个';
+}
+
+function product(recipe, amount) {
+  return amount + ' ' + unit(recipe.key) + (recipe.key === 'arrow' ? '箭' : recipe.name);
+}
+
+function validInput(input) {
+  return /^[1-9][0-9]*$/.test(input.value) && Number.isSafeInteger(input.valueAsNumber)
+    ? input.valueAsNumber : 0;
+}
 
 const tierNames = ['普通', '一阶', '二阶', '三阶'];
 const tierEffects = ['基础攻击', '提高攻击力', '命中时向后顶飞', '命中附火 4 秒，每秒扣 5 点生命'];
@@ -31,10 +46,16 @@ export class ForgeUI {
   #isUpgrading = false;
   #target = 'weapon';
   #isSalvaging = false;
-  #isCraftingArmor = false;
+  #isCrafting = false;
   #inventoryMode = 'craft';
   #lastSalvageOptions = null;
   #craftCards = new Map();
+  #category = 'all';
+  #selected = null;
+  #guide = false;
+  #returnFocus;
+  #available = false;
+  #refundable = false;
 
   constructor(player, mpClient) {
     this.player = player;
@@ -88,6 +109,14 @@ export class ForgeUI {
 
     this.btnTouchForge = document.getElementById('btn-touch-forge');
 
+    this.count = document.getElementById('craft-count');
+    this.confirm = document.getElementById('craft-confirm');
+    this.maximum = document.getElementById('craft-max');
+    this.categories = this.modal.querySelectorAll('[data-category]');
+    this.steps = this.modal.querySelectorAll('[data-step]');
+    this.affordable = document.getElementById('craft-available');
+    this.refundable = document.getElementById('salvage-available');
+    this.minimum = document.getElementById('salvage-select-min');
     this.#bindEvents();
     this.updateInventoryHUD(this.player.inventory);
   }
@@ -145,42 +174,46 @@ export class ForgeUI {
       this.onOpenBackpack?.();
     });
 
-    this.craftGrid?.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-craft-key]');
-      if (!btn || btn.disabled || this.#isUpgrading || this.mpClient.isWeaponUpgradePending?.()) return;
-      e.preventDefault();
-      const key = btn.getAttribute('data-craft-key');
-      if (ARMOR_ITEM_KEYS.includes(key)) {
-        void this.#craftArmor(key);
-        return;
-      }
-      if (this.player.craftTool?.(key)) {
-        this.player.sound?.playUiClick?.();
-        let placedSlot = this.player.hotbar?.indexOf(key) ?? -1;
-        const potion = POTION_KEYS.includes(key);
-        if (!potion && placedSlot === -1) {
-          const emptyIdx = this.player.hotbar?.findIndex((entry) => entry === null) ?? -1;
-          if (emptyIdx >= 0) {
-            this.player.assignHotbar(emptyIdx + 1, key);
-            placedSlot = emptyIdx;
-          }
-        }
-        if (this.craftHint) {
-          if (placedSlot >= 0) {
-            this.craftHint.textContent = `已装备在快捷栏 ${placedSlot + 1} 号格`;
-            if (this.btnGoBackpack) this.btnGoBackpack.hidden = true;
-          } else {
-            this.craftHint.textContent = potion ? `已放入背包，点击饮用${RESOURCE_NAMES[key]}`
-              : `已放入背包：${RESOURCE_NAMES[key] ?? key}（快捷栏已满）`;
-            if (this.btnGoBackpack) {
-              this.btnGoBackpack.textContent = potion ? '去背包饮用' : '去背包装备';
-              this.btnGoBackpack.hidden = false;
-            }
-          }
-        }
-        this.refreshModalContent();
+    for (const button of this.categories) {
+      const category = button.dataset.category;
+      const total = CRAFTING_RECIPES.filter(r => category === 'all' || recipeCategory(r.key) === category).length;
+      button.textContent += ' ' + total;
+      button.addEventListener('click', () => this.#filter(category, this.#guide ? false : this.#available));
+    }
+    this.affordable.addEventListener('click', () =>
+      this.#filter(this.#guide ? 'all' : this.#category, this.#guide || !this.#available));
+    document.getElementById('craft-clear').addEventListener('click', () => {
+      this.#filter('all', false);
+      this.categories[0].focus();
+    });
+    this.craftGrid.addEventListener('click', event => {
+      const card = event.target.closest('[data-craft-key]');
+      if (!card || card.hidden || this.#isCrafting) return;
+      this.#selected = card.dataset.craftKey;
+      this.#changeQuantity(1);
+      if (matchMedia('(max-width: 600px), (max-height: 480px)').matches) {
+        this.confirm.scrollIntoView({ block: 'nearest' });
       }
     });
+    this.count.addEventListener('input', () => this.#changeQuantity());
+    this.maximum.addEventListener('click', () => this.#changeQuantity(maxCraftCount(this.player.inventory, this.#selected)));
+    for (const step of this.steps) {
+      step.addEventListener('click', () => this.#changeQuantity(Math.max(1, validInput(this.count) + Number(step.dataset.step))));
+    }
+    this.confirm.addEventListener('click', () => void this.#craft());
+    this.minimum.addEventListener('click', () => {
+      this.salvageQuantity.value = String(minimumSalvageCount(this.salvageItem.value));
+      this.salvageResult.textContent = '';
+      this.#renderSalvage(this.player.inventory);
+    });
+    const toggleRefund = () => {
+      this.#refundable = !this.#refundable;
+      this.salvageResult.textContent = '';
+      this.#renderSalvage(this.player.inventory);
+      this.refundable.focus();
+    };
+    this.refundable.addEventListener('click', toggleRefund);
+    document.getElementById('salvage-clear').addEventListener('click', toggleRefund);
 
     for (const button of this.modeButtons) {
       button.addEventListener('click', () => this.#setInventoryMode(button.dataset.forgeMode));
@@ -211,6 +244,15 @@ export class ForgeUI {
     this.player.toggleForgeModal = () => this.toggle();
     this.player.addInventoryListener?.((inv) => this.updateInventoryHUD(inv));
     document.addEventListener('keydown', (event) => {
+      if (this.isOpen() && event.key === 'Tab') {
+        const elements = [...this.modal.querySelectorAll('button:enabled, input:enabled, select:enabled')]
+          .filter(el => el.getClientRects().length);
+        const first = elements[0], last = elements.at(-1);
+        if (!this.modal.contains(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first)?.focus();
+        }
+      }
       if (!this.isOpen() || event.defaultPrevented || event.repeat ||
           (event.code !== 'Escape' && event.code !== 'KeyC')) return;
       event.preventDefault();
@@ -225,7 +267,12 @@ export class ForgeUI {
   open() {
     if (!this.modal || this.player.isDead || this.player.interactionModalOpen) return;
 
+    this.#returnFocus = document.activeElement;
+    this.#guide = Boolean(this.guideDoor) && !this.#isCrafting;
+    if (this.#guide) this.#selected = 'door';
+    this.count.value = '1';
     this.player.setInteractionModalOpen(true);
+    if (!this.#isCrafting) { this.craftHint.textContent = ''; this.btnGoBackpack.hidden = true; }
     if (!this.#isUpgrading) this.armorFeedback.textContent = '';
     if (this.upgradeResult && !this.#isUpgrading) this.upgradeResult.textContent = '';
     if (this.salvageResult && !this.#isSalvaging) this.salvageResult.textContent = '';
@@ -233,15 +280,18 @@ export class ForgeUI {
     if (this.guideDoor) this.#setInventoryMode('craft');
     this.modal.classList.remove('forge-modal-hidden');
     this.modal.querySelector('.forge-modes [aria-pressed="true"]')?.focus();
-    const card = this.#craftCards.get('door')?.button.closest('.craft-card');
+    const card = this.#craftCards.get('door')?.button;
     card?.classList.toggle('guide-door', !!this.guideDoor);
-    if (this.guideDoor) card?.scrollIntoView({block:'center'});
+    const chosen = this.#craftCards.get(this.#selected)?.button;
+    chosen?.scrollIntoView({block:'nearest'});
+    this.modal.querySelector('.forge-body').scrollTop = 0;
   }
 
   close() {
     if (!this.isOpen()) return;
     this.modal.classList.add('forge-modal-hidden');
     this.player.setInteractionModalOpen(false);
+    this.#returnFocus?.focus?.({ preventScroll: true });
   }
 
   toggle() {
@@ -276,7 +326,11 @@ export class ForgeUI {
 
   #renderSalvage(inv) {
     if (!this.salvageItem) return;
-    const available = CRAFTING_RECIPES.filter(recipe => inv[recipe.key] > 0);
+    const available = CRAFTING_RECIPES.filter(({ key }) => inv[key] > 0 &&
+      (!this.#refundable || inv[key] >= minimumSalvageCount(key)));
+    this.refundable.setAttribute('aria-pressed', String(this.#refundable));
+    this.refundable.disabled = this.#isSalvaging;
+    document.getElementById('salvage-clear').hidden = !this.#refundable;
     const optionsKey = available.map(recipe => `${recipe.key}:${inv[recipe.key]}`).join(',');
     if (this.#lastSalvageOptions !== optionsKey) {
       const selected = this.salvageItem.value;
@@ -293,7 +347,7 @@ export class ForgeUI {
     }
 
     const recipe = available.find(item => item.key === this.salvageItem.value);
-    const quantity = this.salvageQuantity.valueAsNumber;
+    const quantity = validInput(this.salvageQuantity);
     const stock = recipe ? inv[recipe.key] : 0;
     const validQuantity = Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= stock;
     this.salvageQuantity.max = String(Math.max(1, stock));
@@ -305,15 +359,21 @@ export class ForgeUI {
       const atLimit = button.dataset.salvageStep === '-1' ? quantity <= 1 : quantity >= stock;
       button.disabled = this.salvageQuantity.disabled || atLimit;
     }
-    this.btnSalvage.disabled = this.#isSalvaging || this.#isUpgrading || this.#isCraftingArmor ||
-      Boolean(this.mpClient.isWeaponUpgradePending?.()) ||
-      returned.length === 0;
-    this.btnSalvage.textContent = this.#isSalvaging ? '正在确认分解…'
-      : validQuantity ? `分解 ${quantity} 个` : '分解';
-    if (!recipe) this.salvagePreview.textContent = '只能分解背包里有配方的物品。';
-    else if (!validQuantity) this.salvagePreview.textContent = `请输入 1 到 ${stock} 之间的整数。`;
-    else if (returned.length === 0) this.salvagePreview.textContent = '按 70% 返还后，没有可返还的材料。可增加数量。';
-    else this.salvagePreview.textContent = `消耗 ${recipe.name} ×${quantity} · 返还 ${returned.join('、')}`;
+    const min = recipe && minimumSalvageCount(recipe.key);
+    const label = recipe ? unit(recipe.key) : '';
+    const enough = stock >= min;
+    this.minimum.disabled = !recipe || !enough || this.#isSalvaging;
+    document.getElementById('salvage-minimum').textContent = !recipe ? '' :
+      '至少 ' + min + ' ' + label + ' 才有返还' + (!enough ? ' · 背包还差 ' + (min - stock) + ' ' + label :
+        quantity < min ? ' · 再选 ' + (min - quantity) + ' ' + label : '');
+    const allowed = recipe && validQuantity && getSalvageChange(inv, recipe.key, quantity).ok;
+    this.btnSalvage.disabled = !allowed || this.#busy();
+    this.btnSalvage.textContent = this.#isSalvaging ? '正在确认分解…' : '确认分解' +
+      (allowed ? ' · ' + product(recipe, quantity) : '');
+    if (!recipe) this.salvagePreview.textContent = this.#refundable ? '没有数量足够返还材料的物品。' : '背包里还没有可分解的物品。';
+    else if (!validQuantity) this.salvagePreview.textContent = '请输入 1 到 ' + stock + ' 之间的整数。';
+    else if (!returned.length) this.salvagePreview.textContent = '没有可返还的材料，请增加数量。';
+    else this.salvagePreview.textContent = allowed ? '预计返还 ' + returned.join('、') : '背包数量超过上限。';
   }
 
   async #salvageSelectedItem() {
@@ -343,104 +403,154 @@ export class ForgeUI {
     this.refreshModalContent();
   }
 
-  async #craftArmor(key) {
-    if (this.#isCraftingArmor) return;
-    this.#isCraftingArmor = true;
-    if (this.craftHint) this.craftHint.textContent = '';
-    if (this.btnGoBackpack) this.btnGoBackpack.hidden = true;
+  #busy() {
+    return this.#isUpgrading || this.#isCrafting || this.#isSalvaging || this.mpClient.isWeaponUpgradePending?.();
+  }
+
+  #filter(category, available) {
+    this.#guide = false;
+    this.#selected = null;
+    this.#craftCards.get('door')?.button.classList.remove('guide-door');
+    this.#category = category;
+    this.#available = available;
+    this.#changeQuantity(1);
+    this.craftGrid.scrollTop = 0;
+  }
+
+  #changeQuantity(count) {
+    if (count !== undefined) this.count.value = String(count);
+    this.craftHint.textContent = '';
+    this.btnGoBackpack.hidden = true;
+    this.#renderCraftingGrid(this.player.inventory);
+  }
+
+  async #craft() {
+    const key = this.#selected;
+    const count = validInput(this.count);
+    this.#renderCraftingGrid(this.player.inventory);
+    if (this.confirm.disabled || key !== this.#selected || !count) return;
+    const recipe = this.#craftCards.get(key).recipe;
+    this.#isCrafting = true;
+    this.craftHint.textContent = '正在确认制作…';
+    this.btnGoBackpack.hidden = true;
     this.refreshModalContent();
-    let result;
     try {
-      result = await this.player.armorController?.request('craft', key);
+      const result = await this.mpClient.salvageController.craft(key, count);
+      if (result.legacy) {
+        this.craftHint.textContent = '单次制作已交给旧版服务器确认。';
+      } else if (result.ok) {
+        const slot = this.player.hotbar.indexOf(key);
+        const drink = POTION_KEYS.includes(key);
+        const armor = ARMOR_ITEM_KEYS.includes(key);
+        const location = key === 'arrow' ? '计入弹药' : slot >= 0 ? '快捷栏 ' + (slot + 1) + ' 号格'
+          : armor || drink ? '已放入背包' : '已放入背包，快捷栏已满';
+        this.craftHint.textContent = '已制作 ' + product(recipe, count * recipe.outputCount) + ' · ' + location;
+        this.btnGoBackpack.hidden = slot >= 0 || key === 'arrow';
+        this.btnGoBackpack.textContent = drink ? '去背包饮用' : '去背包装备';
+        this.count.value = '1';
+        this.player.sound?.playCraft?.();
+      } else {
+        this.craftHint.textContent = ({ materials: '材料不足，请重新选择次数。', invalid: '数量超出范围。',
+          save_failed: '保存失败，未扣材料，可以重试。', disconnected: '连接中断，正在核对结果，请勿重复制作。'
+        })[result.reason] ?? '请等待存档同步后重试。';
+      }
     } catch {
-      result = { ok: false, reason: 'save_failed' };
+      this.craftHint.textContent = '未收到制作确认，请先核对背包。';
     } finally {
-      this.#isCraftingArmor = false;
+      this.#isCrafting = false;
+      this.refreshModalContent();
     }
-    if (result?.ok) {
-      this.player.sound?.playUiClick?.();
-      if (this.craftHint) this.craftHint.textContent = `已放入背包：${RESOURCE_NAMES[key]}`;
-      if (this.btnGoBackpack) this.btnGoBackpack.hidden = false;
-    } else if (this.craftHint) {
-      this.craftHint.textContent = result?.reason === 'materials'
-        ? '铁矿石不足。'
-        : result?.reason === 'save_failed' ? '盔甲制作保存失败，请重试。' : '待存档同步后再制作盔甲。';
-    }
-    this.refreshModalContent();
   }
 
   #ensureCraftingCards() {
-    if (!this.craftGrid || this.#craftCards.size > 0) return;
+    if (this.#craftCards.size) return;
     for (const recipe of CRAFTING_RECIPES) {
-      const card = document.createElement('div');
-      card.className = 'craft-card';
-
-      const top = document.createElement('div');
-      top.className = 'craft-card-top';
-      const title = document.createElement('div');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'craft-card';
+      button.dataset.craftKey = recipe.key;
+      const title = document.createElement('span');
       title.className = 'craft-card-title';
       if (ARMOR_ITEM_KEYS.includes(recipe.key)) {
         const icon = document.createElement('span');
         icon.className = 'backpack-armor-icon';
         icon.dataset.armorItem = recipe.key;
-        icon.setAttribute('aria-hidden', 'true');
-        title.append(icon, ` ${recipe.name} ×${recipe.outputCount}`);
-      } else {
-        title.textContent = `${recipe.icon} ${recipe.name} ×${recipe.outputCount}`;
-      }
-      const ownedEl = document.createElement('span');
-      ownedEl.className = 'craft-owned';
-      top.append(title, ownedEl);
-
-      const desc = document.createElement('div');
-      desc.className = 'craft-desc';
-      desc.textContent = recipe.desc;
-
-      const costRow = document.createElement('div');
-      costRow.className = 'craft-cost-row';
-      const costPills = Object.entries(recipe.cost).map(([k, req]) => {
-        const pill = document.createElement('span');
-        pill.className = 'craft-cost-pill';
-        costRow.appendChild(pill);
-        return { k, req, label: RESOURCE_NAMES[k] || k, pill };
-      });
-
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'craft-btn';
-      button.setAttribute('data-craft-key', recipe.key);
-
-      card.append(top, desc, costRow, button);
-      this.craftGrid.appendChild(card);
-      card.dataset.recipe = recipe.key;
-      this.#craftCards.set(recipe.key, { recipe, ownedEl, costPills, button });
+        title.append(icon, recipe.name);
+      } else title.textContent = recipe.icon + ' ' + recipe.name;
+      const owned = document.createElement('span');
+      button.append(title, owned);
+      this.craftGrid.append(button);
+      this.#craftCards.set(recipe.key, { recipe, button, owned });
     }
   }
 
   #renderCraftingGrid(inv) {
-    if (!this.craftGrid) return;
     this.#ensureCraftingCards();
-    const pending = this.#isUpgrading || this.#isSalvaging || this.#isCraftingArmor ||
-      Boolean(this.mpClient.isWeaponUpgradePending?.());
-    for (const { recipe, ownedEl, costPills, button } of this.#craftCards.values()) {
-      const owned = inv[recipe.key] ?? 0;
-      const ownedText = `已有 ${owned}`;
-      if (ownedEl.textContent !== ownedText) ownedEl.textContent = ownedText;
-
-      let affordable = true;
-      for (const item of costPills) {
-        const have = inv[item.k] ?? 0;
-        if (have < item.req) affordable = false;
-        item.pill.classList.toggle('lacking', have < item.req);
-        const text = `${item.label} ${have}/${item.req}`;
-        if (item.pill.textContent !== text) item.pill.textContent = text;
-      }
-
-      const canCraft = !pending && affordable;
-      button.disabled = !canCraft;
-      const btnText = canCraft ? `🔨 制作 ${recipe.name} ×${recipe.outputCount}` : pending ? '等待工作台确认' : '材料不足';
-      if (button.textContent !== btnText) button.textContent = btnText;
+    const category = this.#guide ? 'all' : this.#category;
+    const only = !this.#guide && this.#available;
+    for (const button of this.categories) {
+      button.setAttribute('aria-pressed', String(button.dataset.category === category));
+      button.disabled = this.#isCrafting;
     }
+    this.affordable.setAttribute('aria-pressed', String(only));
+    this.affordable.disabled = this.#isCrafting;
+    let first;
+    for (const [key, { button, owned }] of this.#craftCards) {
+      const max = maxCraftCount(inv, key);
+      const hide = (category !== 'all' && recipeCategory(key) !== category) || (only && !max);
+      if (hide && document.activeElement === button) this.affordable.focus();
+      button.hidden = hide;
+      if (hide) continue;
+      first ??= key;
+      button.disabled = this.#isCrafting;
+      owned.textContent = '已有 ' + inv[key] + (max ? ' · 可做 ' + max + ' 次' : ' · 缺料');
+      owned.className = max ? 'wb-ready' : 'wb-muted';
+    }
+    if (!this.#selected || this.#craftCards.get(this.#selected)?.button.hidden) {
+      this.#selected = first;
+      this.count.value = '1';
+    }
+    this.craftGrid.hidden = !first;
+    document.getElementById('craft-empty').hidden = !!first;
+    document.getElementById('craft-details').hidden = !first;
+    this.confirm.disabled = true;
+    for (const [key, { button }] of this.#craftCards) {
+      button.setAttribute('aria-pressed', String(this.#selected === key));
+    }
+    if (!first) return;
+    const key = this.#selected;
+    const { recipe } = this.#craftCards.get(key);
+    const legacy = this.mpClient.salvageController?.singleOnly;
+    const max = maxCraftCount(inv, key);
+    const count = validInput(this.count);
+    const preview = previewCraft(inv, key, count);
+    const busy = this.#busy();
+    this.count.disabled = legacy || busy;
+    this.count.max = String(Math.max(1, max));
+    this.maximum.disabled = legacy || !max || busy;
+    this.maximum.textContent = '最大 ' + max;
+    this.steps[0].disabled = legacy || count <= 1 || busy;
+    this.steps[1].disabled = legacy || count >= max || busy;
+    document.getElementById('craft-title').textContent = recipe.name + ' · 每次 ' + recipe.outputCount + ' ' + unit(key);
+    document.getElementById('craft-desc').textContent = (legacy ? '旧版服务器仅支持单次制作。' : '') + recipe.desc;
+    const costs = document.getElementById('craft-costs');
+    costs.replaceChildren();
+    if (preview) {
+      for (const [item, amount] of Object.entries(preview.cost)) {
+        const row = document.createElement('div');
+        const shortage = preview.missing[item];
+        row.className = shortage ? 'wb-short' : '';
+        row.textContent = (RESOURCE_NAMES[item] ?? item) + ' ' + inv[item] + ' − ' + amount +
+          (shortage ? ' · 还差 ' + shortage : ' → 剩 ' + (inv[item] - amount));
+        costs.append(row);
+      }
+    }
+    const output = document.getElementById('craft-output');
+    output.textContent = preview?.ok ? '本次产出 ' + product(recipe, preview.output) :
+      !count ? '请输入正整数次数' : preview && Object.keys(preview.missing).length ? '材料不足' : '数量超出上限';
+    output.className = preview?.ok ? 'wb-ready' : 'wb-short';
+    this.confirm.disabled = busy || !preview?.ok || (legacy && count !== 1);
+    this.confirm.textContent = this.#isCrafting ? '正在确认…' : '确认制作' + (preview?.ok ? ' · ' + count + ' 次' : '');
   }
 
   refreshModalContent() {
@@ -503,7 +613,7 @@ export class ForgeUI {
 
     if (this.btnAwaken) {
       const canAfford = coal >= cost && iron >= cost;
-      const pending = this.#isUpgrading || this.#isSalvaging || this.#isCraftingArmor ||
+      const pending = this.#isUpgrading || this.#isSalvaging || this.#isCrafting ||
         this.mpClient.isWeaponUpgradePending?.();
       this.btnAwaken.disabled = !next || !canAfford || Boolean(pending);
       if (pending) this.btnAwaken.textContent = '等待工作台确认';
@@ -518,7 +628,7 @@ export class ForgeUI {
     const weapon = slot === 'weapon' || slot === 'bow';
     document.getElementById('forge-weapon').hidden = !weapon;
     document.getElementById('forge-armor').hidden = weapon;
-    const pending = this.#isUpgrading || this.#isCraftingArmor || this.#isSalvaging ||
+    const pending = this.#isUpgrading || this.#isCrafting || this.#isSalvaging ||
       Boolean(this.mpClient.isWeaponUpgradePending?.());
     for (const button of this.targets) {
       button.setAttribute('aria-pressed', String(button.dataset.target === slot));

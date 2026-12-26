@@ -1,4 +1,10 @@
 import { ARMOR_ITEMS, ARMOR_ITEM_KEYS, armorReduction, normalizeArmor } from './armorRules.js';
+import {
+  armorPanelHasContent,
+  resetArmorPanelState,
+  syncArmorPanelState,
+  toggleArmorPanelState,
+} from './armorPanelState.js';
 import { THROW_HINT, THROW_POTIONS } from './throwPotions.js';
 import { POTIONS, POTION_KEYS } from './potions.js';
 import { RESOURCE_NAMES } from './blocks.js';
@@ -95,6 +101,9 @@ export class BackpackUI {
   #armorCards = [];
   #potions = [];
   #armorPending = false;
+  #armorGrid;
+  #armorToggle;
+  #armorPanelState = resetArmorPanelState();
 
   constructor(player) {
     this.player = player;
@@ -105,9 +114,15 @@ export class BackpackUI {
       if (!this.isOpen()) this.player.setInteractionModalOpen(false);
     });
 
-    const armorGrid = document.getElementById('backpack-armor-grid');
+    this.#armorGrid = document.getElementById('backpack-armor-grid');
+    this.#armorToggle = document.getElementById('backpack-armor-toggle');
     this.armorTotal = document.getElementById('backpack-armor-total');
-    if (armorGrid) this.#buildArmorCards(armorGrid);
+    if (this.#armorGrid) this.#buildArmorCards(this.#armorGrid);
+    if (this.#armorGrid && this.#armorToggle) {
+      this.#armorToggle.addEventListener('click', () => this.#toggleArmorPanel());
+      this.#armorPanelState = resetArmorPanelState(this.#armorHasContent());
+      this.#applyArmorPanelState();
+    }
 
     const materials = document.getElementById('backpack-materials');
     for (const key of [...HOTBAR_KEYS, null]) {
@@ -207,6 +222,7 @@ export class BackpackUI {
     if (this.isOpen() || this.player.isDead || this.player.interactionModalOpen) return false;
     this.#selection = undefined;
     writeText(this.result, '');
+    this.#armorPanelState = resetArmorPanelState(this.#armorHasContent());
     this.#render();
     this.dialog.showModal();
     this.player.setInteractionModalOpen(true);
@@ -255,6 +271,11 @@ export class BackpackUI {
   #renderArmor() {
     const armor = normalizeArmor(this.player.armor);
     if (this.armorTotal) writeText(this.armorTotal, `总减伤 ${armorReduction(armor)}%`);
+    this.#armorPanelState = syncArmorPanelState(
+      this.#armorPanelState,
+      armorPanelHasContent(armor, this.player.inventory),
+    );
+    this.#applyArmorPanelState();
     for (const { item, card, status, count, button } of this.#armorCards) {
       const equipped = armor[item.slot] === item.key;
       const available = this.player.inventory[item.key] ?? 0;
@@ -268,6 +289,25 @@ export class BackpackUI {
       button.dataset.armorAction = equipped ? 'unequip' : 'equip';
       button.disabled = this.#armorPending || (!equipped && available < 1);
     }
+  }
+
+  #armorHasContent() {
+    return armorPanelHasContent(this.player.armor, this.player.inventory);
+  }
+
+  #toggleArmorPanel() {
+    this.#armorPanelState = toggleArmorPanelState(
+      this.#armorPanelState,
+      this.#armorHasContent(),
+    );
+    this.#applyArmorPanelState();
+  }
+
+  #applyArmorPanelState() {
+    if (!this.#armorGrid || !this.#armorToggle) return;
+    this.#armorGrid.hidden = !this.#armorPanelState.expanded;
+    this.#armorToggle.setAttribute('aria-expanded', String(this.#armorPanelState.expanded));
+    writeText(this.#armorToggle, this.#armorPanelState.expanded ? '收起' : '展开');
   }
 
   async #changeArmor(action, item) {

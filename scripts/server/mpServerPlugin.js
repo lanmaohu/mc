@@ -316,6 +316,10 @@ function loadRoomFromDisk(saveDir, roomKey) {
           monsterBlockReceipt.sequence > 0 && monsterBlockReceipt.sequence <= savedSequence) {
         loaded.monsterBlockReceipt = monsterBlockReceipt;
       }
+      const craft = session.craftReceipt;
+      if (isRequestId(craft?.id) && Number.isSafeInteger(craft.sequence) && craft.sequence > 0 &&
+          craft.sequence <= savedSequence && INVENTORY_KEYS.includes(craft.key) &&
+          Number.isSafeInteger(craft.quantity) && craft.quantity > 0) loaded.craftReceipt = craft;
       const salvage = session.salvageReceipt;
       if (isRequestId(salvage?.id) && Number.isSafeInteger(salvage.sequence) &&
           salvage.sequence > 0 && salvage.sequence <= savedSequence &&
@@ -1613,6 +1617,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.arenaNoticeSupported = player.arenaLayoutSupported && msg.arenaNoticeSupported === true;
           player.carpetSupported = player.combatSupported && msg.carpetSupported === true;
           player.salvageSupported = player.usesSaveSessions && msg.salvageSupported === true;
+          player.batchCraftSupported = player.salvageSupported && msg.batchCraftSupported === true;
           player.armorSupported = player.usesSaveSessions && msg.armorSupported === true;
           player.crouchSupported = msg.crouchSupported === true;
           player.retrySafeSaveSessions = player.usesSaveSessions && msg.retrySafeSaveSessions === true;
@@ -1663,6 +1668,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             arena: player.arenaSupported ? arena.snapshot(player) : undefined,
             arenaNotice: notice.snapshot(player),
             salvageSupported: player.salvageSupported,
+            batchCraftSupported: player.batchCraftSupported,
+            craftReceipt: player.batchCraftSupported ? claim.session.craftReceipt : undefined,
             armorSupported: player.armorSupported,
             beds: player.bedsSupported ? beds.snapshot() : undefined,
             bedReceipt: claim.session.bedReceipt,
@@ -1761,6 +1768,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (player.joined) armorAction(player, msg);
           break;
 
+        case 'craft_batch':
         case 'craft_salvage':
           if (player.joined) salvage(player, msg);
           break;
@@ -1985,6 +1993,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.saveSession.weaponUpgradeReceipt = undefined;
           player.saveSession.armorReceipt = undefined;
           player.saveSession.salvageReceipt = undefined;
+          player.saveSession.craftReceipt = undefined;
           player.saveSession.pollutionReceipt = undefined;
           player.saveSession.monsterBlockReceipt = undefined;
           const savedAt = keyReleased

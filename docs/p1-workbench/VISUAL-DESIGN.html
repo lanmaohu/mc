@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小虫子的世界 · P1 制作与背包视觉稿</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:10px;background:#0d1822;color:#eef2e6;font:13px/1.45 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+section{background:#12202d;border:1px solid #243c52;border-radius:12px;padding:12px}
+.hd{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+.id{background:#1b3247;color:#ffd574;border:1px solid #48647f;border-radius:6px;padding:2px 8px;font-weight:700;font-size:12px;line-height:1.4}
+.ttl{font-weight:700;font-size:14px;line-height:1.3;color:#f5f4ea}
+.sub{font-size:12px;color:#9eb5c9}
+.p{background:#152535;border:1px solid #2a435b;border-radius:10px;padding:12px}
+.c{background:#1a2e42;border:1px solid #2f4b66;border-radius:8px;padding:10px}
+.r{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.sp{justify-content:space-between}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.t,.ch{display:inline-flex;align-items:center;min-height:36px;padding:4px 10px;border-radius:7px;background:#1b3044;border:1px solid #304b65;color:#cfe0ee;font-weight:600;font-size:12px;line-height:1.2}
+.t.on{background:#ffd574;color:#12202d;border-color:#ffd574}
+.ch.on{background:#163b36;color:#8fe4bd;border-color:#8fe4bd}
+.desk{display:grid;grid-template-columns:1.05fr 1fr;gap:12px}
+.g3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:12px}
+.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
+.list{display:flex;flex-direction:column;gap:8px}
+.it{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;background:#1a2e42;border:1px solid #2c465f}
+.it.sel{background:#233c54;border-color:#ffd574;outline:2px solid #ffd574;outline-offset:2px}
+.it.tut{background:#263945;border:2px solid #ffd574}
+.ic{width:28px;height:28px;flex:0 0 28px;background:#0f1d2a;border:1px solid #33506b;border-radius:6px;display:grid;place-items:center}
+.ic svg{width:20px;height:20px;display:block}
+.gr{flex:1;min-width:0}
+.nm{font-weight:700;font-size:13px;line-height:1.3;color:#f5f4ea}
+.ok{color:#8fe4bd;font-weight:700}
+.wn{color:#ffd574;font-weight:700}
+.bd{color:#ff9898;font-weight:700}
+.tag{display:inline-block;padding:2px 7px;border-radius:99px;font-size:12px;border:1px solid #314d68;background:#122536}
+.tag.ok{background:#143631;border-color:#489e7e;color:#8fe4bd}
+.tag.bd{background:#3a1f28;border-color:#9e4e5a;color:#ff9e9e}
+.tag.wn{background:#3a3119;border-color:#9c7c32;color:#ffd574}
+.led{display:grid;gap:6px;margin:8px 0;padding:10px;background:#101e2b;border:1px solid #263e54;border-radius:8px}
+.st{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0}
+.b{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 12px;border-radius:8px;background:#20384f;border:1px solid #3d5c78;color:#eef2e6;font-weight:700;font-size:13px;line-height:1.2}
+.b.pri{background:#ffd574;border-color:#ffd574;color:#12202d}
+.b.ok{background:#183e38;border-color:#8fe4bd;color:#8fe4bd}
+.b.dis{background:#162432;border-color:#26394b;color:#788fa3}
+.b.foc{outline:2px solid #ffd574;outline-offset:2px}
+.num{min-width:48px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;background:#0d1822;border:1px solid #486784;border-radius:8px;font-weight:700;font-size:14px;line-height:1;padding:0 10px}
+.fw{width:100%}
+.ph{background:#152535;border:2px solid #2d4963;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.slts{display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:6px;margin-top:6px}
+.slt{background:#101e2b;border:1px solid #2b455d;border-radius:7px;padding:5px 4px;text-align:center;font-size:12px}
+.slt.fix{border-color:#5b7894;background:#182c3f}
+.slt b{display:block;color:#ffd574;font-size:12px}
+.land{max-width:667px;background:#152535;border:2px solid #385875;border-radius:14px;padding:10px 14px;margin-top:10px}
+.lg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px;align-items:center}
+.sg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px;margin-top:10px}
+.sc{padding:10px;border-radius:8px;background:#152535;border:1px solid #2d4760;display:flex;flex-direction:column;gap:6px}
+.sc.okb{border-color:#4ea885;background:#132d2b}
+.sc.bdb{border-color:#a3525e;background:#2b1a23}
+.sc.wnb{border-color:#a88638;background:#2a2518}
+@media(max-width:720px){.desk{grid-template-columns:1fr}}
+header{padding:17px 4px 12px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.kicker,.stamp{font-size:12px;letter-spacing:.1em;font-weight:700;color:#ffd574}
+.stamp{color:#a6bac7;letter-spacing:0}h1{font-size:31px;margin:5px 0;font-weight:800;line-height:1.3}
+p{margin:0;font-size:14px;color:#bdd2df}
+body{background:radial-gradient(ellipse at 80% 0,#16343e,transparent 560px),#0b151f;padding:18px 16px 40px}
+section{padding:18px;border-radius:15px;background:#101f2e}.hd{margin-bottom:16px}.ttl{font-size:16px}
+.ic{width:37px;height:37px;flex-basis:37px;border-radius:9px}.ic svg{width:26px;height:26px}
+.it,.ph,.p,.c{border-radius:11px}.it{min-height:61px}.led{padding:12px;gap:10px}
+.desk>.c{padding:14px;display:flex;flex-direction:column;justify-content:space-between;gap:5px}
+.nm{font-size:15px}.sub{color:#aec5d6}.b{padding-inline:10px;text-align:center}.st .num{min-width:44px}
+.ch,.t{min-width:44px;min-height:44px;font-size:13px}
+.slts{grid-template-columns:repeat(6,1fr);gap:4px}.slt{min-height:44px;padding-inline:0}.slt.fix{background:#3d3426;border-color:#756040}
+.land{width:100%;max-width:none;padding:14px}.lg{grid-template-columns:1fr auto}
+.ph{padding:14px;gap:12px}.sc .sub{flex:1}.b.foc{outline-color:#fff3cf}
+@media(max-width:750px){body{padding:10px 9px 32px}section{padding:12px}.stamp{display:none}header{padding:12px 4px 3px}h1{font-size:26px}.ttl{font-size:14px}.g3,.g2{grid-template-columns:1fr}.lg{grid-template-columns:1fr}.land{padding:11px}.slts{grid-template-columns:repeat(6,1fr)}.t,.ch{padding-inline:7px}.desk .it{padding:7px}.desk>.c{padding:10px}.hd{gap:4px}.slts .slt{font-size:12px}.r{gap:6px}.t,.ch{font-size:12px}.ph{padding:12px}}
+@media(max-width:440px){.desk>.list .it:not(.sel){display:none}.desk>.list .it.sel{outline:none}.desk>.c .st .sub{display:none}.desk>.c>.r:last-child{display:grid;grid-template-columns:1fr auto}.desk>.c>.r:last-child .b{padding:4px}.tabs{gap:5px}.t{padding-inline:5px}.sc{gap:9px}.sg{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.change{display:none;color:#fbd780;font-weight:600} .it .ic{align-self:center}
+@media (max-width:440px){.change{display:inline-flex;align-items:center;min-width:44px;min-height:44px}.desk>.list .tag{display:none}.slts{grid-template-columns:repeat(4,1fr)}}
+@media(min-width:600px) and (max-width:720px){.desk{grid-template-columns:1fr 1.16fr}.it{padding:7px;gap:6px}.it .ic{width:30px;height:30px;flex-basis:30px}.it .tag{font-size:12px;padding-inline:5px}.desk .sub{font-size:12px}.desk .st>.sub{display:none}.lg{grid-template-columns:1fr auto}.desk>.c{padding:10px}.desk>.c .b{padding-inline:7px}.ph{min-width:0}}
+</style>
+</head>
+<body>
+<main>
+<header><div><div class="kicker">小虫子的世界　 /　P1 第一批</div><h1>制作与背包</h1><p>先看消耗和产量，再决定制作或分解多少。</p></div><span class="stamp">静态视觉稿　·　示例背包</span></header>
+<section>
+  <div class="hd"><div class="r"><span class="id">F1 / F2</span><span class="ttl">制作台 · 批量制作</span></div><span class="sub">1280×800 · 键盘焦点可见</span></div>
+  <div class="p">
+    <div class="r sp" style="margin-bottom:8px">
+      <div class="tabs" style="margin:0"><span class="t on">制作</span><span class="t">分解</span><span class="t">强化</span></div>
+      <div class="tabs" style="margin:0"><span class="ch on">✓ 能制作</span><span class="sub" style="align-self:center">全部 23 个配方 · 节选</span></div>
+    </div>
+    <div class="tabs"><span class="t on">全部 23</span><span class="t">建筑 7</span><span class="t">战斗 3</span><span class="t">药水 9</span><span class="t">盔甲 4</span></div>
+    <div class="desk">
+      <div class="list">
+        <div class="it sel"><span class="ic"><svg viewBox="0 0 12 12"><path d="M2 10l6-6" stroke="#d8b07a" stroke-width="2"/><rect x="7" y="1" width="4" height="4" fill="#c7d5e2"/><rect x="1" y="9" width="3" height="2" fill="#eef2e6"/></svg></span><div class="gr"><div class="nm">箭头</div><div class="sub">战斗 · 每次 2 支 · 最多 4 次</div></div><span class="tag ok">可做 8 支</span><span class="change">换配方 ›</span></div>
+        <div class="it"><span class="ic"><svg viewBox="0 0 12 12"><rect x="5" y="5" width="2" height="6" fill="#a87444"/><rect x="4" y="2" width="4" height="3" fill="#ffd574"/><rect x="5" y="1" width="2" height="2" fill="#ff9457"/></svg></span><div class="gr"><div class="nm">火把</div><div class="sub">建筑 · 每次 4 支 · 原木 1 煤炭 1</div></div><span class="tag ok">可做 8 支</span></div>
+        <div class="it"><span class="ic"><svg viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="7" fill="#b9cad8"/><rect x="4" y="5" width="4" height="4" fill="#152535"/></svg></span><div class="gr"><div class="nm">铁头盔</div><div class="sub">盔甲 · 每次 1 顶 · 铁 5</div></div><span class="tag ok">可做 2 顶</span></div>
+        <div class="it"><span class="ic"><svg viewBox="0 0 12 12"><rect x="3" y="1" width="6" height="10" fill="#a67242"/><rect x="7" y="6" width="1" height="2" fill="#ffd574"/></svg></span><div class="gr"><div class="nm">木门</div><div class="sub">建筑 · 每次 1 扇 · 原木 3</div></div><span class="tag ok">可做 2 扇</span></div>
+      </div>
+      <div class="c">
+        <div class="r sp"><div class="r"><span class="ic"><svg viewBox="0 0 12 12"><path d="M2 10l6-6" stroke="#d8b07a" stroke-width="2"/><rect x="7" y="1" width="4" height="4" fill="#c7d5e2"/><rect x="1" y="9" width="3" height="2" fill="#eef2e6"/></svg></span><div><div class="nm">箭头（每次产 2 支）</div><div class="sub">背包有 6 原木、4 石头</div></div></div><span class="tag wn">已选 4 次</span></div>
+        <div class="st"><span class="b">−</span><span class="num">4</span><span class="b">+</span><span class="b ok">最大 4</span><span class="sub">调整次数只更新预览</span></div>
+        <div class="led">
+          <div class="r sp"><span>原木（持有 6）</span><span class="ok">扣 4 → 剩 2</span></div>
+          <div class="r sp"><span>石头（持有 4）</span><span class="ok">扣 4 → 剩 0</span></div>
+          <div class="r sp"><span>本次总产出</span><span class="ok">8 支箭（计入弹药，不占快捷栏）</span></div>
+        </div>
+        <div class="r"><span class="b pri foc gr">制作 4 次（得 8 支箭）</span><span class="b">重设为 1 次</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+<section>
+  <div class="hd"><div class="r"><span class="id">F2 / F3</span><span class="ttl">手机竖屏 · 制作和分解</span></div><span class="sub">390×844 · 主操作 ≥44×44px</span></div>
+  <div class="g3">
+    <div class="ph">
+      <div class="r sp"><span class="id">F2 竖屏制作</span><span class="sub">建筑 7 项</span></div>
+      <div class="r"><span class="ic"><svg viewBox="0 0 12 12"><rect x="5" y="5" width="2" height="6" fill="#a87444"/><rect x="4" y="2" width="4" height="3" fill="#ffd574"/></svg></span><div><div class="nm">火把 · 每次 4 支</div><div class="sub">制作 2 次 · 扣 2 原木 2 煤炭</div></div></div>
+      <div class="st"><span class="b">−</span><span class="num">2</span><span class="b">+</span><span class="b ok gr">最大 5</span></div>
+      <div class="led"><div class="r sp"><span>原木 6 / 煤炭 5</span><span class="ok">出 8 支火把</span></div></div>
+      <span class="b pri fw">确认制作（得 8 支火把）</span>
+      <div class="r sp c"><span class="sub">完成后 · 火把已入包，快捷栏已满</span><span class="b ok">去背包装备</span></div>
+    </div>
+    <div class="ph">
+      <div class="r sp"><span class="id">F3 分解 · 不足</span><span class="tag bd">不可拆</span></div>
+      <div class="r"><span class="ic"><svg viewBox="0 0 12 12"><rect x="5" y="5" width="2" height="6" fill="#a87444"/><rect x="4" y="2" width="4" height="3" fill="#ffd574"/></svg></span><div><div class="nm">火把 · 持有 4 支</div><div class="sub">至少 6 支才有材料返还</div></div></div>
+      <div class="led"><div class="bd">背包还差 2 支</div><div class="sub">不足 6 支，没有材料返还</div></div>
+      <div class="st"><span class="b">−</span><span class="num">4</span><span class="b dis">+</span><span class="b dis gr">选最少数量</span></div>
+      <span class="b dis fw">确认分解</span>
+    </div>
+    <div class="ph">
+      <div class="r sp"><span class="id">F3 分解 · 可确认</span><span class="ch on">✓ 可返还</span></div>
+      <div class="r"><span class="ic"><svg viewBox="0 0 12 12"><rect x="5" y="5" width="2" height="6" fill="#a87444"/><rect x="4" y="2" width="4" height="3" fill="#ffd574"/></svg></span><div><div class="nm">火把 · 持有 8 支</div><div class="sub">选择最少数量后，可分解 6 支</div></div></div>
+      <div class="st"><span class="b">−</span><span class="num">6</span><span class="b">+</span><span class="b ok gr">选最少数量</span></div>
+      <div class="led"><div class="r sp"><span>预计返还（拆 6 支）</span><span class="ok">原木 +1 · 煤炭 +1</span></div></div>
+      <span class="b pri fw">确认分解（拆 6 支火把）</span>
+    </div>
+  </div>
+  <div class="r sp c" style="margin-top:12px"><div><div class="nm">火把 · 背包有 8 支，当前选了 4 支</div><div class="sub">再选 2 支才有返还。选最少数量只会把数量调到 6 支。</div></div><span class="b ok">选最少数量</span></div>
+</section>
+<section>
+  <div class="hd"><div class="r"><span class="id">F4</span><span class="ttl">背包 · 空栏收起，获得盔甲后展开</span></div><span class="sub">保留 11 格快捷栏与 3 秒饮药</span></div>
+  <div class="g2">
+    <div class="p">
+      <div class="r sp c" style="margin-bottom:8px"><div><div class="nm">盔甲 · 总减伤 0%</div><div class="sub">暂无盔甲</div></div><span class="b">展开 ▾</span></div>
+      <div class="c" style="margin-bottom:8px"><div class="nm" style="margin-bottom:6px">饮用药水（3 秒饮用）</div><div class="r sp" style="margin-bottom:6px"><div class="r"><span class="ic"><svg viewBox="0 0 12 12"><rect x="5" y="1" width="2" height="2" fill="#d8b07a"/><rect x="3" y="5" width="6" height="6" fill="#8fe4bd"/></svg></span><span>恢复药水 ×2</span></div><span class="b ok">饮用</span></div><div class="r sp"><span class="sub">原木 ×6 · 火把 ×8 · 中毒药水 ×1</span><span class="tag">分配到快捷栏</span></div></div>
+      <div class="sub">快捷栏　1–8 号可分配和交换 · 0、9、V 固定</div>
+      <div class="slts"><div class="slt"><b>1</b>原木 6</div><div class="slt"><b>2</b>火把 8</div><div class="slt"><b>3</b>石头 4</div><div class="slt"><b>4</b>空</div><div class="slt"><b>5</b>空</div><div class="slt"><b>6</b>空</div><div class="slt"><b>7</b>空</div><div class="slt"><b>8</b>空</div><div class="slt fix"><b>0</b>铁镐</div><div class="slt fix"><b>9</b>武器</div><div class="slt fix"><b>V</b>弓</div></div>
+    </div>
+    <div class="p">
+      <div class="r sp" style="margin-bottom:8px"><div><div class="nm">盔甲 · 总减伤 10%</div><div class="sub">制作完成只入包，需手动穿戴</div></div><span class="b">已展开</span></div>
+      <div class="list">
+        <div class="it"><span class="ic"><svg viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="7" fill="#b9cad8"/><rect x="4" y="5" width="4" height="4" fill="#152535"/></svg></span><div class="gr"><div class="nm">已穿戴 · 铁头盔</div><div class="sub">减伤 10% · 库存 1 顶</div></div><span class="b">脱下</span></div>
+        <div class="it"><span class="ic"><svg viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="#b9cad8"/><rect x="4" y="2" width="4" height="2" fill="#152535"/></svg></span><div class="gr"><div class="nm">未穿戴 · 铁胸甲</div><div class="sub">减伤 15% · 库存 1 件</div></div><span class="b pri">穿戴</span></div>
+      </div>
+      <div class="sub" style="margin-top:8px">护腿、靴子暂无库存</div>
+    </div>
+  </div>
+</section>
+<section>
+  <div class="hd"><div class="r"><span class="id">F1 / F5</span><span class="ttl">引导、筛选和保存反馈</span></div><span class="sub">667×375 安全区 · 不穿透操作</span></div>
+  <div class="g2">
+    <div class="p">
+      <div class="r sp" style="margin-bottom:8px"><span class="id">F1 木门引导</span><span class="ch">暂时显示任务配方</span></div>
+      <div class="it tut"><span class="ic"><svg viewBox="0 0 12 12"><rect x="3" y="1" width="6" height="10" fill="#a67242"/><rect x="7" y="6" width="1" height="2" fill="#ffd574"/></svg></span><div class="gr"><div class="nm">木门 · 引导目标</div><div class="sub">原木 6/3 · 待制作</div></div><span class="b pri">制作 1 次</span></div>
+    </div>
+    <div class="p">
+      <div class="r sp" style="margin-bottom:8px"><span class="id">F1 / F3 空筛选</span><span class="sub">战斗 · 仅看能制作</span></div>
+      <div class="r sp c"><div><div class="nm">暂无符合条件的物品</div><div class="sub">换个分类，或查看缺少的材料</div></div><span class="b pri">清除筛选</span></div>
+    </div>
+  </div>
+  <div class="land">
+    <div class="r sp" style="margin-bottom:6px"><span class="id">F5 小屏横向 667×375</span><span class="sub">面板内触控不触发攻击/放置/转镜头</span></div>
+    <div class="lg">
+      <div><div class="nm">铁头盔 ×2 · 消耗 10 铁</div><div class="sub">已有 10 铁 · 制作后放入背包</div></div>
+      <div class="r"><span class="b">−</span><span class="num">2</span><span class="b">+</span><span class="b ok">最大</span><span class="b pri">制作 2 顶</span><span class="b">✕ 关闭</span></div>
+    </div>
+  </div>
+  <div class="sg">
+    <div class="sc wnb"><span class="wn">F5 · 确认中（防连点）</span><span class="sub">正在制作 2 顶铁头盔，请稍候</span><span class="b dis">处理中…</span></div>
+    <div class="sc bdb"><span class="bd">F5 · 保存失败</span><span class="sub">保存失败，材料未扣除</span><span class="b pri">重新确认</span></div>
+    <div class="sc wnb"><span class="wn">F5 · 结果待核对</span><span class="sub">连接中断，正在核对本次结果</span><span class="b dis">核对中…</span></div>
+    <div class="sc okb"><span class="ok">F5 · 成功反馈</span><span class="sub">已获得 8 支箭 · 消耗 4 原木、4 石头</span><span class="tag ok">已计入弹药</span></div>
+  </div>
+</section>
+</main>
+</body>
+</html>

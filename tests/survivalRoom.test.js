@@ -7,6 +7,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { CARPET_BLOCK_ID, CARPET_TOP, carpetHealing, isStandingOnCarpet } from '../scripts/carpetRules.js';
 import { attachMultiplayerWebSocket } from './roomFixture.js';
+import { CRAFTING_RECIPES } from '../scripts/craftingRules.js';
+import { HOTBAR_KEYS } from '../scripts/inventoryModel.js';
 import { TNT_BLOCK_ID } from '../scripts/tntState.js';
 
 const wallId = 34;
@@ -288,4 +290,78 @@ test('carpet timing is continuous across adjacent covered cells and resets in th
   assert.deepEqual(carpetHealing(0, 990, true), { remainingMs: 990, points: 0 });
   assert.deepEqual(carpetHealing(990, 200, false), { remainingMs: 0, points: 0 });
   assert.deepEqual(carpetHealing(990, 2010, true), { remainingMs: 0, points: 3 });
+});
+
+test('all 23 recipes commit a full batch and replay only once, including after restart', async t => {
+  const room = await fixture(t);
+  const support = { batchCraftSupported: true, armorSupported: true };
+  const alice = await room.connect('Alice', undefined, false, support);
+  assert.equal(alice.init.batchCraftSupported, true);
+  const token = alice.init.saveSession;
+  let profile = alice.init.savedProfile;
+  const inventory = { ...profile.inventory };
+  for (const recipe of CRAFTING_RECIPES) {
+    for (const key of Object.keys(recipe.cost)) inventory[key] = 200;
+  }
+  profile = { ...profile, inventory, hotbar: Array(8).fill(null) };
+  let sequence = 0;
+  const run = (user, msg) => {
+    user.send('craft_batch', msg);
+    return user.next('craft_result', r => r.id === msg.id);
+  };
+  const expected = { ...inventory };
+  let last;
+  for (const { key, cost, outputCount } of CRAFTING_RECIPES) {
+    const request = { ...profile, saveSession: token, saveSequence: ++sequence, quantity: 2, key,
+      id: 'batch-' + sequence, delta: { tree: 99999 }, combatVersion: alice.init.combat.version };
+    const result = await run(alice, request);
+    assert.equal(result.ok, true, key);
+    for (const [item, amount] of Object.entries(cost)) expected[item] -= 2 * amount;
+    expected[key] += 2 * outputCount;
+    assert.deepEqual(await run(alice, request), result);
+    assert.equal((await run(alice, { ...request, quantity: 1 })).reason, 'stale');
+    const disk = await room.read();
+    profile = disk.profiles.ALICE;
+    assert.deepEqual(profile.inventory, expected, key);
+    assert.equal(profile.arrowCraftCount, 2);
+    assert.equal(profile.hotbar.filter(Boolean).every(item => HOTBAR_KEYS.includes(item)), true);
+    assert.equal(disk.profileSaveSessions.ALICE.craftReceipt.id, request.id);
+    last = request;
+  }
+  assert.deepEqual(profile.hotbar, ['bed', 'pollution', 'fist', 'ladder', 'torch', 'door', 'tnt', 'carpet']);
+  assert.deepEqual(Object.values(profile.armor).filter(Boolean), []);
+  await room.restart();
+  const bob = await room.connect('Alice', token, false, support);
+  assert.equal(bob.init.craftReceipt.id, last.id);
+  assert.equal((await run(bob, last)).ok, true);
+  assert.deepEqual(bob.init.savedProfile.inventory, expected);
+  assert.deepEqual((await room.read()).profiles.ALICE.inventory, expected);
+});
+
+test('failed batch rolls back sequence and stock, stale snapshots reconcile without double charging', async t => {
+  const room = await fixture(t);
+  const a = await room.connect('Alice', undefined, false, { batchCraftSupported: true });
+  const base = { ...a.init.savedProfile, saveSession: a.init.saveSession, combatVersion: a.init.combat.version,
+    inventory: { ...a.init.savedProfile.inventory, tree: 6, stone: 4, iron: 10, coal: 2 } };
+  async function run(id, key, quantity, saveSequence, extra) {
+    a.send('craft_batch', { ...base, id, key, quantity, saveSequence, ...extra });
+    return a.next('craft_result', r => r.id === id);
+  }
+  for (const n of [0, -1, 1.5, '2', Number.MAX_SAFE_INTEGER + 1]) {
+    assert.equal((await run('bad', 'torch', n, 1)).reason, 'invalid');
+  }
+  assert.equal((await run('large', 'arrow', 5, 1)).reason, 'materials');
+  assert.equal((await run('token', 'arrow', 1, 1, {saveSession: 'old'})).reason, 'not_ready');
+  assert.equal((await room.failWrites(() => run('arrows', 'arrow', 4, 1))).reason, 'save_failed');
+  assert.equal((await room.read()).profiles.ALICE.inventory.arrow, 4);
+  assert.equal((await run('arrows', 'arrow', 4, 1)).arrows, 12);
+  assert.equal((await run('over', 'arrow', 1, 2)).reason, 'materials');
+  assert.equal((await run('torches', 'torch', 2, 2)).itemCount, 8);
+  assert.equal((await run('old', 'torch', 2, 1)).reason, 'stale');
+  assert.equal((await run('again', 'torch', 1, 3)).reason, 'materials');
+  assert.equal((await room.failWrites(() => run('iron', 'ironHelmet', 2, 3))).reason, 'save_failed');
+  assert.equal((await run('iron', 'ironHelmet', 2, 3)).itemCount, 2);
+  const { inventory } = (await room.read()).profiles.ALICE;
+  assert.deepEqual([inventory.arrow, inventory.tree, inventory.stone, inventory.torch, inventory.ironHelmet, inventory.iron],
+    [12, 0, 0, 8, 2, 0]);
 });
