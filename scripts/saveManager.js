@@ -721,6 +721,27 @@ export class SaveManager {
     return savedLocally;
   }
 
+  commitOfflineLine(edits,key) {
+    const p=this.player, name=p.playerName;
+    if (!this.#profileHydrated || this.account || this.mpClient.hasSharedWorld ||
+        this.mpClient.isProfileSaveBlocked(name) || p.inventory[key]<edits.length) return false;
+    const change={[key]:p.inventory[key]-edits.length};
+    const profile={...p.serializeProgress(),name,updatedAt:Date.now()};
+    Object.assign(profile.inventory,change);
+    const storage=getProfileStorageKey(name), previous=localStorage.getItem(storage);
+    if (!this.#writeLocalProfile(name,profile)) return false;
+    try {
+      if (!this.mpClient.saveLocalCastleWorld(edits)) throw Error('world save failed');
+    } catch {
+      if (previous===null) localStorage.removeItem(storage);
+      else localStorage.setItem(storage,previous);
+      return false;
+    }
+    for(const {x,y,z,blockId} of edits) p.world.addBlock(x,y,z,blockId,false);
+    p.applyInventoryChange(change);
+    return true;
+  }
+
   commitOfflineInventory(change, batch = null) {
     const name = this.player.playerName;
     if (!this.#profileHydrated || this.mpClient.isProfileSaveBlocked(name)) return false;

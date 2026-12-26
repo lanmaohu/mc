@@ -432,8 +432,12 @@ export class QuestPanel {
     } else if (showingTask && !player.isDead) {
       text = event.absent ? '10秒内返回' : '⚑ ' + event.hp + '/3 · ' + event.wave + '波 · ' + clock.getPhaseInfo().secondsRemaining + 's';
     }
+    const supply=this.supplies?.update();
+    const auxiliary=!text && !player.isDead && !player.snowRide && (this.teamHint || supply);
+    if (auxiliary) text=auxiliary;
+    this.strip.classList.toggle('team-hint',!!auxiliary);
     this.strip.hidden = !text || !playing;
-    this.strip.classList.toggle('tracking-fish',event?.kind==='escort' || this.target==='place');
+    this.strip.classList.toggle('tracking-fish',event?.kind==='escort' || this.target==='place' || !!auxiliary);
     this.strip.textContent = text;
     this.render();
   }

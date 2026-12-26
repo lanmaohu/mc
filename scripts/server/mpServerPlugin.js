@@ -1,3 +1,5 @@
+import { roomTeam } from './roomTeam.js';
+import { lineAction } from './roomLine.js';
 import { rallyRequest } from './roomRally.js';
 import { inPark, protectedSnowCell } from '../snow/layout.js';
 import { parseWorldModes, resolveWorldMode, worldCapabilities } from '../worldModeRules.js';
@@ -339,6 +341,9 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
           INVENTORY_KEYS.includes(salvage.key) && Number.isSafeInteger(salvage.quantity) && salvage.quantity > 0) {
         loaded.salvageReceipt = salvage;
       }
+      const line=session.lineReceipt;
+      if (isRequestId(line?.id) && Number.isSafeInteger(line.sequence) && line.sequence>0 &&
+          line.sequence<=savedSequence) loaded.lineReceipt={id:line.id,sequence:line.sequence};
       loaded.armorReceipt = readArmorReceipt(session.armorReceipt, savedSequence);
       profileSaveSessions.set(profileKey, loaded);
     }
@@ -512,6 +517,7 @@ function persistRoomNow(saveDir, room, scores = room) {
       guides: {version: 1, entries: Object.fromEntries(room.guides)},
       profileSaveSessions: Object.fromEntries(room.profileSaveSessions),
       profiles: Object.fromEntries([...room.profiles].map(([key, value]) => {
+        value=room.team?.outside(key,value)??value;
         const original = room.originals.get(key);
         if (!original) return [key, value];
         // Keep dormant legacy records byte-for-field, including unknown extension data.
@@ -942,6 +948,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     for (const room of rooms.values()) {
       updateFeiyuTimers(room, Date.now());
       room.bedRuntime?.tick(Date.now());
+      room.team?.tick();
       room.combatRuntime?.tick();
       room.questRuntime?.tick();
       for (const player of room.players.values()) {
@@ -1124,7 +1131,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const largeCastle = room.largeCastleRuntime ??= createRoomLargeCastle({
       room, sendJson, saveRoom, now: options.largeCastleNow ?? (() => performance.now())
     });
-    const canEdit = (player, { x, y, z }, round) => !protectedSnowCell(x, y, z) && arena.canEdit(player, x, y, z, round);
+    const team=room.team??=roomTeam({...inventoryContext,arena,now:options.teamNow,
+      read:(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId});
+    const canEdit = (player, { x, y, z }, round) => team.canEdit(player,{x,y,z}) && !protectedSnowCell(x, y, z) && arena.canEdit(player, x, y, z, round);
     const canAffect = (cell, origin) => !protectedSnowCell(cell.x, cell.y, cell.z) && arenaCanAffect(room.arena?.site, origin, cell);
     const beds = room.bedRuntime ??= createBedActions({ room, sendJson, broadcast, saveRoom, ownsProfileWrite,
       readProfileForSave, canEdit });
@@ -1544,6 +1553,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const removePlayer = (id) => {
       const player = room.players.get(id);
       if (!player) return;
+      team.disconnect(player);
       access?.disconnect(player);
       room.players.delete(id);
       sleds.remove(player);
@@ -1703,6 +1713,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.atomicCastleGeneration = msg.atomicCastleGeneration === true;
           player.questsSupported = msg.questsSupported === true;
           player.questV3 = msg.questV3 === true;
+          player.lastTeam=null;
+          player.teamIdle=false;
+          player.p4=msg.p4===true && player.usesSaveSessions;
           player.questP4 = player.questV3 && msg.questP4===true;
           player.lastQuest = player.personalVersion = player.personalRide = undefined;
           player.sledTeam = msg.sledTeam === true;
@@ -1743,6 +1756,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             arenaNotice: notice.snapshot(player),
             salvageSupported: player.salvageSupported,
             batchCraftSupported: player.batchCraftSupported,
+            ...(player.p4?{p4:true,lineReceipt:claim.session.lineReceipt}:{}),
             craftReceipt: player.batchCraftSupported ? claim.session.craftReceipt : undefined,
             armorSupported: player.armorSupported,
             beds: player.bedsSupported ? beds.snapshot() : undefined,
@@ -1779,9 +1793,21 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           break;
         }
 
+        case 'team_ping':
+        case 'duel_action':
+          team.action(player,msg);break;
+        case 'line_begin':
+        case 'line_query':
+        case 'line_commit': {
+          if (!player.p4) break;
+          const reply=lineAction({...inventoryContext,canEdit,publish:edit=>publishBlockChange(edit),
+            read:(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId},player,msg);
+          sendJson(player.socket,{type:'line_result',...reply});
+          break;
+        }
         case 'rally_request': {
           if (!player.questP4 || !isRequestId(msg.request)) break;
-          const reply=rallyRequest({...inventoryContext,read:(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId},player,msg);
+          const reply=rallyRequest({...inventoryContext,excluded:team.excluded,blocked:team.blocked,read:(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId},player,msg);
           sendJson(player.socket,{type:'rally_result',request:msg.request,...reply});
           break;
         }
@@ -1813,7 +1839,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
               : undefined;
           }
           if (!player.combatSupported && Number.isFinite(msg.maxHp)) player.maxHp = msg.maxHp;
-          const acceptsHealth = !player.combatSupported || (msg.combatVersion === player.combatVersion && !player.pvpDead);
+          team.position(player,msg);
+          const acceptsHealth = (!team.duelPlayer(player) || team.fighting(player)) &&
+            (!player.combatSupported || (msg.combatVersion === player.combatVersion && !player.pvpDead));
           if (acceptsHealth && Number.isFinite(msg.hp)) {
             const healing = room.profiles.get(player.saveSession?.profileKey)?.wildlifeHealing ?? 0;
             const pendingHealing = Object.hasOwn(msg, 'wildlifeHealing')
@@ -1827,10 +1855,15 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             ['slide', 'ski', 'sled'].includes(msg.snowRide) ? msg.snowRide : null;
           player.isCrouching = player.crouchSupported && player.isActive && !player.isDead &&
             msg.weatherActive !== false && msg.isCrouching === true;
+          team.withdraw(player);
           sleds.update(player, msg);
           if (player.arenaSupported) {
             arena.ensure(player);
             arena.updatePresence(player);
+          }
+          if (team.fighting(player) && (player.isDead || player.hp<=0)) {
+            player.hp=oldHp;player.isDead=false;
+            team.settle([getActiveOwnerKey(room,player)]);
           }
           if (!wasDead && player.isDead) {
             const key = getActiveOwnerKey(room,player);
@@ -1880,7 +1913,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         case 'combat_throw':
         case 'bow_fire':
         case 'bow_craft':
-          combat.handle(player, msg);
+          if (!team.duelPlayer(player) || (team.fighting(player) && msg.arenaRound===room.arena?.round) ||
+              ['bow_end','combat_toggle_sync'].includes(msg.type)) combat.handle(player, msg);
           break;
 
         case 'weapon_awakened': {
@@ -2177,7 +2211,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         }
 
         case 'arena_cover_break': {
-          arena.breakCover(player, msg);
+          if (team.canEdit(player,msg)) arena.breakCover(player, msg);
           break;
         }
 

@@ -14,6 +14,7 @@ export class World extends THREE.Group {
   arenaRound = null;
 
   canEditTerrain(x, y, z, position) {
+    if (position && this.teamCanEdit?.(x,y,z)===false) return false;
     if (protectedSnowCell(x, y, z) || arenaProtects(this.arenaSite, x, y, z)) return false;
     if (!arenaCanEdit(this.arenaSite, x, y, z) || !position) return true;
     return arenaContains(this.arenaSite, position.x, position.y, position.z);

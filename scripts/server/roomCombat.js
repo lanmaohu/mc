@@ -146,7 +146,7 @@ export function createRoomCombat({
   function damagePlayer(attacker, victim, damage, arenaRound, kind = 'direct', origin = 'melee', velocity) {
     const attackerKey = activeOwner(attacker);
     const victimKey = activeOwner(victim);
-    if (!attackerKey || !victimKey || attackerKey === victimKey || victim.isDead) return;
+    if (!attackerKey || !victimKey || attackerKey === victimKey || victim.isDead || room.team?.canHit(attacker,victim)===false) return;
     const direction = !['poison', 'burn'].includes(origin) && arena?.inArena(victim) && arena.inArena(attacker)
       ? impactDirection(victim, attacker, velocity) : undefined;
     const armor = room.profiles.get(victimKey)?.armor;
@@ -183,6 +183,10 @@ export function createRoomCombat({
         : { x: -Math.sin(attacker.yaw), z: -Math.cos(attacker.yaw) });
     }
     const deaths = hits.filter(hit => hit.target.isDead);
+    const duel=room.team?.fighting(victim);
+    if (duel && (deaths.length!==1 || !room.team.scored(victim))) {
+      for (const hit of deaths) hit.points=0;
+    }
     const changed = deaths.some(hit => hit.points > 0);
     if (changed) {
       const next = new Map(scores);
@@ -208,6 +212,11 @@ export function createRoomCombat({
     }
     journal?.commit();
     cleanup?.commit();
+    if (duel && deaths.length) {
+      room.team.settle(deaths.map(hit=>hit.key),!!cleanup);
+      if (changed) publishScores();
+      return true;
+    }
     for (const { target, source, points, impulse, received, previous } of hits) {
       if (target.isDead) {
         burns.delete(target);
@@ -525,5 +534,10 @@ export function createRoomCombat({
     }
   }
 
-  return { handle, tick, loadPlayer, clearDraw, updateMobs, healPlayer, teamDamageEnabled };
+  function clearRound(player) {
+    clearDraw(player);
+    burns.delete(player);poisons.delete(player);
+    for(const [id,shot] of projectiles) if (shot.player===player) projectiles.delete(id);
+  }
+  return { handle, tick, loadPlayer, clearDraw, clearRound, updateMobs, healPlayer, teamDamageEnabled };
 }

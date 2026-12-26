@@ -1,3 +1,6 @@
+import { TeamView } from './teamView.js';
+import { SupplyView } from './supplyView.js';
+import './p4.css';
 import { SnowPark } from './snow/park.js';
 import { ArmorController } from './armorController.js';
 import { carpetHealing, isStandingOnCarpet } from './carpetRules.js';
@@ -242,6 +245,8 @@ let carpetMs = 0;
 let wasOnOfflineCarpet = false;
 const quests = mpClient.quests = new QuestPanel({ scene,world,player,mpClient,dayNight,forgeUI,hud,saveManager });
 backpack.bindLayouts(quests.personal);
+quests.supplies=new SupplyView(backpack,forgeUI,quests);
+mpClient.team=new TeamView(mpClient,scene,saveManager,touchControls);
 const getTerrainId = world.getTerrainBlockId.bind(world);
 const tnt = new TntController({ world, player, mpClient, toolEffects, dropManager, hud, saveManager });
 mpClient.tntController = tnt;
@@ -699,6 +704,7 @@ function animate() {
   updatePlayHints();
   player.camera.getWorldDirection(compassForwardVec);
   const compassYaw = Math.atan2(-compassForwardVec.x, -compassForwardVec.z);
+  quests.teamHint=mpClient.team.tick(compassYaw,playing);
   quests.update(dt,compassYaw,playing);
   hud.updateCompass(computeCompassMarkers(player.position, compassYaw, [...mpClient.compassTargets, snowPark.compass]), playing);
   hud.update(player, dayNight, mobManager);

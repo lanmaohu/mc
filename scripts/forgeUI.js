@@ -202,6 +202,16 @@ export class ForgeUI {
     for (const step of this.steps) {
       step.addEventListener('click', () => this.#changeQuantity(Math.max(1, validInput(this.count) + Number(step.dataset.step))));
     }
+    this.track=document.createElement('button');
+    this.track.type='button';
+    this.track.className='p4-button';
+    this.track.id='supply-track';
+    this.track.onclick=()=>{
+      const recipe=this.#craftCards.get(this.#selected)?.recipe;
+      if (!recipe || !this.onTrack || !validInput(this.count)) return;
+      this.craftHint.textContent=this.onTrack(recipe,validInput(this.count));
+    };
+    this.confirm.parentNode.after(this.track);
     this.confirm.addEventListener('click', () => void this.#craft());
     this.minimum.addEventListener('click', () => {
       this.salvageQuantity.value = String(minimumSalvageCount(this.salvageItem.value));
@@ -266,6 +276,29 @@ export class ForgeUI {
     return this.modal && !this.modal.classList.contains('forge-modal-hidden');
   }
 
+  previewSupply(key,back) {
+    if (this.#busy() || this.player.isDead) return back();
+    const prior={category:this.#category,available:this.#available,key:this.#selected,
+      mode:this.#inventoryMode,top:this.craftGrid.scrollTop};
+    this.open();
+    if (!this.isOpen()) return back();
+    this.#setInventoryMode('craft');
+    this.#filter('all',false);
+    this.#selected=key;
+    this.#changeQuantity(1);
+    this.#craftCards.get(key).button.focus();
+    this.track.scrollIntoView({block:'nearest'});
+    this.afterSupply=()=>{
+      this.restoreSupply=prior;
+      this.#category=prior.category;
+      this.#available=prior.available;
+      this.#selected=prior.key;
+      this.#setInventoryMode(prior.mode);
+      this.craftGrid.scrollTop=prior.top;
+      back();
+    };
+  }
+
   previewArrows() {
     if (this.#busy()) return;
     this.open();
@@ -281,7 +314,9 @@ export class ForgeUI {
     if (!this.modal || this.player.isDead || this.player.interactionModalOpen) return;
 
     this.#returnFocus = document.activeElement;
-    this.#guide = Boolean(this.guideDoor) && !this.#isCrafting;
+    const restore=this.restoreSupply;
+    this.restoreSupply=null;
+    this.#guide = !restore && Boolean(this.guideDoor) && !this.#isCrafting;
     if (this.#guide) this.#selected = 'door';
     this.count.value = '1';
     this.player.setInteractionModalOpen(true);
@@ -290,13 +325,14 @@ export class ForgeUI {
     if (this.upgradeResult && !this.#isUpgrading) this.upgradeResult.textContent = '';
     if (this.salvageResult && !this.#isSalvaging) this.salvageResult.textContent = '';
     this.refreshModalContent();
-    if (this.guideDoor) this.#setInventoryMode('craft');
+    if (this.#guide) this.#setInventoryMode('craft');
     this.modal.classList.remove('forge-modal-hidden');
     this.modal.querySelector('.forge-modes [aria-pressed="true"]')?.focus();
     const card = this.#craftCards.get('door')?.button;
-    card?.classList.toggle('guide-door', !!this.guideDoor);
+    card?.classList.toggle('guide-door', this.#guide);
     const chosen = this.#craftCards.get(this.#selected)?.button;
-    chosen?.scrollIntoView({block:'nearest'});
+    if (restore) this.craftGrid.scrollTop=restore.top;
+    else chosen?.scrollIntoView({block:'nearest'});
     this.modal.querySelector('.forge-body').scrollTop = 0;
   }
 
@@ -305,6 +341,9 @@ export class ForgeUI {
     this.modal.classList.add('forge-modal-hidden');
     this.player.setInteractionModalOpen(false);
     this.#returnFocus?.focus?.({ preventScroll: true });
+    const back=this.afterSupply;
+    this.afterSupply=null;
+    back?.();
   }
 
   toggle() {
@@ -530,6 +569,7 @@ export class ForgeUI {
     for (const [key, { button }] of this.#craftCards) {
       button.setAttribute('aria-pressed', String(this.#selected === key));
     }
+    this.track.hidden=!first;
     if (!first) return;
     const key = this.#selected;
     const { recipe } = this.#craftCards.get(key);
@@ -539,11 +579,13 @@ export class ForgeUI {
     const preview = previewCraft(inv, key, count);
     const busy = this.#busy();
     this.count.disabled = legacy || busy;
-    this.count.max = String(Math.max(1, max));
+    this.count.max = '99';
+    this.track.disabled=busy || !count || count>99;
+    this.track.textContent=this.trackLabel?.(key,count) ?? '追踪材料';
     this.maximum.disabled = legacy || !max || busy;
     this.maximum.textContent = '最大 ' + max;
     this.steps[0].disabled = legacy || count <= 1 || busy;
-    this.steps[1].disabled = legacy || count >= max || busy;
+    this.steps[1].disabled = legacy || count >= 99 || busy;
     document.getElementById('craft-title').textContent = recipe.name + ' · 每次 ' + recipe.outputCount + ' ' + unit(key);
     document.getElementById('craft-desc').textContent = (legacy ? '旧版服务器仅支持单次制作。' : '') +
       potionDescription(recipe.key, THROW_KEYS.includes(recipe.key) ? THROW_HINT : recipe.desc);

@@ -1,5 +1,5 @@
 import { protectedSnowCell } from './snow/layout.js';
-import { arenaCanAffect } from './arenaRules.js';
+import { arenaContains, arenaCanAffect } from './arenaRules.js';
 import {
   igniteTntState, prepareTntDetonation, readTntState, settleOfflineTntPickup,
   stageOfflineTntPickup, TNT_DROP_REACH
@@ -94,7 +94,10 @@ export class TntController {
     this.#seen.add(fuse.id);
     if (this.#seen.size > MAX_SEEN_EXPLOSIONS) this.#seen.delete(this.#seen.values().next().value);
     // Each client resolves its own blast exposure, independent of ownership and PvP.
-    this.toolEffects.showTntExplosion(fuse, this.player, { damageSelf: true });
+    const team=this.mpClient.team, {x,y,z}=fuse;
+    const exposure=!team?.state?.busy || (team.state.duel?.phase==='fight')===
+      arenaContains(this.player.world.arenaSite,x,y,z) && !['countdown','pause'].includes(team.state.duel?.phase);
+    this.toolEffects.showTntExplosion(fuse,this.player,{damageSelf:exposure});
   }
 
   onDisconnect() {

@@ -22,7 +22,11 @@ export class LayoutView {
     document.getElementById('backpack-hotbar').after(box);
     this.button = action=>box.querySelector('[data-layout="'+action+'"]');
     this.output = box.querySelector('output');
-    box.onclick = event=>this.action(event.target.closest('button')?.dataset.layout);
+    box.onclick = event=>{
+      const button=event.target.closest('button');
+      if (button?.dataset.supply) return this.supply?.select(button);
+      this.action(button?.dataset.layout);
+    };
     personal.onChange = ()=>this.render();
   }
 
@@ -35,6 +39,7 @@ export class LayoutView {
   async action(action) {
     if (!action || this.busy) return;
     if (Object.hasOwn(names,action)) {
+      if (this.supply) this.supply.source.hidden=true;
       this.slot = action;
       return this.open();
     }
@@ -107,11 +112,12 @@ export class LayoutView {
     grid.replaceChildren();
     if (!slots) return;
     for (const {item,count} of layoutPreview(slots,this.player.inventory)) {
-      const cell = document.createElement('span');
+      const cell = document.createElement(item && !count?'button':'span');
+      if (item && !count) { cell.type='button';cell.dataset.supply=item;cell.disabled=!!this.busy||this.confirm; }
       cell.dataset.index = String(grid.childElementCount+1);
       cell.className = !item?'blank':count?'':'missing';
       cell.title = item ? RESOURCE_NAMES[item]+' × '+count : '空位';
-      cell.setAttribute('aria-label',cell.title);
+      cell.setAttribute('aria-label',cell.title+(cell.dataset.supply?' · 查看来源':''));
       if (item) cell.append(this.createIcon(item,'backpack-icon') ?? RESOURCE_NAMES[item]);
       cell.append(item ? String(count) : '空');
       grid.append(cell);

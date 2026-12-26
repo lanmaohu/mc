@@ -648,6 +648,7 @@ export class Player {
         Math.round(chunk.position.z + localPos.z)
       );
 
+      this.hitCell=this.selectedCoords.clone();
       if (this.activeBlockId !== blocks.empty.id) {
         this.selectedCoords.add(intersection.normal);
         this.selectedCoords.set(
@@ -1329,7 +1330,7 @@ export class Player {
   }
 
   #die(sourceName) {
-    if (this.isDead) return;
+    if (this.isDead || this.teamView?.inRound()) return;
     this.isDead = true;
     this.throwController?.cancel();
     this.potions.reset();
@@ -1634,7 +1635,7 @@ export class Player {
    * 主动作（左键 / 触屏主按钮）：挥剑砍怪、铁镐挖矿或放方块
    */
   primaryAction() {
-    if (this.snowRide) return;
+    if (this.snowRide || this.teamView?.frozen()) return;
     if (!this.isActive || this.interactionModalOpen || this.bedRest) return;
 
     if (this.heldPotion) return this.throwController?.press();
@@ -1788,6 +1789,7 @@ export class Player {
    * 副动作（右键 / 触屏放置按钮）：优先交互（开门/点 TNT），否则消耗库存放置 1-8 号方块或工具
    */
   secondaryAction() {
+    if (this.lineBuild?.enabled || this.lineBuild?.pending || this.teamView?.frozen()) return;
     if (this.snowRide) return;
     if (!this.isActive || this.interactionModalOpen || this.bedRest) return;
     if (this.onFeiyuInteract?.()) return;

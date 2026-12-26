@@ -375,6 +375,12 @@ export class MultiplayerClient {
     return this.#send({ ...details, type: 'sled_action', action, id });
   }
 
+  sendTeam(msg,refresh=false) {
+    if (!this.connected || !this.p4) return false;
+    if (refresh) this.#sendPlayerUpdate();
+    return this.#send(msg);
+  }
+
   #sendPlayerUpdate() {
     if (!this.connected) return;
     const { yaw, pitch } = this.#getCameraLookAngles();
@@ -1616,7 +1622,7 @@ export class MultiplayerClient {
   }
 
   isBlockInventoryActionPending() {
-    return Boolean(this.pollutionController?.actionPending || this.monsterBlockController?.actionPending ||
+    return Boolean(this.team?.line.pending || this.pollutionController?.actionPending || this.monsterBlockController?.actionPending ||
       this.bedController?.actionPending || this.bowCombat?.actionPending || this.salvageController?.actionPending ||
       this.armorController?.actionPending);
   }
@@ -1757,7 +1763,7 @@ export class MultiplayerClient {
         name: this.player.playerName,
         profileSaveSessions: true,
         atomicCastleGeneration: true,
-        questsSupported: true, questV3: true, questP4: true, sledTeam: true,
+        questsSupported: true, questV3: true, questP4: true, p4:true, sledTeam: true,
         largeCastleSupported: true,
         monsterBlocksSupported: true,
         bedsSupported: true,
@@ -1816,6 +1822,7 @@ export class MultiplayerClient {
       this.#clearDoorDrops();
       this.tntController?.onDisconnect();
       this.bowCombat?.disconnect();
+      this.team?.reset();
       this.salvageController?.disconnect();
       this.armorController?.disconnect();
       this.player.setCrouching?.(false);
@@ -2133,6 +2140,8 @@ export class MultiplayerClient {
         const initRes = this.onInitReceived?.(msg, { isReconnect });
         this.arenaController.resolvePosition();
         this.bowCombat?.initialize(msg.combat, msg.savedProfile, msg.profileName);
+        this.p4=msg.p4===true;
+        this.team?.joined(msg);
         this.salvageController?.initialize(msg.salvageSupported, msg.savedProfile, msg);
         this.armorController?.initialize(msg.armorSupported, msg.savedProfile);
         this.pollutionController?.onInit(msg);
@@ -2169,6 +2178,7 @@ export class MultiplayerClient {
 
       case 'kicked_duplicate': {
         this.bowCombat?.disconnect();
+        this.team?.reset();
         this.salvageController?.disconnect();
         this.armorController?.disconnect();
         this.player.setCrouching?.(false);
@@ -2305,6 +2315,8 @@ export class MultiplayerClient {
       case 'salvage_result': this.salvageController?.receive(msg); break;
       case 'armor_result': this.armorController?.receive(msg); break;
 
+      case 'team_place': case 'line_result': case 'team_state': case 'team_error':
+        this.team?.receive(msg); break;
       case 'rally_result': this.meeting.receive(msg); break;
       case 'quest_state':
       case 'quest_ack':

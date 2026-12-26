@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>P4 第二批｜备料、建造、集合与约战 界面设计稿</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#0d1822;color:#e9f1f7;font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;font-size:14px;line-height:1.45;overflow-x:clip}
+.page{max-width:1380px;margin:0 auto;padding:14px}
+.topbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;background:#152535;border:1px solid #385168;border-radius:10px;padding:12px 16px;margin-bottom:14px}
+.brand{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.batch-pill{background:#ffd574;color:#0d1822;font-weight:800;font-size:13px;padding:3px 9px;border-radius:5px;letter-spacing:.5px}
+h1{margin:0;font-size:18px;font-weight:800;color:#fff}
+.meta-tags{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:3px 8px;border-radius:5px;background:#0d1822;border:1px solid #385168;color:#c7d8e6}
+.chip-gold{border-color:#ffd574;color:#ffd574}
+.chip-mint{border-color:#8fe4bd;color:#8fe4bd}
+.chip-red{border-color:#ff9691;color:#ff9691}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.card{display:flex;flex-direction:column;background:#152535;border:1px solid #385168;border-radius:12px;overflow:hidden;min-width:0}
+.card-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid #385168;background:#111f2d}
+.code{background:#ffd574;color:#0d1822;font-family:ui-monospace,"SFMono-Regular",Consolas,monospace;font-weight:800;font-size:13px;padding:2px 8px;border-radius:4px}
+.card-head h2{margin:0;font-size:16px;font-weight:700;color:#fff;flex:1;min-width:160px}
+.scene{position:relative;background:#0d1822;border-bottom:1px solid #385168}
+.scene svg{display:block;width:100%;height:auto}
+.hud-top{position:absolute;top:8px;left:8px;right:8px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:6px;pointer-events:none}
+.hud-pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;padding:4px 8px;border-radius:5px;background:rgba(13,24,34,.88);border:1px solid #385168;color:#eef6fc}
+.hud-pill.gold{border-color:#ffd574;color:#ffd574}
+.hud-pill.mint{border-color:#8fe4bd;color:#8fe4bd}
+.hud-pill.red{border-color:#ff9691;color:#ff9691}
+.hud-panel{padding:12px 14px;display:flex;flex-direction:column;gap:10px;background:#152535}
+.row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.mono{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace}
+.big-num{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace;font-size:22px;font-weight:800;line-height:1.1;color:#ffd574;letter-spacing:.5px}
+.big-num.mint{color:#8fe4bd}
+.sub{font-size:12px;color:#b8ccdd}
+button{appearance:none;font:inherit;font-size:13px;font-weight:700;min-width:44px;min-height:44px;padding:8px 12px;border-radius:7px;border:1px solid #385168;background:#0d1822;color:#eef6fc;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;line-height:1.2}
+button:focus-visible{outline:3px solid #ffd574;outline-offset:2px}
+.btn-gold{background:#ffd574;color:#0d1822;border-color:#ffd574}
+.btn-mint{background:#8fe4bd;color:#0d1822;border-color:#8fe4bd}
+.btn-red{background:rgba(255,150,145,.16);color:#ff9691;border-color:#ff9691}
+.btn-act{border:2px solid #ffd574;box-shadow:inset 0 0 0 1px rgba(255,213,116,.35)}
+.slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.slot{flex-direction:column;gap:2px;padding:6px 4px;background:#0f1d2a}
+.slot.zero{background:#1b2836;color:#9eb3c4;border:2px solid #ffd574}
+.slot.empty{background:#0b151e;color:#6f8699;border-style:dashed}
+.recipe-box{background:#0f1d2a;border:1px solid #385168;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.ing-list{display:flex;flex-wrap:wrap;gap:8px}
+.ing{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;padding:4px 9px;border-radius:6px;background:#152535;border:1px solid #385168}
+.ing.ok{border-color:#8fe4bd;color:#8fe4bd}
+.ing.miss{border-color:#ff9691;color:#ff9691}
+.b3-grid{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.wheel{display:grid;grid-template-columns:repeat(3,minmax(64px,1fr));gap:6px;width:100%;max-width:236px;padding:8px;border-radius:14px;background:#0d1822;border:1px solid #385168}
+.wheel .w-top{grid-column:2;grid-row:1;border-color:#ff9691;background:rgba(255,150,145,.2);color:#ff9691}
+.wheel .w-left{grid-column:1;grid-row:2;border-color:#7ec8f2;color:#7ec8f2}
+.wheel .w-mid{grid-column:2;grid-row:2;border-style:dashed;color:#b8ccdd}
+.wheel .w-right{grid-column:3;grid-row:2;border-color:#ffd574;color:#ffd574}
+.wheel .w-bot{grid-column:2;grid-row:3;border-color:#8fe4bd;color:#8fe4bd}
+.b3-info{flex:1;min-width:190px;display:flex;flex-direction:column;gap:8px}
+.btn-row{display:flex;flex-wrap:wrap;gap:8px}
+.state-bar{margin-top:auto;padding:9px 14px;background:#0f1c29;border-top:1px solid #385168;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;color:#cfe0ee}
+.st-ok{color:#8fe4bd;font-weight:700}
+.st-warn{color:#ffd574;font-weight:700}
+.st-bad{color:#ff9691;font-weight:700}
+.b5-foot{margin-top:16px;background:#152535;border:1px solid #385168;border-radius:10px;padding:12px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.b5-foot p{margin:0;font-size:13px;color:#d6e4f0}
+@media (max-width:960px){.grid{grid-template-columns:1fr}.page{padding:10px}}
+@media (max-width:460px){h1{font-size:16px}.card-head h2{font-size:15px}.big-num{font-size:19px}.hud-panel{padding:10px}.wheel{max-width:100%}}
+.slots{grid-template-columns:repeat(8,minmax(0,1fr))}.wheel button{padding:4px}.slot{font-size:12px}.hud-panel{flex:1;justify-content:center}.card .state-bar{margin-top:auto}
+@media(max-width:1140px){.slots{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(min-width:520px) and (max-width:960px){.slots{grid-template-columns:repeat(8,minmax(0,1fr))}}
+@media(max-width:490px){.hud-pill{padding:3px 5px}.hud-top{gap:3px}.hud-top>span:nth-child(3){display:none}}
+.conflict{margin-top:6px;padding:10px 12px;border:1px solid #73484c;background:#101e2c;border-radius:8px;font-size:13px}.cells{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin:9px 0}.cells>*{background:#1a3734;border:1px dashed #8fe4bd;color:#8fe4bd;text-align:center;padding:3px}.cells b{background:#522934;color:#ff9691;border-color:currentColor}.slot{padding-inline:2px}
+@media(max-width:560px){.card-head{padding:10px;gap:6px}.card-head h2{font-size:14px;min-width:135px}.card-head .chip{padding-inline:5px}}
+</style>
+</head>
+<body>
+<div class="page">
+<header class="topbar">
+  <div class="brand">
+    <span class="batch-pill">P4 第二批</span>
+    <h1>备料、建造、集合与约战</h1>
+  </div>
+  <div class="meta-tags">
+    <span class="chip chip-gold">交互设计稿 · 数据为示例</span>
+    <span class="chip chip-mint">✓ 可以操作</span>
+    <span class="chip chip-red">✕ 需要留意</span>
+    <span class="chip">热区 ≥44×44px</span>
+  </div>
+</header>
+
+<main class="grid">
+  <!-- B1 -->
+  <section class="card" aria-label="B1 缺货物品备料追踪">
+    <div class="card-head">
+      <span class="code">B1</span>
+      <h2>点缺货物品 · 追踪所需材料</h2>
+      <span class="chip">单机 / 联机</span>
+    </div>
+    <div class="scene">
+      <svg viewBox="0 0 480 186" shape-rendering="crispEdges" role="img" aria-label="矿洞林地与煤矿采集实机场景">
+        <rect width="480" height="186" fill="#1b3550"/>
+        <rect y="70" width="480" height="76" fill="#284b6e"/>
+        <rect x="420" y="18" width="22" height="22" fill="#ffd574"/>
+        <rect x="90" y="26" width="4" height="4" fill="#eef6fc"/><rect x="180" y="18" width="4" height="4" fill="#eef6fc"/><rect x="330" y="30" width="4" height="4" fill="#ffd574"/>
+        <!-- Tree & hill -->
+        <rect x="0" y="136" width="480" height="12" fill="#4ea853"/><rect x="0" y="148" width="480" height="38" fill="#754d33"/>
+        <rect x="54" y="92" width="16" height="44" fill="#6b4228"/>
+        <rect x="30" y="58" width="64" height="36" fill="#35843c"/><rect x="42" y="42" width="40" height="20" fill="#52b259"/>
+        <!-- Stone cave & coal ore -->
+        <rect x="276" y="52" width="204" height="96" fill="#536577"/><rect x="296" y="72" width="164" height="76" fill="#405060"/>
+        <rect x="388" y="88" width="64" height="60" fill="#101d2a"/>
+        <!-- Target coal ore blocks -->
+        <rect x="316" y="104" width="32" height="32" fill="#607386" stroke="#ffd574" stroke-width="2"/>
+        <rect x="322" y="110" width="7" height="6" fill="#121922"/><rect x="334" y="118" width="8" height="7" fill="#121922"/><rect x="321" y="124" width="6" height="6" fill="#121922"/>
+        <rect x="348" y="104" width="32" height="32" fill="#607386" stroke="#385168" stroke-width="1"/>
+        <rect x="355" y="112" width="7" height="7" fill="#121922"/><rect x="366" y="122" width="6" height="6" fill="#121922"/>
+        <!-- Unlit wall torch silhouette -->
+        <rect x="398" y="108" width="6" height="18" fill="#6b4228"/><rect x="397" y="102" width="8" height="6" fill="#385168"/>
+        <!-- Voxel player -->
+        <rect x="214" y="82" width="20" height="20" fill="#f3c9a4"/><rect x="214" y="78" width="20" height="7" fill="#4b3121"/>
+        <rect x="226" y="89" width="4" height="4" fill="#152535"/>
+        <rect x="212" y="102" width="24" height="24" fill="#3e95ad"/><rect x="214" y="126" width="9" height="14" fill="#2a3c4d"/><rect x="225" y="126" width="9" height="14" fill="#2a3c4d"/>
+        <!-- Pickaxe -->
+        <rect x="238" y="96" width="18" height="4" fill="#8c5e3c"/><rect x="252" y="86" width="6" height="24" fill="#a9bccd"/>
+      </svg>
+      <div class="hud-top">
+        <span class="hud-pill">⚑ 护送肥鱼 · 伏击 1</span>
+        <span class="hud-pill gold">◎ 火把 · 缺 1 煤炭</span>
+      </div>
+    </div>
+    <div class="hud-panel">
+      <div class="row"><span class="sub">探险 · 预设快捷栏</span><span class="chip chip-gold">点击灰格找材料</span></div>
+      <div class="slots">
+        <button type="button" class="slot"><span>原木</span><span class="mono">1</span></button>
+        <button type="button" class="slot zero btn-act"><span>火把</span><span class="mono">0</span></button>
+        <button type="button" class="slot"><span>石头</span><span class="mono">4</span></button>
+        <button type="button" class="slot"><span>梯子</span><span class="mono">4</span></button><button type="button" class="slot"><span>树叶</span><span class="mono">7</span></button><button type="button" class="slot"><span>地毯</span><span class="mono">2</span></button><button type="button" class="slot"><span>沙子</span><span class="mono">6</span></button><button type="button" class="slot empty"><span>空格</span><span class="mono">—</span></button>
+      </div>
+      <div class="recipe-box">
+        <div class="row">
+          <div><strong>火把配方</strong> <span class="chip">来自探险预设</span></div>
+          <div class="big-num">×4 支</div>
+        </div>
+        <div class="ing-list">
+          <span class="ing ok">✓ 原木 <span class="mono">1/1</span></span>
+          <span class="ing miss">✕ 煤炭 <span class="mono">0/1</span> · 采煤矿</span>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn-gold">◎ 追踪材料 · 1 批</button>
+          <button type="button">返回原方案</button>
+        </div>
+      </div>
+    </div>
+    <div class="state-bar">
+      <span class="st-warn">● 还缺 1 煤炭</span>
+      <span class="st-ok">✓ 采到煤炭后显示「可以制作」，手动确认才扣料</span>
+    </div>
+  </section>
+
+  <!-- B2 -->
+  <section class="card" aria-label="B2 预览一排方块连续建造">
+    <div class="card-head">
+      <span class="code">B2</span>
+      <h2>连续建造 · 预览与确认</h2>
+      <span class="chip chip-mint">L 键 / 触屏更多</span>
+    </div>
+    <div class="scene">
+      <svg viewBox="0 0 480 186" shape-rendering="crispEdges" role="img" aria-label="草原八格横向绿色虚影">
+        <rect width="480" height="186" fill="#4fa0db"/><rect y="76" width="480" height="64" fill="#7fc5f2"/>
+        <rect x="414" y="18" width="24" height="24" fill="#ffd574"/>
+        <rect x="62" y="26" width="48" height="14" fill="#eef7ff"/><rect x="210" y="34" width="58" height="14" fill="#eef7ff"/>
+        <!-- Hills & grass -->
+        <rect x="0" y="122" width="480" height="18" fill="#5ab559"/><rect x="0" y="138" width="480" height="12" fill="#69c960"/><rect x="0" y="150" width="480" height="36" fill="#855a3b"/>
+        <rect x="36" y="158" width="8" height="6" fill="#6b452c"/><rect x="184" y="164" width="10" height="6" fill="#6b452c"/><rect x="342" y="158" width="8" height="6" fill="#6b452c"/>
+        <!-- Birch tree -->
+        <rect x="434" y="88" width="12" height="50" fill="#dfe8f0"/><rect x="434" y="100" width="5" height="3" fill="#385168"/><rect x="414" y="56" width="52" height="34" fill="#6ad064"/>
+        <!-- Anchor stone blocks -->
+        <rect x="54" y="108" width="30" height="30" fill="#8294a6" stroke="#485a6c" stroke-width="2"/><rect x="54" y="78" width="30" height="30" fill="#95a7b8" stroke="#485a6c" stroke-width="2"/>
+        <!-- 8 green ghost blocks along X-axis with checkmarks -->
+        <g fill="rgba(143,228,189,0.28)" stroke="#8fe4bd" stroke-width="2" stroke-dasharray="4 2">
+          <rect x="88" y="108" width="30" height="30"/><rect x="122" y="108" width="30" height="30"/>
+          <rect x="156" y="108" width="30" height="30"/><rect x="190" y="108" width="30" height="30"/>
+          <rect x="224" y="108" width="30" height="30"/><rect x="258" y="108" width="30" height="30"/>
+          <rect x="292" y="108" width="30" height="30"/><rect x="326" y="108" width="30" height="30"/>
+        </g>
+        <g fill="none" stroke="#8fe4bd" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M96 123l4 4 8-9"/><path d="M130 123l4 4 8-9"/><path d="M164 123l4 4 8-9"/><path d="M198 123l4 4 8-9"/>
+          <path d="M232 123l4 4 8-9"/><path d="M266 123l4 4 8-9"/><path d="M300 123l4 4 8-9"/><path d="M334 123l4 4 8-9"/>
+        </g>
+        <!-- Conflict block preview on right -->
+        <!-- X axis bar -->
+        <rect x="88" y="144" width="268" height="3" fill="#ffd574"/>
+        <!-- Voxel builder -->
+        <rect x="22" y="86" width="18" height="18" fill="#f3c9a4"/><rect x="22" y="82" width="18" height="6" fill="#5a3b24"/>
+        <rect x="20" y="104" width="22" height="22" fill="#e2a84b"/><rect x="22" y="126" width="8" height="14" fill="#2c4154"/><rect x="32" y="126" width="8" height="14" fill="#2c4154"/>
+        <rect x="40" y="108" width="12" height="12" fill="#95a7b8" stroke="#385168"/>
+      </svg>
+      <div class="hud-top">
+        <span class="hud-pill mint">✓ 单轴 X · 8/8 格可用</span>
+        <span class="hud-pill">按住拖动 · 松开预览</span>
+      </div>
+    </div>
+    <div class="hud-panel">
+      <div class="row">
+        <div>
+          <div class="sub">松开后预览 · 可建造</div>
+          <div class="row" style="justify-content:flex-start;gap:12px">
+            <strong style="font-size:16px">石头 ×8</strong>
+            <span class="big-num mint">36 → 28</span>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn-act">取消 · Esc</button>
+          <button type="button" class="btn-mint">✓ 确认建造</button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="chip">可沿地面或竖直方向拖动，反拖缩短</span>
+        <span class="chip">特殊物品仅可单放</span>
+      </div>
+      <div class="conflict"><div class="row"><strong>另一种情况 · 第 5 格被占用</strong><span style="color:#ff9691">无法建造</span></div><div class="cells"><span>✓</span><span>✓</span><span>✓</span><span>✓</span><b>✕</b><span>✓</span><span>✓</span><span>✓</span></div><div class="row"><span>石头 ×8　库存 36 → 36</span><button type="button" disabled style="color:#9aaabb;background:#1f3143">确认建造</button></div>
+      </div>
+    </div>
+    <div class="state-bar">
+      <span class="st-bad">✕ 如果第 5 格被占用，整排取消，仍有 36 个</span>
+      <span class="st-ok">✓ 重试不会重复扣料</span>
+    </div>
+  </section>
+
+  <!-- B3 -->
+  <section class="card" aria-label="B3 队友临时标记四向选择">
+    <div class="card-head">
+      <span class="code">B3</span>
+      <h2>队友标记 · 四向选择</h2>
+      <span class="chip">联机 · 按住 Z / 长按</span>
+    </div>
+    <div class="scene">
+      <svg viewBox="0 0 480 186" shape-rendering="crispEdges" role="img" aria-label="峡谷远景、准星与危险标记光柱">
+        <rect width="480" height="186" fill="#243f5c"/><rect y="66" width="480" height="76" fill="#456686"/>
+        <!-- Canyon mesas -->
+        <rect x="0" y="108" width="150" height="42" fill="#a9764c"/><rect x="0" y="102" width="150" height="8" fill="#c99465"/>
+        <rect x="290" y="88" width="190" height="62" fill="#986741"/><rect x="290" y="82" width="190" height="8" fill="#c28d60"/>
+        <rect x="0" y="146" width="480" height="40" fill="#56687a"/><rect x="0" y="142" width="480" height="6" fill="#708498"/>
+        <!-- Pine trees -->
+        <rect x="74" y="76" width="24" height="26" fill="#2e664b"/><rect x="82" y="66" width="8" height="10" fill="#3f8261"/>
+        <!-- Vertical danger ping beam & beacon -->
+        <rect x="344" y="16" width="18" height="74" fill="rgba(255,150,145,0.28)"/>
+        <rect x="341" y="84" width="24" height="12" fill="rgba(255,150,145,0.45)" stroke="#ff9691" stroke-width="2"/>
+        <polygon points="353,34 365,54 341,54" fill="#ff9691" stroke="#0d1822" stroke-width="1.5"/>
+        <!-- Teammate voxel avatar -->
+        <rect x="398" y="64" width="14" height="14" fill="#f3c9a4"/><rect x="397" y="78" width="16" height="16" fill="#5fb4f5"/>
+        <!-- Center tactical crosshair -->
+        <g stroke="#ffd574" stroke-width="2" fill="none">
+          <path d="M224 88h8M224 88v8M256 88h-8M256 88v8M224 120h8M224 120v-8M256 120h-8M256 120v-8"/>
+          <rect x="238" y="102" width="4" height="4" fill="#ffd574"/>
+        </g>
+      </svg>
+      <div class="hud-top">
+        <span class="hud-pill red">▲ 危险 · 阿星 · 东北 24 格 · 28s</span>
+        <span class="hud-pill">护送中</span>
+      </div>
+    </div>
+    <div class="hud-panel">
+      <div class="b3-grid">
+        <div class="wheel" role="group" aria-label="四向标记盘">
+          <button type="button" class="w-top btn-act">▲ 危险</button>
+          <button type="button" class="w-left">⚑ 集合</button>
+          <button type="button" class="w-mid">✕ 取消</button>
+          <button type="button" class="w-right">✚ 支援</button>
+          <button type="button" class="w-bot">◆ 资源</button>
+        </div>
+        <div class="b3-info">
+          <div class="row"><span class="chip chip-red">危险与支援优先</span><span class="mono" style="color:#ffd574;font-weight:800">30 秒后消失</span></div>
+          <div class="sub">松手标记目标方块，移回中心取消。没有瞄准方块时标在脚下。</div>
+          <div class="btn-row">
+            <button type="button" class="btn-gold">◎ 长按标记 · Z</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="state-bar">
+      <span class="st-warn">◷ 请等 2.4 秒再发标记</span>
+      <span class="st-bad">下蹲、隐身、死亡或离线时自动撤下</span>
+    </div>
+  </section>
+
+  <!-- B4 -->
+  <section class="card" aria-label="B4 竞技场双人约战">
+    <div class="card-head">
+      <span class="code">B4</span>
+      <h2>双人约战 · 赛制与再战</h2>
+      <span class="chip chip-gold">东西入口自愿约战</span>
+    </div>
+    <div class="scene">
+      <svg viewBox="0 0 480 186" shape-rendering="crispEdges" role="img" aria-label="东西两门方块竞技场与两名像素玩家">
+        <rect width="480" height="186" fill="#18304a"/><rect y="58" width="480" height="82" fill="#294a6d"/>
+        <!-- Arena boundary fence & 3rd spectator blocked -->
+        <rect x="80" y="84" width="320" height="6" fill="#385168"/><rect x="80" y="90" width="320" height="3" fill="rgba(143,228,189,0.55)"/>
+        <rect x="232" y="52" width="14" height="14" fill="#d6e4f0"/><rect x="231" y="66" width="16" height="18" fill="#6c7e90"/>
+        <rect x="252" y="54" width="18" height="18" fill="rgba(255,150,145,0.25)" stroke="#ff9691" stroke-width="1.5"/>
+        <path d="M257 59l8 8M265 59l-8 8" stroke="#ff9691" stroke-width="2"/>
+        <!-- Arena floor -->
+        <rect x="0" y="138" width="480" height="48" fill="#b89e77"/><rect x="0" y="138" width="480" height="8" fill="#cfb792"/>
+        <rect x="238" y="138" width="4" height="48" fill="#e8d7b8"/>
+        <!-- West Gate (blue) & East Gate (gold) -->
+        <rect x="12" y="64" width="58" height="78" fill="#65788b" stroke="#385168" stroke-width="2"/>
+        <rect x="24" y="86" width="34" height="56" fill="#0f1c29"/><rect x="28" y="68" width="26" height="12" fill="#5fb4f5"/>
+        <rect x="18" y="142" width="46" height="6" fill="#8fe4bd"/>
+        <rect x="410" y="64" width="58" height="78" fill="#65788b" stroke="#385168" stroke-width="2"/>
+        <rect x="422" y="86" width="34" height="56" fill="#0f1c29"/><rect x="426" y="68" width="26" height="12" fill="#ffd574"/>
+        <rect x="416" y="142" width="46" height="6" fill="#8fe4bd"/>
+        <!-- Wall torches -->
+        <rect x="116" y="72" width="8" height="8" fill="#ffd574"/><rect x="356" y="72" width="8" height="8" fill="#ffd574"/>
+        <!-- Arena cover pillars -->
+        <rect x="168" y="110" width="26" height="28" fill="#77899b" stroke="#385168" stroke-width="2"/>
+        <rect x="286" y="110" width="26" height="28" fill="#77899b" stroke="#385168" stroke-width="2"/>
+        <!-- West Player (阿木) + full HP -->
+        <rect x="94" y="74" width="34" height="6" fill="#0d1822"/><rect x="95" y="75" width="32" height="4" fill="#8fe4bd"/>
+        <rect x="102" y="86" width="18" height="18" fill="#f3c9a4"/><rect x="100" y="104" width="22" height="22" fill="#5fb4f5"/>
+        <rect x="102" y="126" width="8" height="14" fill="#23384d"/><rect x="112" y="126" width="8" height="14" fill="#23384d"/>
+        <rect x="124" y="102" width="16" height="4" fill="#d9e8f5"/>
+        <!-- East Player (小岚) + full HP -->
+        <rect x="352" y="74" width="34" height="6" fill="#0d1822"/><rect x="353" y="75" width="32" height="4" fill="#8fe4bd"/>
+        <rect x="360" y="86" width="18" height="18" fill="#f3c9a4"/><rect x="358" y="104" width="22" height="22" fill="#ffd574"/>
+        <rect x="360" y="126" width="8" height="14" fill="#3f2b38"/><rect x="370" y="126" width="8" height="14" fill="#3f2b38"/>
+        <rect x="340" y="102" width="16" height="4" fill="#ff9691"/>
+      </svg>
+      <div class="hud-top">
+        <span class="hud-pill gold">⚔ 三局两胜 · 1 : 0</span>
+        <span class="hud-pill red">3 秒后开战</span>
+        <span class="hud-pill mint">仅限两名选手</span>
+      </div>
+    </div>
+    <div class="hud-panel">
+      <div class="row"><strong>发起邀请 · 西门阿木 → 东门小岚</strong><span class="chip">15 秒内答复</span></div>
+<div class="btn-row"><button type="button">单局</button><button type="button" class="btn-act">三局两胜</button><button type="button" class="btn-mint">✓ 练习 · 不计分</button><button type="button">计分 · 击杀转移 10%</button></div>
+<div class="row"><span class="sub">30 秒内到入口就位</span><button type="button" class="btn-gold">准备</button><button type="button">拒绝</button></div>
+<div class="row" style="border-top:1px solid #385168;padding-top:10px"><span class="sub">赛后 · 双方同意再战</span><strong class="big-num">2 : 1</strong><button type="button" class="btn-mint">再来一局 · 15 秒</button></div>
+</div>
+    <div class="state-bar">
+      <span class="st-warn">● 场地使用中请等待 · 掉线保留 10 秒</span>
+      <span class="st-ok">✓ 平局最多补赛一次 · 每局结束恢复掩体</span>
+    </div>
+  </section>
+</main>
+
+<footer class="b5-foot" aria-label="B5 移动端与整批验收说明">
+  <p><strong style="color:#ffd574">B5  ·  触屏与键鼠　</strong>手机横竖屏采用单列。主要按钮至少 44×44 像素，金框标出键盘焦点，Esc 或返回可退出。</p>
+  <p>联动检查包括连建后重新寻路、阻止传送闯入约战、标记避让任务，以及单机与旧存档兼容。</p>
+</footer>
+</div>
+</body>
+</html>
