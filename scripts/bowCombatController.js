@@ -1,3 +1,4 @@
+import { teamDamageView } from './combatFeedback.js';
 import * as THREE from 'three';
 import { BOW_TIERS, readBowTier } from './weaponTiers.js';
 import { BOW_CHARGE_MS, BOW_SLOT, bowShotReady, consumeArrow } from './rangedCombatRules.js';
@@ -26,6 +27,8 @@ export class BowCombatController {
   #sequence = 0;
   #available = false;
   #name = null;
+  #toggle = null;
+  #toggleSeq = 0;
   teamDamage = false;
   arenaInside = false;
   version = null;
@@ -42,7 +45,7 @@ export class BowCombatController {
     for (const button of this.buttons) {
       button.addEventListener('mousedown', (event) => event.stopPropagation());
       button.addEventListener('click', () => {
-        if (!this.arenaInside) mpClient.sendBowCommand({ type: 'combat_toggle', enabled: !this.teamDamage });
+        if (!button.disabled && !this.#toggle && !this.arenaInside) this.#requestToggle(false);
       });
     }
     const cancel = () => this.release();
@@ -69,17 +72,46 @@ export class BowCombatController {
   setArenaInside(inside) {
     if (this.arenaInside === Boolean(inside)) return;
     this.arenaInside = Boolean(inside);
+    if (!inside) this.hud?.clearHits?.();
     this.#renderToggle();
   }
 
+  #requestToggle(sync) {
+    const requestId = String(++this.#toggleSeq);
+    const timer = setTimeout(() => {
+      if (this.#toggle?.requestId !== requestId) return;
+      this.hud.showToast('未收到确认，正在重新同步', 2000);
+      if (!sync && this.mpClient.toggleSync) this.#requestToggle(true);
+      else this.mpClient.socket?.close();
+    }, 3500);
+    this.#toggle = { requestId, timer, sync };
+    this.#renderToggle();
+    this.mpClient.sendBowCommand(sync ? { type: 'combat_toggle_sync', requestId } :
+      { type: 'combat_toggle', requestId, enabled: !this.teamDamage });
+  }
+
+  confirmToggle(msg) {
+    if (!this.#toggle || typeof msg.enabled !== 'boolean' ||
+        ((this.mpClient.toggleSync || msg.requestId != null) && msg.requestId !== this.#toggle.requestId)) return;
+    clearTimeout(this.#toggle.timer);
+    this.#toggle = null;
+    // Arena presence is a separate stream. A late preference reply must not undo entry/exit.
+    this.receiveToggle(msg.enabled);
+  }
+
   #renderToggle() {
+    const view = teamDamageView({ online: !this.mpClient.solo, ready: this.#available,
+      enabled: this.effectiveTeamDamage, inArena: this.arenaInside, pending: !!this.#toggle });
+    const state = this.mpClient.solo ? '仅限联机' : !this.#available ? '同步中' :
+      this.arenaInside ? '场内自动开启' : this.#toggle ? '确认中' : view.pressed ? '开' : '关';
     for (const button of this.buttons) {
-      button.disabled = !this.#available || this.arenaInside;
+      button.disabled = view.disabled;
       button.dataset.arenaActive = String(this.arenaInside);
-      button.setAttribute('aria-pressed', String(this.effectiveTeamDamage));
-      const state = this.arenaInside ? '场内开启' : this.teamDamage ? '开' : '关';
-      button.textContent = `互相伤害 · ${state}`;
+      button.setAttribute('aria-pressed', String(view.pressed));
+      button.textContent = view.label + ' · ' + state;
+      button.title = view.description;
     }
+    for (const node of document.querySelectorAll('[data-team-hint]')) node.textContent = view.description;
   }
 
   initialize(snapshot, profile, name) {
@@ -105,6 +137,9 @@ export class BowCombatController {
   }
 
   disconnect() {
+    clearTimeout(this.#toggle?.timer);
+    this.#toggle = null;
+    this.hud?.clearHits?.();
     this.player.throwController?.reset();
     this.release(false);
     if (this.#pending) clearTimeout(this.#pending.timer);
@@ -234,7 +269,7 @@ export class BowCombatController {
     this.version = msg.version;
     if (typeof msg.arenaInside === 'boolean') this.setArenaInside(msg.arenaInside);
     if (msg.healing === true && !initial) {
-      this.receiveToggle(msg.enabled);
+      if (!this.#toggle) this.receiveToggle(msg.enabled);
       if (Number.isFinite(msg.hp) && Number.isFinite(msg.previousHp)) {
         this.player.heal(Math.max(0, msg.hp - msg.previousHp));
       }
@@ -242,19 +277,20 @@ export class BowCombatController {
     }
     const wasRoomDead = this.pvpDead;
     this.pvpDead = msg.dead === true;
-    this.receiveToggle(msg.enabled);
+    if (!this.#toggle) this.receiveToggle(msg.enabled);
     if (wasRoomDead && !this.pvpDead && !initial) {
       this.player.respawn(this.mobManager);
     } else {
       this.player.applyRoomCombatHealth(msg.hp, this.pvpDead, msg.source, initial);
     }
+    if (!initial && msg.hit) this.hud?.showHit?.(msg.hit, this.pvpDead);
     if (!initial && !this.pvpDead && msg.counter && Number.isFinite(msg.counter.x) &&
         Number.isFinite(msg.counter.z)) {
       this.player.knockbackVelocity.x += msg.counter.x * 18;
       this.player.knockbackVelocity.z += msg.counter.z * 18;
       this.player.velocity.y = 7;
       this.player.onGround = false;
-      this.hud.showToast(`受到钻石胸甲反击 · −${msg.counterDamage ?? 10} 生命`, 1600);
+      if (!msg.hit) this.hud.showToast(`受到钻石胸甲反击 · −${msg.counterDamage ?? 10} 生命`, 1600);
     }
     if (msg.points < 0) this.hud.showToast(`被 ${msg.source} 击败 · 个人积分 ${msg.points}`, 2400);
   }

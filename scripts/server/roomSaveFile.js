@@ -4,7 +4,7 @@ import fs from 'node:fs';
 export function writeRoomSaveAtomic(filePath, payload, { expectedContents } = {}) {
   const tempPath = `${filePath}.tmp.${process.pid}.${randomUUID()}`;
   try {
-    fs.writeFileSync(tempPath, JSON.stringify(payload), { encoding: 'utf8', flag: 'wx' });
+    fs.writeFileSync(tempPath, Buffer.isBuffer(payload) ? payload : JSON.stringify(payload), { encoding: 'utf8', flag: 'wx' });
     if (expectedContents !== undefined && fs.readFileSync(filePath, 'utf8') !== expectedContents) {
       throw new Error('Room save changed during installation. Stop active writers before retrying.');
     }

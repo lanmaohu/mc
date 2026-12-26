@@ -80,14 +80,14 @@ export function renderHotbar(player) {
 }
 
 const ITEM_DESCRIPTIONS = {
-  ...Object.fromEntries(THROW_POTIONS.map(item => [item.key, `${THROW_HINT}。${item.effect}。`])),
+  ...Object.fromEntries(THROW_POTIONS.map(item => [item.key, `${THROW_HINT}。${item.effect}，无视护甲与抗性。`])),
   sign: '放置后点击写字，也可以右键或按 E 编辑。用铁镐挖下回收。',
   carpet: '铺在承重方块上，厚度为 1/5 格。站在上面每完整一秒恢复 1 点生命。',
   bed: '横占两格；拿 9 号武器击床认主设重生点，夜晚可跳过黑夜（沙地上会爆炸）。',
   fist: '自动攻击 4.5 格内怪物的防御炮台；放置后拿 9 号武器击打认主。',
   pollution: '放置 1 秒后会把相邻普通方块同化为同一种材料。',
   monsterBlock: '每隔 5 秒刷出 1 只巡逻兵；紧贴火把或附近 ≥4 只怪时暂停。',
-  tnt: '按 E / 右键 / 挥剑点燃，2.5 秒后炸毁半径 5 格内的方块。关闭互相伤害也会炸伤队友！',
+  tnt: '按 E / 右键 / 挥剑点燃，2.5 秒后炸毁半径 5 格内的方块。关闭「我可攻击队友」也会炸伤自己和队友！',
   door: '自动建造两格高木门；按 E / 右键开关，关门可阻挡怪物。',
   torch: '提供照明并阻止封闭房间自然刷怪，也可暂停紧贴的怪兽方块。',
   ladder: '贴墙放置，靠近按 W / 空格攀爬。'

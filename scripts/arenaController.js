@@ -34,7 +34,7 @@ export class ArenaController {
   #setInside(inside) {
     if (this.#inside !== inside && this.#status) {
       this.#status.hidden = !inside;
-      this.#status.textContent = inside ? '竞技场 · 友伤已开启' : '';
+      this.#status.textContent = inside ? (this.mpClient.solo ? '竞技场' : '竞技场 · 场内自动开启') : '';
     }
     this.#inside = inside;
     this.mpClient.bowCombat?.setArenaInside(inside);
@@ -128,7 +128,8 @@ export class ArenaController {
 
   update() {
     if (this.mpClient.connected && this.#source === 'room') {
-      this.#setInside(this.#positionInside());
+      // Current servers confirm entry and exit via arena_presence.
+      if (!this.mpClient.toggleSync) this.#setInside(this.#positionInside());
       return;
     }
     if (this.#source !== 'offline' || !this.mpClient.canUseOfflineTnt()) return;

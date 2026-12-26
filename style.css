@@ -2964,3 +2964,49 @@ body.touch-mode #notice-touch { min-height: 44px; }
   #craft-details { gap: 5px; padding: 9px; }
   #forge-modal .forge-body > .forge-inventory-panel { padding-bottom: 10px; }
 }
+
+/* Shared combat and room controls */
+.room-hints {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 4px;
+  margin-block: 5px;
+  color: #d7e5f6;
+  font: 13px/1.5 system-ui;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.room-hints [data-world-mode] { color: #93e9c2; }
+.room-hints [data-locked="true"], #fatal-hit { color: #ffad94; }
+[data-team-damage] { min-height: 44px; white-space: normal; }
+body.touch-mode #touch-more-drawer button:disabled { color: #bdc6cf; background: #303e52; }
+body.touch-mode #touch-more-drawer [data-team-damage][aria-pressed=true] {
+  background: #693b32; color: #ffdbc4; border-color: #ffad94; opacity: 1;
+}
+#hit-feedback, #hit-feedback * { pointer-events: none; }
+#hit-feedback { position: fixed; left: 50%; top: 50%; z-index: 9; }
+.hit-lines {
+  position: absolute; bottom: 44px; left: 0; transform: translateX(-50%);
+  display: grid; justify-items: center; gap: 3px;
+}
+.hit-lines span {
+  border-radius: 5px; padding: 3px 9px; white-space: nowrap;
+  font: 700 14px/1.25 system-ui; background: #28171ef0;
+  color: #ffaf96; border-left: 3px solid #ff7856;
+}
+.hit-lines [data-kind^=poison] { background: #102b25ee; color: #b0f3c3; border-color: #6dd995; }
+#hit-feedback i {
+  position: absolute; left: -11px; bottom: 27px; transform-origin: 11px 36px;
+  border: 11px solid transparent; border-top: none; border-bottom: 9px solid #ff7456;
+  filter: drop-shadow(0 1px 2px #320c01);
+}
+#hit-feedback[data-direction=""] i { display: none; }
+#hit-feedback[data-direction=right] i { transform: rotate(90deg); }
+#hit-feedback[data-direction=back] i { transform: rotate(180deg); }
+#hit-feedback[data-direction=left] i { transform: rotate(270deg); }
+body:has(#touch-more-drawer:not([hidden])) #hit-feedback { visibility: hidden; }
+@media (max-height: 510px) {
+  .hit-lines span { font-size: 12px; padding: 2px 7px; }
+  .hit-lines { bottom: 0; left: 44px; transform: translateY(50%); justify-items: start; }
+}

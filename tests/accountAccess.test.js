@@ -82,7 +82,7 @@ async function fixture(t) {
         peers.push(socket);
         server.emit('upgrade',{url:'/mp-ws?room='+(game.room||'default'),
           headers:{origin:source,host,cookie:cookie(),'sec-websocket-key':'dGhlIHNhbXBsZSBub25jZQ=='}},socket,Buffer.alloc(0));
-        socket.send({type:'join',name:game.owner,ticket:game.ticket,profileSaveSessions:true,
+        socket.send({type:'join',worldModesSupported:true,name:game.owner,ticket:game.ticket,profileSaveSessions:true,
           armorSupported:true,retrySafeSaveSessions:true,...extra});
         return socket;
       },

@@ -1,3 +1,4 @@
+import { canManual } from '../worldModeRules.js';
 import * as THREE from 'three';
 import { getDoorPlacement, isDoorBlock, isWithinDoorDropReach } from '../doorRules.js';
 import { isPollutionPosition } from '../pollutionRules.js';
@@ -208,8 +209,48 @@ export class MultiplayerClient {
     this.#initPlayerNameUI();
     this.#initTeleportButton();
     this.#bindGameHooks();
+    this.#applyMode(null);
     if (weather) document.addEventListener('visibilitychange', () => this.#sendPlayerUpdate());
     this.#connect();
+  }
+
+  canManual(action, explain = false) {
+    const allowed = canManual({ solo: this.solo, ready: this.connected && this.modeReady, mode: this.worldMode }, action);
+    if (!allowed && explain) this.hud?.showToast?.(this.modeReady ? '生存模式下不可手动操作' : '正在确认世界规则', 1700);
+    return allowed;
+  }
+
+  #applyMode(msg) {
+    const legacy = msg && msg.worldMode === undefined;
+    this.worldMode = legacy ? 'freeplay' : msg?.worldMode;
+    this.modeReady = Boolean(msg && (legacy || (this.worldMode === 'freeplay' && msg.capabilities?.manual === true) ||
+      (this.worldMode === 'survival' && msg.capabilities?.manual === false)));
+    const manual = this.canManual('debug');
+    if (!manual) Object.assign(this.dayNight, { paused:false, dayDuration:120, nightDuration:30 });
+    const text = this.solo ? '单机 · 可手动操作' : !this.modeReady ? '正在确认世界规则，暂不可手动操作' :
+      manual ? (legacy ? '旧版服务器 · 沿用自由试玩规则' : '自由试玩 · 可手动切换昼夜、刷怪和刷动物') :
+        '生存 · 仅自然昼夜或睡觉跳夜，不能手动切换昼夜、刷怪或刷动物';
+    for (const node of document.querySelectorAll('[data-world-mode]')) {
+      node.textContent = text;
+      node.dataset.locked = String(!manual);
+    }
+    for (const id of ['night','day','spawn','animals']) {
+      const button = document.getElementById('btn-touch-' + id);
+      if (button) button.disabled = !manual;
+    }
+    this.onManualChange?.(manual);
+  }
+
+  #acceptClock(clock, correction = false) {
+    if (!clock) return;
+    if (correction) {
+      // Resync and handover do not grant a second dawn heal or replay night events.
+      this.dayNight.isNight = clock.timeOfDay >= 0.6;
+      this.dayNight.isDuskWarning = clock.timeOfDay >= 0.52 && !this.dayNight.isNight;
+    }
+    this.dayNight.timeOfDay = clock.timeOfDay;
+    this.dayNight.update(0, this.player.position, false);
+    this.dayNight.dayCount = clock.dayCount;
   }
 
   #initPlayerNameUI() {
@@ -462,14 +503,18 @@ export class MultiplayerClient {
     // 2. 昼夜切换包装，使键盘 N/G、iPad 按钮、调试面板都自动同步给队友
     const origSkipNight = this.dayNight.skipToNight.bind(this.dayNight);
     this.dayNight.skipToNight = (pos) => {
+      if (!this.canManual('night', true)) return false;
       origSkipNight(pos);
       this.sendTimeSync('skip_night');
+      return true;
     };
 
     const origSkipDay = this.dayNight.skipToDay.bind(this.dayNight);
     this.dayNight.skipToDay = (pos) => {
+      if (!this.canManual('day', true)) return false;
       origSkipDay(pos);
       this.sendTimeSync('skip_day');
+      return true;
     };
 
     // 3. 怪物管理器联机回调
@@ -543,6 +588,7 @@ export class MultiplayerClient {
     };
 
     this.mobManager.onClientRequestSpawnMob = (typeKey, x, y, z) => {
+      if (!this.canManual('mob')) return;
       this.#sendPlayerUpdate();
       this.#send({ type: 'request_spawn_mob', typeKey, x, y, z });
     };
@@ -977,6 +1023,7 @@ export class MultiplayerClient {
   }
 
   spawnAnimalNow() {
+    if (!this.canManual('animal')) return { ok: false, reason: 'survival' };
     if (!this.player.isActive) return { ok: false, reason: 'not_ready' };
     if (this.connected && this.#wildlifeJoined) {
       this.#sendPlayerUpdate();
@@ -1713,7 +1760,7 @@ export class MultiplayerClient {
       this.onConnectionChange?.(true);
       const { yaw, pitch } = this.#getCameraLookAngles();
       this.#send({
-        type: 'join',
+        type: 'join', worldModesSupported: true,
         ticket: this.accountGame?.ticket,
         name: this.player.playerName,
         profileSaveSessions: true,
@@ -1762,6 +1809,7 @@ export class MultiplayerClient {
     const onDisconnect = () => {
       if (sock !== this.socket) return;
       this.connected = false;
+      this.#applyMode(null);
       this.#readyProfileKey = null;
       if (this.#pendingWeaponUpgrade) {
         // Keep writes paused until the next init confirms whether the purchase committed.
@@ -2018,6 +2066,8 @@ export class MultiplayerClient {
         }
         break;
       case 'init': {
+        this.#applyMode(msg);
+        this.toggleSync = msg.toggleSync === true;
         this.guidePending = false;
         this.guideStatus = msg.guideStatus;
         this.mobManager.resetIndoorSpawning();
@@ -2132,6 +2182,7 @@ export class MultiplayerClient {
         }
         this.#kickedDuplicate = true;
         this.connected = false;
+        this.#applyMode(null);
         this.#blockEditsReady = false;
         this.#sentBlockBatches.clear();
         this.weather?.useOffline();
@@ -2236,11 +2287,7 @@ export class MultiplayerClient {
       }
 
       case 'combat_state': this.bowCombat?.receiveState(msg); break;
-      case 'combat_toggle': {
-        if (typeof msg.arenaInside === 'boolean') this.bowCombat?.setArenaInside(msg.arenaInside);
-        this.bowCombat?.receiveToggle(msg.enabled);
-        break;
-      }
+      case 'combat_toggle': this.bowCombat?.confirmToggle(msg); break;
       case 'combat_notice': this.bowCombat?.receiveNotice(msg); break;
       case 'combat_bottle': this.player.throwController?.launch(msg); break;
       case 'combat_splash': this.player.throwController?.impact(msg); break;
@@ -2339,6 +2386,8 @@ export class MultiplayerClient {
       }
 
       case 'host_change': {
+        this.#applyMode(msg);
+        if (this.worldMode === 'survival') this.#acceptClock(msg.dayNight, true);
         if (Number.isInteger(msg.largeCastleKingHealth)) this.#largeCastle.setRoomKingHealth(msg.largeCastleKingHealth);
         this.#largeCastle.resetAuthority();
         this.monsterBlockController?.resetSpawning();
@@ -2514,10 +2563,12 @@ export class MultiplayerClient {
         break;
       }
 
+      case 'world_denied':
+        this.#acceptClock(msg.dayNight, true);
+        this.hud?.showToast?.('生存模式 · 已同步世界规则', 1700);
+        break;
       case 'time_sync': {
-        this.dayNight.timeOfDay = msg.timeOfDay;
-        this.dayNight.update(0, this.player.position, false);
-        this.dayNight.dayCount = msg.dayCount;
+        this.#acceptClock(msg);
         if (msg.action === 'skip_night') {
           this.hud.showBanner(`🌙 ${msg.fromName} 切换到了黑夜！`, '快拿铁剑迎战！', 'danger', 3000);
         } else if (msg.action === 'skip_day') {
@@ -2550,6 +2601,10 @@ export class MultiplayerClient {
       }
 
       case 'animal_spawn_result': {
+        if (msg.reason === 'survival') {
+          this.hud?.showToast?.('生存模式不可手动刷动物', 1800);
+          break;
+        }
         if (msg.ok) {
           const name = ANIMAL_RULES[msg.typeKey]?.name ?? msg.name ?? '动物';
           this.hud?.showBanner(`🐾 已刷出一只${name}`, '', 'good', 2200);
@@ -2738,7 +2793,7 @@ export class MultiplayerClient {
       }
 
       case 'request_spawn_mob': {
-        if (this.isHost) {
+        if (this.isHost && this.canManual('mob')) {
           const spawned = this.mobManager.spawnMobAtCoords(
             msg.typeKey,
             msg.x,

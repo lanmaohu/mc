@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -11,10 +11,13 @@ import { bedParts, safeBedSpawn } from '../scripts/bedState.js';
 const origin = { x: 15, y: 12, z: 15 };
 const key = ({ x, y, z }) => `${x},${y},${z}`;
 
-async function startRoom(t) {
+async function startRoom(t, survival = false) {
   const saveDir = await mkdtemp(join(tmpdir(), 'mc-bed-room-'));
   const server = createServer();
-  attachMultiplayerWebSocket(server, { saveDir });
+  if (survival) await writeFile(join(saveDir, 'room_bed_test.json'), JSON.stringify({
+    worldMode:'survival', dayNight:{ dayCount:1, timeOfDay:0.65 }
+  }));
+  attachMultiplayerWebSocket(server, { saveDir, defaultMode:survival ? undefined : 'freeplay' });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const connections = [];
   const blocks = new Map();
@@ -56,7 +59,7 @@ async function startRoom(t) {
     };
     await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }));
     host ??= socket;
-    send('join', { name, saveSession: token, profileSaveSessions: true, retrySafeSaveSessions: true, bedsSupported: true });
+    send('join', { name, worldModesSupported:true, saveSession: token, profileSaveSessions: true, retrySafeSaveSessions: true, bedsSupported: true });
     const init = await wait(m => m.type === 'init');
     return { socket, inbox, send, wait, init };
   }
@@ -243,4 +246,23 @@ test('simultaneous placement and simultaneous mining of one bed charge and grant
   assert.deepEqual((await room.read()).beds.beds, []);
   assert.equal((await room.read()).profiles.HOST.inventory.bed, 1);
   assert.equal((await room.action(host, 'break', origin, 32, { bed })).count, 1);
+});
+
+test('survival refuses manual dawn but a bed advances once and rebases natural heartbeats', async t => {
+  const room = await startRoom(t, true);
+  const host = await room.connect('Host');
+  const guest = await room.connect('Guest');
+  assert.equal(host.init.worldMode, 'survival');
+  host.send('time_sync', { action:'skip_day', timeOfDay:0, dayCount:2 });
+  await host.wait(m => m.type === 'world_denied');
+  room.pose(host, origin, 3);
+  assert.ok((await room.action(host, 'place', origin, 1, { stock:1 })).ok);
+  const bed = (await room.read()).beds.beds[0];
+  room.pose(host, origin, 9, 2);
+  assert.ok((await room.action(host, 'claim', origin, 2, { bed })).ok);
+  assert.ok((await room.action(host, 'sleep', origin, 3, { bed })).ok);
+  await guest.wait(m => m.type === 'time_sync' && m.action === 'bed_dawn');
+  assert.equal((await room.read()).dayNight.dayCount, 2);
+  host.send('time_sync',{ action:'heartbeat', timeOfDay:0.001, dayCount:2 });
+  await guest.wait(m => m.type === 'time_sync' && m.action === 'heartbeat' && m.dayCount === 2);
 });

@@ -23,6 +23,17 @@ export function readCombatReceipt(receipt, savedSequence) {
   return receipt;
 }
 
+// Yaw zero faces +Z. Camera right is the cross product of forward and up.
+export function impactDirection(target, source, velocity) {
+  const x = velocity ? -velocity.x : source.x - target.x;
+  const z = velocity ? -velocity.z : source.z - target.z;
+  if (!Number.isFinite(target.yaw) || !Number.isFinite(x + z) || Math.hypot(x, z) < 1e-6) return;
+  const forward = aimDirection(target.yaw, 0);
+  const front = x * forward.x + z * forward.z;
+  const right = z * forward.x - x * forward.z;
+  return Math.abs(front) >= Math.abs(right) ? (front >= 0 ? 'front' : 'back') : (right > 0 ? 'right' : 'left');
+}
+
 export function createRoomCombat({
   room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave, activeOwner, publishScores,
   publishPlayer, arena, random = Math.random, now = () => performance.now()
@@ -126,10 +137,12 @@ export function createRoomCombat({
     }
   }
 
-  function damagePlayer(attacker, victim, damage, arenaRound, kind = 'direct') {
+  function damagePlayer(attacker, victim, damage, arenaRound, kind = 'direct', origin = 'melee', velocity) {
     const attackerKey = activeOwner(attacker);
     const victimKey = activeOwner(victim);
     if (!attackerKey || !victimKey || attackerKey === victimKey || victim.isDead) return;
+    const direction = !['poison', 'burn'].includes(origin) && arena?.inArena(victim) && arena.inArena(attacker)
+      ? impactDirection(victim, attacker, velocity) : undefined;
     const armor = room.profiles.get(victimKey)?.armor;
     const counter = kind === 'direct' && armor?.chest === 'diamondChestplate' && !attacker.isDead && attacker.hp > 0 && random() < 0.1;
     const hits = [];
@@ -186,14 +199,18 @@ export function createRoomCombat({
       return;
     }
     cleanup?.commit();
-    for (const { target, source, points, impulse, received } of hits) {
+    for (const { target, source, points, impulse, received, previous } of hits) {
       if (target.isDead) {
         burns.delete(target);
         poisons.delete(target);
         target.isCrouching = false;
         clearDraw(target);
       }
-      sendState(target, { source: source.displayName ?? source.name, points: target.isDead ? -points : undefined,
+      const amount = previous.hp - target.hp;
+      const hit = { kind: impulse ? 'counter' : origin, amount };
+      if (!impulse && direction) hit.direction = direction;
+      sendState(target, { hit: amount > 0 ? hit : undefined,
+        source: target.isDead ? (source.displayName ?? source.name) : undefined, points: target.isDead ? -points : undefined,
         ...(impulse && !target.isDead ? { counter: impulse, counterDamage: received } : {}) });
       publishPlayer(target);
     }
@@ -359,7 +376,7 @@ export function createRoomCombat({
         continue;
       }
       if (!shot.friendly || crossesArena(shot.position, id) || (shot.inside && room.arena.round !== arenaRound)) continue;
-      const applied = damagePlayer(attacker, id, potion.damage, arenaRound, 'potion');
+      const applied = damagePlayer(attacker, id, potion.damage, arenaRound, 'potion', potion.key, shot.velocity);
       if (applied && !id.isDead && potion.key === 'poisonPotion') {
         poisons.set(id, {
           attacker, ownerKey: shot.ownerKey, victimKey: activeOwner(id),
@@ -399,7 +416,7 @@ export function createRoomCombat({
         continue;
       }
       while (time >= effect.next && effect.remaining > 0 && !victim.isDead) {
-        if (!damagePlayer(attacker, victim, effect.damage, arenaRound, kind)) break;
+        if (!damagePlayer(attacker, victim, effect.damage, arenaRound, kind, kind === 'potion' ? 'poison' : 'burn')) break;
         effect.next += 1000;
         effect.remaining--;
       }
@@ -448,7 +465,7 @@ export function createRoomCombat({
       const damage = directAttackDamage(stats.damage, arrow.attackBoosted);
       if (typeof hit.id === 'object') {
         const victim = hit.id;
-        const applied = damagePlayer(attacker, victim, damage, arrow.arenaRound);
+        const applied = damagePlayer(attacker, victim, damage, arrow.arenaRound, 'direct', 'arrow', arrow.velocity);
         if (applied && stats.fireDuration && !victim.isDead) {
           burns.set(victim, {
             attacker, ownerKey: arrow.ownerKey, victimKey: activeOwner(victim),
@@ -474,10 +491,14 @@ export function createRoomCombat({
     if (!player.combatSupported || !activeOwner(player)) return;
     switch (msg.type) {
       case 'combat_toggle':
-        if (typeof msg.enabled !== 'boolean') return;
-        if (!arena?.inArena(player)) setEnabled(player, msg.enabled);
+      case 'combat_toggle_sync':
+        if (msg.type === 'combat_toggle') {
+          if (typeof msg.enabled !== 'boolean') return;
+          if (!arena?.inArena(player)) setEnabled(player, msg.enabled);
+        }
         sendJson(player.socket, {
-          type: 'combat_toggle', enabled: player.teamDamage, arenaInside: Boolean(arena?.inArena(player))
+          type: 'combat_toggle', requestId: typeof msg.requestId === 'string' ? msg.requestId.slice(0, 64) : undefined,
+          enabled: player.teamDamage, arenaInside: Boolean(arena?.inArena(player))
         });
         publishPlayer(player);
         break;

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { arenaContains } from '../scripts/arenaRules.js';
 import { CARPET_HEIGHT } from '../scripts/carpetRules.js';
 import { sweepImpact } from '../scripts/rangedCombatRules.js';
-import { createRoomCombat } from '../scripts/server/roomCombat.js';
+import { createRoomCombat, impactDirection } from '../scripts/server/roomCombat.js';
 
 function createCombatFixture(random) {
   let time = 0;
@@ -97,6 +97,7 @@ test('arena forces melee without changing the personal toggle and rolls back inc
   assert.equal(room.arena.round, 1);
   assert.equal(room.personalScores.get(victim.id), 100);
   assert.equal(events.some(event => event.type === 'arena_reset'), false);
+  assert.equal(events.some(event => event.hit), false);
 
   failSave(false);
   swing(attacker);
@@ -107,7 +108,7 @@ test('arena forces melee without changing the personal toggle and rolls back inc
   assert.equal(events.filter(event => event.type === 'arena_reset').length, 1);
   assert.deepEqual(events.find(event => event.type === 'combat_state'), {
     id: victim.id, type: 'combat_state', version: 2, enabled: false, arenaInside: true,
-    hp: 0, dead: true, source: attacker.name, points: -10
+    hp: 0, dead: true, source: attacker.name, points: -10, hit: { kind: 'melee', direction: 'back', amount: 20 }
   });
   attacker.x = -1;
   assert.equal(combat.teamDamageEnabled(attacker), false);
@@ -166,6 +167,9 @@ test('resistance reduces melee after armor, including retaliation, and clears on
   assert.equal(b.hp, 86); // 30 -> 24 after armor -> 14
   assert.equal(a.hp, 94);
   assert.equal(events.find(e => e.counter).counterDamage, 6);
+  assert.deepEqual(events.filter(e => e.type === 'combat_state' && e.hit).map(e => e.hit), [
+    { kind: 'melee', amount: 14, direction: 'back' }, { kind: 'counter', amount: 6 }
+  ]);
   b.hp = 10;
   swing(a);
   assert.ok(b.isDead);
@@ -178,7 +182,7 @@ test('resistance reduces melee after armor, including retaliation, and clears on
 test('fire arrows check resistance on impact and again for each burn tick', t => {
   let now = 10000;
   t.mock.method(Date, 'now', () => now);
-  const { player, room, fire, tick } = createCombatFixture();
+  const { player, room, fire, tick, events } = createCombatFixture();
   const a = player('A');
   const b = player('B', { x: 7 });
   room.profiles.get('A').bowTier = 3;
@@ -192,6 +196,9 @@ test('fire arrows check resistance on impact and again for each burn tick', t =>
   now += 1000;
   tick(1000);
   assert.equal(b.hp, 73);
+  assert.deepEqual(events.filter(e => e.type === 'combat_state' && e.hit).map(e => e.hit), [
+    { kind: 'arrow', amount: 19, direction: 'back' }, { kind: 'burn', amount: 3 }, { kind: 'burn', amount: 5 }
+  ]);
 });
 
 test('inside arrows lose player damage after shooter re-entry or a round reset', () => {
@@ -322,7 +329,7 @@ test('harm consumes one bottle only after save, ignores armor and resistance, an
 });
 
 test('poison deals 30 on hit plus ten 3-point ticks and no eleventh tick', () => {
-  const { combat, player, room, tick } = createCombatFixture();
+  const { combat, player, room, tick, events } = createCombatFixture();
   const a = player('A');
   const b = player('B', { x: 7 });
   combat.handle(a, equipBottle(room, a, 'poisonPotion'));
@@ -332,6 +339,9 @@ test('poison deals 30 on hit plus ten 3-point ticks and no eleventh tick', () =>
   assert.equal(b.hp, 70);
   tick(1);
   assert.equal(b.hp, 67);
+  assert.deepEqual(events.filter(e => e.type === 'combat_state' && e.hit).map(e => e.hit), [
+    { kind: 'poisonPotion', amount: 30, direction: 'back' }, { kind: 'poison', amount: 3 }
+  ]);
   tick(8999);
   assert.equal(b.hp, 43);
   tick(1);
@@ -361,4 +371,45 @@ test('poison is cleared by a new arena round and poison kills award a score once
   tick(12000);
   assert.equal(b.hp, 100);
   assert.equal(room.personalScores.get('A'), 10);
+});
+
+test('impact sectors follow camera yaw and the projectile, omitting unknown and overlapping origins', () => {
+  const target = { x: 0, z: 0, yaw: 0 };
+  for (const [x,z,direction] of [[0,1,'front'], [0,-1,'back'], [-1,0,'right'], [1,0,'left']]) {
+    assert.equal(impactDirection(target, { x,z }), direction);
+    assert.equal(impactDirection(target, target, { x:-x,z:-z }), direction);
+  }
+  assert.equal(impactDirection(target, target), undefined);
+  assert.equal(impactDirection({ ...target, yaw:NaN }, { x:3,z:4 }), undefined);
+  assert.equal(impactDirection({ ...target, yaw:Math.PI / 2 }, { x:0,z:5 }), 'right');
+});
+
+test('fatal overkill shows only eight actual HP and an anonymous sector, with no thrower tracking', () => {
+  const { combat, player, room, tick, events } = createCombatFixture();
+  const a = player('A', { isCrouching:true });
+  const b = player('B', { x:7 });
+  b.hp = 8;
+  room.profiles.get('A').potionEffects = { invisibilityPotion: Date.now()+60000 };
+  combat.handle(a, equipBottle(room, a, 'harmPotion'));
+  tick(150);
+  assert.deepEqual(events.find(e => e.hit)?.hit, { kind:'harmPotion', amount:8, direction:'back' });
+  assert.ok(room.profiles.get('A').potionEffects.invisibilityPotion > Date.now());
+});
+
+test('outside attacks do not reveal the player, sync is read only and arena lock preserves personal choice', () => {
+  const { combat, player, swing, events } = createCombatFixture();
+  const a = player('Hidden', { x:50, isCrouching:true });
+  const b = player('B', { x:52 });
+  combat.handle(a, { type:'combat_toggle', enabled:true, requestId:'1' });
+  swing(a);
+  const state = events.find(e => e.hit);
+  assert.deepEqual(state.hit, { kind:'melee', amount:30 });
+  assert.equal(state.source, undefined);
+  a.x = 5;
+  combat.handle(a, { type:'combat_toggle', enabled:false, requestId:'2' });
+  assert.equal(events.at(-1).arenaInside,true);
+  a.x = 50;
+  combat.handle(a, { type:'combat_toggle_sync', enabled:false, requestId:'3' });
+  assert.deepEqual([events.at(-1).enabled, events.at(-1).arenaInside, events.at(-1).requestId],[true,false,'3']);
+  assert.equal(b.hp,70);
 });

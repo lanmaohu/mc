@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang='zh-CN'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1'>
+<title>小虫子的世界 · P1 第二批视觉稿（B1–B5）</title>
+<style>
+:root{--bg:#0d1822;--panel:#152535;--sub:#101d2a;--line:#29425b;--line2:#3b5c7d;--txt:#f2efe6;--mut:#9ab0c5;--gold:#ffd574;--mint:#8fe4bd;--cor:#ff6e6e;--corbg:rgba(255,110,110,.15);--mintbg:rgba(143,228,189,.13);--goldbg:rgba(255,213,116,.14)}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--txt);font:13.5px/1.5 'PingFang SC','Microsoft YaHei','Noto Sans SC',system-ui,sans-serif;-webkit-text-size-adjust:100%}
+.wrap{max-width:1040px;margin:0 auto;padding:18px 16px 28px}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:var(--panel);border:2px solid var(--line2);border-radius:4px;box-shadow:0 4px 0 #070e15;padding:12px 14px;margin-bottom:16px}
+.top h1{margin:0;font-size:17px;letter-spacing:.4px;color:var(--gold)}
+.top p{margin:2px 0 0;font-size:12px;color:var(--mut)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:11.5px;padding:3px 8px;border-radius:3px;border:1px solid var(--line2);background:var(--sub);color:var(--txt)}
+.chip.g{border-color:var(--gold);color:var(--gold)}.chip.m{border-color:var(--mint);color:var(--mint)}.chip.c{border-color:var(--cor);color:var(--cor)}
+.sec{background:var(--panel);border:2px solid var(--line);border-radius:4px;box-shadow:0 4px 0 #070e15;padding:14px;margin-bottom:16px}
+.sh{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;padding-bottom:8px;border-bottom:2px solid #203549}
+.sh-l{display:flex;align-items:center;gap:8px;min-width:0}
+.aid{background:var(--gold);color:#111b24;font:800 12px/1 ui-monospace,monospace;padding:4px 7px;border-radius:3px;box-shadow:0 2px 0 #9f7c2f;flex:none}
+.sh h2{margin:0;font-size:15px}
+.sh-sub{font-size:12px;color:var(--mut)}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.g2-b1{display:grid;grid-template-columns:1.28fr .92fr;gap:14px}
+.g2>*,.g2-b1>*,.flow>*,.b5g>*{min-width:0}
+.box{background:var(--sub);border:2px solid var(--line);border-radius:4px;padding:11px}
+.bt{font-size:12.5px;font-weight:700;color:var(--gold);margin:0 0 8px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+.mut{color:var(--mut);font-size:12px}
+.pill{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:3px;border:1px solid var(--line2);background:#182a3b}
+.pill.m{color:var(--mint);border-color:var(--mint);background:var(--mintbg)}
+.pill.g{color:var(--gold);border-color:var(--gold);background:var(--goldbg)}
+.pill.c{color:var(--cor);border-color:var(--cor);background:var(--corbg)}
+.pill.d{color:#90a4b7;border-color:#3a5064;background:#13202c}
+/* B1 Voxel Arena Scene */
+.scene{position:relative;height:300px;border:2px solid var(--line2);border-radius:4px;overflow:hidden;background:linear-gradient(180deg,#4483c4 0%,#75b3e4 40%,#a3d4f0 49%,#5f9c46 49%,#4c8237 59%,#7e7262 59%,#62584b 100%)}
+.cloud{position:absolute;top:24px;left:16%;width:44px;height:14px;background:#e8f4fc;box-shadow:14px -8px 0 0 #e8f4fc,28px 0 0 0 #e8f4fc,140px 10px 0 0 #dceefa,158px 4px 0 0 #dceefa}
+.wall{position:absolute;left:0;right:0;top:118px;height:32px;background:repeating-linear-gradient(90deg,#647380 0 26px,#556370 26px 28px);border-top:4px solid #8a9ba8;border-bottom:4px solid #3c4752}
+.floor{position:absolute;left:0;right:0;top:176px;bottom:0;background:repeating-linear-gradient(90deg,rgba(255,255,255,.06) 0 32px,rgba(0,0,0,.09) 32px 64px),repeating-linear-gradient(0deg,rgba(255,255,255,.05) 0 22px,rgba(0,0,0,.1) 22px 44px)}
+.cover{position:absolute;right:12%;top:138px;width:44px;height:44px;background:#5e9944;border:2px solid #355a26;box-shadow:inset 0 10px 0 #79b859,inset 0 -18px 0 #7a5c3e,22px 14px 0 0 #6e7d8a,22px 14px 0 2px #3b4650}
+.dummy{position:absolute;left:14%;top:126px;width:24px;height:52px}
+.dummy i{display:block;font-style:normal}
+.d-h{width:18px;height:18px;margin:0 auto;background:#d6c7a9;border:2px solid #443b2e}
+.d-b{width:22px;height:20px;margin:1px auto 0;background:#496d8c;border:2px solid #24394c;position:relative}
+.d-b::after{content:'';position:absolute;right:-10px;top:4px;width:10px;height:5px;background:#8c5d36;border:1px solid #3b2615}
+.d-l{width:18px;height:12px;margin:1px auto 0;background:#37495a;border:2px solid #1e2a35}
+.hud-t{position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;align-items:center;gap:6px}
+.hpbar{display:flex;align-items:center;gap:6px;background:rgba(13,24,34,.82);border:2px solid var(--line2);border-radius:3px;padding:3px 7px;font-size:11px}
+.hp-tr{width:68px;height:9px;background:#26384a;border:1px solid #415c75}
+.hp-fl{width:62%;height:100%;background:var(--cor)}
+.mini-m{background:rgba(13,24,34,.82);border:2px solid var(--line2);border-radius:3px;padding:3px 8px;font-size:11px;color:var(--gold)}
+.reticle{position:absolute;left:50%;top:48%;transform:translate(-50%,-50%);width:108px;height:108px;pointer-events:none}
+.cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:16px;height:16px}
+.cross::before,.cross::after{content:'';position:absolute;background:#fff;box-shadow:0 0 2px #000}
+.cross::before{left:7px;top:0;width:2px;height:16px}.cross::after{top:7px;left:0;width:16px;height:2px}
+.dir{position:absolute;background:rgba(242,239,230,.16);border:1px solid rgba(242,239,230,.24);border-radius:2px}
+.dir-t{top:2px;left:50%;transform:translateX(-50%);width:28px;height:7px}
+.dir-b{bottom:2px;left:50%;transform:translateX(-50%);width:28px;height:7px}
+.dir-r{right:2px;top:50%;transform:translateY(-50%);width:7px;height:28px}
+.dir-l{left:0;top:50%;transform:translateY(-50%);width:10px;height:36px;background:var(--cor);border:2px solid #ffd574;box-shadow:0 0 12px rgba(255,110,110,.95)}
+.dir-tag{position:absolute;left:14px;top:48%;transform:translateY(-50%);background:rgba(13,24,34,.84);border:1px solid var(--cor);color:#ffb3b3;font-size:10.5px;padding:2px 5px;border-radius:3px}
+.dmg{position:absolute;top:40px;right:10px;display:flex;flex-direction:column;gap:5px;pointer-events:none}
+.dmgr{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:98px;background:rgba(13,24,34,.88);border:2px solid var(--cor);border-left:5px solid var(--cor);border-radius:3px;padding:3px 8px;font-size:12px;box-shadow:0 2px 0 rgba(0,0,0,.45)}
+.dmgr.p{border-color:var(--mint);border-left-color:var(--mint)}
+.dmgr b{color:var(--cor);font-family:ui-monospace,monospace;font-size:13px}
+.hud-b{position:absolute;left:10px;right:10px;bottom:10px;display:flex;align-items:flex-end;justify-content:space-between;gap:6px}
+.joy{width:54px;height:54px;border-radius:50%;background:rgba(13,24,34,.62);border:2px solid rgba(242,239,230,.5);display:flex;align-items:center;justify-content:center;flex:none}
+.joy span{width:22px;height:22px;border-radius:50%;background:rgba(255,213,116,.75);border:2px solid #12202d}
+.hbar{display:flex;gap:4px;padding:4px;background:rgba(13,24,34,.84);border:2px solid var(--line2);border-radius:4px}
+.sl{width:32px;height:32px;background:#1b2e41;border:2px solid #35526e;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--mut)}
+.sl.on{border-color:var(--gold);background:#293c4d;color:var(--gold);font-weight:700}
+.acts{display:flex;gap:6px;flex:none}
+.abtn{width:44px;height:44px;border-radius:6px;background:rgba(13,24,34,.84);border:2px solid var(--cor);color:var(--txt);font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 0 #070e15}
+.abtn.j{border-color:var(--mint)}
+.cap{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;font-size:11.5px;color:var(--mut)}
+.cap span{background:#12202e;border:1px solid #263f58;padding:3px 7px;border-radius:3px}
+/* Potion Cards */
+.pcards{display:flex;flex-direction:column;gap:10px}
+.pcard{background:var(--sub);border:2px solid var(--line);border-radius:4px;padding:11px;display:flex;gap:11px;align-items:flex-start}
+.flask{width:36px;height:42px;flex:none;position:relative;margin-top:2px}
+.fl-n{position:absolute;top:0;left:11px;width:14px;height:8px;background:#b98a5a;border:2px solid #223548}
+.fl-b{position:absolute;top:7px;left:3px;width:30px;height:31px;border:2px solid #9db6cc;background:#182a3b;border-radius:4px 4px 10px 10px;overflow:hidden}
+.fl-l{position:absolute;left:2px;right:2px;bottom:2px;height:19px;background:var(--cor);box-shadow:inset 0 4px 0 #ff9e9e}
+.fl-l.po{background:var(--mint);box-shadow:inset 0 4px 0 #c1f5de}
+.pi{flex:1;min-width:0}
+.pi h3{margin:0 0 4px;font-size:14px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.rec{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}
+.rec span{font-size:11.5px;background:#182b3d;border:1px solid var(--line2);padding:2px 7px;border-radius:3px;color:var(--txt)}
+/* B2 Menus & States */
+.menu-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:7px 10px;background:#16283a;border:2px solid var(--line2);border-radius:4px;margin-bottom:8px}
+.sw{width:46px;height:24px;border-radius:12px;background:#2b4156;border:2px solid #486682;position:relative;flex:none}
+.sw i{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#c4d3e0;display:block}
+.sw.on{background:var(--goldbg);border-color:var(--gold)}.sw.on i{left:24px;background:var(--gold)}
+.sw.wait{background:#233548;border-color:var(--gold);border-style:dashed}.sw.wait i{left:13px;background:var(--gold)}
+.sw.lock{background:var(--corbg);border-color:var(--cor)}.sw.lock i{left:24px;background:var(--cor)}
+.sw.offl{background:#15212d;border-color:#324558}.sw.offl i{left:2px;background:#5e7285}
+.warn{background:var(--corbg);border:1px solid var(--cor);border-left:4px solid var(--cor);border-radius:3px;padding:7px 9px;font-size:12px;margin-top:8px}
+.calc{background:var(--goldbg);border:1px solid var(--gold);border-radius:3px;padding:6px 9px;font-size:12px;margin-top:7px;color:#ffeab5}
+.st-list{display:flex;flex-direction:column;gap:7px}
+.st-i{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#132333;border:1px solid var(--line);border-radius:4px;padding:7px 9px}
+.st-i strong{font-size:12.5px;display:block}
+.st-i span{font-size:11.5px;color:var(--mut)}
+/* B3 World Cards */
+.wcard{background:var(--sub);border:2px solid var(--line);border-radius:4px;padding:12px;display:flex;flex-direction:column;gap:9px}
+.wcard.sv{border-color:#496a88}.wcard.fr{border-color:#3a7764}
+.keys{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.k{display:flex;align-items:center;justify-content:space-between;padding:6px 8px;border-radius:3px;font-size:12px;border:1px solid var(--line)}
+.k.no{background:#121e2b;color:#788fa4;border-style:dashed}
+.k.ok{background:var(--mintbg);color:var(--mint);border-color:var(--mint)}
+.kbd{font:700 11px/1 ui-monospace,monospace;padding:2px 5px;border-radius:2px;background:#0d1822;border:1px solid currentColor}
+.keep{background:var(--mintbg);border:1px solid var(--mint);border-radius:3px;padding:7px 9px;font-size:12px}
+.rej{background:var(--corbg);border:1px solid var(--cor);border-left:4px solid var(--cor);border-radius:3px;padding:7px 9px;font-size:12px;color:#ffd0d0}
+.pend{background:var(--goldbg);border:1px solid var(--gold);border-radius:3px;padding:7px 9px;font-size:12px;color:#ffeab5}
+/* B4 Dev Acceptance Flow */
+.sec.dev{background:#111d2a;border-style:dashed;border-color:#446482}
+.flow{display:grid;grid-template-columns:1fr auto 1.2fr auto 1.15fr auto 1.2fr;align-items:center;gap:8px;margin-top:8px}
+.fn{background:#162637;border:2px solid var(--line2);border-radius:4px;padding:9px;font-size:12px}
+.fn b{display:block;font-size:12.5px;margin-bottom:4px;color:var(--gold)}
+.br{display:flex;flex-direction:column;gap:6px}
+.br-i{padding:6px 8px;border-radius:3px;font-size:11.5px;border:1px solid var(--line2);background:#12202f}
+.br-i.m{border-color:var(--mint);background:var(--mintbg)}
+.br-i.g{border-color:var(--gold);background:var(--goldbg)}
+.br-i.c{border-color:var(--cor);background:var(--corbg)}
+.arr{text-align:center;font:800 16px/1 ui-monospace,monospace;color:var(--gold)}
+.tbar{margin-top:11px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ti{background:#152434;border:1px solid var(--line);border-radius:3px;padding:8px 9px;font-size:11.5px}
+.ti strong{display:block;color:var(--mint);margin-bottom:2px;font-size:12px}
+/* B5 Footer */
+.foot{background:#101c28;border:2px solid #243b52;border-radius:4px;padding:12px 14px}
+.b5g{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:8px}
+.b5i{background:#152535;border:1px solid #274059;border-radius:3px;padding:8px 10px;font-size:11.5px;color:var(--mut)}
+.b5i b{display:block;color:var(--txt);margin-bottom:3px;font-size:12px}
+@media (max-width:760px){
+  .g2,.g2-b1,.flow,.tbar,.b5g{grid-template-columns:1fr}
+  .arr{transform:rotate(90deg);padding:0;line-height:1}
+}
+@media (max-width:460px){
+  .wrap{padding:12px 10px 22px}.sec{padding:11px}
+  .joy{width:46px;height:46px}.sl{width:28px;height:28px}.hud-b{left:8px;right:8px;gap:4px}
+}
+
+.dummy{width:32px}.d-b:after{right:0;top:6px;width:7px}
+.wall{background:repeating-linear-gradient(90deg,#43753a 0 26px,#38633b 26px 28px);border-color:#6b9948 #416f2e #304f26}
+.br-i strong{display:block;margin-bottom:2px}
+.top h1{font-size:20px}.bt{font-size:14px}.mut,.sh-sub,.st-i span,.ti,.b5i,.br-i,.cap,.rec span,.k{font-size:13px}
+.bt,.menu-row,.st-i{line-height:1.45}.k.no{color:#a2bacf}.k{gap:3px}.kbd{white-space:nowrap}
+.hud-t{align-items:flex-start}.mini-m{height:44px;display:grid;place-items:center}.dmg{top:58px;gap:4px}.dmgr{min-width:92px;padding:2px 6px}.dmgr b{font-size:14px}
+.dir-t,.dir-b,.dir-r{opacity:.45}.dir-l{border-radius:3px}
+.menu-row:first-of-type{outline:2px solid var(--gold)}.menu-row:has(+ .menu-row){outline:2px solid var(--gold);outline-offset:1px}
+@media (max-width:460px){.top{padding:10px}.top h1{font-size:18px}.sh-sub{font-size:12px}.k{padding:6px;font-size:12px}.kbd{font-size:11px}.top p{font-size:11px}.wcard{padding:10px}.chip{padding:3px 6px}.st-i{padding:9px}.dir-tag{display:none}.top{gap:6px}}
+@media (max-width:365px){.sl:last-child{display:none}.hp-tr{width:40px}.hpbar{padding:3px 4px}.keys{grid-template-columns:1fr}.chip{font-size:10px}.hud-b{left:4px;right:4px}.joy{width:44px;height:44px}.dmg{right:5px}.dmgr{min-width:76px}}
+</style>
+</head>
+<body>
+<div class='wrap'>
+
+<header class='top'>
+  <div>
+    <h1>小虫子的世界 · 战斗与联机</h1>
+    <p>P1 第二批　/　静态界面预览　·　快捷栏仅示意部分物品</p>
+  </div>
+  <div class='chips'>
+    <span class='chip g'>已选中</span>
+    <span class='chip m'>可用</span>
+    <span class='chip c'>受击或受限</span>
+    <span class='chip'>触控目标 ≥ 44 px</span>
+  </div>
+</header>
+
+<!-- B1 -->
+<section class='sec'>
+  <div class='sh'>
+    <div class='sh-l'><span class='aid'>B1</span><h2>受击提示与投掷药水</h2></div>
+    <span class='sh-sub'>按实际掉血显示。剩 8 点生命时受到 50 点瞬伤，只显示 −8。</span>
+  </div>
+  <div class='g2-b1'>
+    <div>
+      <div class='scene'>
+        <div class='cloud'></div>
+        <div class='wall'></div>
+        <div class='floor'></div>
+        <div class='cover'></div>
+        <div class='dummy'><i class='d-h'></i><i class='d-b'></i><i class='d-l'></i></div>
+        <div class='hud-t'>
+          <div class='hpbar'><span>HP 62/100</span><div class='hp-tr'><div class='hp-fl'></div></div><span class='pill g'>竞技场</span></div>
+          <div class='mini-m'>更多 ▾</div>
+        </div>
+        <div class='reticle'>
+          <div class='cross'></div>
+          <div class='dir dir-t'></div>
+          <div class='dir dir-r'></div>
+          <div class='dir dir-b'></div>
+          <div class='dir dir-l'></div>
+        </div>
+
+        <div class='dmg'>
+          <div class='dmgr'><span>箭矢</span><b>−13</b></div>
+          <div class='dmgr p'><span>中毒</span><b>−3</b></div>
+        </div>
+        <div class='hud-b'>
+          <div class='joy'><span></span></div>
+          <div class='hbar'>
+            <div class='sl on'>剑</div><div class='sl'>弓</div><div class='sl'>药</div><div class='sl'>块</div>
+          </div>
+          <div class='acts'>
+            <div class='abtn'>攻击</div>
+            <div class='abtn j'>跳跃</div>
+          </div>
+        </div>
+      </div>
+      <div class='cap'>
+        <span>左侧来袭，亮 0.6 秒</span>
+        <span>最多两行，停留 1.5 秒。中毒、点燃在原行更新。</span>
+        <span>竞技场只闪一次来向，隐身和下蹲仍隐藏姓名与角色。</span>
+        <span>怪物和 TNT 造成实际伤害时也会提示。</span>
+      </div>
+    </div>
+    <div class='pcards'>
+      <div class='pcard'>
+        <div class='flask'><div class='fl-n'></div><div class='fl-b'><div class='fl-l'></div></div></div>
+        <div class='pi'>
+          <h3>瞬间伤害药水 <span class='pill c'>无视护甲与抗性</span></h3>
+          <div class='rec'><span>1 煤炭</span><span>+ 1 树叶</span></div>
+          <div class='mut'>命中立即造成 <strong style='color:var(--txt)'>50 点</strong> 伤害。</div>
+        </div>
+      </div>
+      <div class='pcard'>
+        <div class='flask'><div class='fl-n'></div><div class='fl-b'><div class='fl-l po'></div></div></div>
+        <div class='pi'>
+          <h3>中毒药水 <span class='pill m'>无视护甲与抗性</span></h3>
+          <div class='rec'><span>1 仙人掌</span><span>+ 1 树叶</span></div>
+          <div class='mut'>首击 <strong style='color:var(--txt)'>30 点</strong>，随后每秒 <strong style='color:var(--txt)'>3 点</strong>，最多持续 10 秒。</div>
+        </div>
+      </div>
+      <div class='box'>
+        <div class='bt'><span>攻击来源</span><span class='pill d'>联机命中确认后显示</span></div>
+        <div class='mut'>区分近战、箭、点燃、瞬伤、中毒首击、后续中毒和钻石胸甲反击。治疗、免伤、重新连接与保存失败不会重复提示。</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- B2 -->
+<section class='sec'>
+  <div class='sh'>
+    <div class='sh-l'><span class='aid'>B2</span><h2>我可攻击队友</h2></div>
+    <span class='sh-sub'>单击切换。所有入口都以服务器确认的状态为准。</span>
+  </div>
+  <div class='g2'>
+    <div class='box'>
+      <div class='bt'><span>电脑和手机上的入口</span><span class='pill g'>状态同步</span></div>
+      <div class='menu-row'>
+        <div><strong>我可攻击队友</strong><div class='mut'>电脑 · 暂停菜单</div></div>
+        <div class='sw on'><i></i></div>
+      </div>
+      <div class='menu-row'>
+        <div><strong>我可攻击队友</strong><div class='mut'>手机 · 更多</div></div>
+        <div class='sw on'><i></i></div>
+      </div>
+      <div class='calc'>击败队友可获得对方 <strong>10% 的个人积分</strong>，向下取整。对方有 97 分时转给你 9 分，只有 9 分时不转分。</div>
+      <div class='warn'><strong>TNT</strong> 不受开关限制，会炸伤自己和队友。</div>
+    </div>
+    <div class='box'>
+      <div class='bt'><span>开关状态</span><span class='pill d'>仅限联机</span></div>
+      <div class='st-list'>
+        <div class='st-i'><div><strong>关闭（默认）</strong><span>只限制我出手，别人仍能攻击我</span></div><div class='sw'><i></i></div></div>
+        <div class='st-i'><div><strong>正在切换</strong><span>等待服务器确认，请稍候。</span></div><div class='sw wait'><i></i></div></div>
+        <div class='st-i'><div><strong>开启（场外生效）</strong><span>可主动攻击队友，击败后按规则转移积分。</span></div><div class='sw on'><i></i></div></div>
+        <div class='st-i'><div><strong>场内自动开启 · 已锁定</strong><span>离开竞技场后恢复你原先的选择。</span></div><div class='sw lock'><i></i></div></div>
+        <div class='st-i'><div><strong>离线 / 断线</strong><span>单机无法开启。掉线后等待重连确认。</span></div><div class='sw offl'><i></i></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- B3 -->
+<section class='sec'>
+  <div class='sh'>
+    <div class='sh-l'><span class='aid'>B3</span><h2>世界模式和操作权限</h2></div>
+    <span class='sh-sub'>从菜单查看。服务器管理者按房设置，换房主不改变规则。</span>
+  </div>
+  <div class='g2'>
+    <div class='wcard sv'>
+      <div class='bt'><span>生存 · 新世界默认</span><span class='pill c'>玩家只读</span></div>
+      <div class='mut'>键盘、触屏和调试面板都遵守相同规则。</div>
+      <div class='keys'>
+        <div class='k no'><span>手动入夜</span><span class='kbd'>N 锁定</span></div>
+        <div class='k no'><span>切到白天</span><span class='kbd'>G 锁定</span></div>
+        <div class='k no'><span>手动刷怪</span><span class='kbd'>B 锁定</span></div>
+        <div class='k no'><span>手动刷动物</span><span class='kbd'>P 锁定</span></div>
+      </div>
+      <div class='keep'><strong>晚上仍可睡觉跳过夜晚。</strong>自然昼夜、城堡、刷怪方块及动物补充照常运作。</div>
+      <div class='rej'>生存房无法手动切换昼夜、刷怪或刷动物。</div>
+    </div>
+    <div class='wcard fr'>
+      <div class='bt'><span>自由试玩 · 旧世界沿用</span><span class='pill m'>玩家只读</span></div>
+      <div class='mut'>已有世界保留手动操作，管理员可指定下次加载时的模式。</div>
+      <div class='keys'>
+        <div class='k ok'><span>手动入夜</span><span class='kbd'>N 可用</span></div>
+        <div class='k ok'><span>切到白天</span><span class='kbd'>G 可用</span></div>
+        <div class='k ok'><span>手动刷怪</span><span class='kbd'>B 可用</span></div>
+        <div class='k ok'><span>手动刷动物</span><span class='kbd'>P 可用</span></div>
+      </div>
+      <div class='keep'>单机与自由试玩房保留原有的手动操作。重新连接、换房主或重启都不改变模式。</div>
+      <div class='pend'>正在连接时请稍候，确认房间模式后即可使用。</div>
+    </div>
+  </div>
+</section>
+
+<!-- B4 -->
+<section class='sec dev'>
+  <div class='sh'>
+    <div class='sh-l'><span class='aid'>B4</span><h2>大世界存档 · 技术验收流程</h2></div>
+    <span class='pill g'>开发参考 · 性能目标有待实测</span>
+  </div>
+  <div class='flow'>
+    <div class='fn'><b>需要保存世界</b>射箭、投掷或玩家互击时，先检查方块是否变化。</div>
+    <div class='arr'>→</div>
+    <div class='br'>
+      <div class='br-i m'><strong>方块未变 → 复用编码</strong>只需重新编码玩家等其余数据</div>
+      <div class='br-i g'><strong>方块变更 → 完整重建</strong>使用当前全部方块记录</div>
+    </div>
+    <div class='arr'>→</div>
+    <div class='fn'><b>保存完整数据</b>先写入临时文件，再一次性替换原存档。</div>
+    <div class='arr'>→</div>
+    <div class='br'>
+      <div class='br-i m'><strong>写盘成功 → 确认回执</strong>仅成功后向客户端返回确认</div>
+      <div class='br-i c'><strong>写盘失败 → 回滚重试</strong>保留原档，重试时只扣一次物品</div>
+    </div>
+  </div>
+  <div class='tbar'>
+    <div class='ti'><strong>对比第一批验收版</strong>同一环境模拟 1 千、1 万、10 万和 30 万个方块改动，另测首次保存和方块变动。</div>
+    <div class='ti'><strong>耗时目标</strong>10 万和 30 万档重复保存时，构建加编码中位耗时各降至少 30%。四档操作确认 p95 增幅均不超过原值的 10% 或 1 毫秒中的较大值。</div>
+    <div class='ti'><strong>本地统计</strong>默认关闭。只汇总中位数和 p95，不记录账号和文本，不上传数据。</div>
+  </div>
+</section>
+
+<!-- B5 -->
+<footer class='foot'>
+  <div class='sh' style='margin-bottom:6px;padding-bottom:6px'>
+    <div class='sh-l'><span class='aid'>B5</span><h2>两批回归与上线</h2></div>
+    <span class='sh-sub'>测试账号 · 临时房间 · 独立存档 · 两批独立验收全通过后统一发布</span>
+  </div>
+  <div class='b5g'>
+    <div class='b5i'><b>全量与 F1–F5 回归</b>专项与全量测试、生产构建与差异检查。复测木门引导、批量制作确认中切换设备、分解、折叠换装，覆盖双端同房、断线、延迟、换主机、旧档、写盘失败与重启。</div>
+    <div class='b5i'><b>手机、平板和电脑</b>核查 390×844、667×375、844×390、1024×768、1280×800 及键盘焦点、44×44px 主触控与无遮挡。区分浏览器模拟与真机验证范围。</div>
+    <div class='b5i'><b>独立验收</b>单独验收 B1–B5。两批全部通过后统一发布，再核对线上版本及存档恢复能力。</div>
+  </div>
+</footer>
+
+</div>
+</body>
+</html>

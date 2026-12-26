@@ -1,3 +1,4 @@
+import { resetClock } from './worldClock.js';
 import { randomUUID } from 'node:crypto';
 import { isBedBlock } from '../bedBlocks.js';
 import { bedSleepDecision, claimBed, sleepDawnDue } from '../bedRules.js';
@@ -321,6 +322,7 @@ export function createBedActions({ room, sendJson, broadcast, saveRoom, ownsProf
       for (const bed of state.beds) if (bed.sleeper && !bed.sleeper.trapped) delete bed.sleeper;
       if (apply(state, [], null, clock)) {
         pendingDawn = null;
+        resetClock(room);
         broadcast({ type: 'time_sync', timeOfDay: 0, dayCount: clock.dayCount, action: 'bed_dawn' });
       }
     }

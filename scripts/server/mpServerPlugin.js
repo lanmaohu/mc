@@ -1,3 +1,6 @@
+import { parseWorldModes, resolveWorldMode, worldCapabilities } from '../worldModeRules.js';
+import { resetClock, acceptHeartbeat } from './worldClock.js';
+import { RoomBlocks, blockCache } from './roomBlocks.js';
 import { accountAccess } from './accountAccess.js';
 import { openAccounts } from './legacy.js';
 import { armorAppearance } from '../armorAppearance.js';
@@ -234,9 +237,10 @@ function reconcileSavedCastleInventory(room, profileKey, progress, payload) {
   }, { legacy: !Object.hasOwn(payload, 'castleRewardId') });
 }
 
-function loadRoomFromDisk(saveDir, roomKey) {
+function loadRoomFromDisk(saveDir, roomKey, override) {
+  let worldMode;
   const filePath = roomSavePath(saveDir, roomKey);
-  const blockChanges = new Map();
+  const blockChanges = new RoomBlocks();
   const blockEditSequences = new Map();
   const profileSaveSessions = new Map();
   const guides = new Map();
@@ -264,11 +268,14 @@ function loadRoomFromDisk(saveDir, roomKey) {
   try {
     if (!fs.existsSync(filePath)) {
       return {
+        worldMode: resolveWorldMode({ exists: false, override }),
         blockChanges, blockEditSequences, profileSaveSessions, guides, profiles, originals, dayNight, sharedScore, wildlife, castle,
         personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops, pollution, largeCastle, beds, arena, notice
       };
     }
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('房间存档格式错误');
+    worldMode = resolveWorldMode({ exists: true, stored: raw.worldMode, override });
     if (typeof raw?.feiyuLandmarksVersion === 'string') feiyuLandmarksVersion = raw.feiyuLandmarksVersion;
     wildlife = createWildlifeState(raw?.wildlife);
     castle = createCastleState(raw?.castle);
@@ -443,7 +450,7 @@ function loadRoomFromDisk(saveDir, roomKey) {
     profile.inventory.castleKey = castle.keyHolder === profileKey ? 1 : 0;
   }
   return {
-    blockChanges, blockEditSequences, profileSaveSessions, guides, profiles, originals, dayNight, sharedScore, wildlife, castle,
+    worldMode, blockChanges, blockEditSequences, profileSaveSessions, guides, profiles, originals, dayNight, sharedScore, wildlife, castle,
     personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops, pollution, largeCastle, beds, arena, notice
   };
 }
@@ -470,10 +477,13 @@ function persistRoomNow(saveDir, room, scores = room) {
   try {
     fs.mkdirSync(saveDir, { recursive: true });
     const filePath = roomSavePath(saveDir, room.key);
+    const started = room.saveMetrics && performance.now();
+    const prepared = blockCache.prepare(room);
     const savedAt = Date.now();
     const payload = {
       version: 1,
       savedAt,
+      worldMode: room.worldMode,
       feiyuLandmarksVersion: room.feiyuLandmarksVersion,
       dayNight: room.dayNight,
       sharedScore: scores.sharedScore,
@@ -490,13 +500,7 @@ function persistRoomNow(saveDir, room, scores = room) {
       beds: room.beds,
       doorDrops: readDoorDrops(room.doorDrops),
       pollution: room.pollution,
-      blocks: Array.from(room.blockChanges.values(), block => {
-        const cell = [block.x, block.y, block.z, block.blockId];
-        if (block.fist) cell.push({ ownerKey: block.fist.ownerKey });
-        else if (block.doorBase !== undefined) cell.push({ doorBase: block.doorBase });
-        else if (block.blockId === SIGN_BLOCK_ID) cell.push({ signId: block.signId, text: block.text });
-        return cell;
-      }),
+      blocks: prepared.snapshot,
       blockEditSequences: Object.fromEntries(room.blockEditSequences),
       guides: {version: 1, entries: Object.fromEntries(room.guides)},
       profileSaveSessions: Object.fromEntries(room.profileSaveSessions),
@@ -508,12 +512,24 @@ function persistRoomNow(saveDir, room, scores = room) {
         return [original.key, { ...original.data, ...value }];
       }))
     };
-    writeRoomSaveAtomic(filePath, payload);
+    const built = room.saveMetrics && performance.now();
+    const encoded = prepared.encode(payload);
+    const serialized = room.saveMetrics && performance.now();
+    writeRoomSaveAtomic(filePath, encoded);
+    prepared.commit();
+    if (room.saveMetrics) {
+      // Optional local benchmark observer. A failing observer must not roll back a committed action.
+      try {
+        room.saveMetrics({ build: built - started, encode: serialized - built,
+          write: performance.now() - serialized, bytes: encoded.length, hit: prepared.hit, cacheBytes: blockCache.bytes });
+      } catch { /* ignore instrumentation errors */ }
+    }
     room.savedAt = savedAt;
     room.confirmedTimes = new Map(Object.entries(payload.profiles).map(([key,p]) => [normalizeProfileKey(key),p.updatedAt]));
     room.dirty = false;
     return savedAt;
   } catch (err) {
+    blockCache.discard(room);
     room.dirty = true;
     console.error(`[MP-SAVE] 写入房间存档失败 (${room.key}):`, err.message);
     return null;
@@ -595,6 +611,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   if (options.installFeiyuLandmarks === true) {
     const { status, version, blockCount } = installFeiyuLandmarks(saveDir);
     console.log(`[FEIYU-LANDMARKS] ${version}: ${status} (${blockCount} block edits)`);
+  }
+  const modes = parseWorldModes(options.worldModes ?? process.env.MC_WORLD_MODES);
+  for (const key of modes.keys()) {
+    if (sanitizeRoomKey(key) !== key) throw new Error('Invalid room key in MC_WORLD_MODES');
   }
   const rooms = new Map();
   let nextPlayerSeq = 1;
@@ -746,7 +766,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       for (const { socket, batch, player } of room.blockAcks.splice(0)) {
         acknowledgeBlockBatch(room, socket, batch, player);
       }
-      if (room.players.size === 0 && room.key !== 'default') rooms.delete(room.key);
+      if (room.players.size === 0 && room.key !== 'default') {
+        blockCache.discard(room);
+        rooms.delete(room.key);
+      }
     }
     return savedAt;
   };
@@ -962,6 +985,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     process.removeListener('SIGTERM', onSigTerm);
     process.removeListener('SIGINT', onSigInt);
     flushAll();
+    for (const room of rooms.values()) blockCache.discard(room);
   });
 
   const getRoom = (roomKey, { existingOnly = false } = {}) => {
@@ -969,9 +993,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     let room = rooms.get(cleanKey);
     if (!room) {
       if (existingOnly && !fs.existsSync(roomSavePath(saveDir, cleanKey))) return null;
-      const loaded = loadRoomFromDisk(saveDir, cleanKey);
+      const loaded = loadRoomFromDisk(saveDir, cleanKey, modes.get(cleanKey) ?? options.defaultMode);
       room = {
         key: cleanKey,
+        worldMode: loaded.worldMode,
+        capabilities: worldCapabilities(loaded.worldMode),
+        saveMetrics: options.saveMetrics,
         players: new Map(),
         blockChanges: loaded.blockChanges,
         feiyuLandmarksVersion: loaded.feiyuLandmarksVersion,
@@ -1465,7 +1492,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       if (profile === null) room.profiles.delete(profileKey);
       else if (profile) room.profiles.set(profileKey, profile);
       if (placedBlocks) {
-        room.blockChanges = new Map(previousBlocks);
+        room.blockChanges = new RoomBlocks(previousBlocks);
         for (const edit of placedBlocks) room.blockChanges.set(blockEditKey(edit), edit);
       }
       if (saveRoom(room) !== null) {
@@ -1512,8 +1539,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         const next = room.players.keys().next();
         room.hostId = next.done ? null : next.value;
         largeCastle.resetClock();
+        resetClock(room);
         if (room.hostId) {
-          broadcast({ type: 'host_change', hostId: room.hostId, wildlife: room.wildlife, castle: room.castle,
+          broadcast({ type: 'host_change', worldMode: room.worldMode, capabilities: room.capabilities,
+            dayNight: room.dayNight, hostId: room.hostId, wildlife: room.wildlife, castle: room.castle,
             largeCastleKingHealth: room.largeCastle?.kingHealth });
         }
       }
@@ -1527,6 +1556,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         if (room.dirty || room.saveTimer) {
           saveRoom(room);
         } else if (room.key !== 'default') {
+          blockCache.discard(room);
           rooms.delete(room.key);
         }
       }
@@ -1604,11 +1634,26 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             ['request_profile','save_progress','request_sync','reset_profile','weapon_upgrade','weapon_awaken'].includes(msg.type)) return;
       }
 
+      if (!room.capabilities.manual && player.joined) {
+        const manual = ['request_spawn_mob', 'animal_spawn_request', 'wildlife_spawn'].includes(msg.type);
+        if (manual || (msg.type === 'time_sync' && !acceptHeartbeat(room, player, msg))) {
+          sendJson(player.socket, { type: msg.type === 'animal_spawn_request' ? 'animal_spawn_result' : 'world_denied',
+            reason: 'survival', worldMode: room.worldMode, dayNight: room.dayNight,
+            requestId: isRequestId(msg.requestId) ? msg.requestId : undefined, ok: false });
+          return;
+        }
+      }
       switch (msg.type) {
         case 'join': {
           const cleanName =
             String(msg.name || `玩家${player.seq}`).trim().slice(0, 16) || `玩家${player.seq}`;
           if (player.joined) break;
+          player.worldModesSupported = msg.worldModesSupported === true;
+          if (!room.capabilities.manual && !player.worldModesSupported) {
+            disconnectPlayer(player, { type: 'account_end', message: '生存世界需要新版客户端，请刷新页面后重新加入' });
+            break;
+          }
+          if (player.id === room.hostId) resetClock(room);
           player.usesSaveSessions = msg.profileSaveSessions === true;
           player.combatSupported = player.usesSaveSessions && msg.combatSupported === true;
           player.arenaSupported = player.combatSupported && msg.arenaSupported === true;
@@ -1655,7 +1700,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (pruneWildlifeDrops(room.wildlife)) publishWildlife();
 
           sendJson(player.socket, {
-            type: 'init',
+            type: 'init', worldMode: room.worldMode, capabilities: room.capabilities, toggleSync: true,
             guideStatus: room.guides.get(owner),
             selfId: player.id,
             hostId: room.hostId,
@@ -1773,6 +1818,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (player.joined) salvage(player, msg);
           break;
 
+        case 'combat_toggle_sync':
         case 'combat_toggle':
         case 'combat_melee':
         case 'combat_respawn':
@@ -2204,14 +2250,16 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const request = target?.pendingFistClaim;
           if (!request || request.id !== msg.id) break;
           target.pendingFistClaim = null;
-          const block = room.blockChanges.get(request.key);
+          const original = room.blockChanges.get(request.key);
+          const block = original && { ...original };
           if (msg.ok !== true || Date.now() > request.expires || block?.fist?.epoch !== request.epoch ||
               !canEdit(target, block, request.arenaRound) || getActiveOwnerKey(room, target) !== request.ownerKey) break;
           if (block.fist.ownerKey === request.ownerKey) break;
           const previous = block.fist;
           block.fist = { epoch: previous.epoch, ownerKey: request.ownerKey, claimId: crypto.randomUUID() };
+          room.blockChanges.set(request.key, block);
           if (saveRoom(room) === null) {
-            block.fist = previous;
+            room.blockChanges.set(request.key, original);
             sendJson(target.socket, { type: 'fist_claim_ack', ok: false });
             break;
           }

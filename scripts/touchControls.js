@@ -310,7 +310,7 @@ export class TouchControls {
     });
 
     this.#bindTapButton(this.btnDay, () => {
-      this.dayNight.skipToDay(this.player.position);
+      if (this.dayNight.skipToDay(this.player.position) === false) return;
       this.hud.showBanner('☀️ 已切换至白天', '阳光会让露天怪物持续着火掉血', 'info', 2200);
     });
 
@@ -364,8 +364,8 @@ export class TouchControls {
     for (const event of ['click','touchstart']) {
       drawer.addEventListener(event, e => {
         const button = e.target.closest('button');
-        // The team toggle handles native clicks. Keep it visible until touchend.
-        if (!button || button.disabled || (event === 'touchstart' && button.hasAttribute('data-team-damage'))) return;
+        // The team toggle handles native clicks. Keep it visible for the server reply.
+        if (!button || button.disabled || button.hasAttribute('data-team-damage')) return;
         queueMicrotask(() => toggle(false));
       }, true);
       document.addEventListener(event, e => {

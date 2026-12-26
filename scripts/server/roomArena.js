@@ -1,3 +1,4 @@
+import { RoomBlocks } from './roomBlocks.js';
 import {
   ARENA_LAYOUT_VERSION, ARENA_LEAF_ID, arenaBlockId, arenaCanEdit, arenaContains, arenaCoverEdits,
   arenaCoverId, arenaInReach, arenaPlayerOverlaps, arenaProtects, buildArenaEdits,
@@ -35,7 +36,8 @@ export function createRoomArena({
   function snapshot(player) {
     if (!room.arena) return null;
     const { site, round, version } = room.arena;
-    return { site, round, ...(version !== undefined && (!player || player.arenaLayoutSupported) ? { version } : {}) };
+    return { site, round, ...(player?.worldModesSupported ? { inside: inArena(player) } : {}),
+      ...(version !== undefined && (!player || player.arenaLayoutSupported) ? { version } : {}) };
   }
 
   function currentBlockId(x, y, z) {
@@ -83,7 +85,7 @@ export function createRoomArena({
     const edits = upgrade?.edits ?? buildArenaEdits(site, naturalBlockId);
     if (upgrade) Object.assign(room, { beds: upgrade.beds, tnt: upgrade.tnt, pollution: upgrade.pollution });
     room.arena = { site, round: previous?.round ?? 1, version: ARENA_LAYOUT_VERSION };
-    room.blockChanges = new Map(before);
+    room.blockChanges = new RoomBlocks(before);
     for (const edit of edits) room.blockChanges.set(blockEditKey(edit), edit);
     if (saveRoom(room) === null) {
       Object.assign(room, { arena: previous, blockChanges: before, beds, tnt, pollution });
@@ -169,7 +171,7 @@ export function createRoomArena({
     const { site, version } = previousArena;
     const edits = [];
     const removedFists = [];
-    room.blockChanges = new Map(previousBlocks);
+    room.blockChanges = new RoomBlocks(previousBlocks);
     for (const [key, block] of previousBlocks) {
       if (!block.blockId || !insideBuild(site, block)) continue;
       const edit = { x: block.x, y: block.y, z: block.z, blockId: 0 };

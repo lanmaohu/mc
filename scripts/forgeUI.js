@@ -1,3 +1,5 @@
+import { potionDescription } from './combatFeedback.js';
+import { THROW_HINT, THROW_KEYS } from './throwPotions.js';
 import { ARMOR_ITEM_KEYS, DIAMOND_ARMOR, IRON_ARMOR, armorReduction } from './armorRules.js';
 import { CRAFTING_RECIPES, RESOURCE_NAMES } from './blocks';
 import { getSalvageChange, maxCraftCount, minimumSalvageCount, previewCraft, previewSalvage, recipeCategory } from './craftingRules.js';
@@ -532,7 +534,8 @@ export class ForgeUI {
     this.steps[0].disabled = legacy || count <= 1 || busy;
     this.steps[1].disabled = legacy || count >= max || busy;
     document.getElementById('craft-title').textContent = recipe.name + ' · 每次 ' + recipe.outputCount + ' ' + unit(key);
-    document.getElementById('craft-desc').textContent = (legacy ? '旧版服务器仅支持单次制作。' : '') + recipe.desc;
+    document.getElementById('craft-desc').textContent = (legacy ? '旧版服务器仅支持单次制作。' : '') +
+      potionDescription(recipe.key, THROW_KEYS.includes(recipe.key) ? THROW_HINT : recipe.desc);
     const costs = document.getElementById('craft-costs');
     costs.replaceChildren();
     if (preview) {

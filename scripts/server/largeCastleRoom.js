@@ -1,3 +1,4 @@
+import { RoomBlocks } from './roomBlocks.js';
 import { randomUUID } from 'node:crypto';
 import {
   buildLargeCastleLayout, buildLargeCastleThroneRoom, findLargeCastleSite,
@@ -64,7 +65,7 @@ export function createRoomLargeCastle({ room, sendJson, saveRoom, now }) {
     const previousBlocks = room.blockChanges;
     room.largeCastle = state;
     if (blocks) {
-      room.blockChanges = new Map(previousBlocks);
+      room.blockChanges = new RoomBlocks(previousBlocks);
       for (const block of blocks) room.blockChanges.set(blockEditKey(block), block);
     }
     if (saveRoom(room) !== null) return true;

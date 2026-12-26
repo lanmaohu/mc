@@ -1,3 +1,4 @@
+import { updateFeedback } from './combatFeedback.js';
 const NEARBY_MOB_RANGE_SQ = 50 ** 2;
 const MOB_COUNT_INTERVAL_MS = 250;
 
@@ -404,6 +405,44 @@ export class SurvivalHUD {
     }, 150);
   }
 
+  clearHits() {
+    clearTimeout(this.hitTimer);
+    this.hits = null;
+    const root = document.getElementById('hit-feedback');
+    if (root) root.hidden = true;
+    const fatal = document.getElementById('fatal-hit');
+    if (fatal) fatal.textContent = '';
+  }
+
+  showHit(hit, dead = false) {
+    const now = performance.now();
+    const root = document.getElementById('hit-feedback');
+    if (!root) return;
+    if (dead) this.clearHits();
+    const model = updateFeedback(this.hits, hit, now);
+    const fatal = document.getElementById('fatal-hit');
+    clearTimeout(this.hitTimer);
+    if (dead) {
+      if (fatal) fatal.textContent = model.rows[0]?.text ?? '';
+      this.hitTimer = setTimeout(() => this.clearHits(), 1500);
+      return;
+    }
+    this.hits = model;
+    const list = root.querySelector('.hit-lines');
+    list.replaceChildren(...model.rows.map(({ text, kind }) => {
+      const line = document.createElement('span');
+      line.textContent = text;
+      line.dataset.kind = kind;
+      return line;
+    }));
+    root.dataset.direction = model.direction ?? '';
+    root.hidden = !model.rows.length;
+    if (!root.hidden) {
+      const deadline = Math.min(model.directionUntil || Infinity, ...model.rows.map(r => r.expiresAt));
+      this.hitTimer = setTimeout(() => this.showHit(null), Math.ceil(deadline - now));
+    }
+  }
+
   showDeathScreen(stats, onRespawn) {
     if (!this.deathOverlay) return;
     const cause = document.createElement('strong');
@@ -424,6 +463,7 @@ export class SurvivalHUD {
   }
 
   hideDeathScreen() {
+    this.clearHits();
     if (this.deathOverlay) {
       this.deathOverlay.style.display = 'none';
     }

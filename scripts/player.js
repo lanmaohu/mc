@@ -1262,7 +1262,11 @@ export class Player {
 
     const damage = damageAfterResistance(armorDamage(amount, this.armor), this.potions.effects);
     if (!damage) return;
+    const beforeHit = this.health;
     this.health = Math.max(0, this.health - damage);
+    const kind = sourceName === 'TNT 爆炸' ? 'tnt' : sourceName === '床爆炸' ? 'bed' :
+      sourceName === '雷击' ? 'lightning' : 'monster';
+    this.hud?.showHit?.({ kind, amount: beforeHit - this.health }, this.health <= 0);
     if (!previous) {
       this.hurtCooldown = 0.45;
       this.sound?.playPlayerHurt();

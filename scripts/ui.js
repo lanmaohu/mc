@@ -10,14 +10,15 @@ export function setupUI(world, player, physics, scene, dayNight, mobManager, sou
   gui.hide();
 
   const survivalFolder = gui.addFolder('生存与怪物 (Survival & Mobs)');
+  let manual = false;
   const actions = {
     toNight: () => dayNight.skipToNight(player.position),
     toDay: () => dayNight.skipToDay(player.position),
-    spawnZombie: () => mobManager.spawnSpecificMob('patrolZombie', player),
-    spawnArcher: () => mobManager.spawnSpecificMob('boneArcher', player),
-    spawnWarden: () => mobManager.spawnSpecificMob('ironWarden', player),
-    spawnWraith: () => mobManager.spawnSpecificMob('arrowWraith', player),
-    clearMobs: () => mobManager.clearAllMobs(),
+    spawnZombie: () => manual && mobManager.spawnSpecificMob('patrolZombie', player),
+    spawnArcher: () => manual && mobManager.spawnSpecificMob('boneArcher', player),
+    spawnWarden: () => manual && mobManager.spawnSpecificMob('ironWarden', player),
+    spawnWraith: () => manual && mobManager.spawnSpecificMob('arrowWraith', player),
+    clearMobs: () => manual && mobManager.clearAllMobs(),
     fullHeal: () => player.heal(player.maxHealth)
   };
   survivalFolder.add(actions, 'toNight').name('🌙 立即入夜 (N)');
@@ -31,6 +32,11 @@ export function setupUI(world, player, physics, scene, dayNight, mobManager, sou
   survivalFolder.add(dayNight, 'paused').name('暂停昼夜时间');
   survivalFolder.add(dayNight, 'dayDuration', 15, 300, 5).name('白天时长 (秒)');
   survivalFolder.add(dayNight, 'nightDuration', 15, 300, 5).name('黑夜时长 (秒)');
+  const sharedControls = survivalFolder.controllers.filter(c => c.property !== 'fullHeal');
+  const setManualEnabled = enabled => {
+    manual = enabled;
+    for (const controller of sharedControls) controller.disable(!enabled).updateDisplay();
+  };
   if (sound) {
     survivalFolder.add(sound, 'muted').name('静音音效 (M)');
   }
@@ -112,5 +118,5 @@ export function setupUI(world, player, physics, scene, dayNight, mobManager, sou
     }
   });
 
-  return { gui, toggleDebug };
+  return { gui, toggleDebug, setManualEnabled };
 }

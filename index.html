@@ -56,10 +56,13 @@
       <button type="button" class="touch-pill" id="btn-feiyu-summon">召唤肥鱼 (H)</button>
       <button type="button" class="touch-pill" id="btn-backpack-open" aria-keyshortcuts="I Shift+1" aria-haspopup="dialog" title="按 I 或 ! 打开材料背包">! 背包</button>
       <button type="button" class="touch-pill" id="btn-hud-mute" title="按 M 键静音/取消静音" aria-pressed="false">🔊</button>
-      <button type="button" class="touch-pill" id="btn-team-damage" data-team-damage aria-pressed="false" disabled>互相伤害 · 关</button>
+      <button type="button" class="touch-pill" id="btn-team-damage" data-team-damage aria-pressed="false" disabled>我可攻击队友 · 同步中</button>
       <span id="feiyu-status" hidden></span>
     </div>
 
+    <div id="hit-feedback" hidden>
+      <div class="hit-lines" role="status"></div><i aria-hidden="true"></i>
+    </div>
     <div id="arena-status" role="status" hidden></div>
 
     <div id="boss-hp-bar" hidden>
@@ -85,7 +88,8 @@
         <button type="button" class="touch-pill" id="btn-touch-cam">📷 视角</button>
         <button type="button" class="touch-pill" id="btn-touch-feiyu">召唤肥鱼</button>
         <button type="button" class="touch-pill" id="btn-touch-tp">📍 找队友</button>
-        <button type="button" class="touch-pill" data-team-damage aria-pressed="false" disabled>互相伤害 · 关</button>
+        <button type="button" class="touch-pill" data-team-damage aria-pressed="false" disabled>我可攻击队友 · 同步中</button>
+        <div class="room-hints"><div data-team-hint></div><div data-world-mode></div></div>
         <button type="button" class="touch-pill" id="btn-touch-night">🌙 入夜</button>
         <button type="button" class="touch-pill" id="btn-touch-day">☀️ 白天</button>
         <button type="button" class="touch-pill" id="btn-touch-spawn">👾 刷怪</button>
@@ -424,13 +428,14 @@
         <div class="save-btn-row">
           <button type="button" class="save-btn save-btn-primary" id="btn-save-now">💾 立即存档</button>
           <button type="button" class="save-btn" id="btn-load-now">📂 读取存档</button>
-          <button type="button" class="save-btn" data-team-damage aria-pressed="false" disabled>互相伤害 · 关</button>
+          <button type="button" class="save-btn" data-team-damage aria-pressed="false" disabled>我可攻击队友 · 同步中</button>
           <button type="button" class="save-btn" id="btn-pause-backpack" aria-haspopup="dialog">! 背包</button>
           <button type="button" class="save-btn" id="btn-pause-skip-first-night" hidden>跳过引导</button>
           <button type="button" class="save-btn" id="btn-replay-guide" hidden>重看引导</button>
           <button type="button" class="save-btn" id="btn-toggle-debug">🛠️ 调试面板</button>
           <button type="button" class="save-btn save-btn-danger" id="btn-reset-save">🔄 重置角色</button>
         </div>
+        <div class="room-hints"><div data-team-hint></div><div data-world-mode></div></div>
         <div class="sound-panel">
           <button type="button" class="save-btn" id="btn-sound-mute" aria-pressed="false">🔊 音效开启</button>
           <label class="sound-slider-wrap" for="sound-volume-slider">
@@ -465,6 +470,7 @@
   <div id="death-overlay">
     <div id="death-card">
       <h1>你阵亡了！</h1>
+      <strong id="fatal-hit"></strong>
       <p id="death-summary"></p>
       <button id="respawn-btn" type="button">重新复活（保留建筑与材料）</button>
     </div>

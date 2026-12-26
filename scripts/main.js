@@ -167,6 +167,7 @@ if (import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(location
 
 // 「刷动物」按钮和 P 键共用一次生成一只动物的入口。
 const handleSpawnAnimals = () => {
+  if (!mpClient.canManual('animal', true)) return;
   const result = mpClient.spawnAnimalNow();
   if (result.pending) return;
   if (result.ok) {
@@ -467,7 +468,7 @@ player.onDeath = (killerName) => {
 // 便捷测试与玩法快捷键（N 入夜 / G 白天 / B 刷怪 / P 刷动物 / M 静音）
 const MOB_KEYS = ['patrolZombie', 'boneArcher', 'ironWarden', 'arrowWraith'];
 function handleSpawnMob() {
-  if (player.interactionModalOpen) return;
+  if (player.interactionModalOpen || !mpClient.canManual('mob', true)) return;
   const pick = MOB_KEYS[Math.floor(Math.random() * MOB_KEYS.length)];
   const spawned = mobManager.spawnSpecificMob(pick, player, 7);
   if (spawned) {
@@ -494,7 +495,7 @@ document.addEventListener('keydown', (event) => {
       dayNight.skipToNight(player.position);
       break;
     case 'KeyG':
-      dayNight.skipToDay(player.position);
+      if (dayNight.skipToDay(player.position) === false) break;
       hud.showBanner('☀️ 已切换至白天', '阳光会让露天怪物持续着火掉血', 'info', 2200);
       break;
     case 'KeyB': {
@@ -706,6 +707,8 @@ window.addEventListener('resize', () => {
 const uiHandle = setupUI(world, player, physics, scene, dayNight, mobManager, sound, touchControls, (visible) => {
   stats.dom.style.display = visible ? 'block' : 'none';
 });
+mpClient.onManualChange = uiHandle.setManualEnabled;
+uiHandle.setManualEnabled(mpClient.canManual('debug'));
 toggleDebugButton?.addEventListener('click', (event) => {
   event.stopPropagation();
   uiHandle.toggleDebug();
