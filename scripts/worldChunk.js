@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { doorAxis, doorPose, isDoorBlock } from './doorRules.js';
+import { markEditedRange } from './dynamicGeometry.js';
 import { VoxelTerrain } from './voxelTerrain.js';
 import { addWildScenery } from './wildScenery.js';
 import { BEDROCK_Y, MIN_BUILD_Y, subsoilId } from './worldBounds.js';
@@ -19,6 +20,7 @@ for (const door of [blocks.doorClosed, blocks.doorOpen]) {
 const _rotQuat = new THREE.Quaternion();
 const _euler = new THREE.Euler();
 const _pos = new THREE.Vector3();
+const _instanceMatrix = new THREE.Matrix4();
 const _scale = new THREE.Vector3(1, 1, 1);
 
 export class WorldChunk extends THREE.Group {
@@ -69,15 +71,8 @@ export class WorldChunk extends THREE.Group {
     this.#subsoil = Array.from({ length: -BEDROCK_Y * area }, (_, i) => ({
       id: subsoilId(BEDROCK_Y + Math.floor(i / area)), instanceId: null
     }));
-    for (let x = 0; x < this.size.width; x++) {
-      for (let y = MIN_BUILD_Y; y < this.size.height; y++) {
-        for (let z = 0; z < this.size.width; z++) {
-          if (this.dataStore.contains(this.position.x, this.position.z, x, y, z)) {
-            const blockId = this.dataStore.get(this.position.x, this.position.z, x, y, z);
-            this.setBlockId(x, y, z, blockId);
-          }
-        }
-      }
+    for (const { x, y, z, id } of this.dataStore.editsInChunk(this.position.x, this.position.z)) {
+      if (y >= MIN_BUILD_Y && this.inBounds(x, y, z)) this.setBlockId(x, y, z, id);
     }
   }
 
@@ -258,7 +253,6 @@ export class WorldChunk extends THREE.Group {
         existing.instanceMatrix.array.subarray(0, existing.count * 16)
       );
       grown.instanceMatrix.needsUpdate = true;
-      grown.computeBoundingSphere();
 
       this.remove(existing);
       existing.dispose();
@@ -354,28 +348,20 @@ export class WorldChunk extends THREE.Group {
     if (!mesh || mesh.count <= 0) return;
     const instanceId = block.instanceId;
 
-    // Swapping the transformation matrix of the block in the last position
-    // with the block that we are going to remove
-    const lastMatrix = new THREE.Matrix4();
-    mesh.getMatrixAt(mesh.count - 1, lastMatrix);
-
-    // Updating the instance id of the block in the last position to its new instance id
-    const v = new THREE.Vector3().setFromMatrixPosition(lastMatrix);
-    this.setBlockInstanceId(Math.round(v.x), Math.round(v.y), Math.round(v.z), instanceId);
-
-    // Swapping the transformation matrices
-    mesh.setMatrixAt(instanceId, lastMatrix);
-
-    // This effectively removes the last instance from the scene
+    // Move the last instance into the gap. Dropping the last instance itself
+    // only changes the draw count and requires no matrix upload.
     mesh.count--;
-
-    // Notify the instanced mesh we updated the instance matrix
-    // Also re-compute the bounding sphere so raycasting works
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
-
-    // Remove the instance associated with the block and update the data model
-    this.setBlockInstanceId(x, y, z, null);
+    if (instanceId !== mesh.count) {
+      mesh.getMatrixAt(mesh.count, _instanceMatrix);
+      _pos.setFromMatrixPosition(_instanceMatrix);
+      this.setBlockInstanceId(Math.round(_pos.x), Math.round(_pos.y), Math.round(_pos.z), instanceId);
+      mesh.setMatrixAt(instanceId, _instanceMatrix);
+      markEditedRange(mesh.instanceMatrix, instanceId, instanceId + 1);
+    }
+    // Both Three's raycaster and frustum rebuild null bounds on first use.
+    // This keeps a blast from rescanning the entire mesh after every voxel.
+    mesh.boundingBox = mesh.boundingSphere = null;
+    block.instanceId = null;
   }
 
   /**
@@ -396,11 +382,10 @@ export class WorldChunk extends THREE.Group {
       this.setBlockInstanceId(x, y, z, instanceId);
 
       // Compute the transformation matrix for the new instance and update the instanced
-      const matrix = new THREE.Matrix4();
-      this.#computeInstanceMatrix(x, y, z, block.id, matrix);
-      mesh.setMatrixAt(instanceId, matrix);
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere();
+      this.#computeInstanceMatrix(x, y, z, block.id, _instanceMatrix);
+      mesh.setMatrixAt(instanceId, _instanceMatrix);
+      markEditedRange(mesh.instanceMatrix, instanceId, instanceId + 1);
+      mesh.boundingBox = mesh.boundingSphere = null;
     }
   }
 

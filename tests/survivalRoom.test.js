@@ -683,3 +683,40 @@ test('pre-refinement room pins previously edited rib and island chunks once for 
   assert.deepEqual(c.init.wildPreserve,expected);
   assert.equal((await r.read()).wildVersion,2);
 });
+
+test('a shared obstruction affects both explorers, and a turtle can be recorded without mining its iron',async t=>{
+  const room=await fixture(t);
+  const connect=name=>room.connect(name,undefined,false,{questsSupported:true});
+  const a=await connect('Alice'),b=await connect('Bob');
+  const change=async edit=>{
+    a.send('block_change',edit);
+    await b.next('block_change',matches(edit));
+  };
+  let sequence=0;
+  const trySite=async (peer,kind,x,z,error)=>{
+    const request=kind+'-'+(++sequence);
+    peer.send('quest_action',{action:'wild',request,kind,x,z});
+    assert.equal((await peer.next('quest_ack',m=>m.request===request)).error,error);
+    if(!error) await peer.next('quest_state',m=>!!m.state.finds?.[kind]);
+  };
+  a.pose({x:-122,y:5.25,z:-137});
+  b.pose({x:-126,y:5.25,z:-137});
+  await change({x:-123,y:5,z:-137,blockId:3});
+  await trySite(a,'turtle',-124,-137,'not_ready');
+  await trySite(b,'turtle',-124,-137,'');
+  await change({x:-123,y:5,z:-137,blockId:0});
+  await trySite(a,'turtle',-124,-137,'');
+  await change({x:24,y:11,z:-14,blockId:0});
+  for(const c of [a,b]){
+    c.pose({x:27,y:13.25,z:-14});
+    await trySite(c,'fox',27,-14,'not_ready');
+  }
+  await room.restart();
+  for(const name of ['Alice','Bob']){
+    const c=await connect(name);
+    const state=(await c.next('quest_state',m=>!!m.state.finds?.turtle)).state;
+    assert.equal(state.finds.turtle,'玄龟甲片');
+    assert.ok(!state.finds.fox);
+    assert.ok(!c.init.blocks.some(p=>p.x===-124 && p.y===4 && p.z===-137));
+  }
+});

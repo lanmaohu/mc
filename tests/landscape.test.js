@@ -123,3 +123,71 @@ test('existing offline and cloud edits keep the exact original landmark layout a
   assert.ok(compare(80,112).filter(id=>id===49).length<160);
   assert.equal(compare(80,112,keep).filter(id=>id===49).length,original);
 });
+
+test('a platform catches waterfall columns and spray, then removing it restores the full drop',()=>{
+  const source=(x,y,z)=>naturalBlockId(-48+x,9+y,-12+z);
+  const frame=platform=>{
+    const boxes=[],mist=[];
+    falls((...p)=>boxes.push(p),2,(...p)=>mist.push(p),(x,y,z)=>
+      platform && y===5 && z===-1 ? 3 : source(x,y,z));
+    return {
+      sheet:boxes.filter(b=>b[5]===.43).map(b=>b[1]-b[4]/2),
+      spray:boxes.filter(b=>b[3]===.115).map(b=>b[1]),
+      mist:mist.map(g=>g[1])
+    };
+  };
+  const full=frame(false),short=frame(true);
+  assert.ok(Math.min(...full.sheet)<1.1);
+  assert.ok(short.sheet.length && short.sheet.length<full.sheet.length);
+  assert.equal(Math.min(...short.sheet),5);
+  assert.ok(Math.min(...short.spray)>=5 && Math.min(...short.mist)>=5);
+  assert.deepEqual(frame(false),full);
+});
+
+test('water strips leave gaps over pits and at construction without removing adjacent water',()=>{
+  for(const kind of ['oasis','falls']){
+    const rows=[];
+    const read=(x,y,z)=>{
+      if(z===0 && (x===1 || x===-1)) return x===1?0:3;
+      return y===0 || y===8&&z===-2?3:0;
+    };
+    drawScene((...box)=>rows.push(box),{kind},1,{timeOfDay:.3},false,{read});
+    const strips=rows.filter(p=>p[5]===.995 && p[2]===0);
+    const wet=x=>strips.some(([u,,,w])=>Math.abs(x-u)<w/2);
+    assert.deepEqual([-2,-1,0,1,2].map(wet),[true,false,true,false,true],kind);
+  }
+});
+
+test('crystals respect a low ceiling and mushroom glow needs a supported stalk',()=>{
+  const sample=(p,read)=>{
+    const gems=[],lights=[];
+    landscape(p,1,{timeOfDay:.72},{read,box:()=>{},facet:(...g)=>gems.push(g),glow:(...g)=>lights.push(g)});
+    return {gems,lights};
+  };
+  const geode={kind:'geode'};
+  assert.equal(sample(geode,()=>3).gems.length,0);
+  const narrow=sample(geode,(x,y)=>y===1?0:3);
+  assert.ok(narrow.gems.length);
+  assert.ok(narrow.gems.every(([,y,,,h])=>y-h/2>=0 && y+h/2<=1));
+  const cap={kind:'cap',y:19};
+  assert.equal(sample(cap,(x,y)=>y===-9?48:0).lights.length,0);
+  assert.ok(sample(cap,(x,y)=>y===-9?48:y===-10?1:0).lights.length);
+});
+
+test('removing a palm crown removes only its own fruit, and restoring the log brings it back',()=>{
+  const site=naturalWonders(48,144).find(p=>p.kind==='oasis');
+  let missing=false;
+  const read=(x,y,z)=>missing && x===-4 && y===6 && z===-3 ? 0 :
+    naturalBlockId(site.x+x,site.y+y,site.z+z);
+  const fruit=()=>{
+    const rows=[];
+    drawScene((...box)=>rows.push(box),site,1,{timeOfDay:.3},false,{read});
+    return rows.filter(box=>box[6]===0x995827);
+  };
+  const initial=fruit();
+  assert.equal(initial.length,6);
+  missing=true;
+  assert.deepEqual(fruit(),initial.filter(box=>box[2]!==-3));
+  missing=false;
+  assert.deepEqual(fruit(),initial);
+});

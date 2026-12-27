@@ -78,3 +78,39 @@ test('petals and fireflies have bounded draw counts and respond to time and leav
   assert.equal(fx.flies.visible,false);
   assert.equal(fx.petals.visible,false);
 });
+
+test('remote visits are restored before spawn, genuine new visits are saved once and scoped to their owner',t=>{
+  const saved=new Map();
+  let writes=0;
+  const before=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:key=>saved.get(key)??null, setItem:(key,value)=>{writes++;saved.set(key,value);}
+  }});
+  t.after(()=>{ if(before) Object.defineProperty(globalThis,'localStorage',before);else delete globalThis.localStorage; });
+  const world=worldWithSites(), journal=new NatureJournal();
+  world.getChunk().natureSites.set(32,{...peach,x:1});
+  const remote=['pond','pine','__proto__',null];
+  assert.deepEqual(journal.scan(world,origin,'account-A',true,remote),['peach']);
+  assert.deepEqual(journal.missing(remote),['peach']);
+  assert.deepEqual(journal.scan(world,origin,'account-A',true,remote),[]);
+  assert.equal(writes,1);
+  assert.deepEqual(JSON.parse(saved.get(journal.key)),['pond','pine','peach']);
+  assert.deepEqual(journal.scan(world,origin,'account-B',true,['peach']),['pond']);
+  assert.ok(!journal.seen.has('pine'));
+  assert.equal(writes,2);
+});
+
+test('a nearby reachable site wins over one far overhead, and a streaming target stays unconfirmed',()=>{
+  const world=worldWithSites(),journal=new NatureJournal();
+  world.getChunk().natureSites.set(0,{...pond,x:0,y:22});
+  journal.scan(world,origin,'room',false);
+  assert.equal(journal.nearest.get('pond'),pond);
+  const target=selectTarget('nature',{nature:{...pond,id:'pond'}});
+  assert.equal(journal.resolve(world,target).loaded,true);
+  world.getChunk().loaded=false;
+  assert.equal(journal.resolve(world,target).loaded,false);
+  assert.deepEqual(journal.scan(world,origin,'room',true),[]);
+  world.getChunk().loaded=true;
+  world.getChunk().natureSites.delete(96);
+  assert.equal(journal.resolve(world,target),null);
+});

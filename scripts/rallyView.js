@@ -88,6 +88,13 @@ export function publicRoster(rows) {
   return roster;
 }
 
+// Journal scans only need the arrival test, not a compass bearing for every site.
+export function hasArrived(position, target, horizontalDistance) {
+  return isPoint(position) && isPoint(target) &&
+    Math.abs(target.y - position.y) <= ARRIVAL_HEIGHT &&
+    (horizontalDistance ?? Math.hypot(target.x - position.x, target.z - position.z)) <= ARRIVAL_DISTANCE;
+}
+
 /**
  * Describe one rally target using the compass's north = -Z coordinate system.
  */
@@ -105,8 +112,7 @@ export function targetGuide(position, yaw, target) {
 
   return {
     distance: Math.round(horizontalDistance),
-    arrived: horizontalDistance <= ARRIVAL_DISTANCE &&
-      Math.abs(target.y - position.y) <= ARRIVAL_HEIGHT,
+    arrived: hasArrived(position, target, horizontalDistance),
     direction: directionFor(dx, dz),
     offset: Math.max(-1, Math.min(1, normalizedOffset)),
     visible,

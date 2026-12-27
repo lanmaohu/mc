@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markEditedRange } from './dynamicGeometry.js';
 import { inPark } from './snow/layout.js';
 import { PEACH_CANOPY } from './wildland.js';
 import { getCoordinateHash, terrainBlocks as blocks } from './voxelTerrain.js';
@@ -214,7 +215,14 @@ export function addWildScenery(chunk) {
       }
       if (parts.length === start) continue;
 
-      const low = ore ? y - 1 : y, high = pad ? y + 2 : y + 1;
+      const low = ore ? y - 1 : y;
+      let high = pad ? y + 2 : y + 1;
+      // A sunflower or a tall lavender spike can reach into a second cell.
+      if (inField && !ore) {
+        for (let i=start;i<parts.length;i++) {
+          if (parts[i][1] + parts[i][4] / 2 > y + 1.5) high = y + 2;
+        }
+      }
       let touched = false;
       for (let i = low; i <= high; i++) {
         if (edited(x, i, z)) touched = true;
@@ -258,7 +266,7 @@ export function addWildScenery(chunk) {
   function clear(key) {
     const patch = patches.get(key);
     for (let i = patch.start; i < patch.end; i++) mesh.setMatrixAt(i, hidden);
-    mesh.instanceMatrix.needsUpdate = true;
+    markEditedRange(mesh.instanceMatrix,patch.start,patch.end);
     delete patch.cell.mineralHint;
     patches.delete(key);
     flowers.delete(key);

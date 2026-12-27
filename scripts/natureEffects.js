@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { uploadPrefix } from './dynamicGeometry.js';
 import { getCoordinateHash } from './voxelTerrain.js';
 
 // A soft halo around a bright square core. Particle positions stay in world
@@ -19,10 +20,14 @@ function glowTexture() {
 export class NatureEffects {
   time = 0;
   pose = new THREE.Object3D();
-  color = new THREE.Color();
 
   constructor(scene) {
     this.petals = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 64);
+    // Each tree contributes the same sixteen colors. Only the poses move.
+    const color = new THREE.Color();
+    for (let i=0;i<this.petals.instanceMatrix.count;i++) {
+      this.petals.setColorAt(i,color.setHex((i%16)%3 ? 0xffaabe : 0xffe9d8));
+    }
     const lights = new THREE.BufferGeometry();
     lights.setAttribute('position', new THREE.BufferAttribute(new Float32Array(64 * 3), 3));
     lights.setAttribute('color', new THREE.BufferAttribute(new Float32Array(64 * 3), 3));
@@ -39,7 +44,7 @@ export class NatureEffects {
   }
 
   update(dt, phase, sites) {
-    const { petals, flies, pose, color } = this;
+    const { petals, flies, pose } = this;
     this.time += dt;
     const t = this.time;
     const dusk = THREE.MathUtils.clamp(Math.min((phase - .5) * 10, (1 - phase) * 14), 0, 1);
@@ -59,8 +64,7 @@ export class NatureEffects {
           pose.rotation.set(t * 1.7 + i, angle, t + phase);
           pose.scale.set(.12, .027, .075).multiplyScalar(Math.min(1, fall * 9, (1-fall) * 8));
           pose.updateMatrix();
-          petals.setMatrixAt(n, pose.matrix);
-          petals.setColorAt(n++, color.setHex(i % 3 ? 0xffaabe : 0xffe9d8));
+          petals.setMatrixAt(n++, pose.matrix);
         }
       } else if (type === 'pond' && dusk > 0 && m < position.count) {
         for (let i = 0; i < 4; i++) {
@@ -76,15 +80,15 @@ export class NatureEffects {
     petals.count = n;
     petals.visible = n > 0;
     if (n) {
-      petals.instanceMatrix.needsUpdate = true;
-      petals.instanceColor.needsUpdate = true;
+      uploadPrefix(petals.instanceMatrix,n);
       petals.material.color.setScalar(1 - .72 * dusk);
     }
     flies.geometry.setDrawRange(0, m);
     flies.visible = m > 0;
     if (m) {
       flies.material.opacity = dusk;
-      position.needsUpdate = tint.needsUpdate = true;
+      uploadPrefix(position,m);
+      uploadPrefix(tint,m);
     }
   }
 }

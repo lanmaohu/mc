@@ -1,5 +1,5 @@
 import { MIN_BUILD_Y } from './worldBounds.js';
-import { DataStore } from './dataStore.js';
+import { storedBlockKey } from './dataStore.js';
 import { isDoorBlock } from './doorRules.js';
 import { FIST_BLOCK_ID } from './inventoryModel.js';
 import { isFistOwner } from './fistRules.js';
@@ -115,30 +115,32 @@ export function restoreOfflineDoors(world, snapshot) {
   }
 }
 
-export function saveOfflineWorld(world, castle, edits = []) {
-  let data = world.dataStore.data;
-  if (edits.length > 0) {
-    const store = new DataStore();
-    store.data = { ...data };
-    const width = world.chunkSize.width;
-    for (const edit of edits) {
-      const { chunk, block } = world.worldToChunkCoords(edit.x, edit.y, edit.z);
-      store.set(chunk.x * width, chunk.z * width, block.x, block.y, block.z, edit.id ?? edit.blockId);
-    }
-    data = store.data;
-  }
-  const fists = [...(world.offlineFists?.values() ?? [])]
-    .filter(({ x, y, z }) => world.getTerrainBlockId(x, y, z) === FIST_BLOCK_ID &&
-      !edits.some((edit) => edit.x === x && edit.y === y && edit.z === z))
-    .map(({ x, y, z, ownerKey }) => ({ x, y, z, ownerKey }));
+export function saveOfflineWorld(world, castle, edits = [], previous) {
+  // The fallback fields all belong to one snapshot. Parse it at most once,
+  // and only if a subsystem hasn't loaded its own data yet.
+  const prior = () => {
+    if (previous === undefined) previous = readOfflineWorld();
+    return previous;
+  };
+  // Stage writes without building a second spatial index or changing the
+  // live world. The caller applies them only after a successful save.
+  const data = edits.length ? { ...world.dataStore.data } : world.dataStore.data;
+  const changed = new Set();
   const doorBases = new Map(world.doorBases ?? []);
   for (const edit of edits) {
+    const { chunk, block } = world.worldToChunkCoords(edit.x, edit.y, edit.z);
+    const width = world.chunkSize.width;
+    data[storedBlockKey(chunk.x * width, chunk.z * width, block.x, block.y, block.z)] = edit.id ?? edit.blockId;
     const key = blockEditKey(edit);
+    changed.add(key);
     if (Number.isSafeInteger(edit.doorBase)) doorBases.set(key, edit);
     else doorBases.delete(key);
   }
+  const fists = [...(world.offlineFists?.values() ?? [])]
+    .filter(cell => !changed.has(blockEditKey(cell)) && world.getTerrainBlockId(cell.x, cell.y, cell.z) === FIST_BLOCK_ID)
+    .map(({ x, y, z, ownerKey }) => ({ x, y, z, ownerKey }));
   const doors = [...doorBases.values()].map(({ x, y, z, doorBase, doorAxis }) => ({ x, y, z, doorBase, doorAxis }));
-  const largeCastle = world.offlineLargeCastle === undefined ? readOfflineWorld()?.largeCastle : world.offlineLargeCastle;
+  const largeCastle = world.offlineLargeCastle === undefined ? prior()?.largeCastle : world.offlineLargeCastle;
   const offlineArena = world.offlineArena;
   const editedArena = offlineArena && edits.length > 0
     ? { ...offlineArena, temporary: new Map(offlineArena.temporary) }
@@ -146,19 +148,18 @@ export function saveOfflineWorld(world, castle, edits = []) {
   if (editedArena) {
     for (const edit of edits) trackArenaEdit(editedArena, edit);
   }
-  const arena = editedArena === undefined ? readOfflineWorld()?.arena
+  const arena = editedArena === undefined ? prior()?.arena
     : editedArena && { ...editedArena, temporary: [...editedArena.temporary.values()] };
   const saved = writeSnapshot({
     params: world.params, data, castle, largeCastle,
     fists, doors, tnt: world.offlineTnt, pollution: world.offlinePollution,
-    beds: world.offlineBeds ?? readOfflineWorld()?.beds,
-    monsterBlocks: world.offlineMonsterBlocks ?? readOfflineWorld()?.monsterBlocks,
+    beds: world.offlineBeds ?? prior()?.beds,
+    monsterBlocks: world.offlineMonsterBlocks ?? prior()?.monsterBlocks,
     signs: [...(world.signs?.entries.values() ?? [])].filter(sign =>
-      world.getTerrainBlockId(sign.x, sign.y, sign.z) === sign.blockId &&
-      !edits.some(edit => blockEditKey(edit) === blockEditKey(sign))),
-    strikes: [...(world.strikes??[])],
-    quests: world.offlineQuests ?? readOfflineWorld()?.quests,
-    notice: world.offlineNotice ?? readOfflineWorld()?.notice,
+      !changed.has(blockEditKey(sign)) && world.getTerrainBlockId(sign.x, sign.y, sign.z) === sign.blockId),
+    strikes: [...(world.strikes??[])].filter(key => !changed.has(key)),
+    quests: world.offlineQuests ?? prior()?.quests,
+    notice: world.offlineNotice ?? prior()?.notice,
     arena
   });
   if (saved && offlineArena !== undefined) world.offlineArena = editedArena;

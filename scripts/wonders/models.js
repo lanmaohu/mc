@@ -1,5 +1,5 @@
 import { butterflyPoint } from './behavior.js';
-import { falls, rainbow } from './landscape.js';
+import { falls, poolRow, rainbow } from './landscape.js';
 // Models face +Z. The base of every local coordinate system is the ground.
 const gold=0xffc041, light=0xfff4bc, dark=0x302438;
 export function chest(b,open=false) {
@@ -103,9 +103,10 @@ export function drawScene(b,p,t,clock,found,fx,m) {
   case 'oasis':
     for(let j=-3;j<=3;j++) {
       const half=Math.floor(Math.sqrt(19-1.45*j*j));
-      b(0,.91,j,half*2+1,.12,1,j%2?0x28ddc2:0x29bede,0,true);
+      poolRow(b,fx?.read,j,half,.91,.12,j%2?0x28ddc2:0x29bede);
     }
     for(const [x,z] of [[-4,-3],[5,-1],[-2,5]]) {
+      if(fx?.read && fx.read(x,6,z)!==11) continue;
       for(const i of [-1,1]) b(x+i*.65,6.2,z,.43,.46,.41,0x995827);
     }
     for(let i=0;i<12;i++){
@@ -151,7 +152,7 @@ export function drawScene(b,p,t,clock,found,fx,m) {
       [0xff3758,0xff9438,0xffeb52,0x9fff65,0x5ce6fd,0x6474fe,0xd693ff][i]);
     if(p.gold) butterfly(b,...butterflyPoint(m,p,t,7),t,gold);
     break;
-  case 'falls': return falls(b,t,fx?.glow);
+  case 'falls': return falls(b,t,fx?.glow,fx?.read);
   case 'grotto':
     for(const s of [-1,1]){
       b(s*.55,1,-2,.21,2,.21,0xddae52);

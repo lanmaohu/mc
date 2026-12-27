@@ -1,3 +1,4 @@
+import { isSolidBlockId } from '../voxelTerrain.js';
 import { RAINBOW_MS } from '../weatherSchedule.js';
 
 const clamp=n=>Math.min(1,Math.max(0,n));
@@ -19,25 +20,54 @@ export function rainbow(b,clock,sky) {
   }
 }
 
-export function falls(b,t,glow) {
-  for(let i=-2;i<=2;i++) b(0,.94,i,Math.abs(i)===2?3:5,.105,.995,0x52dbe5,0,true);
+// Join adjacent water cells, leaving dry gaps where players dug out the
+// basin or built over it. This is decorative water, with no terrain writes.
+export function poolRow(b,read,z,half,y,h,color) {
+  let start=-half;
+  for(let x=-half;x<=half+1;x++) {
+    if(x<=half && (!read || (isSolidBlockId(read(x,0,z)) && !isSolidBlockId(read(x,1,z))))) continue;
+    if(x>start) b((start+x-1)*.5,y,z,x-start,h,.995,color,0,true);
+    start=x+1;
+  }
+}
+
+function flowFloor(read,x) {
+  if(!read) return 1;
+  if(read(x,8,-2)!==3 || isSolidBlockId(read(x,9,-2))) return 9;
+  for(let y=9;y>1;y--) if(isSolidBlockId(read(x,y,-1))) return y;
+  return 1;
+}
+
+export function falls(b,t,glow,read) {
+  const floors=[];
+  for(let i=-2;i<=2;i++) {
+    poolRow(b,read,i,Math.abs(i)===2?1:2,.94,.105,0x52dbe5);
+    floors.push(flowFloor(read,i));
+  }
   for(let i=-3;i<=3;i++) {
     const x=i*.57, phase=i*1.67+t*1.8;
+    const floor=floors[Math.round(x)+2];
+    if(floor>=9) continue;
     b(x,8.94,-1.72,.61,.16,1.24,0x93eeff,0,true);
     for(let k=0;k<5;k++) {
       const width=.5+.068*k+.115*Math.sin(phase-k*.86);
       const shift=.085*Math.sin(phase-k*.75);
-      b(x+shift,8.16-1.57*k,-1.25+k*.043,width,1.65,.43,i%2?0x61d9fc:0x339ddd,0,true);
+      const top=8.16-1.57*k+.825;
+      const height=Math.min(1.65,top-floor);
+      if(height>0) b(x+shift,top-height/2,-1.25+k*.043,width,height,.43,i%2?0x61d9fc:0x339ddd,0,true);
       const drop=8.75-((t*6+i*.32+k*1.5+7.5)%7.5);
-      b(x+shift,drop,-.82,.06+.06*Math.sin(k+i)**2,.35+k*.1,.035,0xe4fdff,0,true);
+      if(drop>floor+.4) b(x+shift,drop,-.82,.06+.06*Math.sin(k+i)**2,.35+k*.1,.035,0xe4fdff,0,true);
     }
-    b(x,1.14+.09*Math.sin(t*6+i),-.71,.78,.36,.73,0xe4ffff,0,true);
+    b(x,floor+.15+.05*Math.sin(t*6+i),-.71,.78,.3,.73,0xd1f9ff,0,true,.55);
     const f=(t*.44+i*.37+2)%1;
-    glow?.(x+.3*Math.sin(phase),1.3+f*1.8,-.3+f,2.7+f,0xaeefff,.36*(1-f));
+    glow?.(x+.3*Math.sin(phase),floor+.3+f*1.8,-.3+f,2.3+f,0x9ceaff,.21*(1-f));
   }
   for(let i=1;i<=44;i++){
     const f=(t*(.74+i%4*.09)+i*.613)%1;
-    b(Math.sin(i*2.1)*(2.05+.42*f),1+(3+i%4)*f*(1-f),-.78+f*(1+i%3*.45),
+    const x=Math.sin(i*2.1)*(2.05+.42*f);
+    const floor=floors[Math.round(x)+2];
+    if(floor>=9) continue;
+    b(x,floor+(3+i%4)*f*(1-f),-.78+f*(1+i%3*.45),
       .115,.15,.105,0xe6ffff,f,true,.9-f*.48);
   }
 }
@@ -46,7 +76,7 @@ function mushrooms(b,p,t,night,read,glow) {
   for(const [x,z,color] of [[0,0,0x43deff],[-8,-5,0xff8cca],[7,6,0xffb540],[-6,7,0x996bff]]) {
     let base=1-p.y;
     while(base<0 && read(x,base+1,z)!==48) base++;
-    if(base===0) continue;
+    if(base===0 || !isSolidBlockId(read(x,base,z))) continue;
     const floor=base;
     // Drop the halo onto the surrounding terrain, even on a sloping hillside.
     if(night) {
@@ -133,9 +163,10 @@ function crystals(b,t,read,glow,facet) {
     let y=hanging?1:0;
     if(hanging) while(y<6 && !read(x,y,z)) y++;
     else while(y<3 && read(x,y+1,z)===47) y++;
-    if(hanging && y>=6 || !hanging && read(x,y+1,z)) continue;
+    if(hanging ? y<2 || y>=6 || !isSolidBlockId(read(x,y,z)) : read(x,y+1,z)) continue;
     const k=hanging?-1:1, base=hanging?y-1:y;
-    const h=.5+1.18*(.5+.5*Math.sin(i*3.47));
+    const clearance=read(x,y+2*k,z) ? .78 : 1.68;
+    const h=Math.min(clearance,.5+1.18*(.5+.5*Math.sin(i*3.47)));
     for(const s of [-1,0,1]) {
       const size=s?h*.55:h, w=s?.23:.36;
       const cx=x+s*.24, cy=base+k*size*.4;

@@ -1,3 +1,5 @@
+import { sweepImpact } from '../rangedCombatRules.js';
+import { CARPET_BLOCK_ID, CARPET_HEIGHT } from '../carpetRules.js';
 import { isSolidBlockId } from '../voxelTerrain.js';
 
 // Relics live in the expedition book. Award at most one of each type per
@@ -21,7 +23,7 @@ export const book = {
   wings: ['七彩蝴蝶',1,'晴日花海里观察蝶群，偶尔能遇到金蝶。','蝶翼书签'],
   turtle: ['千年神龟',2,'沿浅水寻龟，背上的红褐晶块能挖到铁。','玄龟甲片'],
   air: ['神秘空投',2,'白天抬头看降落伞，等箱子落地再靠近。','云邮包'],
-  bottle: ['河畔漂流瓶',1,'浅水里找带木塞的小瓶，靠近读信。','瓶中信'],
+  bottle: ['河畔漂流瓶',1,'浅水里找带木塞的小瓶，靠近读信。共有三封。','瓶中信'],
   luck: ['幸运方块',3,'金光碎片下有黄金矿块，挖开试试手气。','好运金币'],
   thunder: ['雷击木',3,'雷雨后找有蓝色电纹的树干，走近后可以采伐。','雷纹印'],
   moon: ['满月之夜',2,'每第三夜月亮变大，在月兔脚边拾月华石。','月华石'],
@@ -50,14 +52,22 @@ export function intact(p, read) {
   const {x,y,z}=p;
   if (p.kind==='luck') return read(x,y,z)===51;
   if (p.kind==='thunder') return read(x,y,z)===52;
+  if (read(x,y,z)!==p.base || read(x,y+2,z)) return false;
   const above=read(x,y+1,z);
-  return read(x,y,z)===p.base && (!above || p.kind==='turtle'&&p.ore&&above===5) && !read(x,y+2,z);
+  if (above && !(p.kind==='turtle' && p.ore && above===5)) return false;
+  // Keep the runtime model and the room's receipt on the same edited terrain.
+  if (p.kind==='falls') return read(x,y+8,z-2)===3;
+  if (p.kind==='fox') {
+    for (let i=1;i<=7;i++) if (!isSolidBlockId(read(x-i,y,z)) || read(x-i,y+1,z)) return false;
+  }
+  return true;
 }
 export function reachable(p, actor) {
   return Math.hypot(p.x-actor.x,p.z-actor.z)<=2.4 && Math.abs(p.y+2.25-actor.y)<1.6;
 }
 export function atSpring(sites,actor,read) {
-  return sites?.some(p=>p.kind==='oasis' && reachable(p,actor) && Math.abs(p.y+2.25-actor.y)<.2 && intact(p,read));
+  return sites?.some(p=>p.kind==='oasis' && reachable(p,actor) && Math.abs(p.y+2.25-actor.y)<.2 &&
+    intact(p,read) && unobstructed(p,actor,read));
 }
 export const letters=['水帘后有仙桃，寻青光而入。','最老的树把宝藏藏在年轮上方。','沙海巨骨，数到中间肋骨往东南挖。'];
 export function readLetters(finds) {
@@ -70,17 +80,25 @@ export function canFind(p,previous,finds) {
   return !previous || (p.gold && previous!=='金蝶书签') || (p.prize && previous!=='七彩宝匣');
 }
 
-// Trace the short segment from the eye to the chest/creature, using the
-// current edited terrain on both peers. The destination itself can be ore.
+// Use the same integer-centred voxel traversal as projectiles. Only the
+// target cell itself may be solid (the turtle's iron or a struck trunk).
+export function clearPath(actor,target,read,allowedId) {
+  const hit=sweepImpact(actor,target,[],(x,y,z)=>{
+    const id=read(x,y,z);
+    return id===CARPET_BLOCK_ID ? CARPET_HEIGHT : isSolidBlockId(id);
+  });
+  return !hit || (allowedId!==undefined && hit.x===target.x && hit.z===target.z &&
+    hit.y===Math.round(target.y) && read(hit.x,hit.y,hit.z)===allowedId);
+}
+
 export function unobstructed(p,actor,read) {
-  const dx=p.x-actor.x, dy=p.y+(p.kind==='thunder'?0:1.08)-actor.y, dz=p.z-actor.z;
-  const steps=Math.ceil(Math.hypot(dx,dy,dz)*12);
-  for(let i=1;i<steps;i++){
-    const x=Math.round(actor.x+dx*i/steps),y=Math.round(actor.y+dy*i/steps),z=Math.round(actor.z+dz*i/steps);
-    if(x===p.x && y===p.y && z===p.z) continue;
-    if(isSolidBlockId(read(x,y,z))) return false;
-  }
-  return true;
+  const thunder=p.kind==='thunder';
+  const target={x:p.x,y:p.y+(thunder?0:1.08),z:p.z};
+  return clearPath(actor,target,read,thunder?52:p.kind==='turtle' && p.ore?5:undefined);
+}
+
+export function landed(kind,clock) {
+  return (kind!=='air' || clock.timeOfDay>=.23) && (kind!=='meteor' || clock.timeOfDay>=.64);
 }
 
 export function collect(world,key,msg) {
@@ -95,8 +113,7 @@ export function collect(world,key,msg) {
     sites.find(s=>s.kind===kind && s.x===x && s.z===z);
   const eligible=site=>reachable(site,actor) && intact(site,world.read) && available(site,world.clock,world.sky?.()) &&
     unobstructed(site,actor,world.read);
-  if (!p || !eligible(p) || (kind==='air' && world.clock.timeOfDay<.23) ||
-    (kind==='meteor' && world.clock.timeOfDay<.64)) return 'not_ready';
+  if (!p || !landed(kind,world.clock) || !eligible(p)) return 'not_ready';
   const next={...finds};
   let changed=false;
   const grant=site=>{

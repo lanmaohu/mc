@@ -47,6 +47,7 @@ export class World extends THREE.Group {
   dataStore = new DataStore();
   maxChunksPerFrame = 2;
   #chunkBuildQueue = [];
+  #viewWindow = null;
   #terrainBlockIds = new Map();
   #terrainRevision = 0;
   #blockChangeListeners = [];
@@ -131,7 +132,6 @@ export class World extends THREE.Group {
 
     this.params.wildPreserve = clearCache ? [] : preserveLayout(this.params, this.dataStore.data, true);
     this.params.wildVersion = 2;
-    this.#chunkBuildQueue = [];
     this.#terrainBlockIds.clear();
     this.disposeChunks();
 
@@ -192,15 +192,22 @@ export class World extends THREE.Group {
    * @param {Player} player 
    */
   update(player) {
-    const visibleChunks = this.getVisibleChunks(player);
-    const chunksToAdd = this.getChunksToAdd(visibleChunks);
-    this.removeUnusedChunks(visibleChunks);
-
-    for (const chunk of chunksToAdd) {
-      this.generateChunk(chunk.x, chunk.z);
+    const { position } = player;
+    const x = Math.floor(position.x / this.chunkSize.width);
+    const z = Math.floor(position.z / this.chunkSize.width);
+    const range = this.drawDistance;
+    const last = this.#viewWindow;
+    // Movement within the same chunk only changes the build priority.
+    if (!last || last.x !== x || last.z !== z || last.range !== range) {
+      const visible = this.getVisibleChunks(player);
+      this.removeUnusedChunks(visible);
+      for (const chunk of this.getChunksToAdd(visible)) this.generateChunk(chunk.x, chunk.z);
+      // getVisibleChunks lists complete columns, from west to east. Keep
+      // direct references to queued chunks too; they finish loading in place.
+      const chunks = visible.map(({ x, z }) => this.getChunk(x, z));
+      this.#viewWindow = { x, z, range, chunks, stride: range * 2 + 1 };
     }
-
-    this.processChunkQueue(player?.position);
+    this.processChunkQueue(position);
   }
 
   /**
@@ -237,16 +244,7 @@ export class World extends THREE.Group {
    * @returns {{ x: number, z: number}[]}
    */
   getChunksToAdd(visibleChunks) {
-    // Filter down the visible chunks to those not already in the world
-    return visibleChunks.filter((chunk) => {
-      const chunkExists = this.children
-        .map((obj) => obj.userData)
-        .find(({ x, z }) => (
-          chunk.x === x && chunk.z === z
-        ));
-
-      return !chunkExists;
-    })
+    return visibleChunks.filter(({ x, z }) => !this.getChunk(x, z));
   }
 
   /**
@@ -254,22 +252,16 @@ export class World extends THREE.Group {
    * @param {{ x: number, z: number}[]} visibleChunks 
    */
   removeUnusedChunks(visibleChunks) {
-    // Filter down the visible chunks to those not already in the world
-    const chunksToRemove = this.children.filter((chunk) => {
-      const { x, z } = chunk.userData;
-      const chunkExists = visibleChunks
-        .find((visibleChunk) => (
-          visibleChunk.x === x && visibleChunk.z === z
-        ));
-
-      return !chunkExists;
-    });
-
-    for (const chunk of chunksToRemove) {
-      chunk.disposeInstances();
-      this.remove(chunk);
-      console.log(`Removing chunk at X: ${chunk.userData.x} Z: ${chunk.userData.z}`);
+    const keep = new Set(visibleChunks.map(({ x, z }) => this.getChunk(x, z)));
+    for (const chunk of [...this.children]) {
+      if (!keep.has(chunk)) this.#unloadChunk(chunk);
     }
+  }
+
+  #unloadChunk(chunk) {
+    this.#viewWindow = null;
+    chunk.disposeInstances();
+    this.remove(chunk);
   }
 
   /**
@@ -278,6 +270,7 @@ export class World extends THREE.Group {
    * @param {number} z
    */
   generateChunk(x, z) {
+    if (this.getChunk(x, z)) return;
     const chunk = new WorldChunk(this.chunkSize, this.params, this.dataStore);
     chunk.doorBases = this.doorBases;
     chunk.readNeighbor = (x, y, z) => this.getTerrainBlockId(x, y, z);
@@ -296,6 +289,7 @@ export class World extends THREE.Group {
       chunk.generate();
     }
 
+    this.#viewWindow = null;
     this.add(chunk);
   }
 
@@ -307,18 +301,10 @@ export class World extends THREE.Group {
    * @returns {{id: number, instanceId: number} | null}
    */
   getBlock(x, y, z) {
-    const coords = this.worldToChunkCoords(x, y, z);
-    const chunk = this.getChunk(coords.chunk.x, coords.chunk.z);
-
-    if (chunk && chunk.loaded) {
-      return chunk.getBlock(
-        coords.block.x,
-        coords.block.y,
-        coords.block.z
-      );
-    } else {
-      return null;
-    }
+    const { width } = this.chunkSize;
+    const cx = Math.floor(x / width), cz = Math.floor(z / width);
+    const chunk = this.getChunk(cx, cz);
+    return chunk?.loaded ? chunk.getBlock(x - cx * width, y, z - cz * width) : null;
   }
 
   // Wildlife simulation reads terrain independently of the local view distance.
@@ -431,10 +417,16 @@ export class World extends THREE.Group {
    * @returns {WorldChunk | null}
    */
   getChunk(chunkX, chunkZ) {
-    return this.children.find((chunk) => (
-      chunk.userData.x === chunkX &&
-      chunk.userData.z === chunkZ
-    ));
+    const view = this.#viewWindow;
+    if (view) {
+      if (!Number.isInteger(chunkX) || !Number.isInteger(chunkZ)) return;
+      const i = chunkX - view.x + view.range;
+      const j = chunkZ - view.z + view.range;
+      if (i < 0 || j < 0 || i >= view.stride || j >= view.stride) return;
+      return view.chunks[i * view.stride + j];
+    }
+    // During initial generation and structural edits the window is incomplete.
+    return this.children.find(({ userData }) => userData.x === chunkX && userData.z === chunkZ);
   }
 
   // Apply the saved edit batch immediately and rebuild only affected visible chunks.
@@ -443,6 +435,7 @@ export class World extends THREE.Group {
     const affected = new Map();
     for (const edit of edits) {
       if (edit.y <= BEDROCK_Y) continue;
+      this.strikes.delete([edit.x,edit.y,edit.z].join(','));
       const { chunk, block } = this.worldToChunkCoords(edit.x, edit.y, edit.z);
       this.dataStore.set(chunk.x * width, chunk.z * width, block.x, block.y, block.z, edit.id ?? edit.blockId);
       affected.set(`${chunk.x},${chunk.z}`, chunk);
@@ -451,18 +444,15 @@ export class World extends THREE.Group {
     for (const { x, z } of affected.values()) {
       const chunk = this.getChunk(x, z);
       if (!chunk?.loaded) continue;
-      chunk.disposeInstances();
-      this.remove(chunk);
+      this.#unloadChunk(chunk);
       this.generateChunk(x, z);
     }
   }
 
   disposeChunks() {
-    this.traverse((chunk) => {
-      if (chunk.disposeInstances) {
-        chunk.disposeInstances();
-      }
-    });
+    this.#chunkBuildQueue = [];
+    this.#viewWindow = null;
+    for (const chunk of this.children) chunk.disposeInstances();
     this.clear();
   }
 

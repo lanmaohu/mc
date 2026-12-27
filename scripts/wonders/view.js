@@ -1,5 +1,29 @@
 import { book, chapters, letters, readLetters } from './rules.js';
 
+function rewardTitle(id,value) {
+  if (id==='wings' && value==='金蝶书签' || id==='bow' && value==='七彩宝匣') return value;
+  return book[id][3];
+}
+
+export function discoveryNotices(previous,next) {
+  if (!previous || !next.finds || previous.finds===next.finds) return [];
+  const changed=id=>next.finds[id] && next.finds[id]!==previous.finds?.[id];
+  const pair=changed('bloom') && changed('wings');
+  const notices=[];
+  for (const [id,[name]] of Object.entries(book)) {
+    // The deer effect has its own immediate message when the boost actually starts.
+    if (!changed(id) || id==='deer' || (pair && id==='wings')) continue;
+    if (pair && id==='bloom') {
+      notices.push('锦绣花海 · 百花笺　七彩蝴蝶 · '+rewardTitle('wings',next.finds.wings));
+    } else if (id==='bottle') {
+      for (const letter of readLetters(next.finds)) {
+        if (!readLetters(previous.finds).includes(letter)) notices.push('瓶中信 · '+letter);
+      }
+    } else notices.push('发现'+name+' · '+rewardTitle(id,next.finds[id]));
+  }
+  return notices;
+}
+
 const icons = ['✦','◆','❖','✿','☄','◒','◈','✧'];
 export function pages(panel,button,original) {
   const page=panel.wildPage??0, finds=panel.state?.finds??{};
@@ -12,10 +36,10 @@ export function pages(panel,button,original) {
   const bar='<div class="wild-index">'+tabs+'</div>';
   if (!page) return bar+original;
   const cards=keys.slice((page-1)*8,page*8).map((id,i)=>{
-    const [name,rare,clue,prize]=book[id];
+    const [name,rare,clue]=book[id];
     const seen=Object.hasOwn(finds,id);
     const nearby=panel.wild?.visible.has(id);
-    const reward=id==='wings' && finds[id]==='金蝶书签'?'金蝶书签':seen && id==='bow' && finds[id]==='七彩宝匣'?'七彩宝匣':prize;
+    const reward=rewardTitle(id,finds[id]);
     const notes=id==='bottle' && readLetters(finds);
     const hint=notes?.length ? '瓶中信 '+notes.length+'/'+letters.length+' · '+notes.join(' ') : clue;
     return '<article class="wild-card r'+rare+(seen?' acquired':'')+'"><header><i>'+icons[i]+'</i><strong>'+name+
@@ -35,6 +59,6 @@ export function pages(panel,button,original) {
       '龙已长大，随时可以出发。'+btn('ride','骑乘');
     tray='<section class="q-actions"><h3>我的龙</h3>'+status+'</section>';
   }
-  return bar+tray+'<div class="wild-summary">奇遇收藏　'+count(keys)+' / '+keys.length+
-    '　·　靠近收录，瓶中信可收齐三封。星星越多越罕见。</div><div class="nature-grid">'+cards.join('')+'</div>';
+  return bar+tray+'<div class="wild-summary"><strong>奇遇收藏　'+count(keys)+' / '+keys.length+
+    '</strong><span>多数奇遇靠近即可收录，星越多越稀有。</span></div><div class="nature-grid">'+cards.join('')+'</div>';
 }

@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { VoxelMob } from './mobs/voxelMob.js';
 import { MOB_TYPES } from './mobs/mobRegistry.js';
 import { QuestWorld, southGate } from './questWorld.js';
-import { reportView, targetGuide } from './rallyView.js';
+import { hasArrived, reportView, targetGuide } from './rallyView.js';
 import { maxCraftCount } from './craftingRules.js';
 import { directAttackDamage } from './potions.js';
 import { combatTarget, translate } from './bowFlight.js';
@@ -17,7 +17,7 @@ import { sweepImpact } from './rangedCombatRules.js';
 import { isSolidBlockId } from './voxelTerrain.js';
 import { labels, tabs, journey, JourneyModels } from './journeyView.js';
 import { followTarget, selectTarget } from './returnTarget.js';
-import { book } from './wonders/rules.js';
+import { discoveryNotices } from './wonders/view.js';
 import { NatureJournal, scenery, scenicDistance, journalScope } from './natureJournal.js';
 import './quests.css';
 
@@ -104,7 +104,9 @@ export class QuestPanel {
   }
 
   reset() {
+    this.hud.clearDiscoveries();
     this.nature.reset();
+    this.wildPage=0;
     this.natureRetry=0;
     this.wild?.reset();
     this.player.dragonRide=false;
@@ -186,14 +188,7 @@ export class QuestPanel {
       this.state = next;
       if(old && next.companion?.saveFailed && !old.companion?.saveFailed)
         this.hud.showToast('孵化保存失败，蛋已保留。请在月夜奇遇里重试。',4000);
-      const notices=[];
-      if (old) for (const [id,entry] of Object.entries(book)) {
-        if (old.finds?.[id]!==next.finds?.[id] && next.finds?.[id]) {
-          const title=id==='wings' && next.finds[id]==='金蝶书签'?'金蝶书签':id==='bow' && next.finds[id]==='七彩宝匣'?'七彩宝匣':entry[3];
-          notices.push(id==='deer'?'白鹿祝福 · 15 秒内移速提高 20%':id==='bottle'?'瓶中信 · '+next.finds[id].split(' ').at(-1):'发现'+entry[0]+' · '+title);
-        }
-      }
-      if(notices.length) this.hud.showToast(notices.join('　'),3200);
+      for (const text of discoveryNotices(old,next)) this.hud.queueDiscovery(text);
       const deleted = t=>t?.kind==='place' && !this.state.personal?.places.some(p=>p.id===t.id);
       if (deleted(this.selected)) this.mark('clear');
       if (deleted(this.returnPoint?.selected)) this.returnPoint = null;
@@ -444,6 +439,7 @@ export class QuestPanel {
         this.target==='bed' || this.state?.cooldown)) this.receive({type:'quest_state',state:this.local.snapshot(key)});
     }
     this.skip = '';
+    this.nature.cooldown -= dt;
     this.timer -= dt;
     if (this.timer > 0) return;
     this.timer = 0.12;
@@ -451,30 +447,32 @@ export class QuestPanel {
     const event = this.state?.event;
     const showingTask = event && (event.kind === 'escort' || player.position.distanceTo(this.flag.position) < 36);
     const exploring = playing && !player.isDead && !player.bedRest && !player.snowRide;
-    this.nature.cooldown -= .12;
-    if (this.state && this.nature.cooldown <= 0) {
+    const trackingNature = this.target==='nature';
+    const arriving = trackingNature && exploring && hasArrived(player.position, this.selected);
+    if (this.state && (this.nature.cooldown <= 0 || arriving)) {
+      const found = this.nature.scan(world, player.position, this.pageKey, exploring, this.state.scenery);
       this.nature.cooldown = .36;
-      const found = this.nature.scan(world, player.position, this.pageKey, exploring);
       // Merge the original device journal into the current owner's world
       // record, without sending coordinates or replacing discoveries from another device.
       if(mp.connected && !this.local) {
-        const missing=this.nature.merge(this.state.scenery);
+        const missing=this.nature.missing(this.state.scenery);
         if(missing.length && !this.pending && performance.now()>=this.natureRetry) {
           this.natureRetry=performance.now()+3000;
           this.submit('nature',{ids:missing});
         }
       }
-      if (!showingTask && found.length && !(this.target==='nature' && found.includes(this.selected.id))) {
-        this.hud.showToast('发现'+found.map(id=>scenery[id].name).join('、')+' · 任务里查看寻景', 2500);
+      const discoveries = found.filter(id => !arriving || id!==this.selected.id);
+      if (!showingTask && discoveries.length) {
+        this.hud.queueDiscovery('发现'+discoveries.map(id=>scenery[id].name).join('、')+' · 寻景手记');
       }
     }
     if (this.target && !showingTask) {
       const points = this.points();
       const place = points.place ?? points.nature;
       const guide = followTarget(this.selected,points,player.position,yaw);
-      if (!guide || guide.arrived) {
+      // Keep navigation while paused or while a destination chunk is streaming in.
+      if (!guide || (guide.arrived && (!trackingNature || (exploring && points.nature?.loaded)))) {
         if (guide?.arrived && !player.isDead) {
-          if (this.target==='nature' && exploring) this.nature.scan(world, player.position, this.pageKey, true);
           this.feedback = '已到达'+(place?.name ?? labels[this.target]);
           this.hud.showToast(this.feedback,1800);
         } else if (!guide && this.target==='nature') this.hud.showToast('景物已变化，寻景指路已结束',2000);

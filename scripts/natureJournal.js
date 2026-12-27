@@ -1,4 +1,4 @@
-import { targetGuide } from './rallyView.js';
+import { hasArrived } from './rallyView.js';
 
 // Keep the exact key used by pre-sync browsers. Solo and each room/owner
 // must stay separate even when the display name is identical.
@@ -34,20 +34,23 @@ export class NatureJournal {
     this.nearby.length = 0;
     this.seen.clear();
     this.key = null;
+    this.temporary = false;
     this.cooldown = 0;
   }
 
-  scan(world, position, profile, discover) {
+  scan(world, position, profile, discover, remote) {
     const key = 'mc:nature:' + world.params.seed + ':' + profile;
     if (this.key !== key) {
       this.reset();
       this.key = key;
-      this.temporary = false;
       try {
         const ids = JSON.parse(localStorage.getItem(key));
         if (Array.isArray(ids)) this.seen = new Set(ids.filter(id => typeof id === 'string' && Object.hasOwn(scenery, id)));
       } catch { this.temporary = true; }
     }
+    // Load cross-device visits before checking the player's current position.
+    // Otherwise spawning at a known site announces it a second time.
+    const restored = this.#restore(remote);
     this.nearest.clear();
     this.nearby.length = 0;
     for (const chunk of world.children) {
@@ -60,31 +63,43 @@ export class NatureJournal {
       }
     }
     this.nearby.sort((a, b) => distance2(a, position) - distance2(b, position));
-    if (!discover) return [];
-    const found = [];
+    const found = [], arrived = new Set();
     for (const site of this.nearby) {
-      if (this.seen.has(site.type) || !targetGuide(position, 0, site).arrived) continue;
+      if (arrived.has(site.type) || !hasArrived(position, site)) continue;
+      // Prefer a reachable site to another one directly above or below the player.
+      arrived.add(site.type);
+      this.nearest.set(site.type,site);
+      if (!discover || this.seen.has(site.type)) continue;
       this.seen.add(site.type);
       found.push(site.type);
     }
-    if (found.length) {
-      try { localStorage.setItem(key, JSON.stringify([...this.seen])); }
-      catch { this.temporary = true; }
-    }
+    if (restored || found.length) this.#save();
     return found;
   }
 
-  merge(remote=[]) {
-    let changed=false;
-    for(const id of remote) if(Object.hasOwn(scenery,id) && !this.seen.has(id)) {
-      this.seen.add(id);
-      changed=true;
+  #restore(remote) {
+    const count = this.seen.size;
+    if (Array.isArray(remote)) for (const id of remote) {
+      if (typeof id === 'string' && Object.hasOwn(scenery,id)) this.seen.add(id);
     }
-    if(changed && this.key){
-      try { localStorage.setItem(this.key,JSON.stringify([...this.seen])); }
-      catch { this.temporary=true; }
-    }
-    return [...this.seen].filter(id=>!remote.includes(id));
+    return this.seen.size !== count;
+  }
+
+  #save() {
+    if (!this.key) return;
+    try {
+      localStorage.setItem(this.key, JSON.stringify([...this.seen]));
+      this.temporary = false;
+    } catch { this.temporary = true; }
+  }
+
+  merge(remote) {
+    if (this.#restore(remote)) this.#save();
+    return this.missing(remote);
+  }
+
+  missing(remote) {
+    return [...this.seen].filter(id => !Array.isArray(remote) || !remote.includes(id));
   }
 
   // Keep the chosen target fixed even if a closer one loads while walking.
@@ -96,6 +111,6 @@ export class NatureJournal {
       const site = area.natureSites?.get(block.x * area.size.width + block.z);
       if (site?.type !== selected.id || site.y !== selected.y) return null;
     }
-    return { ...selected, name: scenery[selected.id].name };
+    return { ...selected, name: scenery[selected.id].name, loaded: !!area?.loaded };
   }
 }

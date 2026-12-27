@@ -30,6 +30,7 @@ export class SurvivalHUD {
   #pickupState = null;
   #pickupTimer = null;
   #queuedMaterialHints = [];
+  #queuedDiscoveries = [];
   #queuedAssistPoints = 0;
   #activePlayToast = null;
   #lastPhaseText = '';
@@ -108,6 +109,24 @@ export class SurvivalHUD {
     this.#advancePlayToast();
   }
 
+  queueDiscovery(text) {
+    if (!this.toastEl || !text || this.#activePlayToast?.discovery === text ||
+        this.#queuedDiscoveries.includes(text)) return;
+    // Limit to four receipts including the one that may be interrupted by a warning.
+    const limit = this.#activePlayToast?.discovery ? 3 : 4;
+    if (this.#queuedDiscoveries.length >= limit) this.#queuedDiscoveries.shift();
+    this.#queuedDiscoveries.push(text);
+    this.#advancePlayToast();
+  }
+
+  clearDiscoveries() {
+    this.#queuedDiscoveries.length = 0;
+    if (this.#activePlayToast?.discovery) {
+      clearTimeout(this.#toastTimeout);
+      this.#finishToast();
+    }
+  }
+
   queueAssistAward(points) {
     this.#queuedAssistPoints += points;
     this.#advancePlayToast();
@@ -124,6 +143,10 @@ export class SurvivalHUD {
       this.#queuedAssistPoints = 0;
       this.#activePlayToast = { points };
       this.#displayToast(`助攻 +${points} 积分`, 1800);
+    } else if (this.#queuedDiscoveries.length) {
+      const discovery = this.#queuedDiscoveries.shift();
+      this.#activePlayToast = { discovery };
+      this.#displayToast(discovery, 3000);
     }
   }
 
@@ -363,6 +386,7 @@ export class SurvivalHUD {
     if (!this.toastEl) return;
     if (this.#activePlayToast?.text) this.#queuedMaterialHints.unshift(this.#activePlayToast.text);
     if (this.#activePlayToast?.points) this.#queuedAssistPoints += this.#activePlayToast.points;
+    if (this.#activePlayToast?.discovery) this.#queuedDiscoveries.unshift(this.#activePlayToast.discovery);
     this.#activePlayToast = null;
     this.#displayToast(message, duration);
   }
@@ -371,12 +395,14 @@ export class SurvivalHUD {
     clearTimeout(this.#toastTimeout);
     this.toastEl.textContent = message;
     this.toastEl.classList.add('visible');
-    this.#toastTimeout = setTimeout(() => {
-      this.toastEl.classList.remove('visible');
-      this.#toastTimeout = null;
-      this.#activePlayToast = null;
-      this.#advancePlayToast();
-    }, duration);
+    this.#toastTimeout = setTimeout(() => this.#finishToast(), duration);
+  }
+
+  #finishToast() {
+    this.toastEl.classList.remove('visible');
+    this.#toastTimeout = null;
+    this.#activePlayToast = null;
+    this.#advancePlayToast();
   }
 
   flashDamage(angleRad = null) {

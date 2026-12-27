@@ -1,3 +1,4 @@
+import { clearPath } from './rules.js';
 import { validCell, reserved } from '../questRecords.js';
 import { isSolidBlockId } from '../voxelTerrain.js';
 
@@ -22,9 +23,14 @@ export function dragonAction(world,key,msg,now=Date.now()) {
   const state=stage(record,now);
   if(msg.op==='set' && state==='carry'){
     const {x,y,z}=msg.point??{};
-    if(!validCell({x,y,z}) || Math.hypot(actor.x-x,actor.y-y,actor.z-z)>4 ||
-      !safeNest(world,{x,y,z}) || world.data.records.some(([,r])=>r.nest?.x===x &&
-        r.nest?.z===z && r.nest?.y===y && stage(r,now)==='nest')) return '前方需要两格空位和坚实地面，请换个方向';
+    const point={x,y,z};
+    if(!validCell(point) || Math.hypot(actor.x-x,actor.y-y,actor.z-z)>4 ||
+      !safeNest(world,point) || !clearPath(actor,point,world.read))
+      return '前方需要无遮挡的两格空位和坚实地面，请换个方向';
+    // An overdue egg can still be visible while its owner's save is being retried.
+    if(world.data.records.some(([owner,r])=>r.nest?.x===x && r.nest.z===z && r.nest.y===y &&
+      !r.finds?.dragon && (stage(r,now)==='nest' || world.actors.get(owner)?.alive)))
+      return '这里已经有一颗龙蛋，请换个位置';
     return world.edit(key,{nest:{x,y,z,since:now}});
   }
   if(msg.op==='take' && record.nest && !record.finds.dragon) {

@@ -735,7 +735,7 @@ function animate() {
   quests.teamHint=mpClient.team.tick(compassYaw,playing);
   quests.update(dt,compassYaw,playing);
   natureEffects.update(dt, dayNight.timeOfDay, quests.nature.nearby);
-  quests.wild.update(dt,playing,weather);
+  quests.wild.update(dt,playing,weather,activeCamera);
   hud.updateCompass(computeCompassMarkers(player.position, compassYaw, [...mpClient.compassTargets, snowPark.compass]), playing);
   hud.update(player, dayNight, mobManager);
   hud.updateWeather(weatherState);

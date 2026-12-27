@@ -196,3 +196,102 @@ test('meadow stems and petals share a fixed root and traveling phase, editing re
   assert.ok(!chunk.meadowFlowers.has(key));
   chunk.disposeInstances();
 });
+
+test('sparse edits preserve the old save shape, including mined air, underground layers and chunk borders',()=>{
+  const store=new DataStore();
+  const original={
+    '-32,32,0,-4,0':0, '-32,32,0,-3,0':0, '-32,32,31,31,31':6,
+    '-32,32,7,0,29':0, '-32,32,4,8,2':46, '-32,32,04,8,2':5,
+    '-32,32,4.5,8,2':1, '-32,32,4,8,2,3':1,
+    '0,32,0,-3,0':3, '-32,0,0,-3,0':2
+  };
+  store.data=JSON.parse(JSON.stringify(original));
+  store.set(-32,32,4,8,2,3);
+  store.set(-32,32,4,8,2,46);
+  assert.deepEqual(store.data,original);
+  store.set(-32,32,3.5,8,2,46);
+  assert.equal([...store.editsInChunk(-32,32)].length,5);
+  const chunk=generate(-32,32,store);
+  assert.equal(chunk.getBlock(0,-4,0).id,43);
+  assert.equal(chunk.getBlock(0,-3,0).id,0);
+  assert.equal(chunk.getBlock(31,31,31).id,6);
+  assert.equal(chunk.getBlock(7,0,29).id,0);
+  assert.equal(chunk.getBlock(4,8,2).id,46);
+  chunk.disposeInstances();
+  store.data={'0,32,0,0,0':7};
+  assert.deepEqual([...store.editsInChunk(-32,32)],[]);
+  assert.deepEqual([...store.editsInChunk(0,32)],[{x:0,y:0,z:0,id:7}]);
+  store.clear();
+  assert.deepEqual([...store.editsInChunk(0,32)],[]);
+});
+
+test('loading a dense edited area reads only its edits and matches direct lookups for every cell',()=>{
+  const store=new DataStore();
+  for(let i=0;i<2500;i++) {
+    store.set(-32,-64,i%32,Math.floor(i/1024)-2,Math.floor(i/32)%32,i%3===0?0:3);
+    store.set(-32,64,i%32,Math.floor(i/1024)-2,Math.floor(i/32)%32,5);
+  }
+  const chunk=new WorldChunk(size,createTerrainParams(),store);
+  chunk.position.set(-32,0,-64);
+  chunk.generateTerrainData();
+  const base=chunk.data.map(plane=>plane.map(row=>row.map(cell=>cell.id)));
+  store.contains=()=>assert.fail('loadPlayerChanges must not scan all possible edit keys');
+  chunk.loadPlayerChanges();
+  for(let x=0;x<size.width;x++) for(let z=0;z<size.width;z++) for(let y=-3;y<size.height;y++) {
+    const id=store.get(-32,-64,x,y,z)??(y<0?3:base[x][y][z]);
+    assert.equal(chunk.getBlock(x,y,z).id,id);
+  }
+});
+
+test('placing a ceiling removes only tall meadow flowers that would protrude into the block',()=>{
+  const store=new DataStore();
+  const chunk=generate(0,64,store);
+  const [key,tip]=[...chunk.meadowFlowers].find(([,p])=>p.y%1>.5);
+  const x=Math.floor(key/32),z=key%32;
+  const roof=Math.floor(tip.y)+1;
+  assert.equal(chunk.getBlock(x,roof,z).id,0);
+  const before=chunk.meadowFlowers.size;
+  chunk.addBlock(x,roof,z,3);
+  assert.equal(chunk.meadowFlowers.size,before-1);
+  assert.ok(!chunk.meadowFlowers.has(key));
+  chunk.disposeInstances();
+  const restored=generate(0,64,store);
+  assert.equal(restored.getBlock(x,roof,z).id,3);
+  assert.ok(!restored.meadowFlowers.has(key));
+  restored.disposeInstances();
+});
+
+test('batched terrain edits keep moved instances targetable and refresh their bounds once on demand',t=>{
+  const chunk=generate(0,0);
+  const place=x=>chunk.addBlock(x,27,1,blocks.thunderwood.id);
+  const remove=x=>chunk.removeBlock(x,27,1);
+  place(1);
+  chunk.updateMatrixWorld(true);
+  const mesh=chunk.children.find(m=>m.name===blocks.thunderwood.id);
+  const bounds=t.mock.method(mesh,'computeBoundingSphere');
+  const hits=x=>new Raycaster(new Vector3(x,30,1),new Vector3(0,-1,0),0,5).intersectObject(mesh);
+  assert.ok(hits(1).length);
+  assert.equal(bounds.mock.callCount(),1);
+  mesh.instanceMatrix.updateRange.count=-1;
+  for(const x of [2,3,4,30]) place(x);
+  assert.equal(bounds.mock.callCount(),1);
+  assert.deepEqual(mesh.instanceMatrix.updateRange,{offset:16,count:64});
+  assert.ok(hits(30).length,'new block outside the original bounds is immediately targetable');
+  assert.equal(bounds.mock.callCount(),2);
+  mesh.instanceMatrix.updateRange.count=-1;
+  remove(3);
+  remove(1);
+  assert.equal(mesh.count,3);
+  assert.deepEqual(mesh.instanceMatrix.updateRange,{offset:0,count:48});
+  assert.equal(chunk.getBlock(30,27,1).instanceId,2);
+  assert.equal(chunk.getBlock(4,27,1).instanceId,0);
+  assert.equal(hits(3).length,0);
+  assert.equal(hits(1).length,0);
+  assert.ok(hits(4).length && hits(30).length);
+  assert.equal(bounds.mock.callCount(),3);
+  mesh.instanceMatrix.updateRange.count=-1;
+  remove(30);
+  assert.equal(mesh.instanceMatrix.updateRange.count,-1,'removal of the last slot needs no upload');
+  assert.equal(hits(30).length,0);
+  chunk.disposeInstances();
+});

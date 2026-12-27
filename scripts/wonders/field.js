@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { available, atSpring, canFind, book, clockSeconds, intact, reachable, unobstructed } from './rules.js';
+import { available, atSpring, canFind, book, clockSeconds, intact, landed, reachable, unobstructed } from './rules.js';
 import { drawScene, eggModel, hatchling } from './models.js';
-
+import { uploadPrefix } from '../dynamicGeometry.js';
+import { WonderView } from './visibility.js';
 import { flight } from './flight.js';
 import { isSolidBlockId } from '../voxelTerrain.js';
 import { animalKinds, stepAnimal } from './behavior.js';
@@ -11,6 +12,7 @@ import { setMeadowTime } from '../wildScenery.js';
 function batch(scene,name,geometry,material,capacity) {
   const mesh=new THREE.InstancedMesh(geometry,material,capacity);
   mesh.count=0;
+  mesh.visible=false;
   mesh.name=name;
   mesh.frustumCulled=false;
   mesh.raycast=()=>{};
@@ -35,16 +37,19 @@ function translucent(scene,name,geometry,count,glow=false) {
 }
 
 export class WonderField {
+  view=new WonderView();
   visible=new Set();
   followers=new Map();
   seated=new Set();
   animals=new Map();
   elapsed=0;
   remaining=0;
-  retry=0;
+  retries=new Map();
+  deerReady=0;
   constructor(panel) {
     this.panel=panel;
-    this.solidAt=(x,y,z)=>isSolidBlockId(panel.world.getBlock(x,y,z)?.id);
+    this.blockId=(x,y,z)=>panel.world.getBlock(x,y,z)?.id;
+    this.solidAt=(x,y,z)=>isSolidBlockId(this.blockId(x,y,z));
     this.solid=batch(panel.scene,'wonderModels',new THREE.BoxGeometry(),new THREE.MeshBasicMaterial(),3200);
     this.land=batch(panel.scene,'wonderLand',new THREE.BoxGeometry(),new THREE.MeshLambertMaterial(),1800);
     this.glass=translucent(panel.scene,'wonderWater',new THREE.BoxGeometry(),2200);
@@ -72,21 +77,31 @@ export class WonderField {
     };
     this.glow=(x,y,z,width,tint,alpha,flat=false)=>{
       if(flat) pose.rotation.set(-Math.PI/2,0,0);
+      else if(this.view.camera) pose.quaternion.copy(this.view.rotation);
       else if(panel.player.camera) pose.quaternion.copy(panel.player.camera.quaternion);
       else pose.rotation.set(0,0,0);
       put(this.halos,x,y,z,width,width,1,tint,alpha);
     };
-    this.read=(x,y,z)=>panel.world.getBlock(this.x+x,this.y-.5+y,this.z+z)?.id;
+    this.read=(x,y,z)=>this.readSite(this.x+x,this.y-.5+y,this.z+z);
   }
 
   reset() {
-    this.remaining=this.retry=this.deerReady=this.spring=0;
+    this.remaining=this.deerReady=this.spring=0;
+    this.retries.clear();
     this.clearSeats();
     this.followers.clear();
     this.animals.clear();
     this.observer=null;
     this.elapsed=0;
-    for(const mesh of this.batches) mesh.count=0;
+    this.view.update(null);
+    this.clearBatches();
+  }
+
+  clearBatches() {
+    for(const mesh of this.batches) {
+      mesh.count=0;
+      mesh.visible=false;
+    }
     this.visible.clear();
   }
 
@@ -117,26 +132,53 @@ export class WonderField {
     this.seated.clear();
   }
 
-  update(dt,playing,sky) {
+  // A failed save should not block the next landmark on the player's route.
+  // Meadow and butterflies are saved together, so they share a retry window.
+  submitSite({kind,x,y,z}) {
+    const key=[kind==='wings'?'bloom':kind,x,y,z].join(',');
+    if(this.retries.has(key)) return false;
+    this.retries.set(key,1);
+    this.panel.submit('wild',{kind,x,y,z});
+    return true;
+  }
+
+  collectTimber(world,pos) {
+    if(!world.strikes?.size) return false;
+    const low=Math.max(1,Math.ceil(pos.y-2.25-1.6)), high=Math.min(30,Math.floor(pos.y-2.25+1.6));
+    for(let x=Math.ceil(pos.x-2.4);x<=pos.x+2.4;x++) for(let z=Math.ceil(pos.z-2.4);z<=pos.z+2.4;z++) {
+      if((x-pos.x)**2+(z-pos.z)**2>2.4**2) continue;
+      for(let y=low;y<=high;y++){
+        if(!world.strikes.has(x+','+y+','+z)) continue;
+        const p={kind:'thunder',x,y,z};
+        if(reachable(p,pos) && intact(p,this.blockId) && unobstructed(p,pos,this.blockId) && this.submitSite(p)) return true;
+      }
+    }
+    return false;
+  }
+
+  update(dt,playing,sky,camera) {
     const q=this.panel, {world,player,dayNight:clock,state}=q;
     this.sky=sky;
     if(clock) setMeadowTime(clockSeconds(clock));
-    player.dragonRide=!!(state?.companion?.ride && playing && !player.bedRest && !player.snowRide && !player.isDead);
+    const exploring=!!state && playing && !player.bedRest && !player.snowRide && !player.isDead && !q.mpClient.arcade?.active;
+    player.dragonRide=exploring && !!state.companion?.ride;
     if(player.isDead) player.deerUntil=0;
-    if(q.local && playing && player.onGround && !player.bedRest && !player.isDead &&
+    if(q.local && exploring && player.onGround &&
       player.health<player.maxHealth && atSpring(q.local.sites?.(Math.round(player.position.x),Math.round(player.position.z)),player.position,q.local.read)){
       this.spring=(this.spring??0)+dt;
       if(this.spring>=1){ player.heal(3); this.spring-=1; }
     } else this.spring=0;
     this.elapsed+=dt;
     this.remaining-=dt;
-    this.retry-=dt;
-    if (this.remaining>0) return;
+    if (this.remaining>0 && !this.view.changed(camera)) return;
+    for(const [key,delay] of this.retries) {
+      if(delay<=this.elapsed) this.retries.delete(key);
+      else this.retries.set(key,delay-this.elapsed);
+    }
     this.remaining=.064;
     this.step=Math.min(.2,this.elapsed);
     this.elapsed=0;
-    for(const mesh of this.batches) mesh.count=0;
-    this.visible.clear();
+    this.clearBatches();
     this.clearSeats();
     if (!state || player.snowRide || q.mpClient.arcade?.active) {
       this.followers.clear();
@@ -144,6 +186,7 @@ export class WonderField {
       this.observer=null;
       return;
     }
+    this.view.update(camera);
     const pos=player.position, near=[];
     const t=clockSeconds(clock);
     const last=this.observer;
@@ -151,17 +194,14 @@ export class WonderField {
       hidden:!playing||player.isDead||player.bedRest||player.isInvisible,crouching:player.isCrouching};
     const activeSites=new Set();
     for(const chunk of world.children) {
-      if(!chunk.loaded) continue;
-      for(const p of chunk.wonders??[]) {
+      if(!chunk.loaded || !chunk.wonders?.length) continue;
+      const read=(x,y,z)=>chunk.getBlock(x-chunk.position.x,y,z-chunk.position.z)?.id;
+      for(const p of chunk.wonders) {
         const d=Math.hypot(pos.x-p.x,pos.z-p.z);
         if(d>76 || !available(p,clock,sky)) continue;
-        const read=(x,y,z)=>chunk.getBlock(x-chunk.position.x,y,z-chunk.position.z)?.id;
         // The surface skeleton stays visible before the buried chest is dug up.
-        if(p.kind==='fossil' && d<42) near.push({p:{...p,kind:'bones',y:p.y+3},d});
+        if(p.kind==='fossil' && d<42) near.push({p:{...p,kind:'bones',y:p.y+3},d,read});
         if(!intact(p,read)) continue;
-        if (p.kind==='fox' && Array.from({length:7},(_,i)=>p.x-i-1).some(x=>
-            !read(x,p.y,p.z)||read(x,p.y+1,p.z))) continue;
-        if(p.kind==='falls' && read(p.x,p.y+8,p.z-2)!==3) continue;
         const site=p.kind==='turtle' && p.ore && read(p.x,p.y+1,p.z)===5?{...p,showOre:true}:p;
         let motion;
         if(d<34 && animalKinds.has(p.kind)) {
@@ -172,11 +212,11 @@ export class WonderField {
             (i,j,k)=>read(p.x+i,p.y+j,p.z+k),chunk.meadowFlowers);
           this.animals.set(p,motion);
         }
-        near.push({p:site,d,motion});
+        near.push({p:site,d,motion,read});
       }
     }
     for(const p of this.animals.keys()) if(!activeSites.has(p)) this.animals.delete(p);
-    const active=playing && !player.isDead && !player.bedRest && !player.interactionModalOpen;
+    const active=exploring && !player.interactionModalOpen;
     const put=(x,y,z)=>{this.x=x;this.y=y;this.z=z;};
     const pet=state.companion;
     if(pet && ['young','adult'].includes(pet.state) && !player.isDead && !player.bedRest) {
@@ -205,51 +245,47 @@ export class WonderField {
         eggModel(this.box,t);
       }
     }
-    if(active && !state.finds?.thunder && !q.pending && this.retry<=0) {
-      const y=Math.round(pos.y-1.25);
-      search: for(let i=-2;i<=2;i++) for(let j=-2;j<=2;j++){
-        const x=Math.round(pos.x)+i,z=Math.round(pos.z)+j;
-        if(world.strikes?.has([x,y,z].join(',')) && world.getBlock(x,y,z)?.id===52 && Math.hypot(x-pos.x,z-pos.z)<=2.4){
-          this.retry=1;
-          q.submit('wild',{kind:'thunder',x,y,z});
-          break search;
-        }
-      }
-    }
+    // A local submit can finish synchronously. Still send at most one request per scan.
+    let sent=active && !state.finds?.thunder && !q.pending && this.collectTimber(world,pos);
     let rainbows=0, meteors=0, curtains=0;
-    for(const {p,d,motion} of near.sort((a,b)=>a.d-b.d)) {
+    for(const {p,d,motion,read} of near.sort((a,b)=>a.d-b.d)) {
       const {kind,x,y,z}=p;
       if(kind==='aurora' && (d>30 || ++curtains>1)) continue;
       if(kind==='bow' && ++rainbows>2 || kind==='meteor' && ++meteors>3) continue;
-      this.x=x; this.y=y+.5; this.z=z;
-      if(d<42) {
-        this.decorating=kind==='elder'||kind==='bones'||kind==='isle';
-        landscape(p,t,clock,this);
-        this.decorating=false;
+      const previous=state.finds?.[kind];
+      const eligible=canFind(p,previous,state.finds);
+      const distant=kind==='falls'||kind==='bow'||kind==='meteor';
+      if((d<42 || distant) && this.view.includes(p,d)) {
+        this.x=x; this.y=y+.5; this.z=z;
+        // All landscape probes are contained in their generating chunk.
+        this.readSite=read;
+        if(d<42) {
+          this.decorating=kind==='elder'||kind==='bones'||kind==='isle';
+          landscape(p,t,clock,this);
+          this.decorating=false;
+        }
+        if(d<34 || distant) drawScene(this.box,p,t,clock,eligible?undefined:previous,this,motion);
+        this.readSite=null;
       }
       if(kind==='bones') continue;
       this.visible.add(kind);
-      const previous=state.finds?.[kind];
-      const eligible=canFind(p,previous,state.finds);
-      const found=eligible ? undefined : previous;
-      if (d<34 || ['falls','bow','meteor'].includes(kind)) drawScene(this.box,p,t,clock,found,this,motion);
-      if(active && kind==='deer' && reachable(p,pos) && !(performance.now()<this.deerReady)) {
-        player.deerUntil=performance.now()+15000;
-        this.deerReady=performance.now()+60000;
+      if(!active) continue;
+      const bless=kind==='deer' && performance.now()>=this.deerReady;
+      const claim=eligible && book[kind] && !sent && !q.pending && landed(kind,clock);
+      if(!(bless || claim) || !reachable(p,pos) || !unobstructed(p,pos,this.blockId)) continue;
+      if(bless) {
+        const now=performance.now();
+        player.deerUntil=now+15000;
+        this.deerReady=now+60000;
         q.hud.showToast('白鹿祝福 · 15 秒内移速提高 20%',2600);
       }
-      if(kind==='air' && clock.timeOfDay<.23) continue;
-      if(eligible && book[kind] && active && !q.pending && this.retry<=0 && reachable(p,pos) &&
-        unobstructed(p,pos,(x,y,z)=>world.getBlock(x,y,z)?.id) &&
-        (kind!=='meteor'||clock.timeOfDay>=.64)) {
-        this.retry=1;
-        q.submit('wild',{kind,x,z});
-      }
+      if(claim) sent=this.submitSite(p);
     }
     for(const mesh of this.batches) if (mesh.count) {
-      if(mesh.geometry.attributes.fade) mesh.geometry.attributes.fade.needsUpdate=true;
-      mesh.instanceMatrix.needsUpdate=true;
-      mesh.instanceColor.needsUpdate=true;
+      mesh.visible=true;
+      uploadPrefix(mesh.geometry.attributes.fade,mesh.count);
+      uploadPrefix(mesh.instanceMatrix,mesh.count);
+      uploadPrefix(mesh.instanceColor,mesh.count);
     }
   }
 }

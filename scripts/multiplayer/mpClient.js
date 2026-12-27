@@ -717,8 +717,8 @@ export class MultiplayerClient {
     this.#applyCastle(castle);
   }
 
-  #saveOfflineCastle(castle = this.#castle, edits) {
-    return saveOfflineWorld(this.world, castle, edits);
+  #saveOfflineCastle(castle = this.#castle, edits, previous) {
+    return saveOfflineWorld(this.world, castle, edits, previous);
   }
 
   #commitOfflineCastle(castle) {
@@ -1606,9 +1606,9 @@ export class MultiplayerClient {
   }
 
   saveLocalCastleWorld(edits) {
+    if (this.#offlineCastle) return this.#saveOfflineCastle(this.#castle, edits);
     const snapshot = readOfflineWorld();
-    const castle = this.#offlineCastle ? this.#castle : snapshot ? snapshot.castle : readLegacyOfflineCastle();
-    return this.#saveOfflineCastle(castle, edits);
+    return this.#saveOfflineCastle(snapshot ? snapshot.castle : readLegacyOfflineCastle(), edits, snapshot);
   }
 
   canUseOfflineTnt() {
