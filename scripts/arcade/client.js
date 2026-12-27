@@ -1,17 +1,21 @@
 import './cloud.css';
+import { ControlEditor } from './controlEditor.js';
+import { positionKeys } from './touchLayout.js';
+import { touchAim, BattleFeedback } from './hudFeedback.js';
+import { blocked } from './journey.js';
 import {returnSpot} from './returnSpot.js';
 import { SkyView,pavilion } from './view.js';
-import { modes,lobbySheet,playSheet,controls,sec } from './panels.js';
+import { modes,lobbySheet,playSheet,controls,sec,settingsSheet } from './panels.js';
 import { solid,place,bridge } from '../sky/board.js';
 import { SKILLS } from '../sky/powers.js';
 import { clamp,coord,facing,add,look,dist,obstructed } from './motion.js';
 
 const wrap=y=>Math.atan2(Math.sin(y),Math.cos(y));
-const initial=()=>({size:1,variant:'classic',course:0,chapter:0});
+const initial=()=>({size:1,variant:'classic',chapter:0});
 const empty=()=>({players:[]});
 function replace(el,html){
   if(el.html===html)return;
-  el.html=html;el.innerHTML=html;
+  el.html=html;el.innerHTML=html;return true;
 }
 export class CloudArcade{
   constructor(context){
@@ -21,18 +25,21 @@ export class CloudArcade{
     this.root.innerHTML=`
       <button data-k="open" id="ca-near" hidden>☁ 云亭 · 小游戏 E</button>
       <section class="ca-hud" hidden>
-        <div class="ca-aim"></div><div class="ca-top"></div>
+        <div class="ca-aim"></div>
+        <div class="ca-feedback" aria-live="polite"></div><div class="ca-charge"></div><div class="ca-top"></div>
         <div class="ca-status"></div><div class="ca-info"></div>
-        <div class="ca-alert"></div><div class="ca-gear"></div>
-        <div class="ca-actions"></div><div class="ca-joy"><i></i></div>
+        <div class="ca-alert" role="status"></div><div class="ca-gear"></div>
+        <div class="ca-actions"></div><div class="ca-joy" data-slot="joy"><i></i></div>
       </section>
       <section class="ca-dim" hidden><article role="dialog" aria-modal="true" aria-labelledby="ca-heading">
-        <header id="ca-heading"></header><div class="ca-body"></div><footer></footer>
-      </article></section><output hidden></output>`;
+        <header><span id="ca-heading"></span><div class="ca-menu"></div></header><div class="ca-body"></div><footer></footer>
+      </article></section><section class="ca-edit" role="dialog" aria-label="拖动布局" hidden></section><output hidden></output>`;
     document.body.append(this.root);
     const el=k=>this.root.querySelector(k);
     this.el=el;this.dim=el('.ca-dim');this.near=el('#ca-near');this.ui=el('.ca-hud');
     this.active=false;this.lobby=empty();this.opts=initial();this.selected=[];this.page='';
+    this.editor=new ControlEditor(this);
+    this.feedback=new BattleFeedback();
     this.n=4;this.pointers=new Map();this.resetInput();
     document.getElementById('btn-arcade')?.addEventListener('click',()=>this.open());
     this.root.addEventListener('click',e=>{
@@ -48,12 +55,14 @@ export class CloudArcade{
     }
     for(const event of ['keydown','keyup'])window.addEventListener(event,e=>this.keyboard(e),true);
     window.addEventListener('blur',()=>this.resetInput());
+    window.addEventListener('pagehide',()=>this.resetInput());
     document.addEventListener('visibilitychange',()=>this.resetInput());
   }
   resetInput(){
+    const held=this.keys?.size||this.pointers.size;
     this.keys=new Set();this.pointers.clear();this.forward=0;this.side=0;
     this.jump=false;this.el('.ca-joy i').style.transform='';
-    if(this.rescuing){this.rescuing=false;this.action('cancel');}
+    if(held)this.input();
   }
   send(op,data={}){
     return this.mpClient.sendArcade({op,game:this.m?.id||this.lobby.table?.id,...data});
@@ -70,7 +79,13 @@ export class CloudArcade{
   open(){
     if(this.active||this.player.isDead||this.mpClient.accountGame?.paused)return;
     this.enter();this.setPage('lobby');
-    if(this.available)this.send('lobby');
+    if(this.available)this.request('lobby');
+  }
+  request(op){
+    this.requestError=!this.send(op);
+    this.waitFor=op;this.deadline=performance.now()+7000;
+    this.refresh=performance.now()+2000;
+    this.paint();
   }
   joined(msg){
     this.available=msg.arcadeV1;this.synced=null;
@@ -86,14 +101,18 @@ export class CloudArcade{
       this.active=false;this.view?.dispose();this.view=this.m=null;
       this.lobby=empty();this.pending=null;this.hold=null;
       document.body.classList.remove('ca-playing');this.ui.hidden=true;
-      this.close();
-      this.hud?.showToast?.('已返回原世界',1900);
+      if(this.returnLobby){
+        this.returnLobby=false;this.open();
+      }else{
+        this.close();
+        this.hud?.showToast?.('已返回原世界',1900);
+      }
     }
   }
   close(){
     if(!this.active){
       if(this.lobby.table)this.send('cancel');
-      this.send('hide');
+      this.send('hide');this.requestError=false;this.waitFor=null;
       this.player.setInteractionModalOpen(false);
       this.player.startPlaying(false);this.lobby=empty();
     }
@@ -101,14 +120,22 @@ export class CloudArcade{
   }
   setPage(page){
     this.resetInput();
-    this.page=page;this.dim.hidden=!page;this.el('.ca-body').scrollTop=0;
+    this.editor.cancelDrag();
+    this.page=page;
+    this.dim.hidden=!page||page==='arrange';
+    this.dim.dataset.page=page;
+    this.editor.editor.hidden=page!=='arrange';
+    this.ui.inert=!!page;
+    this.el('.ca-body').scrollTop=0;
     this.paint(true);
   }
   receive(msg){
+    if(this.waitFor===msg.what){this.waitFor=null;this.requestError=false;}
     switch(msg.what){
       case 'lobby':
         if(this.active||!this.page&&!msg.table)return;
         this.lobby=msg;
+        if(this.page!=='stats')this.requestError=false;
         this.selected=this.selected.filter(id=>msg.players.some(q=>q.id===id));
         if(msg.table){
           this.until=performance.now()+msg.table.deadline;
@@ -119,7 +146,7 @@ export class CloudArcade{
       case 'history':this.history=msg;break;
       case 'cancel':this.lobby.table=null;if(this.page)this.setPage('lobby');this.toast(msg.message);break;
       case 'notice':
-        if(this.page==='stats'&&!this.history)this.history={boards:{},recent:[]};
+        if(this.waitFor){this.requestError=true;this.waitFor=null;}
         this.toast(msg.message);break;
       case 'save':
         if(!this.mpClient.accountGame?.save?.({arcadeEntry:msg.game}))this.send('cancel',{game:msg.game});
@@ -129,14 +156,13 @@ export class CloudArcade{
         this.m=Object.assign(msg.full?{}:this.m,msg.data);
         for(const k of msg.removed||[])delete this.m[k];
         const m=this.m;
-        if(m.defense)Object.assign(m.defense,{enemies:m.foes,walls:m.forts,pads:m.pads,slots:m.slots});
         this.hold=null;
         if(first){
           this.enter();
           this.view?.dispose();this.view=new SkyView(this.renderer);this.lobby=empty();
           this.active=true;this.near.hidden=true;this.ui.hidden=false;
           this.hold=this.pending=this.preview=null;this.bow=false;
-          this.item=m.island?'plank':'cloud';this.seq=m.me.seq;
+          this.item='cloud';this.seq=m.me.seq;
           this.yaw=m.me.yaw;this.pitch=m.me.pitch||-.12;
           document.body.classList.add('ca-playing');
           this.setPage('');
@@ -150,6 +176,7 @@ export class CloudArcade{
           this.undo();this.resetInput();this.bow=false;
           if(this.page&&this.page!=='exit')this.setPage('');
         }
+        this.feedback.update(m,this.yaw,performance.now());
         this.view.sync(m);
         break;
       }
@@ -157,10 +184,6 @@ export class CloudArcade{
       case 'ack':
         if(this.pending?.seq===msg.seq){
           this.pending=null;
-          if(this.cancelRescue){
-            this.cancelRescue=false;
-            this.action('cancel');
-          }
           if(msg.message)this.toast(msg.message);
         }
         break;
@@ -172,15 +195,24 @@ export class CloudArcade{
   paint(focus=false){
     if(this.active){
       const state=controls(this);
-      for(const [k,s] of Object.entries(state))replace(this.el('.ca-'+k),s);
+      let changed=focus;
+      for(const [k,s] of Object.entries(state)){
+        if(replace(this.el('.ca-'+k),s)&&(k==='gear'||k==='actions'))changed=true;
+      }
+      if(changed)positionKeys(this.ui,this.editor.arranged);
     }
     if(!this.page)return;
-    const sheet=this.active?playSheet(this):lobbySheet(this);
+    if(this.page==='arrange'){
+      if(focus)this.editor.editor.querySelector('button')?.focus();
+      return;
+    }
+    const sheet=this.page==='settings'?settingsSheet(this):this.active?playSheet(this):lobbySheet(this);
     if(!sheet)return;
     const focused=this.root.contains(document.activeElement)?document.activeElement.dataset.k:null;
-    this.el('header').textContent=sheet.title;
+    this.el('#ca-heading').textContent=sheet.title;
+    replace(this.el('.ca-menu'),sheet.menu||'');
     replace(this.el('.ca-body'),sheet.body);
-    replace(this.el('footer'),sheet.foot);
+    replace(this.el('footer'),sheet.foot||'');
     if(focus||focused&&!this.root.contains(document.activeElement)){
       const buttons=[...this.dim.querySelectorAll('button:enabled')];
       (buttons.find(b=>!focus&&b.dataset.k===focused)||buttons[0])?.focus({preventScroll:true});
@@ -188,7 +220,6 @@ export class CloudArcade{
   }
   action(action,data={}){
     if(this.pending||this.m?.stage!=='play'||this.hold||this.m.paused){
-      if(action==='cancel'&&this.pending?.action==='revive')this.cancelRescue=true;
       return;
     }
     this.pending={action,seq:++this.seq,...data};
@@ -202,13 +233,17 @@ export class CloudArcade{
   aim(type,adjust=false){
     const m=this.m,p={...m.me,yaw:this.yaw,pitch:this.pitch};
     if(this.preview?.type===type&&!adjust){
-      const {origin}=this.preview;
+      if(this.preview.yaw!==undefined&&(Math.abs(wrap(this.yaw-this.preview.yaw))>.05||dist(p,this.preview.pos)>.12)){
+        this.toast('方向或位置已变化，请重新确认');
+        return this.aim(type,true);
+      }
+      const {origin,target}=this.preview;
       this.undo();this.input();
-      this.action(type==='bridge'?'place':'skill',{item:this.item,n:this.n,origin});this.paint();
+      this.action(type==='bridge'?'place':'skill',{item:this.item,n:this.n,origin,target});this.paint();
       return;
     }
     const skill=type==='skill';
-    let text=skill?SKILLS[p.role].description:'',cells=[];
+    let text=skill?SKILLS[p.role].description:'',cells=[],target;
     const block=(x,y,z)=>solid(m,{x,y,z});
     if(m.mode==='bed'&&(!skill||p.role==='steve')){
       const n=skill?6:this.n;
@@ -217,28 +252,42 @@ export class CloudArcade{
       const test=place(m,p,cells,skill?'cloud':this.item,{skill,preview:true});
       if(!test.ok){this.toast(test.reason||'此处无法搭桥');this.undo();this.paint();return;}
       text='预览 '+n+' 格 · 再点确认';
+    }else if(skill&&p.role==='steve'&&m.journey){
+      const gap=m.journey.gaps.find(g=>!g.bridged&&Math.hypot(p.x-g.x,p.z-g.z)<=3);
+      if(!gap){this.toast('请靠近标记的断口');this.undo();this.paint();return;}
+      target=gap.id;
+      cells=m.journey.gaps.filter(g=>g.x===gap.x).map(g=>({...g,y:0}));
+      text='将填补断口 · 再点确认';
     }else if(skill&&p.role==='wukong'){
       let q=p;
-      for(let i=1;i<=40;i++){
-        const c=add(p,look(this.yaw),.2*i);
-        if(m.mode==='bed'?(obstructed(block,c.x,c.y,c.z)||Math.abs(c.x)>34||Math.abs(c.z)>24||m.players.some(r=>r.id!==p.id&&r.hp>0&&dist(r,c)<.68)):Math.max(Math.abs(c.x),Math.abs(c.z))>14)break;
+      const steps=m.mode==='bed'?40:80;
+      for(let i=1;i<=steps;i++){
+        const c=add(p,look(this.yaw),8*i/steps);
+        if(m.mode==='bed'?(obstructed(block,c.x,c.y,c.z)||Math.abs(c.x)>34||Math.abs(c.z)>24||m.players.some(r=>r.id!==p.id&&r.hp>0&&dist(r,c)<.68)):Math.max(Math.abs(c.x),Math.abs(c.z))>14||blocked(m,c.x,c.z)||m.players.some(r=>r.id!==p.id&&r.hp>0&&r.online&&Math.hypot(r.x-c.x,r.z-c.z)<.75))break;
         q=c;
       }
       cells=[{...q,y:q.y-.5}];text='突进 '+dist(q,p).toFixed(1)+' 格 · 再点确认';
     }
-    this.preview={type,text,origin:cells.length?coord(cells[0]):undefined};
+    this.preview={type,text,target,origin:cells.length?coord(cells[0]):undefined};
+    if(skill&&p.role==='wukong'){
+      this.preview.yaw=this.yaw;
+      this.preview.pos={x:p.x,y:p.y,z:p.z};
+    }
     this.view.preview=cells;this.paint();
   }
   click(k){
     const [cmd,v]=k.split('/');
+    if(this.editor.click(cmd,v))return;
     if(cmd==='open')return this.open();
+    if(cmd==='login')return location.reload();
+    if(cmd==='refresh')return this.request('lobby');
     if(cmd==='close')return this.close();
     if(!this.active){
       if(cmd==='mode'){
         this.mode=v;this.opts=initial();this.selected=[];return this.setPage('mode');
       }
-      if(cmd==='back')return this.setPage('lobby');
-      if(cmd==='stats'){this.history=null;this.send('history');return this.setPage('stats');}
+      if(cmd==='back'){this.waitFor=null;this.requestError=false;return this.setPage('lobby');}
+      if(cmd==='stats'){this.history=null;this.setPage('stats');return this.request('history');}
       if(cmd==='pick'){
         const max=this.mode==='bed'?2*this.opts.size:modes[this.mode][3];
         if(this.selected.includes(v))this.selected=this.selected.filter(i=>i!==v);
@@ -252,8 +301,9 @@ export class CloudArcade{
       this.paint();return;
     }
     if(cmd==='leave')return this.setPage('exit');
-    if(cmd==='again'||cmd==='exit')return this.send(cmd);
-    if(cmd==='gear')return this.setPage(this.m.mode==='bed'?'shop':this.m.floors||this.m.race?'help':'gear');
+    if(cmd==='returnLobby'){this.returnLobby=true;return this.send('exit',{lobby:true});}
+    if(cmd==='again'||cmd==='exit'){this.returnLobby=false;return this.send(cmd);}
+    if(cmd==='gear')return this.setPage(this.m.mode==='bed'?'shop':'gear');
     if(['shop','bag','help'].includes(cmd))return this.setPage(cmd);
     if(cmd==='select'){this.item=v;this.undo();this.close();return;}
     if(cmd==='switch'){this.bow=!this.bow;this.paint();return;}
@@ -279,12 +329,16 @@ export class CloudArcade{
     if(this.page){
       if(key==='Escape'&&down&&!e.repeat){
         if(this.m?.result)this.send('exit');
-        else if(this.page==='mode'||this.page==='stats')this.setPage('lobby');
+        else if(this.page==='arrange')this.click('undoLayout');
+        else if(this.page==='settings')this.click('cancelSettings');
+        else if(this.page==='mode'||this.page==='stats')this.click('back');
         else this.close();
       }
+      if(this.page==='arrange'&&down)this.editor.key(e);
       if(key==='Tab'&&down){
         e.preventDefault();
-        const buttons=[...this.dim.querySelectorAll('button:enabled')];
+        const parent=this.page==='arrange'?this.editor.editor:this.dim;
+        const buttons=[...parent.querySelectorAll('button:enabled')];
         buttons[(buttons.indexOf(document.activeElement)+(e.shiftKey?-1:1)+buttons.length)%buttons.length]?.focus();
       }
       return;
@@ -292,15 +346,15 @@ export class CloudArcade{
     e.preventDefault();
     if(down&&e.repeat)return;
     if(down){
-      const cmd={KeyE:'gear',Escape:this.preview?'undo':'leave',KeyV:'skill',KeyB:'bridge',KeyQ:'switch',KeyR:'do/reset'}[key];
-      if(cmd&&(key==='KeyE'||key==='Escape'||this.ui.querySelector('[data-k="'+cmd+'"]')))return this.click(cmd);
+      const cmd={KeyE:'gear',Escape:this.preview?'undo':'leave',KeyV:'skill',KeyB:'bridge',KeyQ:'switch'}[key];
+      if(cmd&&(key==='KeyE'||key==='Escape'||this.ui.querySelector('[data-k="'+cmd+'"]:enabled')))return this.click(cmd);
       if(key==='Space')this.jump=true;
-      if(key==='KeyF'&&this.m.island)this.action('mine');
       this.keys.add(key);
     }else this.keys.delete(key);
     this.input();
   }
   pointer(e){
+    if(this.page==='arrange')return this.editor.pointer(e);
     if(!this.active||this.page)return;
     const id=e.pointerId;
     if(e.type==='pointerdown'){
@@ -308,14 +362,14 @@ export class CloudArcade{
       let what=e.target.closest('[data-hold]')?.dataset.hold;
       if(!what)what=e.target.closest('.ca-joy')?'joy':'look';
       if(what==='look'&&e.pointerType==='mouse'){
-        if(e.button===2){if(this.m.island||this.m.mode==='bed')this.click('place');return;}
+        if(e.button===2){if(this.m.mode==='bed')this.click('place');return;}
         what='strike';
       }
       e.preventDefault();
       this.root.setPointerCapture(id);
-      this.pointers.set(id,{what,x:e.clientX,y:e.clientY});
+      if(what==='joy'&&[...this.pointers.values()].some(p=>p.what==='joy'))return;
+      this.pointers.set(id,{what,touch:e.pointerType==='touch',x:e.clientX,y:e.clientY});
       if(what==='jump')this.jump=true;
-      if(what==='rescue'){this.rescuing=true;this.action('revive');}
       this.input();return;
     }
     const pt=this.pointers.get(id);
@@ -323,24 +377,28 @@ export class CloudArcade{
     if(e.type==='pointermove'){
       let dx=e.clientX-pt.x,dy=e.clientY-pt.y;
       if(pt.what==='joy'){
-        const n=Math.max(33,Math.hypot(dx,dy));
+        const n=Math.max(3300/this.editor.settings.stick,Math.hypot(dx,dy));
         this.side=dx/n;this.forward=-dy/n;
         this.el('.ca-joy i').style.transform='translate('+this.side*26+'px,'+(-this.forward*26)+'px)';
       }else if(pt.what==='look'||pt.what==='strike'){
-        this.yaw=wrap(this.yaw-dx*.006);this.pitch=clamp(this.pitch-dy*.006,-1.5,1.5);
+        const rate=this.editor.settings.look*.00006;
+        this.yaw=wrap(this.yaw-dx*rate);this.pitch=clamp(this.pitch-dy*rate,-1.5,1.5);
         pt.x=e.clientX;pt.y=e.clientY;
       }
       return;
     }
     this.pointers.delete(id);
     if(pt.what==='joy'){this.forward=this.side=0;this.el('.ca-joy i').style.transform='';}
-    if(pt.what==='rescue'){this.rescuing=false;this.action('cancel');}
     this.input();
   }
   input(){
     const m=this.m;
     if(!this.active||this.hold||m.stage!=='play'||m.paused)return;
     const held=(key,...names)=>this.keys.has(key)||[...this.pointers.values()].some(v=>names.includes(v.what));
+    if(this.editor.settings.assist&&[...this.pointers.values()].some(v=>v.touch&&v.what==='attack')){
+      const aim=touchAim(m,this.yaw,this.pitch);
+      if(aim){this.yaw=aim.yaw;this.pitch=aim.pitch;}
+    }
     const forward=this.forward+Number(held('KeyW'))-Number(held('KeyS'));
     const side=this.side+Number(held('KeyD'))-Number(held('KeyA'));
     this.send('input',{yaw:this.yaw,pitch:this.pitch,forward,side,jump:this.jump,
@@ -351,6 +409,7 @@ export class CloudArcade{
   frame(){
     const now=performance.now();
     if(!this.active){
+      if(this.page&&this.waitFor&&now>=this.deadline){this.waitFor=null;this.requestError=true;this.paint();}
       if(this.page&&this.available&&!(this.refresh>now)){
         this.send('lobby');this.refresh=now+2000;
       }
@@ -384,6 +443,7 @@ export class CloudArcade{
       this.pitch=clamp(this.pitch+dt*1.8*(k.has('ArrowUp')-k.has('ArrowDown')),-1.5,1.5);
     }
     if(!(this.sent>now-50))this.input();
+    this.feedback.draw(this.el('.ca-feedback'),now,this.editor.settings.quiet);
     this.view.draw(this.m,this.yaw,this.pitch,dt);
     return true;
   }

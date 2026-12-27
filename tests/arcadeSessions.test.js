@@ -1,0 +1,300 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {ArcadeStore} from '../scripts/server/arcadeStore.js';
+import {openArcade} from '../scripts/server/roomArcade.js';
+
+const last=(c,what)=>c.socket.messages.findLast(v=>v.what===what);
+const owner=i=>'owner-'+i;
+
+function fixture(t){
+  const dir=mkdtempSync(join(tmpdir(),'parallel-arcade-'));
+  const room={key:'world',players:new Map(),profiles:new Map()};
+  const f={room,clock:100000};
+  let serial=0;
+  f.open=()=>{
+    room.players.clear();
+    f.db=new ArcadeStore(dir);
+    f.server=openArcade({
+      room,storage:f.db,manual:true,now:()=>f.clock,
+      sendJson:(socket,msg)=>socket.messages.push(structuredClone(msg)),
+      detach:c=>room.players.delete(c.id),saveRoom:()=>true,
+      allow:c=>!c.hidden&&!c.crouch&&c.hp>0
+    });
+  };
+  f.open();
+  t.after(()=>{f.server.close();rmSync(dir,{recursive:true,force:true});});
+  f.ms=ms=>{
+    while(ms>0){
+      const d=Math.min(ms,250);
+      f.clock+=d;f.server.tick();ms-=d;
+    }
+  };
+  f.send=(c,op,extra={})=>f.server.handle(c,{op,game:c.game,...extra});
+  f.sync=(c,id)=>{
+    c.game=id;f.send(c,'sync');
+    assert.equal(last(c,'state').data.id,id);
+  };
+  f.join=i=>{
+    const key=owner(i);
+    if(!room.profiles.has(key))room.profiles.set(key,{inventory:{iron:100+i},position:{x:i,y:2,z:3}});
+    const c={id:++serial,joined:true,name:'玩家'+i,hp:100,grant:{user:{owner:key,role:'steve'}},
+      saveSession:{profileKey:key},socket:{messages:[],end(){this.ended=true;}}};
+    room.players.set(c.id,c);
+    const s=f.server.identify(c);
+    if(s.resume){
+      assert.ok(f.server.attach(c));
+      assert.ok(last(c,'state').full);
+      f.sync(c,last(c,'state').data.id);
+    }else if(s.restore)f.server.restored(c);
+    return c;
+  };
+  f.invite=(mode,...cs)=>{
+    f.send(cs[0],'create',{mode,size:cs.length/2,others:cs.slice(1).map(c=>c.arcId)});
+    const table=last(cs[0],'lobby').table;
+    assert.ok(table);
+    assert.equal(table.deadline,cs.length>1?15000:30000);
+    return table.id;
+  };
+  f.ready=(game,...cs)=>{
+    for(const c of cs.slice(1))f.send(c,'accept',{game});
+    for(const c of cs)f.send(c,'ready',{game});
+    for(const c of cs)assert.equal(last(c,'save').game,game);
+  };
+  f.launch=(game,...cs)=>{
+    f.ready(game,...cs);
+    for(const c of cs)f.server.saved(c,game,true);
+    const id=last(cs[0],'state').data.id;
+    for(const c of cs)f.sync(c,id);
+    return id;
+  };
+  f.enter=(mode,...cs)=>f.launch(f.invite(mode,...cs),...cs);
+  f.match=c=>f.server.matches.find(m=>m.id===c.game);
+  f.drop=c=>{c.removed=true;f.server.remove(c);};
+  f.restart=()=>{f.server.close();f.clock+=300000;f.open();};
+  f.players=Array.from({length:6},(_,i)=>f.join(i));
+  return f;
+}
+
+test('A1, A2, A3 | reserve disjoint invitations, retire old clients, preserve the world',t=>{
+  const f=fixture(t),[a,b,c,d,e,g]=f.players;
+  for(const mode of ['siege','floors','race','island']){
+    f.send(e,'create',{mode,others:[]});
+    assert.match(last(e,'notice').message,/下线.*更新/);
+    assert.equal(f.server.active,false);
+  }
+  const bed=f.invite('bed',a,b);
+  f.send(d,'create',{mode:'journey',others:[e.arcId,b.arcId]});
+  assert.match(last(d,'notice').message,/忙/);
+  assert.equal(last(e,'lobby'),undefined,'no partial invitation');
+  e.hidden=true;g.crouch=true;
+  f.send(c,'lobby');
+  assert.deepEqual(last(c,'lobby').players.map(p=>p.id),[d.arcId]);
+  const quest=f.invite('journey',c,d);
+  f.send(b,'cancel',{game:quest});
+  assert.match(last(b,'notice').message,/失效/);
+  const world=structuredClone(f.room.profiles);
+  f.launch(bed,a,b);
+  f.launch(quest,c,d);
+  f.ms(5050);
+  assert.equal(f.server.matches.length,2);
+  assert.equal(f.room.players.size,2);
+  assert.equal(f.match(a).mode,'bed');
+  assert.equal(f.match(c).mode,'journey');
+  assert.notEqual(a.game,c.game);
+  e.hidden=false;g.crouch=false;
+  f.send(e,'lobby');
+  assert.equal(last(e,'lobby').roomBusy,false);
+  assert.equal(last(e,'lobby').activeGames,2);
+  assert.equal(last(e,'lobby').wins,0);
+  assert.deepEqual(last(e,'lobby').players.map(q=>q.id),[g.arcId]);
+  f.send(a,'exit',{game:c.game});
+  f.send(e,'exit',{game:c.game});
+  f.send(b,'action',{game:c.game,action:'skill',seq:1});
+  assert.equal(last(b,'ack'),undefined);
+  assert.ok(!f.match(c).result);
+  f.room.profiles.get(owner(4)).inventory.iron++;
+  world.get(owner(4)).inventory.iron++;
+  f.drop(a);f.ms(1530);
+  assert.ok(f.match(b).paused);
+  assert.equal(f.match(b).time,50);
+  assert.ok(f.match(c).time>=1550);
+  assert.equal(f.db.loadAll('world').length,2);
+  assert.deepEqual(f.room.profiles,world);
+  const fresh=f.join(0);
+  assert.equal(fresh.game,a.game);
+  assert.equal(f.match(fresh).players[0].remaining,43470);
+  f.ms(3000);
+  f.send(fresh,'exit');
+  f.send(b,'exit');
+  assert.deepEqual(f.server.matches.map(m=>m.id),[c.game]);
+  assert.deepEqual(f.db.loadAll('world').map(m=>m.id),[c.game]);
+  const back=f.join(0);
+  f.send(back,'history',{player:c.arcId});
+  assert.equal(last(back,'history').recent[0].game,a.game);
+  assert.deepEqual(f.room.profiles,world);
+});
+
+test('A3 | invitation cancellation and expired or stale save callbacks affect only that roster',t=>{
+  const f=fixture(t),[a,b,c,d]=f.players;
+  const bed=f.invite('bed',a,b),other=f.invite('bed',c,d);
+  f.ready(bed,a,b);
+  f.server.saved(a,bed,true);
+  assert.equal(a.arcLock,bed);
+  f.server.saved({...b},bed,true);
+  f.server.saved(b,other,true);
+  assert.equal(f.server.matches.length,0);
+  a.hp--;
+  f.server.saved(b,bed,true);
+  assert.equal(a.arcLock,null);
+  assert.equal(f.server.matches.length,0);
+  f.launch(other,c,d);
+  const again=f.invite('bed',a,b);
+  f.ready(again,a,b);
+  f.server.saved(b,again,true);
+  f.clock+=8000;
+  f.server.saved(a,again,true);
+  assert.equal(b.arcLock,null);
+  assert.equal(f.server.matches.length,1);
+  assert.ok(f.server.owns(d));
+  const third=f.invite('bed',a,b);
+  f.ms(15000);
+  assert.equal(f.server.matches.length,1);
+  f.send(a,'accept',{game:third});
+  assert.match(last(a,'notice').message,/失效/);
+});
+
+test('A3 | same-mode concurrent games, socket takeover, observer departure and rematch',t=>{
+  const f=fixture(t),[a,b,c,d,e,g]=f.players;
+  f.enter('bed',a,b,e,g);
+  f.enter('bed',c,d);
+  f.ms(5000);
+  const oldGame=c.game;
+  const replacement=f.join(2);
+  assert.ok(c.socket.ended);
+  f.server.remove(c);
+  f.send(c,'exit');
+  assert.ok(f.server.owns(replacement));
+  assert.equal(f.server.handover(c),false);
+  assert.ok(f.server.handover(replacement));
+  // Eliminate one player without eliminating their team.
+  const first=f.match(a);
+  first.teams.red.bed=false;first.players[0].hp=0;
+  f.ms(50);
+  assert.ok(first.players[0].out);
+  f.drop(a);f.ms(100);
+  assert.equal(first.paused,false);
+  assert.equal(first.time,150);
+  const other=f.match(replacement);
+  other.time=899950;
+  f.ms(50);
+  assert.equal(other.stage,'result');
+  assert.ok(other.rematch);
+  f.send(replacement,'again');
+  f.send(replacement,'again');
+  f.send(g,'again',{game:oldGame});
+  assert.deepEqual(other.votes,[replacement.arcId]);
+  f.send(d,'again');
+  const swapped=last(d,'state').data.id;
+  assert.notEqual(swapped,oldGame);
+  f.clock+=110;
+  for(const player of [replacement,d])f.sync(player,swapped);
+  assert.ok(f.match(d).players.every(p=>p.remaining===45000));
+  assert.deepEqual(f.match(d).players.map(p=>p.team),['blue','red']);
+  f.send(d,'exit',{game:oldGame});
+  assert.equal(f.server.matches.length,2);
+  assert.deepEqual(f.db.loadAll('world').map(m=>m.id).sort(),[swapped,a.game].sort());
+  assert.ok(f.server.owns(b));
+});
+
+test('A3 | a rejected checkpoint pauses just that game, a database outage pauses all',t=>{
+  const f=fixture(t),[a,b,c,d]=f.players;
+  f.enter('bed',a,b);f.enter('journey',c,d);
+  f.ms(5000);f.server.flush();
+  f.db.db.exec("CREATE TEMP TRIGGER fault BEFORE INSERT ON live WHEN NEW.game='"+a.game+"' BEGIN SELECT RAISE(ABORT,'one'); END;");
+  f.send(a,'action',{action:'buy',item:'cloud',seq:1});
+  assert.ok(last(a,'hold'));
+  assert.equal(last(a,'ack'),undefined);
+  assert.equal(last(c,'hold'),undefined);
+  f.ms(1000);
+  assert.equal(f.match(a).time,0);
+  assert.equal(f.match(c).time,1000);
+  f.db.db.exec('DROP TRIGGER fault');
+  f.ms(500);
+  assert.equal(last(a,'state').full,true);
+  assert.equal(f.match(a).players[0].seq,0);
+  f.server.flush();
+  const before=f.server.matches.map(m=>m.time);
+  f.db.db.exec('PRAGMA query_only=ON');
+  f.send(c,'action',{action:'skill',seq:1});
+  for(const peer of [a,b,c,d])assert.ok(last(peer,'hold'));
+  f.ms(1900);
+  assert.deepEqual(f.server.matches.map(m=>m.time),before);
+  f.db.db.exec('PRAGMA query_only=OFF');
+  f.ms(1100);
+  for(const peer of [a,b,c,d])assert.equal(last(peer,'state').full,true);
+  f.ms(100);
+  assert.deepEqual(f.server.matches.map(m=>m.time),before.map(n=>n+100));
+});
+
+test('A3 | simultaneous persisted matches rehydrate independently, only the missing one aborts',t=>{
+  const f=fixture(t),[a,b,c,d]=f.players;
+  f.enter('bed',a,b);f.enter('journey',c,d);
+  f.ms(5250);f.server.flush();
+  f.restart();
+  const back=f.join(0),party=f.join(2);
+  f.join(3);
+  assert.equal(back.game,a.game);
+  assert.equal(party.game,c.game);
+  assert.equal(f.server.matches.length,2);
+  f.ms(3000);
+  assert.equal(f.match(back).paused,true);
+  assert.equal(f.match(party).paused,false);
+  f.ms(42000);
+  assert.ok(f.match(back).result.abort);
+  assert.equal(f.match(back).players[0].remaining,45000);
+  assert.ok(f.match(party).time>40000);
+  assert.equal(f.db.stats('world',b.arcId).recent[0].label,'已中止');
+  f.send(back,'exit');
+  assert.deepEqual(f.db.loadAll('world').map(m=>m.id),[party.game]);
+});
+
+test('A3 | initial network latency is free, only one grace period, repeated drops charge real time',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  const id=f.invite('bed',a,b);
+  f.ready(id,a,b);
+  f.server.saved(a,id,true);
+  f.server.saved(b,id,true);
+  const game=f.server.match;
+  f.clock+=4;f.sync(a,game.id);
+  f.clock+=200;f.sync(b,game.id);
+  assert.deepEqual(game.players.map(p=>p.remaining),[45000,45000]);
+  f.drop(a);
+  f.clock+=1050;
+  const next=f.join(0);
+  assert.equal(game.players[0].remaining,43950);
+  f.drop(next);
+  f.clock+=380;
+  f.join(0);
+  assert.equal(game.players[0].remaining,43570);
+});
+
+test('A3 | restart deadline wins a sync tie and the 3s countdown starts at the last timely sync',t=>{
+  const f=fixture(t),[a,b,c,d]=f.players;
+  f.enter('bed',a,b);f.enter('bed',c,d);
+  f.ms(5000);f.server.flush();f.restart();
+  const onTime=f.join(0),late=f.join(2);
+  f.ms(44950);
+  f.clock+=49;
+  f.join(1);
+  f.clock++;
+  f.join(3); // The interval has not fired yet at 45 seconds.
+  assert.ok(f.match(late).result.abort);
+  f.ms(2998);
+  assert.ok(f.match(onTime).paused);
+  f.ms(1);
+  assert.equal(f.match(onTime).paused,false);
+  assert.equal(f.match(onTime).time,0);
+});

@@ -1,3 +1,4 @@
+import { received, restored } from '../arcade/feedback.js';
 export const SKILLS = {
   steve: { name: '建造大师', cooldown: 30000, description: '消耗 6 云块，向前架 6 格桥' },
   wukong: { name: '筋斗云', cooldown: 35000, description: '向前突进至多 8 格，遇阻停下' },
@@ -35,9 +36,6 @@ export function active(p) {
   p.veilUntil = 0;
 }
 
-function heal(p, amount) {
-  p.hp = Math.min(100, p.hp + amount);
-}
 
 // The caller performs collision and range checks. In-flight hits still count
 // after the shooter dies. Only TNT can harm its caster, never their teammate.
@@ -47,13 +45,16 @@ export function damage(m, source, target, amount, kind = 'melee') {
   if (!environmental && target.protectedUntil > m.time) return 0;
   if (source && source.team === target.team
     && !(source.id === target.id && kind === 'tnt')) return 0;
+  let unshielded = amount;
   if (!environmental) {
     const armor = [1, 0.8, 0.6][target.armor] ?? 1;
     const protection = upgrades(m, target).protection ? 0.9 : 1;
+    unshielded = Math.round(amount * armor * protection);
     const shield = target.shieldUntil > m.time ? 0.4 : 1;
     amount = Math.max(1, Math.round(amount * armor * protection * shield));
   }
   const dealt = Math.min(target.hp, amount);
+  received(target, dealt, m.time, source, Math.max(0, Math.min(target.hp, unshielded) - dealt));
   target.hp -= dealt;
   target.lastHurtAt = m.time;
   target.dig = target.channel = null;
@@ -129,7 +130,7 @@ export function cast(m, p, ctx = {}) {
   if (result.bridge) p.bag.cloud -= 6;
   if (result.dash) Object.assign(p, result.dash);
   if (result.shieldUntil) p.shieldUntil = result.shieldUntil;
-  for (const h of result.heals ?? []) heal(m.players.find(q => q.id === h.id), h.amount);
+  for (const h of result.heals ?? []) restored(m.players.find(q => q.id === h.id), h.amount, m.time, p);
   for (const push of result.pushes) {
     m.players.find(q => q.id === push.id).lastHit = { id: p.id, at: m.time };
   }
@@ -180,7 +181,7 @@ export function itemTick(m, p, { grounded, spawn } = {}) {
   if (progress < 1) return { ok: true, id, progress, done: false };
   p.channel = null;
   p.bag[id]--;
-  if (id === 'heal') heal(p, 30);
+  if (id === 'heal') restored(p, 30, m.time);
   if (id === 'veil') p.veilUntil = m.time + 8000;
   if (id === 'double') p.doubleUntil = m.time + 20000;
   if (pearl) {
@@ -206,7 +207,7 @@ export function teamTick(m, ground, dt = 50) {
     const island = alive(p) ? ground(p.x, p.z) : null;
     if (island === p.team && Math.abs(p.y - 0.5) < 0.01 && upgrades(m, p).aura) {
       p.auraMs = (p.auraMs ?? 0) + dt;
-      heal(p, 2 * Math.floor(p.auraMs / 1000));
+      restored(p, 2 * Math.floor(p.auraMs / 1000), m.time);
       p.auraMs %= 1000;
     } else p.auraMs = 0;
     const base = island !== p.team && m.teams[island];

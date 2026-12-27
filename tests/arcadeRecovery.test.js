@@ -3,11 +3,10 @@ import test from 'node:test';
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { COURSES } from '../scripts/arcade/races.js';
 import { openArcade } from '../scripts/server/roomArcade.js';
 import { ArcadeStore } from '../scripts/server/arcadeStore.js';
 
-const MODES = ['bed', 'siege', 'island', 'floors', 'race', 'journey'];
+const MODES = ['bed', 'journey'];
 const KEY = 'isolated-room';
 const owner = i => 'local-test-owner-' + i;
 
@@ -114,7 +113,7 @@ function enter(f, mode, count = 2) {
     assert.ok(f.server.blocks(c.grant.user.owner));
     send(f, c, 'sync');
   }
-  step(f, mode === 'race' ? 3000 : 5000);
+  step(f, 5000);
   assert.equal(f.server.match.stage, 'play');
   assert.equal(f.server.match.time, 0);
   return cs;
@@ -153,24 +152,6 @@ function playBriefly(f, mode, c) {
       perform(f, c, 'skill');
       assert.equal(p.shieldUntil, 5000);
       break;
-    case 'siege':
-      perform(f, c, 'sword');
-      assert.equal(p.sword, 30);
-      break;
-    case 'island':
-      perform(f, c, 'take', 'water');
-      assert.equal(f.db.island(c.arcId).bags[c.arcId].water, 1);
-      break;
-    case 'floors':
-      send(f, c, 'input', { jump: true });
-      step(f, 50);
-      send(f, c, 'input', { jump: true });
-      step(f, 50);
-      assert.equal(p.jumps, 2);
-      break;
-    case 'race':
-      perform(f, c, 'reset');
-      break;
     case 'journey':
       step(f, 15000);
       perform(f, c, 'skill');
@@ -194,12 +175,9 @@ function checkFresh(m, c) {
   assert.equal(p.protectedUntil ?? 0, 0);
   assert.equal(p.channel ?? null, null);
   assert.deepEqual(p.receipts, []);
-  const marker = { bed: 'teams', siege: 'defense', island: 'island', floors: 'floors', race: 'race', journey: 'journey' };
+  const marker = { bed: 'teams', journey: 'journey' };
   for (const mode of MODES) assert.equal(!!m[marker[mode]], mode === m.mode);
   if (m.mode !== 'bed') assert.equal(p.bag, undefined);
-  if (m.mode !== 'siege') assert.equal(p.coins, undefined);
-  if (m.mode !== 'floors') assert.equal(p.jumps, undefined);
-  if (m.mode !== 'race') assert.equal(p.race, undefined);
   if (m.mode !== 'journey') assert.equal(p.revives, undefined);
   const data = c.socket.messages.find(message => message.what === 'state' && message.full).data;
   assert.equal(data.id, m.id);
@@ -213,16 +191,6 @@ function checkFresh(m, c) {
       assert.equal(p.bag.iron, 0);
       assert.deepEqual(m.blocks, {});
       break;
-    case 'siege':
-      assert.equal(p.coins, 40);
-      assert.equal(p.sword, 20);
-      break;
-    case 'island':
-      assert.equal(data.me.bag.water, 0);
-      assert.equal(data.island.chest.water, 1);
-      break;
-    case 'floors': assert.equal(p.jumps, 3); break;
-    case 'race': assert.equal(p.race.flag, 0); break;
     case 'journey': assert.equal(p.revives, 2); break;
   }
 }
@@ -251,36 +219,6 @@ for (const from of MODES) {
   }
 }
 
-test('C3 a real finish and its split times survive journey entry, return and restart', t => {
-  const f = fixture(t);
-  const [runner] = enter(f, 'race', 1);
-  const m = f.server.match, p = m.players[0];
-  // First course. Jump from each platform towards the centre of the next.
-  for (const target of COURSES[0].platforms.slice(1)) {
-    for (let i = 0; i < 25 && !p.race.done; i++) {
-      const dx = target.x + 0.02 - p.x;
-      const dz = target.z - p.z;
-      const distance = Math.hypot(dx, dz);
-      if (distance < 1e-5 && p.grounded) break;
-      send(f, runner, 'input', {
-        yaw: Math.atan2(-dx, -dz), forward: Math.min(1, distance / 0.275), jump: i === 0,
-      });
-      step(f, 50);
-    }
-    assert.ok(p.x >= target.x, 'missed landing at ' + target.x);
-  }
-  assert.ok(p.race.done && p.race.finish > 0);
-  assert.equal(p.race.splits.length, 3);
-  const best = { finish: p.race.finish, splits: [...p.race.splits] };
-  assert.deepEqual(f.db.seat(KEY, owner(0)).progress.best[0], best);
-  leave(f);
-  enter(f, 'journey', 1);
-  leave(f);
-  f.restart();
-  enter(f, 'race', 1);
-  assert.deepEqual(f.server.match.players[0].bestSplits, best.splits);
-  assert.deepEqual(f.db.seat(KEY, owner(0)).progress.best[0], best);
-});
 function walk(f, c, x, z) {
   const p = f.server.match.players.find(player => player.id === c.arcId);
   for (let steps = 0; steps < 80; steps++) {
@@ -410,7 +348,7 @@ test('D2 cumulative 20s + 25s offline in 2v2 removes only the timed-out member',
   assert.ok(m.time > 0);
 });
 
-for (const mode of ['bed', 'floors', 'siege', 'journey']) {
+for (const mode of MODES) {
   test('D3 ' + mode + ' incomplete restart aborts at 45s, no forfeits or ranking', t => {
     const f = fixture(t);
     const [before, missing] = enter(f, mode);
@@ -441,20 +379,6 @@ for (const mode of ['bed', 'floors', 'siege', 'journey']) {
     assert.ok(connect(f, 1).entry.restore);
   });
 }
-
-test('C4 island restart reopens its own durable backpack, never a live game', t => {
-  const f = fixture(t);
-  const [first] = enter(f, 'island');
-  perform(f, first, 'take', 'water');
-  f.restart();
-  assert.equal(f.server.match, null);
-  const [second] = enter(f, 'island');
-  assert.equal(second.arcId, first.arcId);
-  assert.equal(f.server.match.island.chest.water, 0);
-  assert.equal(f.server.match.island.bags[first.arcId].water, 1);
-  perform(f, second, 'store', 'water');
-  assert.equal(f.db.island(first.arcId).chest.water, 1);
-});
 
 for (const type of ['version', 'json', 'checksum']) {
   test('D3 ' + type + ' snapshot corruption quarantines data and preserves the return guard', t => {
@@ -489,10 +413,9 @@ function files(dir) {
   }));
 }
 
-test('C6 restore an isolated cold copy of the test world, live game, offline island and personal reports', t => {
+test('C6 restore an isolated cold copy of the test world, live game and personal reports', t => {
   const f = fixture(t);
-  const [islander] = enter(f, 'island');
-  perform(f, islander, 'take', 'water');
+  enter(f, 'journey');
   leave(f);
   const [a] = enter(f, 'bed');
   approachShop(f, a);
@@ -500,7 +423,6 @@ test('C6 restore an isolated cold copy of the test world, live game, offline isl
   const baseline = {
     game: f.db.load(KEY),
     history: f.db.stats(KEY, a.arcId),
-    island: f.db.island(a.arcId),
   };
   f.shutdown();
   // Always restore to another throwaway directory. Never mutate the source.
@@ -521,7 +443,6 @@ test('C6 restore an isolated cold copy of the test world, live game, offline isl
   assert.equal(f.db.db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
   assert.deepEqual(f.db.load(KEY), baseline.game);
   assert.deepEqual(f.db.stats(KEY, a.arcId), baseline.history);
-  assert.deepEqual(f.db.island(a.arcId), baseline.island);
   const attached = connect(f, 0);
   connect(f, 1);
   step(f, 3000);

@@ -1,19 +1,12 @@
 import * as T from 'three';
 import { RemotePlayer } from '../multiplayer/remotePlayer.js';
 import { ISLANDS,BASES,zone } from '../sky/board.js';
-import { islandBlocks } from './island.js';
-import { floorBlocks } from './floors.js';
-import { raceBlocks,COURSES } from './races.js';
-import { MONSTERS } from './defense.js';
 import { ground } from './journey.js';
 import { eye,dist } from './motion.js';
 
 const colors={red:0xf5474e,blue:0x328eff,center:0x46b597,north:0x6cbdd6,south:0x6cbdd6,
   cloud:0xc6ecff,wood:0xa05d36,stone:0x7d88a0,platform:0x80b7d4,crack:0xffcf36,warning:0xff7e28,
-  start:0x45c8a7,moving:0x34cee0,blink:0xaf69ff,flag:0xffc335,finish:0x4affab,off:0x655789,
-  grass:0x73b949,leaves:0x339358,leaf:0x339358,core:0x21dfdc,chest:0xe6a044,plank:0xd89b51,
-  basin:0x3267a4,outlet:0x6c6b72,bridge:0xe9bc7f,crop:0xffb52d,seed:0xccf540,water:0x239bff,
-  sign:0x7b4c31,sapling:0x8bde36,lava:0xff5331,iron:0xe8eff9,gold:0xffce27,diamond:0x34edff,emerald:0x00ec86};
+  iron:0xe8eff9,gold:0xffce27,diamond:0x34edff,emerald:0x00ec86};
 const ore={iron:'铁',gold:'金',diamond:'钻石',emerald:'绿宝石'};
 const secs=n=>Math.max(0,Math.ceil(n/1000))+'s';
 function caption(){
@@ -136,32 +129,6 @@ export class SkyView{
       }
     }
   }
-  trials(m){
-    if(m.race)for(const f of COURSES[m.race.course].platforms){
-      if(['flag','finish'].includes(f.type)){
-        this.flag(f.x,f.y+.5,f.z-1.4,colors[f.type]);
-        this.label(f.x,f.y+3.75,f.z,f.type==='finish'?'终点':'检查点');
-      }
-    }
-    const tiles=m.race?raceBlocks(m):m.island?islandBlocks(m):floorBlocks(m);
-    for(const {x,y,z,type,remaining} of tiles){
-      const color=type==='floor'?[0x32baba,0x8362cc,0xe97c46][-y/6]:colors[type];
-      if(type==='off'){this.box(x,y-1,z,color,.75,.04,.75);continue;}
-      if(remaining!==undefined){
-        this.box(x,y-.22,z,color,.28,.55,.28);
-        this.label(x,y+.5,z,secs(remaining));continue;
-      }
-      this.box(x,y,z,color,m.floors?.975:.994,.998,m.floors?.975:.994);
-      if(type==='crack'||type==='red')this.box(x,y+.51,z,0x39233b,.1,.025,.97,.64);
-      if(type==='chest'||type==='supply'){
-        this.box(x,y+.14,z,0x82402b,1.01,.12,1.01);this.label(x,y+1,z,type==='chest'?'起步箱 · E':'种子箱');
-      }
-    }
-    if(m.island){
-      this.label(0,1.9,-2,'水 槽  ← 集石 →  岩 浆');
-      this.label(4,2.2,0,'侧岛 → 沿东向搭桥');
-    }
-  }
   circle(o,color,h=.55){
     const n=Math.max(20,Math.ceil(o.radius*10));
     for(let i=0;i<n;i++){
@@ -170,40 +137,18 @@ export class SkyView{
     }
   }
   battle(m){
-    const s=m.defense||m.journey, siege=!!m.defense;
-    const r=siege?21:14;
+    const s=m.journey;
+    const r=14;
     for(let x=-r;x<=r;x++)for(let z=-r;z<=r;z++){
-      if(!siege&&!ground(m,x,z))continue;
-      const path=Math.min(Math.abs(x),Math.abs(z))<=1;
-      const floor=siege?(path?0xd8ad78:0x709b71):[0,0xab937b,0xb4a087,0x399699,0x726584,0x603746,0x505378,0xcc9044][s.stage];
+      if(!ground(m,x,z))continue;
+      const floor=[0,0xab937b,0xb4a087,0x399699,0x726584,0x603746,0x505378,0xcc9044][s.stage];
       this.box(x,0,z,(x+z)%2?floor:floor+0x080808);
     }
-    if(siege){
-      this.box(0,1.25,0,0x17f7cb,1,1.5,1,m.time/850);
-      this.label(0,2.5,0,'核心 '+s.core.hp);
-      this.label(s.entry.x,4,s.entry.z,'▼ '+s.entry.name,.94);
-      for(const a of s.walls){
-        this.box(a.x,1.5,a.z,a.hp<40?0xb16b5c:0x697289,.998,2,.998);
-        this.box(a.x,2.43,a.z,0x939eb9,.995,.18,.995);
-      }
-      for(const {x,z,tower:t} of s.pads){
-        this.box(x,.57,z,0x418cff,1.45,.14,1.45);
-        if(t){
-          this.box(x,1.7,z,0x475386,.71,2.3,.71);
-          this.box(x,2.92,z,t.damage===12?0x47dcff:0xffb93e,1.2,.46,1.2);
-        }else this.label(x,1,z,'塔基',.38);
-      }
-      for(const {x,z,trap:t} of s.slots){
-        this.box(x,.58,z,!t?0x984f32:t.kind==='spikes'?0xff6334:0x51efff,1,.16,1);
-        if(t)this.label(x,.92,z,(t.kind==='spikes'?'刺':'冰')+' ×'+t.uses,.36);
-      }
-    }else{
-      for(const o of s.pillars)this.box(o.x,1.55,o.z,0x716584,1.9,2.1,1.9);
-      for(const o of s.bubbles){this.circle(o,0x51efff);this.label(o.x,1.5,o.z,'氧气 +');}
-      for(const o of s.platforms)this.circle(o,0x63ffc7);
-      for(const o of s.lava)this.box(o.x,.54,o.z,0xff5026,o.width,.09,o.depth);
-      for(const o of s.webs)this.box(o.x,1,o.z,0xfffdeb,1,.9,.97);
-    }
+    for(const o of s.pillars)this.box(o.x,1.55,o.z,0x716584,1.9,2.1,1.9);
+    for(const o of s.bubbles){this.circle(o,0x51efff);this.label(o.x,1.5,o.z,'氧气 +');}
+    for(const o of s.platforms)this.circle(o,0x63ffc7);
+    for(const o of s.lava)this.box(o.x,.54,o.z,0xff5026,o.width,.09,o.depth);
+    for(const o of s.webs)this.box(o.x,1,o.z,0xfffdeb,1,.9,.97);
     for(const w of s.warnings){
       const c=w.kind==='current'?0x2eeeff:0xff192b;
       if(Number.isFinite(w.endX)){
@@ -212,27 +157,24 @@ export class SkyView{
       }else if(w.radius>0&&w.radius<18)this.circle(w,c,.66);
       this.label(w.x,3.4,w.z,w.text+' '+secs(w.at-m.time));
     }
-    for(const e of siege?s.enemies:[s.boss,...s.clones]){
+    for(const e of [s.boss,...s.clones]){
       if(e.hp<=0)continue;
-      const {x,y,z,kind}=e, big=['bull','boss','clone'].includes(kind);
-      const k=big?1.55:1;
+      const {x,y,z}=e, k=1.55;
       if(e.shadow)this.box(x,.526,z,0x281c38,1.82,.04,1.62);
       this.box(x,y+.56*k,z,0x422947,.73*k,1.12*k,.65*k);
-      this.box(x,y+1.41*k,z,({flyer:0x87b7f1,shield:0x53698c,witch:0xa45aca,bomber:0xff742c,digger:0x854231})[kind]||0xb54351,k,.79*k,k);
+      this.box(x,y+1.41*k,z,0xb54351,k,.79*k,k);
       const a=Math.atan2(m.me.x-x,m.me.z-z);
       for(const sign of [-1,1]){
         this.box(x+k*(.5*Math.sin(a)+sign*.21*Math.cos(a)),y+1.45*k,z+k*(.5*Math.cos(a)-sign*.21*Math.sin(a)),0xffe944,.18*k,.12*k,.1*k,a);
-        if(big)this.box(x+sign*.65,y+2.78,z,0xffdb99,.28,.63,.3);
-        if(kind==='flyer')this.box(x+sign*.88,y+1,z,0x77bbff,.9,.17,.66);
+        this.box(x+sign*.65,y+2.78,z,0xffdb99,.28,.63,.3);
       }
-      this.label(x,y+2.32*k,z,(siege?MONSTERS[kind]:s.boss.name)+' '+e.hp,.52);
+      this.label(x,y+2.32*k,z,s.boss.name+' '+e.hp,.52);
     }
   }
   sync(m){
     this.count=this.lb=0;
     if(m.mode==='bed')this.bed(m);
-    else if(m.defense||m.journey)this.battle(m);
-    else this.trials(m);
+    else this.battle(m);
     for(let i=0;i<28;i++){
       const a=i*6.28/28;
       this.box(Math.sin(a)*55,-6+i%6*3,Math.cos(a)*55,0xffffff,9+i%7,1.2,5);

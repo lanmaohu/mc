@@ -115,7 +115,7 @@ async function fixture(t) {
       };
       await once(socket, 'open');
       send({
-        type: 'join', ticket: game.ticket, name: game.owner, worldModesSupported: true, arcadeV1: true,
+        type: 'join', ticket: game.ticket, name: game.owner, worldModesSupported: true, arcadeV1: true, arcadeV2: true,
         profileSaveSessions: true, retrySafeSaveSessions: true, armorSupported: true, ...home, ...extra
       });
       await until(() => peer.latest('init') || peer.latest('account_end'), username + ' join');
@@ -133,8 +133,8 @@ async function fixture(t) {
   return { login, file, world: () => JSON.parse(fs.readFileSync(file, 'utf8')) };
 }
 
-async function ready(host, guest) {
-  host.arcade('create', { mode: guest ? 'bed' : 'race', size: 1, others: guest ? [guest.id] : [] });
+async function ready(host, guest, mode = guest ? 'bed' : 'journey') {
+  host.arcade('create', { mode, size: 1, others: guest ? [guest.id] : [] });
   if (guest) {
     const invite = await until(() => guest.arc('lobby')?.table, 'guest invitation');
     assert.equal(invite.phase, 'invite');
@@ -177,7 +177,7 @@ test('D1–D4 — authenticated host transfer, independent third player, dropped
     assert.ok(a.init.arcadeV1);
     const flags = await ready(a, b);
     c.arcade('create', { mode: 'race', others: [] });
-    assert.match((await c.wait('notice')).message, /已有|忙/);
+    assert.match((await c.wait('notice')).message, /玩法已下线/);
     a.save(1, 17, flags);
     assert.ok((await until(() => a.latest('save_ack'), 'host save')).ok);
     assert.equal(a.state, undefined, 'last participant still has to save');
@@ -287,22 +287,22 @@ test('C2 — failure of the last entry save cancels the table and unlocks the pr
   await until(() => a.messages.filter(f => f.type === 'save_ack' && f.ok).length === 2, 'unlocked host');
 });
 
-test('P2 — an old client cannot enter during a race, rejoin resumes in practice with main bag intact', async t => {
+test('P2 — an old client cannot enter during a journey, new clients resume with main bag intact', async t => {
   const { login } = await fixture(t);
   const user = await login('runner');
   const p = await user.join();
   p.save(1, 12, await ready(p));
   await p.wait('state');
-  await until(() => p.state.stage === 'play' && !p.state.paused, 'race starts', 10_000);
+  await until(() => p.state.stage === 'play' && !p.state.paused, 'journey starts', 10_000);
   p.socket.close();
   await once(p.socket, 'close');
-  const old = await user.connect(p.game, { arcadeV1: false });
+  const old = await user.connect(p.game, { arcadeV2: false });
   assert.equal(old.init, undefined);
   assert.ok(old.latest('account_end'));
   const resume = await user.connect(p.game);
   await resume.wait('state');
   assert.equal(resume.state.id, p.state.id);
-  assert.equal(resume.state.me.race.practice, true);
+  assert.equal(resume.state.mode, 'journey');
   assert.ok(resume.state.time >= p.state.time);
   resume.arcade('exit');
   await resume.wait('return');
@@ -311,7 +311,7 @@ test('P2 — an old client cannot enter during a race, rejoin resumes in practic
   assert.equal(back.init.inArcade, false);
 });
 
-for (const [mode, size] of [['bed', 4], ['siege', 8]]) {
+for (const [mode, size] of [['bed', 4], ['journey', 4]]) {
   test('C5 — ' + size + ' networked participants and one independent builder (' + mode + ')',
     { timeout: 45_000 }, async t => {
       const { login } = await fixture(t);
@@ -354,10 +354,39 @@ for (const [mode, size] of [['bed', 4], ['siege', 8]]) {
         await until(() => others.find(c => c !== ally).state.result, 'other team wins');
         assert.equal(others.find(c => c !== ally).state.report.winner, true);
       } else {
-        host.arcade('action', { action: 'sword', seq: 1 });
-        assert.ok((await host.wait('ack')).ok);
-        assert.equal(host.state.me.coins, 20);
-        assert.ok(others.every(c => c.state.me.coins === 40));
+        assert.equal(host.state.journey.stage, 1);
+        assert.ok(others.every(c=>c.state.me.revives===2));
       }
     });
 }
+
+test('A3 — two independent live games and a builder with isolated saves', { timeout:45000 }, async t => {
+  const { login } = await fixture(t);
+  const members = [];
+  for (const name of ['bedone','bedtwo','westone','westtwo','builder']) {
+    members.push(await (await login(name)).join());
+  }
+  const [a,b,c,d,builder] = members;
+  const [bed,west] = await Promise.all([ready(a,b),ready(c,d,'journey')]);
+  a.save(1,11,bed); b.save(1,12,bed); c.save(1,13,west); d.save(1,14,west);
+  await until(()=>[a,b,c,d].every(p=>p.state?.stage==='play'), 'both games playing',13000);
+  assert.notEqual(a.state.id,c.state.id);
+  for (const [x,y] of [[a,b],[c,d]]) {
+    assert.equal(x.state.id,y.state.id);
+    assert.deepEqual(x.state.players.map(p=>p.id).sort(),[x.id,y.id].sort());
+  }
+  const start=c.state.time;
+  a.socket.close();
+  await until(()=>b.state.paused,'only bed paused');
+  const freeze=b.state.time;
+  c.arcade('exit',{game:b.state.id});
+  builder.save(1,20);
+  await until(()=>d.state.time>=start+500&&builder.latest('save_ack')?.ok,'builder and journey continue');
+  assert.equal(b.state.time,freeze);
+  assert.ok(!d.state.paused&&!c.arc('return')&&!builder.state);
+  const replacement=await (await login('westthree')).join();
+  replacement.arcade('lobby');
+  await until(()=>replacement.arc('lobby')?.activeGames===2,'two games advertised');
+  assert.equal(replacement.arc('lobby').roomBusy,false);
+  assert.ok(!replacement.arc('lobby').players.some(p=>[a.id,b.id,c.id,d.id].includes(p.id)));
+});

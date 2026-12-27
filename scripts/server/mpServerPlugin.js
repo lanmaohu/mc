@@ -1697,6 +1697,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
 
       if (msg.type==='arcade' && player.joined) {
+        if (!player.arcId && player.grant) {
+          sendJson(player.socket,{ type:'arcade', what:'notice', message:'请刷新至新版后进入小游戏' });
+          return;
+        }
         room.arcade?.handle(player,msg);
         return;
       }
@@ -1754,7 +1758,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
               room.arcade ??= openArcade({room, saveDir, saveRoom, sendJson, allow:canPlay,
                 detach:c=>removePlayer(c.id,true)});
               match = room.arcade.identify(player);
-              if (!msg.arcadeV1 || process.env.MC_ARCADE === 'off' && !match.resume) {
+              if (!msg.arcadeV2 || process.env.MC_ARCADE === 'off' && !match.resume) {
                 if (match.resume) {
                   disconnectPlayer(player,{type:'account_end',message:'比赛进行中，请刷新到新版继续'});
                   break;
@@ -1802,7 +1806,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (pruneWildlifeDrops(room.wildlife)) publishWildlife();
 
           sendJson(player.socket, {
-            type: 'init', arcadeV1:!!player.arcId, inArcade:!!match?.resume, restoredArcade:!!match?.restore, worldMode: room.worldMode, capabilities: room.capabilities, toggleSync: true,
+            type: 'init', arcadeV1:!!player.arcId, arcadeV2:!!player.arcId, inArcade:!!match?.resume, restoredArcade:!!match?.restore, worldMode: room.worldMode, capabilities: room.capabilities, toggleSync: true,
             guideStatus: room.guides.get(owner),
             selfId: player.id,
             hostId: room.hostId,

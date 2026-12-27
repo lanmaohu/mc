@@ -1,3 +1,4 @@
+import { count, received } from '../arcade/feedback.js';
 const TEAMS = ['red', 'blue'];
 const LABEL = { red: '红日', blue: '蓝月' };
 const ROLES = ['steve', 'wukong', 'bajie', 'shaseng', 'tangseng'];
@@ -199,6 +200,7 @@ export function storm(m, inZone, dt = 50) {
     const seconds = Math.floor(p.stormMs / 1000);
     if (seconds) {
       p.stormMs %= 1000;
+      received(p, Math.min(p.hp, seconds * 5), m.time);
       p.hp = Math.max(0, p.hp - seconds * 5);
       p.lastHurtAt = m.time;
       p.veilUntil = 0;
@@ -231,6 +233,7 @@ export function digBed(m, p, team, visibleDistance = Infinity) {
 
 function die(m, p, kit) {
   p.deaths++;
+  count(p, 'deaths');
   // One recent hostile hit can earn a void kill. The record never carries
   // into another life, even when both combatants die on the same tick.
   const hit = p.lastHit;

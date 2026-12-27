@@ -1,3 +1,4 @@
+import { count, feedback, received, restored } from './feedback.js';
 // The caller supplies a durable, per-account progress record for each seat.
 // All other fields belong to this run alone. No system time or ambient RNG.
 export const STAGES = [
@@ -114,8 +115,9 @@ function lineDistance(a, b, p) {
 
 const visible = (s, a, b) => !s.pillars.some(p => lineDistance(a, b, p) <= p.radius);
 
-function hurt(p, amount, now, combat = true) {
+function hurt(p, amount, now, combat = true, source) {
   const damage = combat && now < p.shieldUntil ? Math.round(amount * 0.4) : amount;
+  received(p, Math.min(p.hp, damage), now, source, Math.max(0,Math.min(p.hp,amount) - damage));
   p.hp = Math.max(0, p.hp - damage);
 }
 
@@ -135,15 +137,20 @@ export function hit(m, p, targetId, weapon = 'sword', now = m.journey.now) {
   if (s.warnings[0]?.kind === 'transition' && e.kind !== 'web') return fail('首领正在变招');
   p.attackAt = now + (ranged ? 1000 : 600);
   if (e.kind === 'web') {
-    if (--e.hp === 0) freeWeb(m, e);
+    if (--e.hp === 0) {
+      if (e.player !== p.id) count(p,'rescues');
+      freeWeb(m, e);
+    }
     return success(e.hp ? '再击一次破网' : '已挣脱蛛网');
   }
   if (e.kind === 'clone') {
-    hurt(p, 10, now);
+    hurt(p, 10, now, true, e);
     return success('击中分身，遭到反击');
   }
   const damage = Math.min(e.hp, ranged ? 15 : 20);
   p.damage += damage;
+  count(p, 'damage', damage);
+  feedback(p, 'hit', damage, now);
   e.hp -= damage;
   for (const clone of s.clones) clone.hp = e.hp;
   return success();
@@ -198,7 +205,7 @@ function skill(m, p, input, now) {
       return success('护盾生效 5 秒');
     case 'tangseng':
       for (const q of m.players) {
-        if (alive(q) && dist(p, q) <= 5 && visible(s, p, q)) q.hp = Math.min(100, q.hp + 30);
+        if (alive(q) && dist(p, q) <= 5 && visible(s, p, q)) restored(q, 30, now, p);
       }
       p.skillAt = now + 45000;
       return success('佛光普照');
@@ -325,7 +332,7 @@ function resolve(m, party) {
       affected = marks.some(mark => dist(p, mark) <= mark.radius);
     }
     if (!affected) continue;
-    hurt(p, 20, s.now);
+    hurt(p, 20, s.now, true, b);
     if (w.kind === 'current') slide(m, p, w.endX - w.x, w.endZ - w.z, 3);
     if (w.kind === 'web' && p.hp > 0) {
       p.webUntil = s.now + 4000;
@@ -389,7 +396,7 @@ function bossTurn(m, party) {
     const p = closest(party, e);
     follow(m, e, p);
     if (e === b && s.now >= b.attackAt && dist(b, p) <= 1.8 && visible(s, b, p)) {
-      hurt(p, 12, s.now);
+      hurt(p, 12, s.now, true, b);
       b.attackAt = s.now + 1500;
     }
   }
@@ -424,7 +431,7 @@ function settleLives(m) {
     if (p.left || p.out || p.hp > 0) return;
     if (p.reviveAt) {
       if (s.now >= p.reviveAt) {
-        if (online(p)) resetPosition(p, i);
+        if (online(p)) { resetPosition(p, i); count(p, 'revives'); }
         else {
           p.reviveAt = 0;
           p.out = true;
@@ -432,6 +439,7 @@ function settleLives(m) {
       }
       return;
     }
+    count(p, 'deaths');
     p.shieldUntil = 0;
     if (!p.revives) p.out = true;
     else {

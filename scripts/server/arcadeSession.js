@@ -1,0 +1,321 @@
+import {randomUUID} from 'node:crypto';
+import {results} from './arcadeStore.js';
+import {action,advance,createGame,disconnectGame,ownData,participants,readInput,verdict} from './arcadeGame.js';
+
+const terminal=m=>m.stage==='result';
+const findSeat=(m,id)=>m.players.find(p=>p.id===id&&!p.left&&!p.returned);
+const keys=(obj,names)=>Object.fromEntries(names.map(k=>[k,obj[k]]));
+function publicSeat(p){
+  return keys(p,['id','team','name','role','x','y','z','yaw','pitch','hp','reviveAt','out','left','online','remaining','respawnAt','eliminated','shieldUntil','swing','downUntil','relic','armor','crouch','protectedUntil','channel']);
+}
+
+export function visibleGame(m,me){
+  // No account/profile data, stored receipts, or enemy loadouts.
+  const v=keys(m,['id','mode','size','variant','time','countdown','stage','resume','result','returnAt','rematch','votes','shots','journey','paused']);
+  v.me=ownData(m,me);
+  const spectator=me.out||me.eliminated;
+  v.players=m.players.filter(q=>q.id===me.id||m.mode==='bed'&&q.team===me.team||
+    !(q.veilUntil>m.time)&&!(spectator&&m.mode==='bed')).map(publicSeat);
+  if(m.mode==='bed'){
+    v.teams=Object.fromEntries(Object.entries(m.teams).map(([k,t])=>[k,{bed:t.bed,upgrades:k===me.team?t.upgrades:{}}]));
+    v.mines=m.mines.map(site=>keys(site,['kind','x','z','count','nextAt','id']));
+    v.blocks=m.blocks;
+    v.tracks=spectator?[]:m.players.filter(q=>q.veilUntil>m.time&&q.movedAt>m.time-500).map(q=>({x:Math.round(q.x),y:q.y,z:Math.round(q.z)}));
+    v.threat=m.players.some(q=>q.team!==me.team&&q.dig);
+  }
+  if(m.news&&(!m.news.team||m.news.team===me.team)&&m.news.at>=m.time-2400)v.news=m.news.text;
+  if(m.result)v.report=m.reports.find(r=>r.player===me.id);
+  return v;
+}
+
+function changed(m){
+  return JSON.stringify([m.stage,m.result,m.shots.length,m.teams,m.blocks,m.journey?.phase,m.journey?.stage,
+    m.players.map(p=>[p.hp,p.bag,p.respawnAt,p.out,p.eliminated,p.kills])]);
+}
+
+// All clocks, actions, checkpoints and view deltas belong to one match. The
+// room routes by authenticated seat, then we check the socket and match id.
+export function openSession({game,recovering,db,key,now,send,detach,erase,storageIssue,closed}){
+  let m=game,last=now(),retryAt=0,lastCheckpoint=m.time,recovery=0,broken=false;
+  const clients=new Map(),inputs=new Map(),views=new Map(),unsynced=new Map();
+  if(recovering){
+    for(const p of m.players){
+      p.online=false;p.dig=p.mining=p.charge=p.channel=p.rescue=null;
+    }
+    m.paused=true;recovery=now()+45000;
+  }
+  let checkpoint=JSON.stringify(m);
+  function hold(e){
+    if(broken)return;
+    console.error('[arcade] 无法保存对局',e.code||e.name);
+    broken=true;retryAt=now()+1500;
+    m=JSON.parse(checkpoint);
+    inputs.clear();views.clear();
+    for(const c of clients.values())send(c,'hold',{message:'保存未完成，比赛已暂停。正在重试…'});
+  }
+  function fault(e){
+    if(broken)retryAt=now()+1500;
+    else hold(e);
+    storageIssue(e);
+  }
+  function save(flags){
+    try{
+      db.save(key,m,flags);
+      checkpoint=JSON.stringify(m);
+      lastCheckpoint=m.time;
+      return true;
+    }catch(e){fault(e);return false;}
+  }
+  function state(c,full=false){
+    const p=findSeat(m,c.arcId);
+    if(!p||broken||c.socket.writableLength>256000)return;
+    const v=visibleGame(m,p);
+    if(terminal(m))v.wait=Math.max(0,m.returnAt-now());
+    if(recovery)v.recovery=Math.max(0,recovery-now());
+    const prev=views.get(c.arcId)||{};
+    const next={},data={};
+    for(const k in v){
+      if(v[k]===undefined)continue;
+      next[k]=JSON.stringify(v[k]);
+      if(full||prev[k]!==next[k])data[k]=v[k];
+    }
+    const removed=Object.keys(prev).filter(k=>!Object.hasOwn(next,k));
+    views.set(c.arcId,next);
+    send(c,'state',{full:full||!prev.id,data,removed});
+  }
+  function publish(all=false){for(const c of clients.values())state(c,all);}
+  function moveIn(c,initial=false){
+    c.arcLock=null;c.arcJoin=now();c.arcSynced=false;c.inGame=true;c.lobbyWatch=false;
+    clients.set(c.arcId,c);
+    // Fresh entry has four seconds to acknowledge the first full snapshot.
+    // Only the original handshake gets this grace, never a reconnect.
+    if(!unsynced.has(c.arcId))unsynced.set(c.arcId,c.arcJoin+(initial?4000:0));
+    detach(c);
+  }
+  function release(c){
+    const id=c.arcId;
+    views.delete(id);inputs.delete(id);unsynced.delete(id);
+    clients.delete(id);
+    c.arcReturning=true;
+    send(c,'return');
+    // A fresh authenticated join obtains a new save session and current terrain.
+    c.socket.end();
+  }
+  function leaveAll(){
+    try{erase(m.id);}catch(e){fault(e);return;}
+    for(const c of [...clients.values()])release(c);
+    closed();
+  }
+  function end(result){
+    if(terminal(m))return;
+    if(result.aborted)result.abort=true;
+    if(m.mode==='bed'&&!result.winner&&!result.abort)result.draw=true;
+    m.result=result;m.reports=results(m,result);m.stage='result';
+    m.paused=false;m.votes=[];
+    m.rematch=m.mode==='bed'&&!m.players.some(p=>p.left||p.returned||!p.online)&&!result.abort;
+    m.returnAt=now()+15000;
+    if(save({finish:true})){recovery=0;publish(true);}
+  }
+  function rematch(){
+    // Save the new game and remove the old checkpoint in a single transaction.
+    const people=m.players.map(p=>{
+      const c=clients.get(p.id);
+      if(!c||c.removed||c.arcReturning||!c.joined||c.grant.user.owner===undefined)throw Error('玩家已离开');
+      const s=db.seat(key,c.grant.user.owner);
+      if(s.id!==p.id||!s.restore)throw Error('席位已失效');
+      return {id:p.id,name:p.name,role:p.role,team:p.team==='red'?'blue':'red',progress:s.progress};
+    });
+    const next=createGame({id:randomUUID(),mode:'bed',size:m.size,variant:m.variant,
+      seed:Math.floor(Math.random()*2147483647)},people);
+    next.origin=m.origin;
+    db.save(key,next,{enter:true,replace:m.id});
+    m=next;checkpoint=JSON.stringify(m);last=now();lastCheckpoint=0;
+    inputs.clear();views.clear();unsynced.clear();
+    for(const c of clients.values()){
+      c.arcActionAt=0;c.arcSynced=false;c.arcJoin=last;unsynced.set(c.arcId,last+4000);
+    }
+    publish(true);
+  }
+
+  function playing(c,a){
+    const p=findSeat(m,c.arcId);
+    if(!p||clients.get(p.id)!==c||a.game!==m.id||broken)return;
+    if(a.op==='sync'){
+      if(!c.arcSynced&&!terminal(m)&&participants(m).includes(p)){
+        const ts=now();
+        // A join packet can run before the interval callback at the exact
+        // deadline. Expiry wins the tie, and only a timely sync starts resume.
+        if(recovery&&ts>=recovery){
+          end({abort:true,reason:'重启后未到齐，安全返回'});return;
+        }
+        if(!recovery){
+          chargeAbsence(p,ts);
+          if(!p.remaining){expire();return;}
+        }
+        if(m.paused&&participants(m).every(q=>q===p||clients.get(q.id)?.arcSynced))last=ts;
+      }
+      c.arcSynced=true;unsynced.delete(p.id);state(c,true);return;
+    }
+    if(terminal(m)){
+      if(a.op==='again'&&m.rematch&&now()<m.returnAt){
+        if(!m.votes.includes(p.id))m.votes.push(p.id);
+        if(m.votes.length===m.players.length)rematch();
+        else publish();
+      }else if(a.op==='exit'){
+        if(clients.size===1)return leaveAll();
+        m.rematch=false;p.returned=true;p.online=false;
+        if(save()){release(c);publish();}
+      }
+      return;
+    }
+    if(a.op==='exit'){
+      if(m.stage==='countdown'){
+        end({abort:true,reason:'战前取消'});
+        if(!broken)leaveAll();
+        return;
+      }
+      if(m.mode==='bed'&&(p.out||p.eliminated)){
+        p.returned=true;p.online=false;
+        if(save())release(c);
+        return;
+      }
+      const result=verdict(m,p);
+      if(result)end(result);else save();
+      if(!broken)release(c);
+      return;
+    }
+    if(m.paused||m.stage!=='play'||!c.arcSynced)return;
+    if(a.op==='input'){
+      const u=readInput(a),prior=inputs.get(p.id);
+      u.jump ||= !!prior?.jump;
+      u.tap=!!(prior?.tap||u.attack&&!u.bow&&!prior?.attack);
+      u.validUntil=m.time+300;inputs.set(p.id,u);
+      return;
+    }
+    if(a.op!=='action'||!Number.isSafeInteger(a.seq))return;
+    if(a.seq>p.seq+64||a.seq<=0)return send(c,'notice',{message:'操作序号已失效'});
+    if(a.action!=='cancel'&&now()-(c.arcActionAt||0)<65&&p.seq<a.seq){
+      send(c,'ack',{seq:a.seq,ok:false,message:'操作太快，请稍后再试'});return;
+    }
+    c.arcActionAt=now();
+    const answer=action(m,p,{...a,type:a.action});
+    if(save()){state(c);send(c,'ack',{seq:a.seq,...answer});}
+  }
+  function attach(c){
+    const p=findSeat(m,c.arcId);
+    if(!p||!c.joined||c.removed||c.arcReturning)return false;
+    const old=clients.get(p.id);
+    if(old&&old!==c){
+      inputs.delete(p.id);views.delete(p.id);
+      old.arcReturning=true;old.socket.end();
+    }
+    p.online=true;
+    moveIn(c);
+    if(broken)send(c,'hold',{message:'等待存档恢复'});
+    else state(c,true);
+    return true;
+  }
+  function remove(c){
+    if(clients.get(c.arcId)!==c)return;
+    clients.delete(c.arcId);inputs.delete(c.arcId);views.delete(c.arcId);
+    const p=findSeat(m,c.arcId);
+    if(!p)return;
+    unsynced.set(p.id,Math.min(unsynced.get(p.id)??Infinity,now()));
+    disconnectGame(m,p);
+    if(!terminal(m)){
+      if(m.mode==='bed'&&!p.out&&!p.eliminated){
+        m.paused=true;inputs.clear();m.resume=3000;
+      }
+      if(!broken)save();
+    }else m.rematch=false;
+    publish();
+  }
+  function chargeAbsence(p,ts){
+    const since=unsynced.get(p.id)??ts;
+    if(ts<=since)return;
+    p.remaining=Math.max(0,p.remaining-(ts-since));
+    unsynced.set(p.id,ts);
+  }
+  function expire(){
+    const pending=participants(m);
+    const missing=pending.filter(p=>!p.online||!clients.get(p.id)?.arcSynced);
+    const expired=missing.filter(p=>!p.remaining);
+    if(!expired.length)return false;
+    if(missing.length===pending.length){
+      end({abort:true,reason:'全员离线，比赛中止'});return true;
+    }
+    for(const p of expired){
+      const answer=verdict(m,p), c=clients.get(p.id);
+      if(answer)end(answer);else save();
+      if(c&&!broken)release(c);
+      if(broken||answer)break;
+    }
+    return true;
+  }
+  function tick(){
+    const ts=now();
+    if(broken){
+      if(ts>=retryAt){
+        for(const p of m.players)p.online=clients.has(p.id);
+        if(save()){
+          last=ts;broken=false;publish(true);
+        }
+      }
+      return;
+    }
+    if(terminal(m)){
+      if(ts>=m.returnAt||!clients.size)leaveAll();
+      else if(Math.floor(ts/500)!==Math.floor(last/500))publish();
+      last=ts;return;
+    }
+    const pending=participants(m);
+    const missing=pending.filter(p=>!p.online||!clients.get(p.id)?.arcSynced);
+    const elapsed=Math.max(0,ts-last);
+    if(recovery){
+      if(ts>=recovery&&missing.length){end({abort:true,reason:'重启后未到齐，安全返回'});return;}
+      if(!missing.length){recovery=0;m.resume=3000;}
+      else {if(Math.floor(ts/500)!==Math.floor(last/500))publish();last=ts;return;}
+    }
+    for(const p of missing)chargeAbsence(p,ts);
+    if(missing.length&&expire()){last=ts;return;}
+    if(missing.length&&(m.mode==='bed'||missing.length===pending.length)){
+      m.paused=true;m.resume=3000;inputs.clear();
+      if(Math.floor(ts/500)!==Math.floor(last/500)&&save())publish();
+      last=ts;return;
+    }
+    if(m.paused){
+      m.resume=Math.max(0,(m.resume??3000)-elapsed);
+      last=ts;
+      if(!m.resume)m.paused=false;
+      if(!m.resume||Math.floor(ts/100)!==Math.floor((ts-elapsed)/100))publish();
+      return;
+    }
+    if(elapsed<50)return;
+    // Do not fast-forward a whole suspension as gameplay.
+    const steps=Math.min(5,Math.floor(elapsed/50));
+    last=ts-elapsed%50;
+    const before=changed(m);
+    for(let n=0;n<steps;n++){
+      if(m.countdown>0){
+        m.countdown-=50;
+        if(!m.countdown)m.stage='play';
+        continue;
+      }
+      const answer=advance(m,inputs);
+      if(answer){end(answer);return;}
+    }
+    if((before!==changed(m)||m.time-lastCheckpoint>=1000)&&!save())return;
+    if(Math.floor((m.time-m.countdown)/100)!==Math.floor((m.time-m.countdown-steps*50)/100))publish();
+  }
+  return {
+    get match(){return m;},
+    inside:id=>!!findSeat(m,id),
+    enter(peers){for(const c of peers.values())moveIn(c,true);publish(true);},
+    attach,remove,hold,
+    handle(c,a){try{playing(c,a);}catch(e){fault(e);}},
+    tick(){try{tick();}catch(e){fault(e);}},
+    owns:c=>clients.get(c.arcId)===c,
+    handover:c=>!broken&&clients.get(c.arcId)===c&&save(),
+    flush(){if(!broken)save();}
+  };
+}

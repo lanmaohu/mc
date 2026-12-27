@@ -55,7 +55,7 @@ test('C1 rejects wrong counts, a duplicate invitee, busy seats and invalid team 
     assert.equal(server.active, false, String(args));
     assert.notEqual(last(0, 'notice'), previous, String(args));
   }
-  send(0, 'create', { mode: 'floors', others: [clients[1].arcId, clients[1].arcId] });
+  send(0, 'create', { mode: 'journey', others: [clients[1].arcId, clients[1].arcId] });
   assert.equal(server.active, false);
   clients[1].hp = 0;
   create('bed', 2);
@@ -170,42 +170,15 @@ test('R1 bed wins then beds, tied scores stay in first-achieved order after a sc
   assert.deepEqual(rows.map(r => [r.name, r.pos]), [['C', 1], ['B', 2], ['A', 2], ['D', 4]]);
 });
 
-test('R1 race uses fastest valid time, only top ten plus self, no account IDs or private fields', t => {
-  const { db } = fixture(t);
-  const race = (id, n, finish, practice = false) => record(db, id, [n], {
-    mode: 'race', course: 2, stats: [{ race: { finish, practice } }],
-  });
-  for (let n = 0; n < 12; n++) race('race' + n, String(n), 1000 + n);
-  race('slower', '0', 2000);
-  race('faster', '1', 990);
-  race('practice', '11', 980, true);
-  const rows = db.stats(KEY, 'seat-11').boards['race-2-1'];
-  assert.equal(rows.length, 11);
-  assert.deepEqual(rows.slice(0, 2).map(r => r.score), [990, 1000]);
-  assert.ok(rows.at(-1).self);
-  assert.equal(rows.at(-1).pos, 12);
-  assert.deepEqual(Object.keys(rows[0]).sort(), ['extra', 'name', 'pos', 'score', 'self']);
-  assert.equal(Object.keys(db.stats('different-room', 'visitor').boards).length, 0);
-});
-
-test('R1 separate bed formats, floors activity threshold and secondary time, co-op personal bests', t => {
+test('R1 separate bed formats, co-op personal bests', t => {
   const { db } = fixture(t);
   for (const size of [1, 2]) for (const variant of ['classic', 'magic']) {
     record(db, size + variant, size === 1 ? ['A', 'B'] : ['A', 'B', 'C', 'D'], { variant, size });
   }
-  const floor = (id, time, touched) => record(db, id, ['A', 'B'], {
-    mode: 'floors', time, stats: [{ touched: 5 }, { touched, eliminatedAt: 25000 }], result: { winners: ['seat-A'] },
-  });
-  assert.ok(floor('short', 29999, 5)[0].ignore);
-  assert.ok(floor('idle', 30000, 4)[0].ignore);
-  floor('valid', 30000, 5);
   for (const completed of [7, 2]) {
-    record(db, 'wave' + completed, ['A'], { mode: 'siege', stats: [{ completed }] });
     record(db, 'stage' + completed, ['A'], { mode: 'journey', stats: [{ progress: { cleared: Array(completed) } }] });
   }
   const { boards } = db.stats(KEY, 'seat-A');
   assert.equal(Object.keys(boards).filter(k => k.startsWith('bed-')).length, 4);
-  assert.deepEqual(boards.floors.map(q => [q.score, q.extra]), [[1, 30000], [0, 25000]]);
-  assert.equal(boards['siege-1'][0].score, 7);
   assert.equal(boards['journey-1'][0].score, 7);
 });
