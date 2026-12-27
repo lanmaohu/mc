@@ -19,7 +19,7 @@ import { createRoomArena, readRoomArena, visibleArenaBlock } from './roomArena.j
 import { openArcade } from './roomArcade.js';
 import { roomQuests } from './roomQuests.js';
 import { createRoomSleds } from './roomSleds.js';
-import { preserveChunks } from '../wonders/terrain.js';
+import { preserveLayout } from '../wonders/terrain.js';
 import { struckWood } from '../wonders/storm.js';
 import { atSpring } from '../wonders/rules.js';
 import { naturalBlockId, naturalWonders } from './combatTerrain.js';
@@ -401,7 +401,7 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
       }
     }
 
-    blockChanges.wildPreserve = preserveChunks(raw.wildPreserve,blockChanges);
+    blockChanges.wildPreserve = preserveLayout(raw,blockChanges);
     if (raw?.profiles && typeof raw.profiles === 'object') {
       for (const [k, v] of Object.entries(raw.profiles)) {
         const key = normalizeProfileKey(k);
@@ -507,6 +507,7 @@ function persistRoomNow(saveDir, room, scores = room) {
       version: 1,
       savedAt,
       worldMode: room.worldMode,
+      wildVersion: 2,
       wildPreserve: room.blockChanges.wildPreserve,
       feiyuLandmarksVersion: room.feiyuLandmarksVersion,
       dayNight: room.dayNight,

@@ -19,13 +19,13 @@ const matches = (cell, id = cell.blockId) => msg =>
   msg.x === cell.x && msg.y === cell.y && msg.z === cell.z && msg.blockId === id;
 const hasHealing = ({ msgs }) => msgs.some(msg => msg.type === 'combat_state' && msg.healing);
 
-async function fixture(t) {
+async function fixture(t,save={}) {
   const dir = await mkdtemp(join(tmpdir(), 'mc-survival-'));
   const file = join(dir, 'room_survival.json');
   await writeFile(file, JSON.stringify({
     blocks: [[carpet.x, carpet.y - 1, carpet.z, 3], [carpet.x, carpet.y, carpet.z, CARPET_BLOCK_ID]],
     profiles: { ALICE: { inventory: { carpet: 14, leaves: 1, tree: 2, stone: 2, arrow: 4 } } },
-    personalScores: { BOB: 100 }
+    personalScores: { BOB: 100 }, ...save
   }));
   const sockets = new Set();
   let server;
@@ -672,4 +672,14 @@ test('on one device, only legacy visits matching the room AND owner reach the se
   load(null);
   assert.deepEqual([...book.seen],['peach']);
   assert.deepEqual(JSON.parse(store.get(mine)),['pine','pond']);
+});
+test('pre-refinement room pins previously edited rib and island chunks once for all peers',async t=>{
+  const r=await fixture(t,{wildPreserve:[],blocks:[[86,18,114,3],[-78,25,49,0]]});
+  const expected=['v1:64,96','v1:-96,32'];
+  const a=await r.connect('Alice'),b=await r.connect('Bob');
+  for(const peer of [a,b]) assert.deepEqual(peer.init.wildPreserve,expected);
+  await r.restart();
+  const c=await r.connect('Alice');
+  assert.deepEqual(c.init.wildPreserve,expected);
+  assert.equal((await r.read()).wildVersion,2);
 });

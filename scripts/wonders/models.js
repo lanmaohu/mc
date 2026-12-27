@@ -1,3 +1,4 @@
+import { falls, rainbow } from './landscape.js';
 // Models face +Z. The base of every local coordinate system is the ground.
 const gold=0xffc041, light=0xfff4bc, dark=0x302438;
 export function chest(b,open=false) {
@@ -35,34 +36,6 @@ function fox(b,t) {
     for(const l of [-1,1]) f(l*.23+.085*Math.sin(t*6+s*l*2),.17,s*.13,.13,.32,.13,dark);
   }
 }
-function falls(b,t) {
-  // Water surface, three descending sheets, foam and spray.
-  for(let i=-2;i<=2;i++) b(0,.94,i,Math.abs(i)===2?3:5,.105,.995,0x52dbe5,0,true);
-  for(let i=-3;i<=3;i++) {
-    const x=i*.58, h=7.98-Math.abs(i)*.035;
-    b(x,1+h/2,-1.24,.61,h,.42,i%2?0x61d9fc:0x339ddd,0,true);
-    b(x,h+.93,-1.72,.61,.16,1.24,0x93eeff,0,true);
-    for(let k=0;k<4;k++) {
-      const h=8.55-((t*5.7+Math.abs(i)*.51+k*1.85)%7.4);
-      b(x+.13*Math.sin(k+i),h,-1.001,.1,.41+k*.14,.04,0xe4fdff,0,true);
-    }
-    b(x,1.12+.08*Math.sin(t*6+i),-.81,.69,.32,.65,0xe4ffff,0,true);
-  }
-  for(let i=1;i<=26;i++){
-    const f=(t*.85+i*.613)%1;
-    b(Math.sin(i*2.1)*2.18,1+3*f*(1-f),-.78+f*1.27,.14,.13,.14,0xe6ffff,0,true);
-  }
-}
-function rainbow(b) {
-  const bands=[0xd18aff,0x8571ff,0x489eff,0x60f493,0xffec7a,0xff964a,0xff5e70];
-  for(let i=0;i<56;i++) {
-    const a=Math.PI*(i+.5)/56;
-    for(let j=0;j<7;j++) {
-      const r=13+.34*j;
-      b(14-r*Math.cos(a),r*Math.sin(a),0,.38,.89,.2,bands[j],-a,true);
-    }
-  }
-}
 function meteor(b,t,phase) {
   const elapsed=(phase-.6)*75;
   for(let j=0;j<8;j++) {
@@ -80,7 +53,7 @@ function meteor(b,t,phase) {
     for(let i=0;i<7;i++) b(.56*Math.cos(i+t),.65+.8*((t+i*.24)%1),.56*Math.sin(i+t),.068,.09,.068,0x9feaff);
   }
 }
-export function drawScene(b,p,t,clock,found) {
+export function drawScene(b,p,t,clock,found,fx) {
   switch(p.kind) {
   case 'air': return airdrop(b,t,clock.timeOfDay,found);
   case 'egg': if(!found) eggModel(b,t); break;
@@ -146,15 +119,12 @@ export function drawScene(b,p,t,clock,found) {
     for(let i=0;i<10;i++) b(Math.sin(i*4),.6+((i*.25+t)%2),Math.cos(i*4),.09,.14,.09,0x60fff4);
     break;
   case 'elder': case 'isle': case 'fossil': return chest(b,found);
-  case 'cap':
-    for(let i=0;i<12;i++) b(Math.sin(i*3)*2,(i*.32+t*.42)%2,Math.cos(i*3)*2,.11,.11,.11,0xffdf8e);
-    break;
   case 'wings':
     for(let i=0;i<7;i++) butterfly(b,3*Math.sin(i*5+t*.51),1.5+.37*Math.sin(i+t),2.7*Math.cos(i*4+t*.61),t+i,
       [0xff3758,0xff9438,0xffeb52,0x9fff65,0x5ce6fd,0x6474fe,0xd693ff][i]);
     if(p.gold) butterfly(b,.58*Math.cos(t),1.6+.2*Math.sin(t),.62*Math.sin(t),t,gold);
     break;
-  case 'falls': return falls(b,t);
+  case 'falls': return falls(b,t,fx?.glow);
   case 'grotto':
     for(const s of [-1,1]){
       b(s*.55,1,-2,.21,2,.21,0xddae52);
@@ -166,15 +136,15 @@ export function drawScene(b,p,t,clock,found) {
     b(-2,1.25,1,.7,.11,.55,gold);
     for(const i of [-1,0,1]) b(-2+.22*i,1.43,1,.22,.23,.22,0xff91a6);
     break;
-  case 'geode': case 'shard':
+  case 'shard':
     for(const i of [-1,0,1]) {
-      const h=(i ? .33:.56)*(p.kind==='shard' ? .65:1.75);
+      const h=(i ? .33:.56)*.65;
       b(i*.19,h/2,0,.18,h,.2,0x9d57ff,-i*.28);
       b(i*.25,h,0,.12,.13,.12,0xe9ceff,.65);
     }
     break;
   case 'bow':
-    rainbow(b);
+    rainbow(b,clock,fx?.sky);
     if(p.prize) chest(b,found);
     else b(0,.68+.12*Math.sin(t*2),0,.26,.38,.26,0xffe398,.78);
     break;

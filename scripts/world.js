@@ -1,4 +1,4 @@
-import { preserveChunks } from './wonders/terrain.js';
+import { preserveLayout } from './wonders/terrain.js';
 import { protectedSnowCell } from './snow/layout.js';
 import { arenaCanEdit, arenaContains, arenaProtects } from './arenaRules.js';
 import { createTerrainParams } from './voxelTerrain.js';
@@ -129,7 +129,8 @@ export class World extends THREE.Group {
       this.dataStore.clear();
     }
 
-    this.params.wildPreserve = preserveChunks(clearCache ? [] : this.params.wildPreserve, this.dataStore.data, true);
+    this.params.wildPreserve = clearCache ? [] : preserveLayout(this.params, this.dataStore.data, true);
+    this.params.wildVersion = 2;
     this.#chunkBuildQueue = [];
     this.#terrainBlockIds.clear();
     this.disposeChunks();

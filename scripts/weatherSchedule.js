@@ -1,3 +1,4 @@
+export const RAINBOW_MS = 38_000;
 export const LIGHTNING_RADIUS = 3;
 export const LIGHTNING_DAMAGE = 12;
 
@@ -100,7 +101,7 @@ export class WeatherSchedule {
     } else {
       this.#phase = 'clear';
       const span=90_000 + Math.round(this.random() * 50_000);
-      if (span<122_000) this.#rainbowEnd=this.#phaseEndsAt+38_000;
+      if (span<122_000) this.#rainbowEnd=this.#phaseEndsAt+RAINBOW_MS;
       this.#phaseEndsAt += span;
     }
   }

@@ -1953,6 +1953,7 @@ export class MultiplayerClient {
       }
       this.mobManager.clearAllMobs?.();
     }
+    this.world.params.wildVersion = 2;
     this.world.params.wildPreserve = wildPreserve ?? [];
     this.world.dataStore.clear();
     const width = this.world.chunkSize.width;

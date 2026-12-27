@@ -31,6 +31,7 @@ export class WorldChunk extends THREE.Group {
   data = [];
   #subsoil = [];
   #scenery = null;
+  get meadowFlowers() { return this.#scenery?.flowers; }
   get natureSites() { return this.#scenery?.sites; }
   onTorchChange = null;
   #torchKeys = new Set();

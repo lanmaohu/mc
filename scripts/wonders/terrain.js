@@ -14,6 +14,16 @@ export function preserveChunks(saved, changes, offline = false) {
   return [...origins];
 }
 
+// Pre-wonders saves keep their existing exclusions. In a first-generation
+// wonder world, keep the old landmark solids wherever players have edited.
+// Persist this decision once, so future edits cannot change the terrain.
+export function preserveLayout({wildPreserve,wildVersion},changes,offline=false) {
+  if(!Array.isArray(wildPreserve) || wildVersion>=2) return preserveChunks(wildPreserve,changes,offline);
+  const old=new Set(wildPreserve);
+  for(const key of preserveChunks(null,changes,offline)) if(!old.has(key)) old.add('v1:'+key);
+  return [...old];
+}
+
 // All shapes stay within their own chunk. No calls to the base terrain RNG.
 export function shapeWilds(t, hash) {
   const {x:ox,z:oz} = t.position;
@@ -119,7 +129,8 @@ export function shapeWilds(t, hash) {
     // Violet fragments on the surface mark the shaft, not the treasure itself.
     site('shard',16,h,16);
   }
-  if (large && style>=.32) landmarks({h,id,set,each,roll,site,style,floor,water});
+  if (large && style>=.32) landmarks({h,id,set,each,roll,site,style,floor,water,
+    original:t.params.wildPreserve?.includes('v1:'+ox+','+oz)});
   if (roll(3)<.24) randomSpot(100,(x,y,z)=>land(x,y,z)&&[1,14].includes(id(x,y,z)) &&
     x>=9 && x<=23 && z>=9 && z<=23,(x,y,z)=>site('bloom',x,y,z));
   if (roll(4)<.15) randomSpot(200,(x,y,z)=>land(x,y,z)&&x>9&&
