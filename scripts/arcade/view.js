@@ -1,3 +1,4 @@
+import { chestPoint } from '../sky/tactics.js';
 import * as T from 'three';
 import { RemotePlayer } from '../multiplayer/remotePlayer.js';
 import { ISLANDS,BASES,zone } from '../sky/board.js';
@@ -95,6 +96,11 @@ export class SkyView{
       this.flag(x,.5,5,colors[id]);
       const {shop,beds}=BASES[id];
       const a=shop.x;
+      const c=chestPoint(id);
+      this.box(c.x,.93,c.z,0x935326,.9,.86,.8);
+      this.box(c.x,1.2,c.z,0xfec75f,.94,.08,.84);
+      this.box(c.x,1.07,c.z+.43,0xffe692,.16,.28,.08);
+      this.label(c.x,1.78,c.z,m.size===2?'私人 · 团队箱':'私人箱',.36);
       this.box(a,1.35,-4,0xff8c37,1.35,.97,.93);
       this.box(a,1.13,-4,0xffedb6,1.4,.32,.96);
       for(const dx of [-.38,.38])this.box(a+dx,1.55,-3.52,0x1b2037,.14,.16,.1);
@@ -181,7 +187,7 @@ export class SkyView{
     }
     for(const actor of this.actors.values())actor.visible=false;
     for(const p of m.players){
-      if(p.id===m.me.id||!p.online||p.left||p.out||p.eliminated||p.respawnAt||p.reviveAt)continue;
+      if(p.id===m.me.id||p.id===m.follow||!p.online||p.left||p.out||p.eliminated||p.respawnAt||p.reviveAt)continue;
       let actor=this.actors.get(p.id);
       const color=m.mode==='bed'?colors[p.team]:0x44daed;
       const data={...p,y:p.y+1.75,swingSeq:p.swing,displayName:(m.mode==='bed'?(p.team==='red'?'☀ ':'☾ '):'')+p.name,
@@ -202,7 +208,9 @@ export class SkyView{
   draw(m,yaw,pitch,dt){
     const cam=this.camera, ratio=innerWidth/innerHeight;
     if(cam.aspect!==ratio){cam.aspect=ratio;cam.updateProjectionMatrix();}
-    const q=eye(m.me);
+    const ally=m.follow&&m.players.find(p=>p.id===m.follow);
+    if(ally){yaw=ally.yaw;pitch=ally.pitch;}
+    const q=eye(ally||m.me);
     const dest=new T.Vector3(q.x,q.y,q.z);
     cam.position.lerp(dest,!this.initial||cam.position.distanceTo(dest)>2.6?1:1-Math.exp(-dt*23));
     this.initial=true;

@@ -20,6 +20,7 @@ export function feedback(p, kind, value, at, source) {
 export function received(p, loss, now, source, blocked = 0) {
   if (blocked > 0) feedback(p, 'shield', blocked, now);
   if (!(loss > 0)) return;
+  p.lastHurtAt=now;
   count(p, 'taken', loss);
   feedback(p, 'hurt', loss, now, source);
   if (source && source !== p && source.team && source.team !== p.team) {

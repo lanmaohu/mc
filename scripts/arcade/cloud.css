@@ -128,3 +128,13 @@ body.ca-playing> :not(canvas):not(#cloud-arcade):not(#account-screen):not(script
   #cloud-arcade .ca-feedback{font-size:13px;bottom:calc(50% + 12px)}
   #cloud-arcade .ca-alert{font-size:13px;top:32%;max-width:90%}
 }
+
+#cloud-arcade .ca-hud.ca-blind::before{
+  content:"";pointer-events:none;position:absolute;inset:0;
+  background:radial-gradient(circle closest-side,transparent 22%,rgba(15,14,36,.86) 55%,#080c1c 100%);
+}
+#cloud-arcade .ca-choose button{min-width:0;flex:1;padding-inline:6px}
+
+#cloud-arcade .ca-note{color:var(--sun);background:#0b1e35;font-size:14px;line-height:1.35;padding:5px 12px}
+#cloud-arcade output{pointer-events:none}
+#cloud-arcade .ca-info .ca-resource{white-space:nowrap}

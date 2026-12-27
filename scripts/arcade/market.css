@@ -1,0 +1,18 @@
+#cloud-arcade .ca-funds{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;padding:5px 0 8px;color:#d4e7ff}
+#cloud-arcade .ca-funds b,#cloud-arcade .ca-products .ca-star{color:var(--sun)}
+#cloud-arcade .ca-market-tabs,#cloud-arcade .ca-market-ores{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;margin-bottom:6px}
+#cloud-arcade .ca-market-ores{grid-template-columns:repeat(4,minmax(0,1fr))}
+#cloud-arcade :is(.ca-market-tabs,.ca-market-ores) button{padding:6px 3px}
+#cloud-arcade .ca-products{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#cloud-arcade .ca-products>div{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:3px}
+#cloud-arcade .ca-products button{text-align:left;padding:10px 8px}
+#cloud-arcade .ca-products button+button{text-align:center;font-size:22px;padding:4px}
+#cloud-arcade .ca-products strong{display:block;margin-top:7px;font-size:14px}
+@media(max-width:739px){
+  #cloud-arcade .ca-products{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:539px){
+  #cloud-arcade .ca-market-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #cloud-arcade .ca-products{grid-template-columns:minmax(0,1fr);gap:6px}
+  #cloud-arcade .ca-market-ores{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

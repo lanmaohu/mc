@@ -32,7 +32,7 @@ const UPGRADES = [
   id, name, price, currency: 'diamond', qty: 1, cap: 1, description, keep: true, team: true,
 }));
 
-const NAMES = { iron: '铁', gold: '金', diamond: '钻石', emerald: '绿宝石' };
+export const NAMES = { iron: '铁', gold: '金', diamond: '钻石', emerald: '绿宝石' };
 const ORES = {
   iron: { cap: 32, interval: 1000 },
   gold: { cap: 12, interval: 6000 },
@@ -51,6 +51,7 @@ export function kit(p) {
     cloud: 16, wood: 0, stone: 0, tnt: 0, arrow: 0, heal: 0,
     fireball: 0, veil: 0, double: 0, pearl: 0,
   };
+  p.slowUntil = p.weakUntil = p.blindUntil = 0;
   p.bow = false;
   p.sword = 0;
   p.pick ??= 0;
@@ -67,47 +68,54 @@ function distance(p, q) {
 }
 
 // shop is the authoritative BASES[p.team].shop, never client coordinates.
-export function quote(m, p, id, shop) {
+export function quote(m, p, id, shop, groups = 1) {
   const item = catalog(m).find(goods => goods.id === id);
   if (!item) return { ok: false, reason: '本局未开放该商品' };
   const { slot, price, currency, qty, cap } = item;
-  const shortage = Math.max(0, price - p.bag[currency]);
   const held = item.team ? Number(!!m.teams[p.team].upgrades[id])
     : slot ? Number(p[slot] >= item.level) : p.bag[id];
+  // Maximum is a concrete number shown at confirmation. Never silently shrink
+  // an order if balances, loadout or available space changed in the meantime.
+  const max = Math.max(0, Math.min(Math.floor((cap - held) / qty), Math.floor(p.bag[currency] / price)));
+  const valid = Number.isSafeInteger(groups) && groups > 0 && ([1, 2, 4].includes(groups) || groups === max);
+  const cost = valid ? groups * price : 0;
+  const shortage = Math.max(0, cost - p.bag[currency]);
   let reason;
-  if (m.result || m.paused) reason = '对局未进行';
+  if (!valid) reason = '组数已变化，请重新选择';
+  else if (m.result || m.paused) reason = '对局未进行';
   else if (!canAct(p)) reason = '阵亡或离场后无法购买';
   else if (!shop || (shop.team && shop.team !== p.team)
     || !(distance(p, shop) <= 3)) reason = '请靠近自家肥鱼商人';
-  else if (held + qty > cap) {
+  else if (groups > 1 && (slot || item.team)) reason = '此商品只能购买一件';
+  else if (held + qty * groups > cap) {
     if (item.team) reason = '队友已购买';
     else if (slot) reason = '已有同级或更好的装备';
     else reason = '背包放不下整组';
   } else if (shortage > 0) reason = '还差 ' + shortage + ' ' + NAMES[currency];
-  return { ok: !reason, ...(reason ? { reason } : {}), item, held, shortage };
+  return { ok: !reason, ...(reason ? { reason } : {}), item, held, shortage, cost, groups, max };
 }
 
-export function buy(m, p, id, requestId, shop, matchId = m.id) {
+export function buy(m, p, id, requestId, shop, matchId = m.id, groups = 1) {
   if (matchId !== m.id || !(Number.isSafeInteger(requestId) && requestId >= 0
     || typeof requestId === 'string' && requestId.length > 0 && requestId.length <= 128)) {
     return { ok: false, reason: '购买请求已过期或编号无效' };
   }
   const key = JSON.stringify([p.id, requestId]);
   const receipt = m.shopReceipts?.[key];
-  if (receipt) return receipt.id === id ? receipt : { ok: false, reason: '请求编号已用于其他商品' };
+  if (receipt) return receipt.id === id && (receipt.groups ?? 1) === groups ? receipt : { ok: false, reason: '请求编号已用于其他商品' };
 
-  const offer = quote(m, p, id, shop);
+  const offer = quote(m, p, id, shop, groups);
   if (!offer.item) return offer;
-  const { price, currency, slot, level, qty, team } = offer.item;
+  const { currency, slot, level, qty, team } = offer.item;
   if (offer.ok) {
-    p.bag[currency] -= price;
+    p.bag[currency] -= offer.cost;
     if (team) m.teams[p.team].upgrades[id] = true;
     else if (slot) p[slot] = level;
-    else p.bag[id] += qty;
+    else p.bag[id] += qty * groups;
   }
   const result = {
-    id, requestId, ok: offer.ok, currency, balance: p.bag[currency],
-    ...(offer.ok ? { qty } : { reason: offer.reason }),
+    id, requestId, groups, ok: offer.ok, currency, balance: p.bag[currency],
+    ...(offer.ok ? { qty: qty * groups, cost: offer.cost } : { reason: offer.reason }),
   };
   m.shopReceipts ??= {};
   m.shopReceipts[key] = result;

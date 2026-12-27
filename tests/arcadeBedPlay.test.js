@@ -193,6 +193,7 @@ test('aim and hold bow, arrows hit opponents or walls, TNT fuse leaves original 
   assert.equal(b.hp, 80);
   assert.ok(b.x > -2);
   for (const y of [0, 1]) {
+    if(y)run(m, 14); // Same 750 ms build cadence as a held bridge.
     aim(m, a, { x: -20, y: y + 0.4, z: -1 });
     perform(m, a, 'place', 'cloud', { n: 1 });
   }

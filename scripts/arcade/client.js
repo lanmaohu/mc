@@ -1,3 +1,6 @@
+import './market.css';
+import { marketClick } from './market.js';
+import { wrapPlan, bridgePlan } from '../sky/construction.js';
 import './cloud.css';
 import { ControlEditor } from './controlEditor.js';
 import { positionKeys } from './touchLayout.js';
@@ -11,7 +14,7 @@ import { SKILLS } from '../sky/powers.js';
 import { clamp,coord,facing,add,look,dist,obstructed } from './motion.js';
 
 const wrap=y=>Math.atan2(Math.sin(y),Math.cos(y));
-const initial=()=>({size:1,variant:'classic',chapter:0});
+const initial=()=>({size:1,variant:'classic',chapter:0,practice:'',difficulty:'normal'});
 const empty=()=>({players:[]});
 function replace(el,html){
   if(el.html===html)return;
@@ -32,7 +35,7 @@ export class CloudArcade{
         <div class="ca-actions"></div><div class="ca-joy" data-slot="joy"><i></i></div>
       </section>
       <section class="ca-dim" hidden><article role="dialog" aria-modal="true" aria-labelledby="ca-heading">
-        <header><span id="ca-heading"></span><div class="ca-menu"></div></header><div class="ca-body"></div><footer></footer>
+        <header><span id="ca-heading"></span><div class="ca-menu"></div></header><div class="ca-note" role="status" hidden></div><div class="ca-body"></div><footer></footer>
       </article></section><section class="ca-edit" role="dialog" aria-label="拖动布局" hidden></section><output hidden></output>`;
     document.body.append(this.root);
     const el=k=>this.root.querySelector(k);
@@ -40,7 +43,7 @@ export class CloudArcade{
     this.active=false;this.lobby=empty();this.opts=initial();this.selected=[];this.page='';
     this.editor=new ControlEditor(this);
     this.feedback=new BattleFeedback();
-    this.n=4;this.pointers=new Map();this.resetInput();
+    this.n=0;this.pointers=new Map();this.resetInput();
     document.getElementById('btn-arcade')?.addEventListener('click',()=>this.open());
     this.root.addEventListener('click',e=>{
       const b=e.target.closest('[data-k]');
@@ -59,6 +62,7 @@ export class CloudArcade{
     document.addEventListener('visibilitychange',()=>this.resetInput());
   }
   resetInput(){
+    this.repeating=null;
     const held=this.keys?.size||this.pointers.size;
     this.keys=new Set();this.pointers.clear();this.forward=0;this.side=0;
     this.jump=false;this.el('.ca-joy i').style.transform='';
@@ -68,7 +72,9 @@ export class CloudArcade{
     return this.mpClient.sendArcade({op,game:this.m?.id||this.lobby.table?.id,...data});
   }
   toast(t){
-    const o=this.el('output');o.textContent=t;o.hidden=false;
+    const o=this.el(this.page&&this.page!=='arrange'?'.ca-note':'output');
+    this.el('output').hidden=this.el('.ca-note').hidden=true;
+    o.textContent=t;o.hidden=false;
     clearTimeout(this.timer);this.timer=setTimeout(()=>o.hidden=true,2300);
   }
   enter(){
@@ -121,6 +127,7 @@ export class CloudArcade{
   setPage(page){
     this.resetInput();
     this.editor.cancelDrag();
+    this.el('output').hidden=this.el('.ca-note').hidden=true;
     this.page=page;
     this.dim.hidden=!page||page==='arrange';
     this.dim.dataset.page=page;
@@ -162,7 +169,7 @@ export class CloudArcade{
           this.view?.dispose();this.view=new SkyView(this.renderer);this.lobby=empty();
           this.active=true;this.near.hidden=true;this.ui.hidden=false;
           this.hold=this.pending=this.preview=null;this.bow=false;
-          this.item='cloud';this.seq=m.me.seq;
+          this.n=0;this.item='cloud';this.seq=m.me.seq;
           this.yaw=m.me.yaw;this.pitch=m.me.pitch||-.12;
           document.body.classList.add('ca-playing');
           this.setPage('');
@@ -170,6 +177,10 @@ export class CloudArcade{
         if(this.synced!==m.id){
           this.synced=m.id;this.send('sync');
           if(this.pending)this.send('action',this.pending);
+        }
+        this.ui.classList.toggle('ca-blind',!!m.blind);
+        if(this.preview?.token&&(this.preview.taken!==m.me.stats?.taken||this.preview.epoch!==m.me.buildEpoch)){
+          this.undo();this.toast('建造中断，请重新预览');
         }
         if(m.result&&this.page!=='result')this.setPage('result');
         if(!m.result&&(m.me.hp<=0||m.paused||m.me.respawnAt)){
@@ -183,8 +194,10 @@ export class CloudArcade{
       case 'hold':this.resetInput();this.hold=msg.message;break;
       case 'ack':
         if(this.pending?.seq===msg.seq){
+          const building=this.pending.action==='bridge';
           this.pending=null;
-          if(msg.message)this.toast(msg.message);
+          if(building&&(!msg.ok||!this.repeating))this.undo();
+          if(msg.message&&(!msg.ok||!building&&msg.message!=='已完成'))this.toast(msg.message);
         }
         break;
       case 'return':this.resetInput();this.hold='正在返回原世界…';break;
@@ -228,37 +241,85 @@ export class CloudArcade{
     this.paint();
   }
   undo(){
+    this.repeating=null;
     if(this.preview){this.preview=null;this.view.preview=null;}
   }
-  aim(type,adjust=false){
+  plan(type,item=this.item){
+    this.undo();
+    const p={...this.m.me,yaw:this.yaw,pitch:this.pitch};
+    const wall=type==='wrap';
+    const plan=wall?wrapPlan(this.m,p,item):bridgePlan(this.m,p,item,this.n);
+    const n=plan.cells.length;
+    const mat={cloud:'云块',wood:'云木',stone:'云石'}[item];
+    if(!plan.ok){
+      this.toast((wall&&n?'缺 '+n+' 格 · ':'')+plan.reason);
+    }else{
+      const text=wall?'补 '+n+' 格 · 消耗 '+n+' '+mat:'预览 '+n+' 格 · 长按搭桥';
+      this.preview={...plan,type,item,text,yaw:p.yaw,taken:p.stats?.taken,epoch:p.buildEpoch};
+      this.view.preview=plan.cells;
+    }
+    this.paint();
+  }
+  startBridge(){
+    const b=this.preview;
+    if(!b||this.pending||this.m.paused||this.m.stage!=='play')return;
+    if(b.type==='wrap'){
+      this.undo();this.action('wrap',{item:b.item,token:b.token});return;
+    }
+    this.repeating={yaw:b.yaw,at:0};
+    this.layBridge();
+  }
+  layBridge(){
+    const m=this.m,r=this.repeating,b=this.preview;
+    if(!r||!b||this.pending)return;
+    const p={...m.me,yaw:this.yaw,pitch:this.pitch};
+    if(Math.abs(wrap(this.yaw-r.yaw))>Math.PI/6||p.stats?.taken!==b.taken||m.paused||this.page){
+      this.undo();this.paint();return;
+    }
+    if(m.time<r.at||p.bridgeAt+750>m.time)return;
+    const q=bridgePlan(m,p,b.item,this.n);
+    if(!q.ok||(!r.next?b.token!==q.token:coord(r.next)!==q.origin)){
+      this.toast(q.reason||'落点变化，请重新预览');this.undo();this.paint();return;
+    }
+    const end=q.cells.at(-1);
+    r.next={x:end.x+q.dir.x,y:end.y,z:end.z+q.dir.z};
+    r.at=m.time+750;
+    this.view.preview=[];
+    this.input();
+    this.action('bridge',{item:b.item,n:this.n,origin:q.origin,token:q.token});
+  }
+  stopBridge(){
+    if(this.repeating){this.undo();this.paint();}
+  }
+  aim(type){
     const m=this.m,p={...m.me,yaw:this.yaw,pitch:this.pitch};
-    if(this.preview?.type===type&&!adjust){
+    if(this.preview?.type===type){
       if(this.preview.yaw!==undefined&&(Math.abs(wrap(this.yaw-this.preview.yaw))>.05||dist(p,this.preview.pos)>.12)){
         this.toast('方向或位置已变化，请重新确认');
-        return this.aim(type,true);
+        this.undo();return this.aim(type);
       }
       const {origin,target}=this.preview;
       this.undo();this.input();
-      this.action(type==='bridge'?'place':'skill',{item:this.item,n:this.n,origin,target});this.paint();
+      this.action('skill',{item:this.item,origin,target});this.paint();
       return;
     }
-    const skill=type==='skill';
-    let text=skill?SKILLS[p.role].description:'',cells=[],target;
+    this.undo();
+    let text=SKILLS[p.role].description,cells=[],target;
     const block=(x,y,z)=>solid(m,{x,y,z});
-    if(m.mode==='bed'&&(!skill||p.role==='steve')){
-      const n=skill?6:this.n;
+    if(m.mode==='bed'&&p.role==='steve'){
+      const n=6;
       const {start,dir}=facing(p,block,n);
       cells=bridge(start,dir,n);
-      const test=place(m,p,cells,skill?'cloud':this.item,{skill,preview:true});
+      const test=place(m,p,cells,'cloud',{skill:true,preview:true});
       if(!test.ok){this.toast(test.reason||'此处无法搭桥');this.undo();this.paint();return;}
       text='预览 '+n+' 格 · 再点确认';
-    }else if(skill&&p.role==='steve'&&m.journey){
+    }else if(p.role==='steve'&&m.journey){
       const gap=m.journey.gaps.find(g=>!g.bridged&&Math.hypot(p.x-g.x,p.z-g.z)<=3);
       if(!gap){this.toast('请靠近标记的断口');this.undo();this.paint();return;}
       target=gap.id;
       cells=m.journey.gaps.filter(g=>g.x===gap.x).map(g=>({...g,y:0}));
       text='将填补断口 · 再点确认';
-    }else if(skill&&p.role==='wukong'){
+    }else if(p.role==='wukong'){
       let q=p;
       const steps=m.mode==='bed'?40:80;
       for(let i=1;i<=steps;i++){
@@ -269,13 +330,14 @@ export class CloudArcade{
       cells=[{...q,y:q.y-.5}];text='突进 '+dist(q,p).toFixed(1)+' 格 · 再点确认';
     }
     this.preview={type,text,target,origin:cells.length?coord(cells[0]):undefined};
-    if(skill&&p.role==='wukong'){
+    if(p.role==='wukong'){
       this.preview.yaw=this.yaw;
       this.preview.pos={x:p.x,y:p.y,z:p.z};
     }
     this.view.preview=cells;this.paint();
   }
   click(k){
+    if(this.active&&this.m.mode==='bed'&&marketClick(this,k))return;
     const [cmd,v]=k.split('/');
     if(this.editor.click(cmd,v))return;
     if(cmd==='open')return this.open();
@@ -283,18 +345,22 @@ export class CloudArcade{
     if(cmd==='refresh')return this.request('lobby');
     if(cmd==='close')return this.close();
     if(!this.active){
+      if(cmd==='train'){
+        this.mode='bed';this.opts={...initial(),practice:'solo'};this.selected=[];return this.setPage('mode');
+      }
       if(cmd==='mode'){
         this.mode=v;this.opts=initial();this.selected=[];return this.setPage('mode');
       }
       if(cmd==='back'){this.waitFor=null;this.requestError=false;return this.setPage('lobby');}
       if(cmd==='stats'){this.history=null;this.setPage('stats');return this.request('history');}
       if(cmd==='pick'){
-        const max=this.mode==='bed'?2*this.opts.size:modes[this.mode][3];
+        const max=this.opts.practice?(this.opts.practice==='duo'?2:1):this.mode==='bed'?2*this.opts.size:modes[this.mode][3];
         if(this.selected.includes(v))this.selected=this.selected.filter(i=>i!==v);
         else if(this.selected.length<max-1)this.selected.push(v);
         else this.toast('本局名额已满');
       }else if(Object.hasOwn(this.opts,cmd)){
-        this.opts[cmd]=cmd==='variant'?v:Number(v);
+        this.opts[cmd]=['variant','practice','difficulty'].includes(cmd)?v:Number(v);
+        if(cmd==='practice'){this.opts.size=v==='solo'?1:2;this.selected=[];}
         if(cmd==='size')this.selected=[];
       }else if(cmd==='create')this.send(cmd,{mode:this.mode,...this.opts,others:this.selected});
       else this.send(cmd,{target:v,role:v});
@@ -307,8 +373,13 @@ export class CloudArcade{
     if(['shop','bag','help'].includes(cmd))return this.setPage(cmd);
     if(cmd==='select'){this.item=v;this.undo();this.close();return;}
     if(cmd==='switch'){this.bow=!this.bow;this.paint();return;}
-    if(cmd==='bridge'||cmd==='skill')return this.aim(cmd);
-    if(cmd==='length'){this.n=this.n===4?2:this.n+1;return this.aim('bridge',true);}
+    if(cmd==='wrap'){this.close();return this.plan('wrap',v);}
+    if(cmd==='bridge')return this.preview?.type==='wrap'?this.startBridge():this.plan('bridge');
+    if(cmd==='skill')return this.aim(cmd);
+    if(cmd==='length'){
+      this.n=(this.n+1)%5;
+      return this.preview?.type==='bridge'?this.plan('bridge'):this.paint();
+    }
     if(cmd==='undo'){this.undo();this.paint();return;}
     if(cmd==='place'){this.input();this.action('place',{item:this.item,n:1});return;}
     if(cmd==='do'||cmd==='equip')this.action(cmd==='do'?v:cmd,{target:cmd==='equip'?v:undefined});
@@ -345,6 +416,10 @@ export class CloudArcade{
     }
     e.preventDefault();
     if(down&&e.repeat)return;
+    if(key==='KeyB'&&this.m.mode==='bed'){
+      if(!down)return this.stopBridge();
+      if(this.preview?.type==='bridge')return this.startBridge();
+    }
     if(down){
       const cmd={KeyE:'gear',Escape:this.preview?'undo':'leave',KeyV:'skill',KeyB:'bridge',KeyQ:'switch'}[key];
       if(cmd&&(key==='KeyE'||key==='Escape'||this.ui.querySelector('[data-k="'+cmd+'"]:enabled')))return this.click(cmd);
@@ -370,6 +445,7 @@ export class CloudArcade{
       if(what==='joy'&&[...this.pointers.values()].some(p=>p.what==='joy'))return;
       this.pointers.set(id,{what,touch:e.pointerType==='touch',x:e.clientX,y:e.clientY});
       if(what==='jump')this.jump=true;
+      if(what==='bridge')this.startBridge();
       this.input();return;
     }
     const pt=this.pointers.get(id);
@@ -388,6 +464,7 @@ export class CloudArcade{
       return;
     }
     this.pointers.delete(id);
+    if(pt.what==='bridge')this.stopBridge();
     if(pt.what==='joy'){this.forward=this.side=0;this.el('.ca-joy i').style.transform='';}
     this.input();
   }
@@ -443,6 +520,7 @@ export class CloudArcade{
       this.pitch=clamp(this.pitch+dt*1.8*(k.has('ArrowUp')-k.has('ArrowDown')),-1.5,1.5);
     }
     if(!(this.sent>now-50))this.input();
+    if(this.repeating)this.layBridge();
     this.feedback.draw(this.el('.ca-feedback'),now,this.editor.settings.quiet);
     this.view.draw(this.m,this.yaw,this.pitch,dt);
     return true;

@@ -87,8 +87,13 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
   }
   function create(c,a){
     if(!supported(a.mode))return response(c,'玩法已下线，请更新后再试');
+    const practice=a.practice||'';
+    if(practice&&(a.mode!=='bed'||!['solo','ally','duo'].includes(practice)||
+      !['easy','normal','hard'].includes(a.difficulty)||a.size!==(practice==='solo'?1:2))){
+      return response(c,'练习设置无效');
+    }
     if(!Array.isArray(a.others)||a.others.length>3||
-      (a.mode==='bed'&&(![1,2].includes(a.size)||a.others.length+1!==2*a.size))){
+      (a.mode==='bed'&&(![1,2].includes(a.size)||a.others.length!==(practice?Number(practice==='duo'):2*a.size-1)))){
       return response(c,'人数或模式不符合规则');
     }
     const ids=[c.arcId,...a.others];
@@ -97,11 +102,12 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       return response(c,'人数不符或好友正在忙，请重新选择');
     }
     const table={id:randomUUID(),mode:a.mode,size:a.mode==='bed'?a.size:1,
+      ...(practice?{practice,difficulty:a.difficulty}:{}),
       variant:a.mode==='bed'&&a.variant==='magic'?'magic':'classic',
       chapter:Number.isInteger(a.chapter)&&a.chapter>0&&a.chapter<=7?a.chapter:0,
       phase:ids.length===1?'ready':'invite',until:now()+(ids.length===1?30000:15000),
       players:ids.map((id,i)=>({...describe(peers.get(id)),hp:peers.get(id).hp,
-        team:a.mode==='bed'&&i%2?'blue':'red',accepted:i===0,ready:false}))};
+        team:a.mode==='bed'&&!practice&&i%2?'blue':'red',accepted:i===0,ready:false}))};
     // Reserve the entire roster synchronously. No world actions are locked until
     // each participant has actually confirmed their main-world save.
     const entry={table,peers:new Map(ids.map(id=>[id,peers.get(id)]))};
@@ -122,7 +128,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
     if(a.op==='accept'&&t.phase==='invite'){
       p.accepted=true;
       if(t.players.every(q=>q.accepted)){t.phase='ready';t.until=now()+30000;}
-    }else if(a.op==='swap'&&t.mode==='bed'&&t.size===2){
+    }else if(a.op==='swap'&&t.mode==='bed'&&t.size===2&&!t.practice){
       const peer=t.players.find(q=>q.id===a.target);
       if(peer&&peer.team!==p.team){
         [p.team,peer.team]=[peer.team,p.team];
@@ -157,8 +163,8 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
         if(current.id!==q.id||!room.profiles.has(peer.saveSession.profileKey))throw Error('状态已更改');
         return {...describe(peer),team:q.team,role:q.role,progress:current.progress,relic:q.relic};
       });
-      const {mode,size,variant,chapter}=table;
-      game=createGame({mode,size,variant,chapter,id:randomUUID(),seed:Math.floor(Math.random()*2147483647)},people);
+      const {mode,size,variant,chapter,practice,difficulty}=table;
+      game=createGame({mode,size,variant,chapter,practice,difficulty,id:randomUUID(),seed:Math.floor(Math.random()*2147483647)},people);
       if(saveRoom(room)===null)throw Error('原档保存失败');
       game.origin=Object.fromEntries(people.map(p=>{
         const file=room.profiles.get(peers.get(p.id).saveSession.profileKey);

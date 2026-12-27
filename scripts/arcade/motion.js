@@ -75,22 +75,31 @@ export function move(p,input,terrain,m,boost) {
   p.yaw=input.yaw;p.pitch=input.pitch;
   const slow=p.crouch=!!input.crouch;
   const h=slow?1.46:1.78;
-  const speed=(slow?1.65:5.5)*.05/norm;
-  const vx=(v.x*input.forward-v.z*input.side)*speed+(p.kx||0);
-  const vz=(v.z*input.forward+v.x*input.side)*speed+(p.kz||0);
+  const speed=(slow?1.65:5.5)*.05/norm*(p.slowUntil>m.time ? .5 : 1);
+  const vx=(v.x*input.forward-v.z*input.side)*speed;
+  const vz=(v.z*input.forward+v.x*input.side)*speed;
   if(input.jump){
     if(p.grounded){p.vy=8.8;p.extra=false;}
     else if(boost?.()) {p.vy=8.8;p.extra=true;}
     input.jump=false;
   }
-  for(const [axis,amount] of [['x',vx],['z',vz]]){
+  // Edge assistance acts on voluntary steps only. Never cancel the push
+  // component, even when the player is crouching or pressing another key.
+  const guard=p.grounded&&(slow||(m.mode==='bed'&&p.safeEdge));
+  function step(axis,amount,guard){
     const steps=Math.ceil(Math.abs(amount)/.16);
     for(let j=0;j<steps;j++){
       const x=p.x+(axis==='x'?amount/steps:0),z=p.z+(axis==='z'?amount/steps:0);
       if(obstructed(terrain,x,p.y,z,h))break;
-      if(slow&&p.grounded&&!p.kx&&!p.kz&&!obstructed(terrain,x,p.y-.08,z,.08))break;
+      if(guard&&!obstructed(terrain,x,p.y-.08,z,.08))break;
       p[axis]+=amount/steps;
     }
+  }
+  for(const [axis,amount,push] of [['x',vx,p.kx||0],['z',vz,p.kz||0]]){
+    if(guard&&push){
+      step(axis,amount,true);
+      step(axis,push,false);
+    }else step(axis,amount+push,guard);
   }
   for(const k of ['kx','kz'])p[k]=Math.abs(p[k]||0)>.01?p[k]*.71:0;
   p.vy=Math.max(-23,(p.vy||0)-1.2);

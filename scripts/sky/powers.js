@@ -45,6 +45,7 @@ export function damage(m, source, target, amount, kind = 'melee') {
   if (!environmental && target.protectedUntil > m.time) return 0;
   if (source && source.team === target.team
     && !(source.id === target.id && kind === 'tnt')) return 0;
+  if (source?.weakUntil > m.time && (kind === 'melee' || kind === 'arrow')) amount *= 0.7;
   let unshielded = amount;
   if (!environmental) {
     const armor = [1, 0.8, 0.6][target.armor] ?? 1;

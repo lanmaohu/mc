@@ -7,8 +7,8 @@ const version = 2;
 const digest = payload => createHash('sha256').update(payload).digest('hex');
 const day = now => Math.floor((now + 28800000) / 86400000);
 const supported = mode => mode === 'bed' || mode === 'journey';
-const ownsSeat = p => !p.left && !p.returned;
-const keyOf = m => m.mode === 'bed' ? ['bed', m.size, m.variant].join('-') : 'journey-' + m.players.length;
+const ownsSeat = p => !p.bot && !p.left && !p.returned;
+const keyOf = m => m.practice ? ['practice',m.practice,m.difficulty,m.variant].join('-') : m.mode === 'bed' ? ['bed', m.size, m.variant].join('-') : 'journey-' + m.players.length;
 const recentMode = "CASE WHEN json_valid(data) THEN json_extract(data,'$.mode') END IN ('bed','journey')";
 const rankedBeds = "('bed-1-classic','bed-1-magic','bed-2-classic','bed-2-magic')";
 
@@ -22,7 +22,7 @@ function rewards(m, p) {
 
 export function results(m, finish) {
   if (!supported(m.mode)) throw new RangeError('玩法已下线');
-  return m.players.map(p => {
+  return m.players.filter(p => !p.bot).map(p => {
     const winner = !p.left && !finish.abort && !finish.draw && (finish.winner
       ? p.team === finish.winner : !!finish.winners?.includes(p.id));
     const s = p.stats || {};
@@ -209,7 +209,7 @@ export class ArcadeStore {
     const limited = m.mode === 'bed';
     const group = room + '|' + m.mode + '|' + m.players.map(p => p.id).sort().join(',');
     let over = false;
-    if (limited && !m.result.abort && !m.reports.some(r => r.ignore)) {
+    if (limited && !m.practice && !m.result.abort && !m.reports.some(r => r.ignore)) {
       this.db.prepare('DELETE FROM daily WHERE day<?').run(today-1);
       const {count} = this.db.prepare('INSERT INTO daily VALUES(?,?,1) ON CONFLICT(pool,day) DO UPDATE SET count=count+1 RETURNING count').get(group,today);
       over = count > 3;
@@ -242,7 +242,7 @@ export class ArcadeStore {
       ORDER BY rowid DESC LIMIT 10`).all(id,id,room).map(row => JSON.parse(row.data));
     const rows = this.db.prepare(`SELECT kind,id,name,score,extra,
       rank() OVER(PARTITION BY kind ORDER BY score DESC,extra DESC) pos FROM board
-      WHERE room=? AND (kind IN ${rankedBeds} OR kind IN ('journey-1','journey-2','journey-3','journey-4'))
+      WHERE room=? AND (kind IN ${rankedBeds} OR kind GLOB 'practice-*-*-*' OR kind IN ('journey-1','journey-2','journey-3','journey-4'))
       ORDER BY kind,pos,stamp`).all(room);
     const boards = Object.create(null);
     for (const r of rows) {

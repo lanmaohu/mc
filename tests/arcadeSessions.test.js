@@ -298,3 +298,64 @@ test('A3 | restart deadline wins a sync tie and the 3s countdown starts at the l
   assert.equal(f.match(onTime).paused,false);
   assert.equal(f.match(onTime).time,0);
 });
+
+test('B1 — practice reserves human seats only, all formats survive a simultaneous restart',t=>{
+  const f=fixture(t);
+  for(const [i,practice] of ['solo','ally','duo'].entries()){
+    const members=[f.join(10+i)];
+    if(practice==='duo')members.push(f.join(30));
+    const [a,b]=members;
+    f.send(a,'create',{mode:'bed',practice,size:i?2:1,difficulty:'normal',others:b?[b.arcId]:[]});
+    const table=last(a,'lobby').table;
+    assert.ok(table.players.every(p=>p.team==='red'));
+    f.launch(table.id,...members);
+    const m=f.match(a);
+    assert.equal(m.players.filter(q=>q.bot).length,[1,3,2][i]);
+    assert.equal(Object.keys(m.origin).length,members.length);
+    assert.ok(m.players.filter(q=>!q.bot).every(q=>q.team==='red'));
+  }
+  f.ms(6400);
+  for(const m of f.server.matches)assert.ok(m.players.some(q=>q.ai)&&!m.paused&&m.time>0);
+  f.restart();
+  const a=f.join(10),b=f.join(11),c=f.join(12);
+  f.ms(4200);
+  assert.equal(f.match(c).paused,true);
+  for(const q of [a,b])assert.ok(!f.match(q).paused&&f.match(q).players.every(p=>p.online));
+  f.join(30);f.ms(3200);assert.ok(!f.match(c).paused);
+  const before=f.match(b).time;
+  f.drop(b);f.ms(2100);
+  assert.equal(f.server.matches.find(m=>m.id===b.game).time,before);
+  const again=f.join(11);f.ms(3300);assert.equal(f.match(again).players.length,4);
+  f.send(again,'exit');f.ms(500);assert.ok(!f.match(again));
+});
+
+test('B1 — invalid practice requests never create a seat or a bot for a missing human',t=>{
+  const f=fixture(t),a=f.join(0);
+  for(const [practice,difficulty] of [['duo','hard'],['solo','god'],['unknown','easy'],['ally','normal']]){
+    f.send(a,'create',{mode:'bed',practice,difficulty,size:1,others:[]});
+    assert.match(last(a,'notice').message,/人数|练习/);
+  }
+  assert.equal(f.server.active,false);
+});
+
+test('B3 — shop receipt survives five identical packets and a cold restart',t=>{
+  const f=fixture(t),a=f.join(0),b=f.join(1);
+  f.enter('bed',a,b);f.ms(5100);
+  const seat=c=>f.match(c).players.find(p=>p.id===c.arcId);
+  const p=seat(a);
+  Object.assign(p,{x:-26,z:-4,y:.5});
+  p.bag.iron=8;
+  const buy={action:'buy',item:'cloud',seq:1,n:2};
+  for(let i=0;i<5;i++){
+    f.send(a,'action',buy);
+    assert.ok(last(a,'ack').ok,last(a,'ack').message);
+    assert.deepEqual([p.bag.iron,p.bag.cloud],[0,48]);
+  }
+  f.restart();
+  const c=f.join(0);f.join(1);f.ms(3100);
+  f.send(c,'action',buy);
+  assert.ok(last(c,'ack').ok);
+  assert.deepEqual([seat(c).bag.iron,seat(c).bag.cloud],[0,48]);
+  f.send(c,'action',{...buy,n:1});
+  assert.equal(last(c,'ack').ok,false);
+});

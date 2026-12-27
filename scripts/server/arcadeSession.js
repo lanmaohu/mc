@@ -1,26 +1,44 @@
+import { lineOfSight, look } from '../arcade/motion.js';
+import { tacticView, clearTactics } from '../sky/tactics.js';
 import {randomUUID} from 'node:crypto';
 import {results} from './arcadeStore.js';
-import {action,advance,createGame,disconnectGame,ownData,participants,readInput,verdict} from './arcadeGame.js';
+import {action,advance,createGame,disconnectGame,ownData,participants,readInput,terrain,verdict} from './arcadeGame.js';
 
 const terminal=m=>m.stage==='result';
-const findSeat=(m,id)=>m.players.find(p=>p.id===id&&!p.left&&!p.returned);
+const findSeat=(m,id)=>m.players.find(p=>!p.bot&&p.id===id&&!p.left&&!p.returned);
 const keys=(obj,names)=>Object.fromEntries(names.map(k=>[k,obj[k]]));
 function publicSeat(p){
-  return keys(p,['id','team','name','role','x','y','z','yaw','pitch','hp','reviveAt','out','left','online','remaining','respawnAt','eliminated','shieldUntil','swing','downUntil','relic','armor','crouch','protectedUntil','channel']);
+  return keys(p,['id','bot','team','name','role','x','y','z','yaw','pitch','hp','reviveAt','out','left','online','remaining','respawnAt','eliminated','shieldUntil','swing','downUntil','relic','armor','crouch','protectedUntil','channel']);
 }
 
 export function visibleGame(m,me){
   // No account/profile data, stored receipts, or enemy loadouts.
-  const v=keys(m,['id','mode','size','variant','time','countdown','stage','resume','result','returnAt','rematch','votes','shots','journey','paused']);
+  const v=keys(m,['id','mode','size','variant','practice','difficulty','time','countdown','stage','resume','result','returnAt','rematch','votes','shots','journey','paused']);
   v.me=ownData(m,me);
-  const spectator=me.out||me.eliminated;
-  v.players=m.players.filter(q=>q.id===me.id||m.mode==='bed'&&q.team===me.team||
-    !(q.veilUntil>m.time)&&!(spectator&&m.mode==='bed')).map(publicSeat);
-  if(m.mode==='bed'){
+  const bed=m.mode==='bed';
+  const spectator=bed&&(me.out||me.eliminated);
+  const viewer=spectator?m.players.find(q=>q.team===me.team&&q.hp>0&&q.online&&!q.left&&!q.out&&!q.eliminated&&!q.respawnAt):me;
+  if(spectator&&viewer)v.follow=viewer.id;
+  const solid=bed&&terrain(m);
+  const visible=q=>{
+    if(!bed||q.team===me.team)return true;
+    if(!viewer||q.veilUntil>m.time)return false;
+    const dx=q.x-viewer.x,dz=q.z-viewer.z;
+    if(viewer.blindUntil>m.time&&Math.hypot(dx,dz)>4)return false;
+    if(!spectator)return true;
+    const d=look(viewer.yaw);
+    return dx*d.x+dz*d.z>=0&&lineOfSight(viewer,q,solid);
+  };
+  v.players=m.players.filter(visible).map(q=>q.team===me.team&&bed?
+    {...publicSeat(q),sword:q.sword,bow:q.bow,pick:q.pick}:publicSeat(q));
+  if(bed){
+    v.tactics=tacticView(m,me);
+    v.blind=!!(viewer?.blindUntil>m.time);
+    if(spectator)v.shots=m.shots.filter(s=>s.team===me.team||visible(s));
     v.teams=Object.fromEntries(Object.entries(m.teams).map(([k,t])=>[k,{bed:t.bed,upgrades:k===me.team?t.upgrades:{}}]));
     v.mines=m.mines.map(site=>keys(site,['kind','x','z','count','nextAt','id']));
     v.blocks=m.blocks;
-    v.tracks=spectator?[]:m.players.filter(q=>q.veilUntil>m.time&&q.movedAt>m.time-500).map(q=>({x:Math.round(q.x),y:q.y,z:Math.round(q.z)}));
+    v.tracks=spectator||v.blind?[]:m.players.filter(q=>q.veilUntil>m.time&&q.movedAt>m.time-500).map(q=>({x:Math.round(q.x),y:q.y,z:Math.round(q.z)}));
     v.threat=m.players.some(q=>q.team!==me.team&&q.dig);
   }
   if(m.news&&(!m.news.team||m.news.team===me.team)&&m.news.at>=m.time-2400)v.news=m.news.text;
@@ -40,7 +58,8 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
   const clients=new Map(),inputs=new Map(),views=new Map(),unsynced=new Map();
   if(recovering){
     for(const p of m.players){
-      p.online=false;p.dig=p.mining=p.charge=p.channel=p.rescue=null;
+      p.buildEpoch=(p.buildEpoch||0)+1;
+      p.online=!!p.bot;p.dig=p.mining=p.charge=p.channel=p.rescue=null;
     }
     m.paused=true;recovery=now()+45000;
   }
@@ -110,9 +129,11 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
     if(terminal(m))return;
     if(result.aborted)result.abort=true;
     if(m.mode==='bed'&&!result.winner&&!result.abort)result.draw=true;
-    m.result=result;m.reports=results(m,result);m.stage='result';
+    m.result=result;
+    if(m.mode==='bed')clearTactics(m);
+    m.reports=results(m,result);m.stage='result';
     m.paused=false;m.votes=[];
-    m.rematch=m.mode==='bed'&&!m.players.some(p=>p.left||p.returned||!p.online)&&!result.abort;
+    m.rematch=m.mode==='bed'&&!m.practice&&!m.players.some(p=>p.left||p.returned||!p.online)&&!result.abort;
     m.returnAt=now()+15000;
     if(save({finish:true})){recovery=0;publish(true);}
   }
@@ -176,7 +197,10 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
       }
       if(m.mode==='bed'&&(p.out||p.eliminated)){
         p.returned=true;p.online=false;
-        if(save())release(c);
+        if(m.practice&&!m.players.some(q=>!q.bot&&!q.left&&!q.returned)){
+          end({abort:true,reason:'练习结束'});
+          if(!broken)leaveAll();
+        }else if(save())release(c);
         return;
       }
       const result=verdict(m,p);
@@ -206,6 +230,7 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
     if(!p||!c.joined||c.removed||c.arcReturning)return false;
     const old=clients.get(p.id);
     if(old&&old!==c){
+      p.buildEpoch=(p.buildEpoch||0)+1;
       inputs.delete(p.id);views.delete(p.id);
       old.arcReturning=true;old.socket.end();
     }
@@ -256,7 +281,7 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
     const ts=now();
     if(broken){
       if(ts>=retryAt){
-        for(const p of m.players)p.online=clients.has(p.id);
+        for(const p of m.players)p.online=!!p.bot||clients.has(p.id);
         if(save()){
           last=ts;broken=false;publish(true);
         }

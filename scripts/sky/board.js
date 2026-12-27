@@ -84,6 +84,10 @@ export function reserved({ x, y, z }) {
     const b = BASES[t];
     if (b.spawns.some(s => near(x, z, s))) return true;
     if (Math.abs(x - b.x) <= 1 && ((z <= -3 && z >= -6) || (z >= 3 && z <= 6))) return true;
+    // Even after all three layers, preserve a walkable two-block-high
+    // corridor from spawn to both the merchant and the resource generators.
+    if (y <= 2 && ((x === b.x && Math.abs(z) < 3)
+      || (x === b.x + Math.sign(b.x) && z === 0))) return true;
     if (y === 1 && b.beds.some(c => c.x === x && c.z === z)) return true;
   }
   return Math.abs(x) <= 1 && (Math.abs(z) <= 6 || (Math.abs(z) >= 14 && Math.abs(z) <= 22));
@@ -121,7 +125,7 @@ export function bridge(start, direction, n) {
   }));
 }
 
-function occupied(m, c) {
+export function occupied(m, c) {
   return m.players.some(p => alive(p) && Math.abs(p.x - c.x) < 0.8
     && Math.abs(p.z - c.z) < 0.8 && p.y < c.y + 0.5 && p.y + 1.8 > c.y - 0.5);
 }

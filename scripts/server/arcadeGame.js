@@ -1,3 +1,6 @@
+import { botTick } from '../sky/bots.js';
+import { buildAction } from '../sky/construction.js';
+import { tacticalAction, tickTactics } from '../sky/tactics.js';
 import { feedback, count, received } from '../arcade/feedback.js';
 import * as board from '../sky/board.js';
 import * as round from '../sky/round.js';
@@ -9,12 +12,21 @@ import { add,cell,coord,dist,eye,facing,look,obstructed,pick,position,lineOfSigh
 const ok={ok:true};
 const fail=reason=>({ok:false,reason});
 const alive=p=>p.online&&!p.left&&!p.out&&!p.eliminated&&!p.respawnAt&&p.hp>0;
-export const participants=m=>m.players.filter(p=>!p.left&&(!p.out||m.mode==='journey')&&!p.eliminated);
+export const participants=m=>m.players.filter(p=>!p.bot&&!p.left&&(!p.out||m.mode==='journey')&&!p.eliminated);
 const notice=(m,text,team)=>{if(text)m.news={at:m.time,text,team};};
 export function createGame(settings,people){
+  if(settings.practice){
+    const allies=settings.practice==='ally'?1:0;
+    if(settings.mode!=='bed'||people.length!==settings.size-allies||people.some(p=>p.team!=='red'))
+      throw Error('练习队伍人数无效');
+    people=people.concat(Array.from({length:settings.size+allies},(_,i)=>({
+      id:'cpu-'+i,team:i<allies?'red':'blue',bot:true,
+      name:'电脑 · '+['逐云','流星','飞羽'][i],role:['wukong','bajie','shaseng'][i]
+    })));
+  }
   const players=people.map((p,i)=>({
     id:p.id,team:p.team,name:p.name,role:p.role,progress:p.progress||{cleared:[],unlocked:1},relic:p.relic||'',
-    online:true,hp:100,x:0,y:.5,z:4+i,vy:0,pitch:0,yaw:p.team==='red'?-Math.PI/2:Math.PI/2,
+    ...(p.bot?{bot:true}:{}),online:true,hp:100,x:0,y:.5,z:4+i,vy:0,pitch:0,yaw:p.team==='red'?-Math.PI/2:Math.PI/2,
     remaining:45000,seq:0,receipts:[],stats:{}
   }));
   const m={...settings,players,version:1,time:0,shots:[],stage:'countdown',countdown:5000};
@@ -119,11 +131,11 @@ function safePearl(m,p){
 }
 function bedAction(m,p,a,solid){
   const {type,item}=a;
-  if(type==='buy'){
-    const result=market.buy(m,p,item,String(a.seq),board.BASES[p.team].shop,m.id);
-    // The authoritative sequence ledger below also covers retries after reconnect.
-    // Avoid carrying a second, unbounded log of rejected purchases in checkpoints.
-    if(m.shopReceipts)delete m.shopReceipts[JSON.stringify([p.id,String(a.seq)])];
+  if(['buy','trap','chest','ping'].includes(type))return tacticalAction(m,p,a);
+  if(type==='edge'){p.safeEdge=!p.safeEdge;return ok;}
+  if(type==='bridge'||type==='wrap'){
+    const result=buildAction(m,p,a);
+    if(result.ok)magic.active(p);
     return result;
   }
   if(type==='skill')return skill(m,p,solid);
@@ -139,12 +151,13 @@ function bedAction(m,p,a,solid){
     return magic.useItem(m,p,item,{grounded:p.grounded,spawn:safePearl(m,p)});
   }
   if(type==='place'){
+    if(m.time-p.bridgeAt<750)return fail('搭桥间隔 0.75 秒');
     const n=Number.isInteger(a.n)&&a.n>=1&&a.n<=4?a.n:1;
     const {start,dir}=facing(p,solid,n);
     if(!start||!['cloud','wood','stone'].includes(item))return fail('瞄准方块或站到桥头');
     if(n>1&&a.origin!==coord(start))return fail('起点变化，请重新预览');
     const res=board.place(m,p,board.bridge(start,dir,n),item);
-    if(res.ok)magic.active(p);
+    if(res.ok){p.bridgeAt=m.time;magic.active(p);}
     return res;
   }
   return fail('当前操作不可用');
@@ -166,8 +179,8 @@ function act(m,p,a,solid){
 }
 export function action(m,p,a){
   if(!a||!Number.isSafeInteger(a.seq)||a.seq<1||typeof a.type!=='string'||
-    [a.item,a.origin,a.target].some(k=>k!==undefined&&(typeof k!=='string'||k.length>90||['__proto__','constructor','prototype'].includes(k))))return fail('无效操作');
-  const signature=JSON.stringify([a.type,a.item,a.origin,a.target,a.n]);
+    [a.item,a.origin,a.target,a.token].some(k=>k!==undefined&&(typeof k!=='string'||k.length>90||['__proto__','constructor','prototype'].includes(k))))return fail('无效操作');
+  const signature=JSON.stringify([a.type,a.item,a.origin,a.target,a.n,a.token]);
   if(a.seq<=p.seq)return p.receipts.find(x=>x.seq===a.seq&&x.signature===signature)?.result??fail('操作已过期');
   const raw=act(m,p,a,terrain(m));
   const result={ok:!!raw?.ok,message:raw?.message||raw?.reason||(raw?.ok?'已完成':'操作不可用')};
@@ -235,6 +248,8 @@ export function advance(m,inputs){
     const phase=round.phase(m);
     if(phase.result)return phase.result;
     for(const e of phase.events)notice(m,e);
+    tickTactics(m);
+    if(m.practice)botTick(m,inputs,(p,cmd)=>action(m,p,{...cmd,seq:p.seq+1}));
   }
   const solid=terrain(m);
   for(const p of m.players){
@@ -280,6 +295,7 @@ export function advance(m,inputs){
   return null;
 }
 export function disconnectGame(m,p){
+  p.buildEpoch=(p.buildEpoch||0)+1;
   p.online=false;p.dig=p.channel=p.mining=p.charge=null;
   if(m.mode==='journey')journey.disconnect(m,p);
 }
