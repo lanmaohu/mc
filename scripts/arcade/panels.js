@@ -1,4 +1,4 @@
-import { endlessGear, endlessStatus, endlessTip, floorPanel } from './endlessPanel.js';
+import { endlessGear, endlessStatus, endlessTip, floorPanel, lampHint } from './endlessPanel.js';
 import { seasonPanel, seasonResult } from './seasonPanel.js';
 import { MAP_IDS, MAPS } from '../sky/maps.js';
 import { mapPreview } from '../sky/mapPreview.js';
@@ -13,6 +13,9 @@ import { campaignMap, mapState } from './campaignPanel.js';
 import { ROLES } from '../roles.js';
 import { reportReason } from './battleStrip.js';
 import { marketSheet } from './market.js';
+import { bedGuide } from './tacticalMap.js';
+import { bearing } from './motion.js';
+import { comboHint, comboRule } from './combo.js';
 import { inZone } from '../sky/board.js';
 import { catalog } from '../sky/economy.js';
 import { SKILLS } from '../sky/powers.js';
@@ -49,6 +52,7 @@ const training=o=>practiceModes[o.practice]+' · '+levels[o.difficulty];
 function rules(mode,o){
   if(o.endlessStart)return note('无尽挑战 · '+(o.endlessStart===1?'正式计榜':'练习不计榜')+' · 从第 '+o.endlessStart+' 层出发。每人有 2 次基础复活，任一队员退出即全队结算。');
   return (o.practice?line('练习 · '+training(o)+'　'+(o.practice==='ally'?'一人一电脑':o.practice==='duo'?'两位好友':'一人')+' 对 '+o.size+' 台电脑。胜场单独计算。'):'')+note(modes[mode][4]+(mode==='bed'?(o.variant==='magic'?' 启用角色神通、特殊道具和团队强化。':' 角色只换外观。')+(o.size===2?' 双人同队共享一张床和强化。':''):''))
+    +(mode==='bed'&&o.variant==='magic'?note('云旗争夺 · 45 秒首开，随后每 90 秒南北钻岛轮换。独占旗圈 5 秒，离旗心最近的队员得到 2 钻石。'):'')
     +line('◆ '+modes[mode][1]+'　开局前保存原世界，比赛物品和积分独立');
 }
 function boardName(key){
@@ -146,6 +150,7 @@ export function lobbySheet(a){
     const next=STAGES[(l.progress?.unlocked||1)-1]||STAGES[0];
     const progress=pending?'':bed?'真人 '+(l.wins||0)+' 胜':'普通 '+(l.progress?.cleared?.length||0)+' / 7';
     const text=bed?'采矿换装备，横跨云桥。先拆掉敌人的床，再击败全队。':
+      l.progress?.cleared?.length===7?'普通七关已通。挑战困难、补星，或从无尽第一层冲榜。':
       '下一站 · '+next.name+'。'+next.tip+'。';
     return '<div class="ca-card '+id+'"><div class="ca-art"><img alt="" src="'+art[id]+'">'+
       '<b>'+(bed?'对战':'合作')+'　·　'+count+'</b></div><div class="ca-copy"><div class="ca-row"><b>'+name+'</b>'+
@@ -169,7 +174,8 @@ function report(r,short=false){
     '<span><b>'+esc(value??'—')+'</b>'+name+'</span>').join('');
   const reward=r.mode==='journey'?line('首通奖励　'+(r.rewards?.map(g=>[g.title,RELICS[g.relic],g.skin].filter(Boolean).map(esc).join(' · ')).join('，')||'本局未新增')):'';
   const level=!short&&r.chapter?line((r.difficulty==='hard'?'困难':'普通')+' · '+STAGES[r.chapter-1].name+'　'+'★'.repeat(r.stars||0)):'';
-  return level+'<div class="ca-tally">'+tally+'</div>'+reward+
+  return level+'<div class="ca-tally">'+tally+'</div>'+(r.flags?line('夺旗 '+r.flags+' 次 · 获得 '+2*r.flags+' 钻石'):'')+
+    (r.combos?line('近远合击 '+r.combos+' 次'):'')+reward+
     (r.mode==='bed'?'':note(esc(r.reason)))+(r.season?seasonResult(r):r.ignore?note('未计入排行，'+esc(r.ignore)):'');
 }
 
@@ -250,13 +256,15 @@ export function playSheet(a){
   if(a.page==='help')return sheet(title(m.mode,m),rules(m.mode,m)+note('WASD 或摇杆移动，拖动画面转向。空格跳跃，Shift 蹲行。按 E 打开功能栏，Esc 返回。')+
     note('长按攻击可连续挥击，切弓后蓄力一秒。V 预览技能，再次点击施放。')+
     (m.journey?note('C 切换第一或第三人称。备战时点就绪，全队就绪后 2 秒开战。'):'' )+
+    (m.journey&&!m.endless?note(comboRule):'')+
     (trainingHint(m)?note('走近矿机采 4 铁 → 商人购买 16 云块 → 到桥头预览并长按搭桥。')+
       btn('lesson',a.skipTraining?'重看引导':'跳过引导'):'')+
-    (m.mode==='bed'?note('基地一侧是铁金矿，另一侧找肥鱼商人。左键攻击、F 挖掘、右键放置、B 预览搭桥，再按住 B 或搭桥键连续建造。背包可包床、开防坠、存取资源。'):''),close+btn('settings','操作设置'));
+    (m.mode==='bed'?note('按 M 或点地图、标记查看实时桥路。单挑可导航，双人可召集队友。神通夺旗时站在地面光圈内，双方争夺或全员离圈会清空进度，隐身不参与。')+
+      note('基地一侧是铁金矿，另一侧找肥鱼商人。左键攻击、F 挖掘、右键放置、B 预览搭桥，再按住 B 或搭桥键连续建造。背包可包床、开防坠、存取资源。'):''),close+btn('settings','操作设置'));
   if(m.mode==='bed'){
     if(a.page==='shop')return marketSheet(a,btn);
     return sheet('本局背包',line((MAPS[m.mapId]?.name||'云海天宫')+' · '+(dutyNote[p.duty]||'未选分工'))+line(funds(p))+'<h3>建造材料</h3>'+owned(p.bag,build,'select',a.item)+
-      row(btn('edge','防坠 · '+(p.safeEdge?'开':'关'),p.safeEdge?'chosen':'')+btn('market/box','箱子')+(m.size===2?btn('market/pings','队友标记'):''))+
+      row(btn('edge','防坠 · '+(p.safeEdge?'开':'关'),p.safeEdge?'chosen':'')+btn('market/box','箱子')+btn('market/pings',m.size===2?'队友标记':'战术图'))+
       '<h3>包床 · 靠近自家床逐层预览</h3>'+row(Object.entries(build).map(([k,v],i)=>{
         const b=wrapStrength(m,p,k);
         return btn('wrap/'+k,(i+1)+' 层 '+v+'<small>补 '+b.needed+' 块 · '+b.bedMs/1000+' 秒/格</small>');
@@ -290,15 +298,35 @@ export function playSheet(a){
     const items=p.loadout||[];
     return sheet(heading,(m.endless?endlessGear(m):line('★ 击败首领　★ 本人未倒地　★ '+challengeGoal(s.stage))+note(STAGES[s.stage-1].tip))+line(role(p.role)+' · '+talent[p.role])+
       note(SKILLS[p.role].name+' · '+SKILLS[p.role].description)+
+      (s.stage===4&&(!m.endless||m.endless.boss)&&['wukong','steve'].includes(p.role)?
+        note('亲自命中有影子的真身后，分身和箭塔也能在 2 秒显形期内攻击它。'):'')+
       '<h3>法宝 '+items.length+' / 2'+(s.phase==='prepare'&&s.until-m.time>2000?'　点选装备或卸下':'　开战后锁定')+'</h3>'+
       '<div class="ca-relics">'+Object.entries(RELICS).map(([id,name])=>btn('equip/'+id,
         (items.includes(id)?'✓ ':'')+name+'<small>'+relicText(id,relicLevel(p,id))+(p.progress.relics.includes(id)?'':' · 未解锁')+'</small>',
         items.includes(id)?'chosen':'',s.phase!=='prepare'||s.until-m.time<=2000||!p.progress.relics.includes(id)||!!a.pending)).join('')+'</div>'+
-      note([p.progress.seals+' 枚印记',...p.progress.titles.map(esc)].join(' · '))+teamOptions(m,p),close);
+      note([p.progress.seals+' 枚印记',...p.progress.titles.map(esc)].join(' · '))+
+      (!m.endless?line(comboRule+(s.teamCombo?.readyAt>m.time?'　剩余 '+sec(s.teamCombo.readyAt-m.time):'')):'')+teamOptions(m,p),close);
   }
 }
 const clampPercent=n=>Math.min(100,Math.max(0,n));
 const hold=(id,text)=>'<button data-hold="'+id+'">'+text+'</button>';
+function journeyGuide(a){
+  const {m,yaw}=a,s=m.journey,p=m.me;
+  if(s.phase==='prepare'&&m.endless?.lamps)return '<span>'+lampHint(m)+'</span>';
+  if(s.phase==='prepare'&&!m.endless)return '<span>近远合击 · '+(s.count===1?'换武器':'两人接招')+' 4秒内</span>';
+  if(s.phase!=='fight')return '';
+  const friends=m.players.filter(q=>q.id!==p.id&&!q.left&&q.online);
+  const fallen=friends.some(q=>q.hp<=0&&(q.reviveAt||q.out));
+  const team=friends.filter(q=>q.hp>0);
+  const web=team.find(q=>s.webs.some(w=>w.player===q.id&&w.hp>0));
+  const cage=team.find(q=>s.mobs.some(e=>e.kind==='cage'&&e.player===q.id&&e.hp>0));
+  const weak=team.filter(q=>q.hp<=q.maxHp*.35).sort((a,b)=>a.hp-b.hp)[0];
+  const buddy=web||cage||weak;
+  const assist=fallen&&p.role==='tangseng'&&p.energy>=100?'大招可救队友':
+    buddy?(web?'帮忙破网':cage?'帮拆骨牢':'队友 ♥'+Math.ceil(weak.hp))+' '+bearing(p,buddy,yaw):'';
+  const call=m.endless?lampHint(m,yaw):comboHint(m);
+  return (assist?'<span>'+assist+'</span>':'')+(call?'<strong>'+call+'</strong>':'');
+}
 export function controls(a){
   const m=a.m,p=m.me,j=m.journey,t=m.time;
   let top=btn('help','?')+btn('leave','退出'),actions='',gear='',info='',alert=m.news||'';
@@ -309,7 +337,7 @@ export function controls(a){
     const bed=k=>team(k)+(m.teams[k].bed?' ✓':' ✕');
     status+='　'+bed('red')+'　'+bed('blue');
     info=(m.practice?levels[m.difficulty]+'练习 ':'')+team(p.team)+' '+hp+'　'+funds(p);
-    if(others.length)info+='<br>队友 '+others.map(q=>esc(q.name)+' '+(q.respawnAt?sec(q.respawnAt-t):q.out?'淘汰':'♥ '+q.hp+' '+['无甲','铁甲','钻甲'][q.armor||0]+(q.sword?' 强剑':' 剑')+(q.bow?' 弓':''))).join(' · ');
+    if(others.length)info+='<br>队友 '+others.map(q=>'<span class="ca-friend-name">'+esc(q.name)+'</span> '+(q.respawnAt?sec(q.respawnAt-t):q.out?'淘汰':'♥ '+q.hp+' '+['无甲','铁甲','钻甲'][q.armor||0]+(q.sword?' 强剑':' 剑')+(q.bow?' 弓':''))).join(' · ');
     const lesson=!a.skipTraining&&trainingHint(m,p,a.yaw);
     if(lesson&&!alert&&!a.preview){
       alert=[lesson.arrow,lesson.text,lesson.distance?lesson.distance+'格':'',lesson.seconds?lesson.seconds+'秒':''].filter(Boolean).join(' ');
@@ -318,12 +346,11 @@ export function controls(a){
     gear+=btn('shop','商店')+btn('bag','背包')+
       (building==='bridge'?hold('bridge','长按搭桥'):building==='wrap'?btn('bridge','确认包床'):btn('bridge','搭桥'));
     gear+=btn('length',a.n?'×'+a.n:'自动');
-    if(!building&&m.size===2)gear+=btn('market/pings','标记').replace('<button','<button data-slot="undo"');
+    if(!building)gear+=atSlot('undo','market/pings',m.size===2?'标记':'地图');
     if(p.loot&&t-p.loot.at<2400)alert='击杀缴获 · '+p.loot.iron+' 铁 '+p.loot.gold+' 金';
     const rush=rushHint(m);
     if(rush)alert=rush;
     if(m.tactics?.trigger&&!rush)alert=m.tactics.trigger;
-    if(m.tactics?.ping&&!rush)alert='队友 · '+m.tactics.ping.text;
     const debuff=p.slowUntil>t?['冰冻',p.slowUntil]:p.weakUntil>t?['虚弱',p.weakUntil]:m.blind?['失明',p.blindUntil]:null;
     if(debuff)info+='　'+debuff[0]+' '+sec(debuff[1]-t);
     actions+=hold('dig','挖掘')+btn('place',build[a.item]+' '+p.bag[a.item]);
@@ -414,5 +441,6 @@ export function controls(a){
   if(a.page==='chapter'||a.page==='result'){gear=top=actions=alert='';}
   const charging=clampPercent((p.chargeMs||0)/10);
   const charge=a.bow?'<span style="width:'+charging+'%"></span><b>蓄力 '+(charging/100).toFixed(1)+' / 1 秒</b>':'';
-  return {status,info,alert:esc(a.hold||alert),top,actions:dead?'':actions,gear:dead&&!j?'':gear,charge};
+  const guide=dead||p.hp<=0||p.respawnAt||m.paused||m.result||m.countdown?'':j?journeyGuide(a):bedGuide(a);
+  return {status,info,guide,alert:esc(a.hold||alert),top,actions:dead?'':actions,gear:dead&&!j?'':gear,charge};
 }

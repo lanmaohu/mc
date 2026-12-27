@@ -262,8 +262,10 @@ function summonTick(m, e, ctx) {
     Object.assign(e, { x: safe ? x : p.x, y: p.y, z: safe ? z : p.z });
   }
   if (s.now < e.nextAt || s.warnings[0]?.kind === 'transition') return;
-  // Never let helpers reveal the true shadow in a decoy wave.
-  const targets = s.clones.length ? [...s.mobs] : [s.boss, ...s.mobs];
+  // Helpers can follow a player's confirmed reveal, but cannot identify
+  // the boss themselves or refresh the two-second window with their hits.
+  const hidden = s.clones.length && !(s.boss.revealUntil > s.now);
+  const targets = hidden ? s.mobs : [s.boss, ...s.mobs];
   const origin = tower ? e : p;
   const target = targets.filter(q => q.hp > 0 && dist(origin, q) <= (tower ? 9 : 3) &&
     ctx.visible(s, origin, q) && ctx.visible(s, e, q)).sort((a, b) => dist(e, a) - dist(e, b))[0];

@@ -1,6 +1,7 @@
 import { BASES } from '../sky/board.js';
 import { catalog, NAMES, quote } from '../sky/economy.js';
-import { chestPoint, PINGS, trapsAllowed, trapQuote, TRAPS } from '../sky/tactics.js';
+import { chestPoint, trapsAllowed, trapQuote, TRAPS } from '../sky/tactics.js';
+import { mapSheet } from './tacticalMap.js';
 
 const TABS = { stars: '★ 常用', blocks: '建筑', arms: '武器', armor: '防御', items: '道具', team: '团队' };
 const DEFAULTS = ['cloud', 'wood', 'stone', 'sword', 'arrow', 'heal'];
@@ -91,7 +92,7 @@ function browse(a, s, btn) {
   content += '<div class="ca-products">' + products + '</div>';
   if (s.tab === 'blocks' || s.tab === 'stars') content += row(btn('wrap/cloud', '预览包床 ›'));
   return { title: '肥鱼商店', body: merchant(a) + funds(p) + tabs + content,
-    foot: btn('market/box', '箱子') + (m.size === 2 ? btn('market/pings', '标记') : '') };
+    foot: btn('market/box', '箱子') + btn('market/pings', m.size === 2 ? '标记' : '地图') };
 }
 
 function details(a, s, btn) {
@@ -126,15 +127,6 @@ function chest(a, s, btn) {
     foot: menu(btn) };
 }
 
-function signals(a, btn) {
-  const { m } = a;
-  const wait = Math.ceil(((m.tactics?.nextPing || 0) - m.time) / 1000);
-  const alone = !m.players.some(p => p.id !== m.me.id && p.team === m.me.team && !p.left);
-  return { title: '队伍标记', body: line(alone ? '没有在场队友' : wait > 0 ? wait + ' 秒后可再发' : '仅队友可见 · 保留 5 秒') +
-    row(Object.entries(PINGS).map(([k, text]) => btn('market/ping/' + k, text, '', alone || wait > 0 || !!a.pending)).join('')),
-    foot: menu(btn) };
-}
-
 export function orderReceipt(a, ok) {
   const s = a.market;
   if (s?.game !== a.m.id || a.pending?.action !== 'buy') return;
@@ -148,7 +140,7 @@ export function marketSheet(a, btn) {
     foot: btn('market/pay', '等候回执', '', true) };
   if (s.panel === 'details') return details(a, s, btn);
   if (s.panel === 'box') return chest(a, s, btn);
-  if (s.panel === 'pings') return signals(a, btn);
+  if (s.panel === 'pings') return mapSheet(a, btn);
   return browse(a, s, btn);
 }
 
@@ -180,7 +172,11 @@ export function marketClick(a, key) {
     saveStars(s);
     a.paint(); return true;
   } else if (op === 'tab') s.tab = id;
-  else if (op === 'ping' || op === 'trap') {
+  else if (op === 'pin') {
+    a.waypoint = a.waypoint === id ? null : id;
+    a.close();
+    return true;
+  } else if (op === 'ping' || op === 'trap') {
     if (a.pending) return true;
     a.action(op, { item: id });
     if (op === 'ping') a.close();

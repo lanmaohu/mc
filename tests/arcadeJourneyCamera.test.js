@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, advance, readInput, terrain } from '../scripts/server/arcadeGame.js';
 import { escapeRoute, threatened, walkable, warningHint } from '../scripts/arcade/journeySafety.js';
-import { cameraPose, eyeVisible, readPerspective, savePerspective } from '../scripts/arcade/journeyCamera.js';
+import { cameraPose, insideCompanion, eyeVisible, readPerspective, savePerspective } from '../scripts/arcade/journeyCamera.js';
 import { drawJourney } from '../scripts/arcade/journeyView.js';
 import { eye, pick } from '../scripts/arcade/motion.js';
 
@@ -15,6 +15,16 @@ function scene(chapter=1,difficulty='normal'){
   s.boss.castAt=50;s.boss.attackAt=10000;
   return {m,s,p};
 }
+
+test('P3 a nearby party member clears the camera only on overlap, in both perspectives',()=>{
+  const {s,p}=scene();
+  const first=eye(p),third=cameraPose(s,p,0,0,true);
+  assert.equal(insideCompanion(first,p),true);
+  assert.equal(insideCompanion(third,p),false);
+  assert.equal(insideCompanion(first,{...p,x:p.x+.8}),false);
+  assert.equal(insideCompanion(first,{...p,y:p.y-1}),false);
+  assert.equal(insideCompanion(third,{...third,y:third.y-1.5}),true);
+});
 
 test('All 14 first strikes leave an escape via normal server inputs, including vortex drag',()=>{
   for(const difficulty of ['normal','hard'])for(let stage=1;stage<=7;stage++){

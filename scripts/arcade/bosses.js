@@ -43,6 +43,7 @@ export function fightStart(m) {
 
 function split(s) {
   const b=s.boss,sites=[[-5,-5],[5,-5],[0,5]];
+  b.revealUntil=0;
   [b.x,b.z]=sites.splice((s.seed+s.casts)%3,1)[0];
   s.clones=sites.map(([x,z])=>({
     id:'clone'+s.serial++,kind:'clone',name:b.name,x,y:b.y,z,

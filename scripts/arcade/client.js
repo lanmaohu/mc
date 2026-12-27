@@ -7,6 +7,8 @@ import './cloud.css';
 import './season.css';
 import './battleStrip.css';
 import { updateStrip } from './battleStrip.js';
+import { updateMap } from './tacticalMap.js';
+import './guidance.css';
 import { ControlEditor } from './controlEditor.js';
 import { positionKeys } from './touchLayout.js';
 import { touchAim, BattleFeedback } from './hudFeedback.js';
@@ -42,7 +44,8 @@ export class CloudArcade{
       <section class="ca-hud" hidden>
         <div class="ca-aim"></div>
         <div class="ca-feedback" aria-live="polite"></div><div class="ca-charge"></div><div class="ca-top"></div>
-        <div class="ca-status"></div><div class="ca-info"></div>
+        <div class="ca-status"></div>
+        <div class="ca-brief"><div class="ca-info"></div><div class="ca-guide"></div></div>
         <div class="ca-alert" role="status"></div><div class="ca-gear"></div>
         <div class="ca-actions"></div><div class="ca-joy" data-slot="joy"><i></i></div>
       </section>
@@ -186,6 +189,7 @@ export class CloudArcade{
           this.active=true;this.near.hidden=true;this.ui.hidden=false;
           this.hold=this.pending=this.preview=null;this.bow=false;
           this.skipTraining=trainingPreference();
+          this.waypoint=null;
           this.n=0;this.item='cloud';this.seq=m.me.seq;
           this.yaw=m.me.yaw;this.pitch=m.me.pitch||-.12;
           document.body.classList.add('ca-playing');
@@ -235,11 +239,12 @@ export class CloudArcade{
       case 'ack':
         if(this.pending?.seq===msg.seq){
           const building=this.pending.action==='bridge',buying=this.pending.action==='buy';
+          const inGuide=this.pending.action==='ping'||this.pending.action==='endlessNext';
           if(buying)orderReceipt(this,msg.ok);
           this.pending=null;
           if(building&&(!msg.ok||!this.repeating))this.undo();
           if(buying)this.toast(msg.ok?'购买成功':msg.message||'购买未成功，请重试');
-          else if(msg.message&&(!msg.ok||!building&&msg.message!=='已完成'))this.toast(msg.message);
+          else if(msg.message&&(!msg.ok||!building&&!inGuide&&msg.message!=='已完成'))this.toast(msg.message);
         }
         break;
       case 'return':this.resetInput();this.hold='正在返回原世界…';break;
@@ -268,6 +273,7 @@ export class CloudArcade{
     this.el('#ca-heading').textContent=sheet.title;
     replace(this.el('.ca-menu'),sheet.menu||'');
     replace(this.el('.ca-body'),sheet.body);
+    updateMap(this);
     replace(this.el('footer'),sheet.foot||'');
     if(focus||focused&&!this.root.contains(document.activeElement)){
       const buttons=[...this.dim.querySelectorAll('button:enabled')];
@@ -496,7 +502,7 @@ export class CloudArcade{
       if(this.preview?.type==='bridge')return this.startBridge();
     }
     if(down){
-      const cmd={KeyC:'perspective',KeyE:'gear',Escape:this.preview?'undo':'leave',KeyV:'skill',KeyB:'bridge',KeyQ:'switch'}[key];
+      const cmd={KeyM:'market/pings',KeyC:'perspective',KeyE:'gear',Escape:this.preview?'undo':'leave',KeyV:'skill',KeyB:'bridge',KeyQ:'switch'}[key];
       if(cmd&&(key==='KeyE'||key==='Escape'||this.ui.querySelector('[data-k="'+cmd+'"]:enabled')))return this.click(cmd);
       if(key==='Space')this.jump=true;
       this.keys.add(key);

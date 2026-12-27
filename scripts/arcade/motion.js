@@ -5,6 +5,15 @@ export const add=(v,d,t)=>({x:v.x+d.x*t,y:v.y+d.y*t,z:v.z+d.z*t});
 export const look = (yaw,pitch=0)=>({x:-Math.sin(yaw)*Math.cos(pitch),y:Math.sin(pitch),z:-Math.cos(yaw)*Math.cos(pitch)});
 export const eye = p=>({...position(p),y:p.y+(p.crouch?1.24:1.55)});
 export const position=({x,y,z})=>({x,y,z});
+
+const arrows=['↑','↗','→','↘','↓','↙','←','↖'];
+export function bearing(p,goal,yaw=p.yaw){
+  if(!goal)return '';
+  const distance=Math.round(Math.hypot(p.x-goal.x,p.z-goal.z));
+  if(distance<1)return '已到';
+  const angle=yaw-Math.atan2(p.x-goal.x,p.z-goal.z);
+  return arrows[(Math.round(angle*4/Math.PI)%8+8)%8]+distance+'格';
+}
 export const clamp=(x,l,h)=>Math.min(h,Math.max(l,x));
 export const direction = yaw=> Math.abs(Math.sin(yaw))>Math.abs(Math.cos(yaw))
   ? {x:-Math.sign(Math.sin(yaw)),z:0} : {x:0,z:-Math.sign(Math.cos(yaw))};

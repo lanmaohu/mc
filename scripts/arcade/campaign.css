@@ -5,8 +5,17 @@
 #cloud-arcade .ca-route span{font-size:12px;font-weight:500;display:block;margin-bottom:4px}
 #cloud-arcade .ca-route .ca-cleared span{color:#8bffe0}
 #cloud-arcade .ca-route strong{display:block;font-size:12px;margin-top:3px}
+#cloud-arcade .ca-route em{display:block;font-size:12px;font-style:normal;color:#ffe099;margin-top:4px}
+#cloud-arcade .ca-route .claimed{color:#b2c5db}
+#cloud-arcade .ca-daily{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:9px 10px;background:#102039;border:1px solid #3d5a72;border-radius:8px;font-size:14px}
+#cloud-arcade .ca-daily b{color:#ffd673}
+#cloud-arcade .ca-daily div{margin-right:auto}
+#cloud-arcade .ca-daily small{font-size:12px;margin-top:1px}
+#cloud-arcade .ca-daily button{padding-inline:7px}
 #cloud-arcade .ca-chapter{background:linear-gradient(105deg,#0c1a31 20%,#10233bd9 72%,#3422379e),url('./art/temple.svg') right center/auto 155% no-repeat #132039;border:1px solid #846757;border-radius:8px;padding:12px 14px;text-shadow:0 2px 2px #08111e}
 #cloud-arcade .ca-chapter small{color:#ffe2a5}
+#cloud-arcade .ca-floor-next{background:#112338;border:1px solid #35516f;border-radius:8px;padding:9px 12px;margin-top:9px}
+#cloud-arcade .ca-floor-next strong{color:#8ef6dd}
 #cloud-arcade .ca-roster{color:#c9d9f2;font-size:13px;overflow-wrap:anywhere}
 @media(max-width:665px){
   #cloud-arcade .ca-route{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}

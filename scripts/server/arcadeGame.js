@@ -1,6 +1,7 @@
 import { trainingEvent } from '../sky/training.js';
 import {leader} from '../arcade/campaign.js';
 import { botTick } from '../sky/bots.js';
+import { tickBeacon } from '../sky/beacon.js';
 import { buildAction } from '../sky/construction.js';
 import { tacticalAction, tickTactics } from '../sky/tactics.js';
 import { feedback, count, received } from '../arcade/feedback.js';
@@ -291,6 +292,7 @@ export function advance(m,inputs){
       }
       const settled=round.settle(m,board.safeSpawn,market.kit);
       for(const e of settled.events)notice(m,e);
+      if(!settled.result)tickBeacon(m);
       return settled.result;
     }
     case 'journey':{

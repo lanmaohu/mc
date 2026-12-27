@@ -19,6 +19,13 @@ export function eyeVisible(s,p,e){
   return lineOfSight(p,e,(x,y,z)=>y>0&&y<=2&&s.pillars.some(o=>Math.hypot(x-o.x,z-o.z)<=o.radius));
 }
 
+// A friendly character can occupy the same tile as the local camera.
+// Test the actual camera position, including a boom shortened by a wall.
+export function insideCompanion(camera,feet){
+  return Math.hypot(camera.x-feet.x,camera.z-feet.z)<.78 &&
+    camera.y>=feet.y-.1&&camera.y<feet.y+2.25;
+}
+
 function clipped(s,x,y,z){
   return Math.abs(x)>14.3||Math.abs(z)>14.3||y<.75||
     (y<3&&s.pillars.some(o=>Math.max(Math.abs(x-o.x),Math.abs(z-o.z))<o.radius+.2));

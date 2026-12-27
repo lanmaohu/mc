@@ -2,6 +2,7 @@
 // inputs and requests; damage, mining, purchases and building stay in the
 // same authoritative simulation as the human seats.
 import { mapFor } from './maps.js';
+import { flagSite, publicBeacon } from './beacon.js';
 import { BASES, ground, reserved, solid } from './board.js';
 import { coord, dist, eye, facing, lineOfSight } from '../arcade/motion.js';
 import { quote } from './economy.js';
@@ -261,15 +262,18 @@ function decide(m,p,ai,terrain,send){
     }
     return patrol(m,p,ai,since,go,send);
   }
-  if(hard&&m.size===2){
+  if(m.size===2){
     // Teammate orders contain no enemy position. A help call leads to
     // the caller, an alarm leads to the bed, and a raid has its own path.
     const ally=m.players.find(q=>q.team===p.team && q!==p && living(q));
     const order=ally?.ping?.until>m.time && ally.ping.item;
-    if(order==='home'||order==='enemy')return go({x:home.x,z:-1});
-    if(order==='help')return go({x:round(ally.x),z:round(ally.z)});
-    if(order==='diamond'&&ai.task==='raid')ai.task='diamonds';
-    if(order==='attack'&&ai.task==='diamonds')ai.task='raid';
+    if(['north','center','south'].includes(order))return go(mapFor(m).mines.find(q=>q.id===order));
+    if(hard){
+      if(order==='home'||order==='enemy')return go({x:home.x,z:-1});
+      if(order==='help')return go({x:round(ally.x),z:round(ally.z)});
+      if(order==='diamond'&&ai.task==='raid')ai.task='diamonds';
+      if(order==='attack'&&ai.task==='diamonds')ai.task='raid';
+    }
   }
   if(distance<7&&here &&here===ground(target.x,target.z,m)){
     return chase(target);
@@ -282,6 +286,17 @@ function decide(m,p,ai,terrain,send){
   if(!m.teams[other].bed){
     if(target)return chase(target);
     if(!half&&here===other)return go(enemy.spawns[Math.floor(m.time/3500)%2]);
+  }
+  // A nearby miner can divert to the public flag. Keep one raider on
+  // course in doubles, and never interrupt a duel, a siege or the lesson.
+  const flag=publicBeacon(m);
+  if(flag&&!flag.wonAt&&!easy&&!ai.wing&&m.teams[p.team].bed&&m.teams[other].bed&&
+      here!==other&&ai.task!=='mine'&&ai.task!=='shop'){
+    const site=flagSite(m);
+    if(gap(p,site)<=23 && (p.bag.cloud>=8 || here===site.id)){
+      const move=go(site);
+      if(!ai.blocked)return move;
+    }
   }
   // Gather and build normally during the opening, then hold this side
   // of mid. Skipping the tutorial never changes the simulation clock.

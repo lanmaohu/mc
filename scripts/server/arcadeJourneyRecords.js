@@ -39,7 +39,17 @@ function write(db,room,id,b){
 }
 
 export function growth(store,room,id){
-  return balance(store.db,room,id,beijingDay(store.clock()));
+  const {db}=store,day=beijingDay(store.clock());
+  const b=balance(db,room,id,day);
+  // Only the requesting seat receives these summaries. Use the same
+  // positive receipts as settlement, not lifetime clears or local time.
+  b.claimed={normal:[],hard:[]};
+  const paid=db.prepare(`SELECT difficulty,stage FROM sand_receipts
+    WHERE room=? AND id=? AND day=? AND kind='main' AND amount=1 ORDER BY stage`).all(room,id,day);
+  for(const row of paid)b.claimed[row.difficulty]?.push(row.stage);
+  const best=db.prepare('SELECT size,floor,elapsed FROM endless_board WHERE room=? AND id=?').all(room,id);
+  b.endlessBest=Object.fromEntries(best.map(({size,floor,elapsed})=>[size,{floor,elapsed}]));
+  return b;
 }
 export function improve(store,room,id,a){
   return store.atomic(()=>{

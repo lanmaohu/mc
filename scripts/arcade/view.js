@@ -1,9 +1,11 @@
 import { chestPoint } from '../sky/tactics.js';
+import { FLAG_RADIUS, flagSite } from '../sky/beacon.js';
+import { flagText } from './tacticalMap.js';
 import * as T from 'three';
 import { RemotePlayer } from '../multiplayer/remotePlayer.js';
 import { zone } from '../sky/board.js';
 import { mapFor } from '../sky/maps.js';
-import { cameraPose, readPerspective, savePerspective } from './journeyCamera.js';
+import { cameraPose, insideCompanion, readPerspective, savePerspective } from './journeyCamera.js';
 import { drawGold } from './mirrorView.js';
 import { drawJourney } from './journeyView.js';
 import { eye,dist } from './motion.js';
@@ -157,6 +159,14 @@ export class SkyView{
       this.box(t.x,1.15,t.z,colors[t.kind],.4,.49,.4,m.time/560);
       this.label(t.x,1.95,t.z,ore[t.kind]+' ×'+t.count+' '+(t.nextAt?secs(t.nextAt-m.time):'满'),.45);
     }
+    const site=flagSite(m);
+    if(site){
+      const {x,z}=site,b=m.beacon;
+      const color=b.contested?0xff773d:b.team?colors[b.team]:0xffd253;
+      this.circle({x,z,radius:FLAG_RADIUS},color,.575);
+      this.flag(x,2.55,z,color);
+      this.label(x,6,z,(z<0?'北旗':'南旗')+' · '+flagText(m),.82);
+    }
     for(const [k,v] of Object.entries(m.blocks))this.box(...k.split(',').map(Number),colors[v]);
     for(const t of m.tracks)this.box(t.x,t.y+.04,t.z,0x56546a,.33,.035,.45);
     for(const s of m.shots){
@@ -222,12 +232,12 @@ export class SkyView{
       let actor=this.actors.get(p.id);
       const color=m.mode==='bed'?colors[p.team]:0x44daed;
       const data={...p,y:p.y+1.75,swingSeq:p.swing,displayName:(m.mode==='bed'?(p.team==='red'?'☀ ':'☾ '):'')+p.name,
-        color,maxHp:100,isActive:true,isCrouching:p.crouch,slot:9};
+        color,maxHp:p.maxHp??100,isActive:true,isCrouching:p.crouch,slot:9};
       if(!actor){
         actor=new RemotePlayer(data);this.scene.add(actor);this.actors.set(p.id,actor);
       }else actor.applyNetworkState(data,dist(p,actor.position)>4);
       this.box(p.x,p.y+2.2,p.z,color,.45,.16,.45);
-      drawGold(this,p,m.time);
+      if(m.mode!=='journey'||!insideCompanion(this.camera.position,p))drawGold(this,p,m.time);
       if(p.channel?.id==='pearl')this.box(p.x,p.y+2,p.z,0x48eaff,.25,4,.25);
     }
     for(const c of this.preview||[])this.box(c.x,c.y+.53,c.z,0x57ffbd,.96,.055,.96);
@@ -262,7 +272,10 @@ export class SkyView{
         for(const child of actor.children)if(child.isSprite)child.visible=false;
       }
     }
-    for(const actor of this.actors.values())if(actor.visible)actor.update(dt,cam.position);
+    for(const actor of this.actors.values())if(actor.visible){
+      actor.update(dt,cam.position);
+      if(m.mode==='journey')actor.bodyGroup.visible=!actor.isDead&&!insideCompanion(cam.position,actor.position);
+    }
     this.renderer.render(this.scene,cam);
   }
   dispose(){

@@ -151,6 +151,24 @@ test('C2 Wu Kong summons last ten seconds, do not expose decoys, and cannot atta
   assert.equal(s.summons.length, 0);
 });
 
+for(const role of ['steve','wukong'])test('P3 '+role+' can follow a confirmed reveal without finding the next shadow',()=>{
+  const {p,s,use,tick}=fixture(role);
+  s.clones.push({hp:400});
+  p.energy=100;
+  assert.ok(use('ultimate').ok);
+  tick(50);
+  assert.equal(s.boss.hp,400);
+  const deadline=s.boss.revealUntil=s.now+2000;
+  tick(50);
+  assert.ok(s.boss.hp<400);
+  tick(1950);
+  const hp=s.boss.hp;
+  tick(1200);
+  assert.equal(s.boss.hp,hp);
+  assert.equal(s.boss.revealUntil,deadline);
+  assert.equal(p.energy,0);
+});
+
 test('C2 tower reaches nine blocks, never fires through walls, exactly 15 shots and no energy', () => {
   const { p, s, use, tick } = fixture('steve');
   p.energy = 100;

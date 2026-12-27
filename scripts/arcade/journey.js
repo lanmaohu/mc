@@ -3,6 +3,7 @@ import { applyBlessing, eventAction, mirrorHit, mirrorTick, startEvents, tickEve
 import { startFloor, prepareFloor, scaledDamage, waveTick, clearFloor, expirePicks, floorAction } from './endless.js';
 import { beginChallenge, brokenWeb, splitHit, starResult } from './challenges.js';
 import { count, feedback } from './feedback.js';
+import { comboHit, pruneCombo } from './combo.js';
 import { STAGES, RELICS, progress, commonStage, leader, handover, canGo, award } from './campaign.js';
 import { heroReset, gear, harm, gain, power, heroAct, heroTick, selfRescue } from './heroes.js';
 import { bossSetup, fightStart, bossTick, bossDamage, bossCleanup } from './bosses.js';
@@ -133,7 +134,9 @@ export function hit(m, p, targetId, weapon = 'sword', now = m.journey.now) {
     p.mistakeUntil=now+1500;
     return success('击中分身，遭到反击');
   }
-  return strike(m,p,e,power(p,weapon))?success():fail('未造成伤害');
+  if(!strike(m,p,e,power(p,weapon)))return fail('未造成伤害');
+  if(e===s.boss)comboHit(m,p,weapon,now);
+  return success();
 }
 
 function strike(m,p,e,amount,summon=false){
@@ -249,6 +252,7 @@ function finish(m, phase, reason) {
 
 export function disconnect(m,p){
   // An absence only costs participation if it expires or includes the kill.
+  pruneCombo(m,m.journey.now);
   if(!p.online)leader(m);
 }
 
@@ -273,6 +277,7 @@ function tick(m){
   else bossTick(m,party,ctx);
   heroTick(m,ctx);
   settleLives(m);
+  pruneCombo(m,s.now);
   if(!m.players.some(p=>online(p)&&(p.hp>0||p.reviveAt)))finish(m,'failed','全队阵亡');
   else if(wave?!s.mobs.some(e=>e.hp>0):s.boss.hp<=0){
     finish(m,'cleared',m.endless?'第 '+m.endless.floor+' 层已过':STAGES[s.stage-1].name+'通关');

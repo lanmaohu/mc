@@ -1,0 +1,86 @@
+#cloud-arcade .ca-brief {
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:4px;
+  left:max(7px,env(safe-area-inset-left));
+  right:max(7px,env(safe-area-inset-right));
+  top:max(47px,calc(env(safe-area-inset-top) + 40px));
+}
+#cloud-arcade .ca-brief .ca-info {max-width:calc(100% - 118px)}
+#cloud-arcade .ca-friend-name {
+  display:inline-block;
+  max-width:7em;
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  vertical-align:bottom;
+}
+#cloud-arcade .ca-guide {
+  display:flex;
+  flex-direction:column;
+  align-items:flex-end;
+  gap:3px;
+  margin-top:9px;
+  flex:none;
+  font-size:14px;
+  font-variant-numeric:tabular-nums;
+  line-height:1.3;
+}
+#cloud-arcade .ca-guide > * {
+  padding:4px 8px;
+  border-radius:6px;
+  background:#0c2036f2;
+  border-right:3px solid currentColor;
+  color:#82fcdf;
+}
+#cloud-arcade .ca-guide > strong {color:#ffda70}
+#cloud-arcade .ca-guide:empty {display:none}
+#cloud-arcade .ca-atlas-panel {
+  display:grid;
+  grid-template-columns:1.1fr 1fr;
+  align-items:center;
+  gap:16px;
+  font-size:14px;
+}
+#cloud-arcade .ca-atlas {
+  background:linear-gradient(155deg,#0c192e,#193353);
+  border:1px solid #415b78;
+  border-radius:8px;
+}
+#cloud-arcade .ca-atlas svg {display:block;width:100%;max-height:265px}
+#cloud-arcade .ca-atlas-panel small {font-size:12px;text-align:center}
+#cloud-arcade .ca-route-note {color:var(--sun);display:block}
+#cloud-arcade .ca-pin-grid {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:6px;
+  margin-top:7px;
+}
+#cloud-arcade .ca-pin-grid button {padding-inline:3px}
+#cloud-arcade .ca-pin-grid button:nth-child(-n+3) {color:#b2fff8;border-top-color:#68cfce}
+@media (max-width:800px), (max-height:500px) {
+  #cloud-arcade .ca-guide {font-size:12px}
+  #cloud-arcade .ca-guide > * {padding:2px 4px}
+  #cloud-arcade .ca-atlas-panel {gap:9px}
+}
+@media (max-width:590px) {
+  #cloud-arcade .ca-brief {
+    top:max(54px,calc(env(safe-area-inset-top) + 48px));
+    flex-direction:column;
+  }
+  #cloud-arcade .ca-brief .ca-info {max-width:100%}
+  #cloud-arcade .ca-guide {
+    margin-top:0;
+    flex-direction:row;
+    flex-wrap:wrap;
+  }
+  #cloud-arcade .ca-guide > * {border-right:0;border-left:3px solid currentColor}
+  #cloud-arcade .ca-atlas-panel {grid-template-columns:1fr}
+  #cloud-arcade .ca-atlas svg {max-height:clamp(115px,100dvh - 365px,255px)}
+}
+@media (max-height:500px) and (min-width:591px) {
+  #cloud-arcade .ca-atlas svg {max-height:calc(100dvh - 168px)}
+  #cloud-arcade .ca-atlas-panel {grid-template-columns:1fr 1fr;font-size:13px}
+  #cloud-arcade .ca-pin-grid {margin-top:3px;gap:4px}
+}

@@ -1,6 +1,7 @@
 import { tickEvents } from '../arcade/encounters.js';
 import { expirePicks } from '../arcade/endless.js';
 import { pickMap } from '../sky/maps.js';
+import { publicBeacon } from '../sky/beacon.js';
 import { leader,canGo } from '../arcade/campaign.js';
 import { lineOfSight, look } from '../arcade/motion.js';
 import { tacticView, clearTactics } from '../sky/tactics.js';
@@ -40,6 +41,7 @@ export function visibleGame(m,me){
     v.mapChoice=m.mapChoice||v.mapId;
     v.mapVersion=m.mapVersion||1;
     v.rush=m.rush;
+    v.beacon=publicBeacon(m);
     v.tactics=tacticView(m,me);
     v.blind=!!(viewer?.blindUntil>m.time);
     if(spectator)v.shots=m.shots.filter(s=>s.team===me.team||visible(s));
@@ -76,8 +78,8 @@ export function visibleGame(m,me){
 }
 
 function changed(m){
-  return JSON.stringify([m.stage,m.result,m.shots.length,m.teams,m.blocks,m.rush,m.journey?.phase,m.journey?.stage,m.journey?.mirror?.serial,
-    m.players.map(p=>[p.hp,p.bag,p.respawnAt,p.out,p.eliminated,p.kills])]);
+  return JSON.stringify([m.stage,m.result,m.shots.length,m.teams,m.blocks,m.rush,m.beacon,m.journey?.phase,m.journey?.stage,m.journey?.mirror?.serial,
+    m.players.map(p=>[p.hp,p.bag,p.respawnAt,p.out,p.eliminated,p.kills,p.lamp])]);
 }
 
 // All clocks, actions, checkpoints and view deltas belong to one match. The

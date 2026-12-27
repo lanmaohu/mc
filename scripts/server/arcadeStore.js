@@ -38,6 +38,7 @@ export function results(m, finish) {
     if(m.mode==='bed'){
       report.mapId=m.mapId||'palace';
       report.duty=p.duty||'';
+      if(m.variant==='magic')report.flags=s.flags||0;
       const quit=m.players.some(q=>q.left);
       report.cause=finish.abort?'abort':quit?'leave':finish.reason?.startsWith('时间到')?'timeout':
         finish.draw?'draw':'elimination';
@@ -50,6 +51,7 @@ export function results(m, finish) {
       report.game=m.id+'/'+s.attempt;
       report.ms=Math.max(0,s.now-s.startedAt);
       report.chapter=s.stage;report.difficulty=m.difficulty;
+      if(s.teamCombo?.count)report.combos=s.teamCombo.count;
       report.stars=p.earnedStage?(p.starResult?.stars??s.stars):0;
       if(p.starResult)report.starResult=p.starResult;
       if(!finish.abort)report.label=p.earnedStage?'通关':s.phase==='cleared'?'本关未获进度':p.left?'已离开':'挑战失败';

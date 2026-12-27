@@ -1,4 +1,5 @@
 import { drawMirror } from './mirrorView.js';
+import { lamps, LAMP_TIME } from './endless.js';
 import { eyeVisible } from './journeyCamera.js';
 import { threatened, escapeRoute } from './journeySafety.js';
 
@@ -253,6 +254,23 @@ function safeArrow(view,m){
   }
 }
 
+function drawLamps(view,m){
+  const s=m.journey;
+  if(!m.endless?.lamps||m.me.lamp?.lit||s.phase==='cleared'||
+     (s.phase!=='prepare'&&s.now>=s.startedAt+LAMP_TIME))return;
+  for(const lamp of lamps){
+    const {x,z,kind,amount}=lamp,heal=kind==='heal';
+    const color=heal?0x61f5bc:gold;
+    const full=heal?m.me.hp>=m.me.maxHp:m.me.energy>=100;
+    view.circle(lamp,full?0x999aa9:color,.55);
+    view.box(x,.82,z,ink,.18,.64,.18);
+    view.box(x,1.45,z,color,.76,.74,.76,Math.PI/4);
+    for(const y of [1.06,1.84])view.box(x,y,z,ink,.88,.13,.88,Math.PI/4);
+    view.box(x,2,z,color,.22,.22,.22);
+    view.label(x,2.6,z,(heal?'生命':'能量')+(full?'已满':' +'+amount),.48);
+  }
+}
+
 export function drawJourney(view,m) {
   if(m.journey.phase==='mirror')return drawMirror(view,m);
   const s=m.journey,gate=s.warnings.find(w=>w.kind==='fire');
@@ -284,6 +302,7 @@ export function drawJourney(view,m) {
   for(const o of s.webs){
     for(let i=0;i<4;i++)view.box(o.x,1,o.z,bone,.08,.62,1.54,i*Math.PI/4);
   }
+  drawLamps(view,m);
   for(const w of s.warnings)telegraph(view,s,w);
   safeArrow(view,m);
   for(const e of [s.boss,...s.clones])figure(view,m,e);

@@ -3,6 +3,16 @@ import { escapeRoute, threatened } from './journeySafety.js';
 import { restored } from './feedback.js';
 
 const waves=['melee','ranged','mixed','rescue','boss'];
+const formations=[
+  {name:'前阵',sites:[[-3,-2],[3,-2],[0,-8],[-7,-6],[7,-6],[0,-12]],guide:[0,3]},
+  {name:'双翼',sites:[[-7,2],[7,2],[-4,-6],[4,-6],[-8,-9],[8,-9]],guide:[-3,1]},
+  {name:'雁行',sites:[[0,0],[-3,-3],[3,-3],[-6,-6],[6,-6],[0,-10]],guide:[3,1]},
+];
+export const LAMP_TIME=20000, LIGHT_MS=1000;
+export const lamps=[
+  {kind:'heal',name:'回春灯',amount:12,x:-6,z:5,radius:1.5},
+  {kind:'energy',name:'聚气灯',amount:15,x:6,z:5,radius:1.5}
+];
 const bonus=['heal','shield','energy'];
 const distance=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z);
 const fail=message=>({ok:false,message});
@@ -13,6 +23,7 @@ export function floorPlan(floor){
   const scale=Math.min(10,group);
   const boss=index===4;
   return {floor,boss,pattern:waves[index],stage:boss?group%7+1:[1,4,6,1][index],
+    formation:boss?null:formations[group%formations.length].name,lamps:index===1||index===3,
     hpPercent:100+10*scale,damagePercent:100+5*scale,duration:boss?180000:90000};
 }
 
@@ -24,6 +35,7 @@ export function startFloor(m,team){
     throw new RangeError('无尽挑战需全队普通七关通关');
   }
   const run=m.endless??={start,count:team.length,practice:start>1,completed:start-1,elapsed:0};
+  for(const p of team)delete p.lamp;
   const carry=team.map(p=>run.floor?{
     hp:p.hp,energy:p.energy,revives:p.revives,out:p.out,reviveAt:p.reviveAt,
     selfSaved:p.selfSaved,stats:p.stats,damage:p.damage,remaining:p.remaining,
@@ -53,7 +65,7 @@ export function prepareFloor(m,team,carry){
   if(run.boss)return;
   const rescue=run.pattern==='rescue';
   const count=Math.min(rescue?5:6,2+team.length+(run.pattern==='mixed'?1:0));
-  const sites=[[-3,-2],[3,-2],[0,-8],[-7,-6],[7,-6],[0,-12]];
+  const {sites,guide}=formations.find(f=>f.name===run.formation);
   for(let i=0;i<count;i++){
     const [x,z]=sites[i];
     const ranged=run.pattern==='ranged'||(run.pattern!=='melee'&&i%2===1);
@@ -63,7 +75,31 @@ export function prepareFloor(m,team,carry){
   }
   if(rescue){
     const hp=Math.round(40*run.hpPercent/100);
-    s.mobs.unshift({id:'guide',kind:'cage',name:'救出引路人',hp,maxHp:hp,x:0,z:3,y:.5});
+    s.mobs.unshift({id:'guide',kind:'cage',name:'救出引路人',hp,maxHp:hp,x:guide[0],z:guide[1],y:.5});
+  }
+}
+
+// Two optional, personal pickups. Standing in a full-stat lamp never uses
+// the choice. Progress belongs to the seat, including across recovery.
+function lightLamps(m,party){
+  const s=m.journey;
+  for(const p of m.players){
+    if(p.lamp?.lit)continue;
+    const lamp=s.now<s.startedAt+LAMP_TIME && party.includes(p) && p.grounded &&
+      Math.abs(p.y-.5)<.05 && lamps.find(l=>distance(l,p)<=l.radius);
+    if(!lamp || (lamp.kind==='heal'?p.hp>=p.maxHp:p.energy>=100)){
+      delete p.lamp;
+      continue;
+    }
+    if(p.lamp?.kind!==lamp.kind)p.lamp={kind:lamp.kind,start:s.now};
+    if(s.now-p.lamp.start<LIGHT_MS)continue;
+    p.lamp.lit=s.now;
+    if(lamp.kind==='heal')p.lamp.gain=restored(p,lamp.amount,s.now);
+    else{
+      const energy=p.energy;
+      p.energy=Math.min(100,energy+lamp.amount);
+      p.lamp.gain=p.energy-energy;
+    }
   }
 }
 
@@ -100,6 +136,7 @@ function volley(m,party,archers,ctx){
 
 export function waveTick(m,party,ctx){
   const s=m.journey;
+  if(m.endless.lamps)lightLamps(m,party);
   // A teammate can clear a boss during the five-second revival timer.
   // Hold that player's chosen shield until they return, once per floor.
   for(const p of party)grantShield(p,s.until);
@@ -135,7 +172,8 @@ export function waveTick(m,party,ctx){
 export function clearFloor(m){
   const run=m.endless,s=m.journey;
   run.completed=run.floor;
-  run.elapsed+=s.now-s.startedAt;
+  run.lastMs=s.now-s.startedAt;
+  run.elapsed+=run.lastMs;
   run.pickUntil=run.boss?s.now+10000:0;
   for(const p of m.players){
     p.floorShield=0;

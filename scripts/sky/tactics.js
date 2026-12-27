@@ -6,7 +6,8 @@ export const TRAPS = {
   blind: { name: '失明', price: 3, field: 'blindUntil', duration: 3000, effect: '缩小外围视野 · 3 秒' },
   weak: { name: '虚弱', price: 3, field: 'weakUntil', duration: 5000, effect: '近战和弓伤降低 30% · 5 秒' },
 };
-export const PINGS = { home: '守家', attack: '进攻', diamond: '抢钻石', help: '求援', enemy: '敌人偷家' };
+export const PINGS = { home: '守家', attack: '进攻', diamond: '抢钻石', help: '求援', enemy: '敌人偷家',
+  north: '北钻岛', center: '中岛', south: '南钻岛' };
 export const trapsAllowed = m => m.size === 2 || m.variant === 'magic';
 export function chestPoint(team) {
   const shop = BASES[team].shop;
@@ -109,6 +110,7 @@ export function tacticView(m, p) {
     teamBox: m.size === 2 ? { ...(t.chest ?? emptyBox()) } : null,
     traps: [...(t.traps || [])],
     ping: ping?.until > m.time ? { text: ping.text, until: ping.until } : null,
+    pingSite: ping?.until > m.time ? ping.item : undefined,
     trigger: t.trigger?.until > m.time ? t.trigger.text : '',
     nextPing: p.nextPing || 0,
     slowUntil: p.slowUntil || 0, blindUntil: p.blindUntil || 0, weakUntil: p.weakUntil || 0,

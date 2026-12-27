@@ -48,6 +48,22 @@ test('P2 | sand cap is six main plus two mirror, separate tracks, midnight canno
   assert.equal(db.db.prepare('SELECT sum(amount) total FROM sand_receipts WHERE id=?').get(a.id).total,10);
 });
 
+test('P3 | only successful sand payouts light the matching chapter for its owner and Beijing day',t=>{
+  const {a,b,db,pocket,win,tomorrow}=fixture(t);
+  const again=win(4,'normal',true);
+  win(4,'hard');win(4,'normal');
+  assert.deepEqual(pocket().claimed,{normal:[4],hard:[4]});
+  for(const stage of [2,1,5,3,7])win(stage);
+  assert.deepEqual(pocket().claimed,{normal:[1,2,3,4,5],hard:[4]});
+  const empty={normal:[],hard:[]};
+  assert.deepEqual(db.growth(room,b.id).claimed,empty);
+  assert.deepEqual(db.growth('somewhere-else',a.id).claimed,empty);
+  tomorrow();
+  db.save(room,again);db.remove(room,again.id);
+  assert.deepEqual(pocket().claimed,empty);
+  assert.equal(pocket().mainLeft,6);
+});
+
 test('P2 | two database handles share one version, one upgrade, ownership, costs, locks and rollback',t=>{
   const {a,b,db,other,pocket,win}=fixture(t);
   const up=(store,version,relic='shard',id=a.id)=>store.improve(room,id,{op:'upgrade',version,relic});
@@ -104,6 +120,8 @@ test('P2 | corrupt live snapshot falls back to completed floor including choices
   assert.deepEqual(stats.endless[1].map(p=>[p.floor,p.elapsed,p.pos]),[[5,29000,1],[5,30000,2]]);
   assert.deepEqual(stats.endless[2].map(p=>p.pos),[1,1]);
   assert.equal(db.unlockedFloor(room,a.id,record),6);
+  assert.deepEqual(db.growth(room,a.id).endlessBest[1],{floor:5,elapsed:29000});
+  assert.deepEqual(db.growth(room,b.id).endlessBest[1],{floor:5,elapsed:30000});
   assert.deepEqual(db.stats('elsewhere',a.id).endless,{});
   assert.equal(db.growth(room,a.id).sand,0);
   assert.equal(db.seat(room,'seat1').progress,null);
