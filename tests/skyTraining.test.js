@@ -185,3 +185,24 @@ test('a stranded search switches targets every 10s and resupplies at a reachable
   while(!Object.keys(home.blocks).length && home.time<100000)advance(home,inputs);
   assert.ok(Object.keys(home.blocks).length>0);
 });
+
+test('only a server mine drop counts, even if accepted actions contain pickup fields',()=>{
+  const m=game(),[p]=m.players;
+  for(let seq=1;seq<=4;seq++)assert.ok(action(m,p,{type:'edge',seq,id:p.id,kind:'iron'}).ok);
+  assert.equal(p.training,undefined);
+  assert.equal(p.bag.iron,0);
+  assert.equal(trainingHint(m,p).step,'mine');
+});
+
+test('idle patrol changes target on the exact 10 s tick between regular decisions',()=>{
+  const m=duel(),[,p]=m.players,inputs=new Map();
+  p.bag.cloud=0;
+  m.time=85000;
+  const update=()=>botTick(m,inputs,()=>({ok:false}));
+  update();
+  const due=p.ai.search.until,step=p.ai.search.step;
+  assert.equal(due,m.time+10000);
+  for(m.time+=50;m.time<due;m.time+=50){update();assert.equal(p.ai.search.step,step);}
+  update();
+  assert.notEqual(p.ai.search.step,step);
+});

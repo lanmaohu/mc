@@ -308,6 +308,8 @@ export function botTick(m,inputs,dispatch) {
       ai.next=m.time+(INTERVAL[m.difficulty]||INTERVAL.normal);
       delete ai.blocked;
       ai.command=decide(m,p,ai,terrain,cmd=>dispatch(p,cmd));
+      // Wake exactly at a patrol deadline, even for an 800 ms decision cycle.
+      if(ai.search?.until>m.time)ai.next=Math.min(ai.next,ai.search.until);
       if(ai.search && ai.blocked && (!m.news || m.time-m.news.at>10000)){
         m.news={at:m.time,text:'桥路中断，电脑正在重新寻路'};
       }

@@ -184,7 +184,7 @@ export function action(m,p,a){
   const signature=JSON.stringify([a.type,a.item,a.origin,a.target,a.n,a.token]);
   if(a.seq<=p.seq)return p.receipts.find(x=>x.seq===a.seq&&x.signature===signature)?.result??fail('操作已过期');
   const raw=act(m,p,a,terrain(m));
-  if(raw?.ok&&m.mode==='bed'&&!p.bot)trainingEvent(m,p,a);
+  if(raw?.ok&&m.mode==='bed'&&!p.bot)trainingEvent(m,p,{type:a.type,item:a.item});
   const result={ok:!!raw?.ok,message:raw?.message||raw?.reason||(raw?.ok?'已完成':'操作不可用')};
   p.seq=a.seq;
   p.receipts.push({seq:a.seq,signature,result});
