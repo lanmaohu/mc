@@ -19,6 +19,8 @@ export function pickLightningSpot(position, random = Math.random) {
 
 export class WeatherSchedule {
   #elapsed = 0;
+  #rainbowEnd = 0;
+  get rainbowMs() { return Math.max(0,this.#rainbowEnd-this.#elapsed); }
   #phase = 'clear';
   #phaseEndsAt = FIRST_CLEAR_MS;
   #firstRain = true;
@@ -97,7 +99,9 @@ export class WeatherSchedule {
       this.#phaseEndsAt += STORM_MS;
     } else {
       this.#phase = 'clear';
-      this.#phaseEndsAt += 90_000 + Math.round(this.random() * 50_000);
+      const span=90_000 + Math.round(this.random() * 50_000);
+      if (span<122_000) this.#rainbowEnd=this.#phaseEndsAt+38_000;
+      this.#phaseEndsAt += span;
     }
   }
 }

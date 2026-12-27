@@ -1939,7 +1939,7 @@ export class MultiplayerClient {
     this.#rememberDoorBase(edit);
   }
 
-  #replaceRoomWorld(blocks) {
+  #replaceRoomWorld(blocks,wildPreserve) {
     if (!this.#blockEdits.hasSharedWorld) {
       if (this.#offlineCastle || Object.keys(this.world.dataStore.data).length > 0) {
         if (!this.saveLocalCastleWorld()) this.hud?.showToast?.('⚠️ 离线世界保存失败', 2200);
@@ -1948,6 +1948,7 @@ export class MultiplayerClient {
       }
       this.mobManager.clearAllMobs?.();
     }
+    this.world.params.wildPreserve = wildPreserve ?? [];
     this.world.dataStore.clear();
     const width = this.world.chunkSize.width;
     const edits = [...blocks, ...this.#pendingBlockEdits().values()];
@@ -2098,7 +2099,7 @@ export class MultiplayerClient {
         this.meeting.clear();
         this.quests?.reset();
         this.noticeBoard?.useRoom(this.#gameplayRoomKey, msg.arenaNotice);
-        this.#replaceRoomWorld(msg.blocks || []);
+        this.#replaceRoomWorld(msg.blocks || [],msg.wildPreserve);
         this.#replaceRoomFists(msg.blocks ?? []);
         this.#largeCastleJoined = Object.hasOwn(msg, 'largeCastleSite');
         this.#monsterBlocksSupported = msg.monsterBlocksSupported === true;

@@ -178,6 +178,9 @@ export class DayNightCycle {
     this.sunMesh.position.set(sx, sy, sz);
     this.sunMesh.visible = sy > -12;
 
+    const full=this.dayCount%3===0;
+    this.moonMesh.scale.setScalar(full?2:1);
+    this.moonMesh.material.color.setHex(full?0xffedaa:0xdbe8ff);
     this.moonMesh.position.set(-sx, -sy, 24);
     this.moonMesh.visible = -sy > -12;
 

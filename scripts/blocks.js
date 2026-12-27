@@ -125,6 +125,14 @@ const doorUV = doorGeometry.getAttribute('uv');
 for (let i = 20; i < 24; i++) doorUV.setX(i, 1 - doorUV.getX(i));
 
 export const blocks = {
+  mushroomStem:{id:48,name:'菌柄',material:new THREE.MeshLambertMaterial({color:0xfbe7bf})},
+  ivory:{id:49,name:'古兽骨',material:iceMaterial(0xe2caaa,0xffedc7,0xb8a288)},
+  mushroomCap:{id:50,name:'荧光菌伞',material:new THREE.MeshLambertMaterial({color:0xfc4a68,emissive:0x9c174b})},
+  lucky:{id:51,name:'幸运方块',material:iceMaterial(0xebae13,0xffed78,0xc57b1f)},
+  thunderwood:{id:52,name:'雷击木',material:new THREE.MeshLambertMaterial({
+    map:loadTexture('textures/thunderwood.svg'),emissive:0x262046
+  })},
+  amethyst: {id:47, name:'紫水晶', material:iceMaterial(0x9041e4,0xf4c3ff,0x692cd8)},
   bedrock: { id: BEDROCK_ID, name: '基岩', material: bedrockMaterial() },
   lakeIce: { id: ICE, name: '湖冰', material: iceMaterial(0x7bc9f6, 0x9fddff, 0x8cd5ff) },
   glacier: { id: GLACIER, name: '冰砖', material: iceMaterial(0x57c6ec, 0xb1f5ff, 0x83dffe) },
@@ -431,6 +439,7 @@ export const RESOURCE_NAMES = {
   leaves: '树叶',
   peachLeaves: '桃花叶',
   glowstone: '萤石',
+  thunderwood:'雷击木',
   snow: '雪块',
   apple: '仙桃',
   castleKey: '城堡钥匙'
@@ -462,6 +471,7 @@ const BLOCK_DROP_MAP = {
   [blocks.peachLeaves.id]: 'peachLeaves',
   [blocks.ripePeach.id]: 'peachLeaves',
   [blocks.glowstone.id]: 'glowstone',
+  [blocks.thunderwood.id]:'thunderwood',
   [blocks.stone.id]: 'stone',
   [blocks.sand.id]: 'sand',
   [blocks.ladder.id]: 'ladder',
@@ -478,6 +488,10 @@ const BLOCK_DROP_MAP = {
 export function getBlockDrops(blockId, { natural = true } = {}) {
   const item = BLOCK_DROP_MAP[blockId];
   const drops = item ? [item] : [];
+  if(natural && blockId===51) drops.push(['glowstone','iron','coal','peachLeaves'][Math.floor(Math.random()*4)]);
+  if(blockId===48 || blockId===50) drops.push('leaves');
+  if(blockId===49) drops.push('stone');
+  if (blockId === blocks.amethyst.id) drops.push('glowstone');
   if (natural && blockId === blocks.ripePeach.id) drops.push('apple');
   if (natural && (item === 'leaves' || blockId === blocks.cactus.id)) {
     const peachChance = item === 'leaves' ? 0.25 : 0.35;

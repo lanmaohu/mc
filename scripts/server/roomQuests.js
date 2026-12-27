@@ -1,3 +1,4 @@
+import { naturalWonders } from './combatTerrain.js';
 import { encodePersonal } from '../personalSync.js';
 import { personalAction, finishTandem } from '../personalData.js';
 import { combatJournal } from './combatJournal.js';
@@ -14,6 +15,8 @@ export function roomQuests({room, activeOwner, ownsProfileWrite, readProfileForS
       return false;
     }
   });
+  game.sites=(x,z)=>naturalWonders(x,z,room.blockChanges?.wildPreserve);
+  game.sky=()=>({phase:room.weather?.schedule?.snapshot().phase, rainbow:room.weather?.schedule?.rainbowMs>0});
   const clients = new Map();
 
   function refresh() {
@@ -25,7 +28,7 @@ export function roomQuests({room, activeOwner, ownsProfileWrite, readProfileForS
       if (!key) continue;
       clients.set(key, p);
       const invisible = room.profiles.get(key)?.potionEffects?.invisibilityPotion > Date.now();
-      actors.set(key, {x:p.x, y:p.y, z:p.z, alive: !p.isDead, active:p.isActive,
+      actors.set(key, {id:p.id, x:p.x, y:p.y, z:p.z, alive: !p.isDead, active:p.isActive,
         hidden: invisible || p.isCrouching, name: p.displayName ?? p.name });
     }
     game.updateContext(room.largeCastle?.site, actors, {arena:room.arena?.site, castle:room.castle?.site, beds:room.beds});

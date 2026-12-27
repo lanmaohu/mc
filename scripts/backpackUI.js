@@ -20,6 +20,7 @@ const textureFiles = {
   leaves: 'leaves.png',
   peachLeaves: 'peach_leaves.svg',
   glowstone: 'glowstone.svg',
+  thunderwood:'thunderwood.svg',
   snow: 'snow_side.png',
   fist: 'fist.png',
   pollution: 'pollution.png',
@@ -84,6 +85,7 @@ export function renderHotbar(player) {
 
 const ITEM_DESCRIPTIONS = {
   peachLeaves: '粉色树冠可采集做装饰。挖带果的树叶还能获得仙桃，拾取回复 20 点生命。',
+  thunderwood:'落雷击中天然树干时有机会生成，带着浅蓝电纹的建材。',
   glowstone: '青色晶簇下方一格藏着萤石。可做夜间路标，只有石头本身发光，不会阻止刷怪。',
   ...Object.fromEntries(THROW_POTIONS.map(item => [item.key, `${THROW_HINT}。${item.effect}，无视护甲与抗性，无敌时免疫。`])),
   sign: '放置后点击写字，也可以右键或按 E 编辑。用铁镐挖下回收。',

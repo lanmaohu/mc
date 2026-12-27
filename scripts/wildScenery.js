@@ -7,6 +7,7 @@ const geometry = new THREE.BoxGeometry();
 const material = new THREE.MeshLambertMaterial();
 const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
 const deposits = new Map([
+  [51, {hint:'下挖 1 格 · 幸运方块',body:0xfbbf18,tip:0xffed51}],
   [blocks.coalOre.id, { hint: '下挖 1 格 · 煤矿', body: 0x253042, tip: 0x788397 }],
   [blocks.ironOre.id, { hint: '下挖 1 格 · 铁矿', body: 0xb26547, tip: 0xffc688 }],
   [blocks.glowstone.id, { hint: '下挖 1 格 · 萤石', body: 0x18b6ac, tip: 0x98ffed }]
@@ -39,6 +40,23 @@ function flower(box, color, h) {
   box(0, h, 0, .26, .085, .125, color);
   box(0, h, 0, .125, .085, .26, color);
   box(0, h + .08, 0, .087, .052, .087, 0xffac22);
+}
+
+function garden(box, variety, r) {
+  const h=(variety===0?1.05:.55)+.28*r;
+  box(0,0,0,.062,h,.062,0x376b2c);
+  box(.11,h*.48,0,.22,.06,.12,0x92bb38);
+  box(-.09,h*.35,0,.17,.08,.1,0x639a38);
+  if (variety===0) {
+    box(0,h-.13,0,.51,.28,.085,0xffbf22);
+    box(0,h-.24,0,.29,.51,.088,0xffda31);
+    box(0,h-.117,0,.247,.25,.104,0x723724);
+  } else if (variety===1) {
+    for(let i=0;i<5;i++) box(i%2?.04:-.04,h-.24+i*.1,0,.15,.14,.16,i%2?0x7452dc:0xc7a0ff);
+  } else {
+    box(0,h-.12,0,.25,.21,.25,0xff4266);
+    for (const i of [-1,1]) box(i*.083,h+.045,0,.08,.13,.17,0xff83a1);
+  }
 }
 
 function reeds(box, r) {
@@ -117,6 +135,7 @@ export function addWildScenery(chunk) {
   const parts = [];
   const patches = new Map();
   const sites = new Map();
+  const field=chunk.wonders?.find(s=>s.kind==='bloom');
   const edited = (x, y, z) => chunk.dataStore.contains(chunk.position.x, chunk.position.z, x, y, z);
 
   for (let x = 0; x < width; x++) {
@@ -146,7 +165,8 @@ export function addWildScenery(chunk) {
       const ore = y > waterOffset && deposits.get(chunk.getBlock(x, y - 1, z)?.id);
       const pad = y === waterOffset - 1;
       const r = getCoordinateHash(seed, wx, 301, wz);
-      if (!ore && r >= .4) continue;
+      const inField=field && Math.hypot(wx-field.x,wz-field.z)<7.5+2*r && (cell.id===1||cell.id===14);
+      if (!ore && !inField && r >= .4) continue;
       const variation = getCoordinateHash(seed, wx, 302, wz);
       const u = getCoordinateHash(seed, wx, 304, wz);
       const v = getCoordinateHash(seed, wx, 305, wz);
@@ -159,6 +179,8 @@ export function addWildScenery(chunk) {
 
       if (ore) {
         crystals(box, ore, variation);
+      } else if (inField && r<.77) {
+        garden(box,Math.abs(Math.floor((wx+Math.sin(wz*.5)*2)/3))%3,variation);
       } else if (pad && r < .17) {
         lily(box, variation);
       } else if (y === waterOffset && r < .32) {

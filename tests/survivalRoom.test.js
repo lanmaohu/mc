@@ -398,3 +398,193 @@ test('failed batch rolls back sequence and stock, stale snapshots reconcile with
   assert.deepEqual([inventory.arrow, inventory.tree, inventory.stone, inventory.torch, inventory.ironHelmet, inventory.iron],
     [12, 0, 0, 8, 2, 0]);
 });
+
+test('wild discoveries share terrain, verify real positions, save independently and survive server restart', async t=>{
+  const room=await fixture(t);
+  const args={questsSupported:true};
+  const a=await room.connect('Alice',undefined,false,args);
+  const b=await room.connect('Bob',undefined,false,args);
+  assert.deepEqual(a.init.wildPreserve,['0,-32']);
+  assert.deepEqual(a.init.wildPreserve,b.init.wildPreserve);
+  const cell={x:-29,z:-22,y:8.25};
+  const request=(client,id)=>client.send('quest_action',{action:'wild',request:id,kind:'beetle',x:cell.x,z:cell.z});
+  a.pose(cell); b.pose({...cell,x:24});
+  request(a,'claim'); request(b,'distant');
+  assert.equal((await a.next('quest_ack')).error,'');
+  assert.equal((await b.next('quest_ack')).error,'not_ready');
+  await a.next('quest_state',m=>m.state.finds?.beetle==='金甲徽章');
+  b.pose(cell); request(b,'near');
+  assert.equal((await b.next('quest_ack')).error,'');
+  await room.restart();
+  const back=await room.connect('Alice',undefined,false,args);
+  await back.next('quest_state',m=>m.state.finds?.beetle==='金甲徽章');
+  assert.deepEqual(back.init.wildPreserve,a.init.wildPreserve);
+});
+
+test('both peers can approach all eight discoveries, share weather, host time, ore and grotto edits', async t=>{
+  const {WeatherSchedule}=await import('../scripts/weatherSchedule.js');
+  const {drawScene}=await import('../scripts/wonders/models.js');
+  const {clockSeconds}=await import('../scripts/wonders/rules.js');
+  const {naturalWonders}=await import('../scripts/server/combatTerrain.js');
+  // Drive a room through rain and thunder without a two-minute sleep.
+  const advance=WeatherSchedule.prototype.advance;
+  const fast=new WeatherSchedule({random:()=>.2});
+  t.mock.method(WeatherSchedule.prototype,'advance',function(dt,spot){
+    if(!fast.rainbowMs) {
+      for(let i=0;i<106;i++) advance.call(fast,1000,spot);
+      Object.defineProperty(this,'rainbowMs',{get:()=>fast.rainbowMs});
+      this.snapshot=()=>fast.snapshot();
+      return {changed:true};
+    }
+    return advance.call(fast,dt,spot);
+  });
+  const room=await fixture(t);
+  const args={questsSupported:true};
+  const a=await room.connect('Alice',undefined,false,args), b=await room.connect('Bob',undefined,false,args);
+  const peers=[a,b];
+  for(const c of peers) c.pose({x:27,z:-14,y:13.25});
+  const sky=await Promise.all(peers.map(c=>c.next('weather_sync',m=>m.weather.rainbowMs>0)));
+  assert.deepEqual(sky[0].weather,sky[1].weather);
+  const clock={dayCount:1,timeOfDay:.71,action:'heartbeat'};
+  a.send('time_sync',clock);
+  const second=await b.next('time_sync',m=>m.timeOfDay===clock.timeOfDay);
+  const frames=[clock,second].map(c=>{
+    const boxes=[];
+    drawScene((...args)=>boxes.push(args),{kind:'fox'},clockSeconds(c),c,false);
+    return boxes;
+  });
+  assert.ok(frames[0].length>10);
+  assert.deepEqual(frames[0],frames[1]);
+  for(const [x,y,z] of [[-16,11,80],[-16,10,80],[-46,11,-17]]) {
+    const edit={x,y,z,blockId:0};
+    a.send('block_change',edit);
+    await b.next('block_change',matches(edit));
+  }
+  for(const [kind,x,z] of [['falls',-48,-12],['grotto',-48,-18],['geode',-16,80],['fox',27,-14],
+    ['meteor',56,44],['bow',-80,60],['beetle',-29,-22],['bloom',19,78]]) {
+    const p=naturalWonders(x,z).find(v=>v.kind===kind);
+    for(const c of peers) {
+      c.pose({x,y:p.y+2.25,z});
+      c.send('quest_action',{action:'wild',request:kind,kind,x,z});
+      assert.equal((await c.next('quest_ack',v=>v.request===kind)).error,'',kind);
+      await c.next('quest_state',v=>!!v.state.finds?.[kind]);
+    }
+  }
+  await room.restart();
+  for(const name of ['Alice','Bob']){
+    const back=await room.connect(name,undefined,false,args);
+    const result=await back.next('quest_state',m=>m.state.finds?.bow);
+    assert.equal(Object.keys(result.state.finds).length,8);
+    assert.equal(result.state.finds.bow,'七彩宝匣');
+    assert.ok(back.init.blocks.some(matches({x:-16,y:11,z:80},0)));
+  }
+});
+
+test('two explorers share sky bridges, fossil excavation and spring healing but keep their own mountain stamps',async t=>{
+  const room=await fixture(t);
+  const args={questsSupported:true};
+  const a=await room.connect('Alice',undefined,false,args), b=await room.connect('Bob',undefined,false,args);
+  const basin={x:48,y:12.25,z:144};
+  a.pose(basin,{hp:80});
+  assert.equal((await a.next('combat_state',m=>m.healing)).hp,83);
+  await b.next('player_state',m=>m.player.id===a.init.selfId && m.player.hp===83);
+  for(const [x,y,z,blockId] of [[81,10,113,0],[81,9,113,0],[81,8,113,0],[-124,4,-137,0],
+    ...Array.from({length:12},(_,i)=>[-80,14+i,54,3])]){
+    const edit={x,y,z,blockId};
+    a.send('block_change',edit);
+    await b.next('block_change',matches(edit));
+  }
+  for(const [kind,x,y,z] of [['oasis',48,10,144],['elder',111,25,-15],['fossil',81,7,113],['cap',-16,19,-80],
+    ['isle',-80,25,48],['turtle',-124,3,-137],['wings',-87,9,148],['aurora',-49,6,3]]){
+    if(kind==='aurora'){
+      a.send('time_sync',{action:'heartbeat',dayCount:2,timeOfDay:.77});
+      await b.next('time_sync',v=>v.dayCount===2);
+    }
+    for(const c of [a,b]){
+      c.pose({x,y:y+2.25,z});
+      c.send('quest_action',{action:'wild',request:kind,kind,x,z});
+      assert.equal((await c.next('quest_ack',v=>v.request===kind)).error,'',kind);
+      await c.next('quest_state',v=>!!v.state.finds?.[kind]);
+    }
+  }
+  await room.restart();
+  for(const name of ['Alice','Bob']){
+    const c=await room.connect(name,undefined,false,args);
+    const state=(await c.next('quest_state',v=>!!v.state.finds?.aurora)).state;
+    assert.equal(Object.keys(state.finds).length,8);
+    assert.equal(state.finds.wings,'金蝶书签');
+    assert.ok(c.init.blocks.some(matches({x:-80,y:25,z:54},3)));
+  }
+});
+
+test('moonlit discoveries sync strikes and dragon growth across two explorers and a restart',async t=>{
+  const {WeatherSchedule}=await import('../scripts/weatherSchedule.js');
+  const room=await fixture(t);
+  const args={questsSupported:true,crouchSupported:true};
+  const a=await room.connect('Alice',undefined,false,args), b=await room.connect('Bob',undefined,false,args);
+  const realNow=Date.now;
+  let elapsed=0;
+  t.mock.method(Date,'now',()=>realNow()+elapsed);
+  a.send('time_sync',{action:'heartbeat',dayCount:1,timeOfDay:.29});
+  await b.next('time_sync',v=>v.timeOfDay===.29);
+  for(const y of [11,10]){
+    const edit={x:44,y,z:-70,blockId:0};
+    a.send('block_change',edit);
+    await b.next('block_change',matches(edit));
+  }
+  a.pose({x:20,y:15.25,z:45});
+  const tree={x:20,y:14,z:43,blockId:52};
+  let issued=false;
+  const weather=t.mock.method(WeatherSchedule.prototype,'advance',function(){
+    if(issued) return {changed:false};
+    issued=true;
+    return {changed:true,impact:{id:10,x:20,z:43}};
+  });
+  const rng=t.mock.method(Math,'random',()=>.1);
+  await Promise.all([a,b].map(c=>c.next('block_change',matches(tree))));
+  rng.mock.restore();
+  weather.mock.restore();
+  for(const [kind,x,y,z] of [['air',47,13,13],['bottle',-27,3,-11],['luck',44,10,-70],
+    ['thunder',20,14,43],['egg',-61,9,-15],['deer',68,9,-11],['moon',5,14,73]]){
+    if(kind==='deer'){
+      a.send('time_sync',{action:'heartbeat',dayCount:3,timeOfDay:.72});
+      await b.next('time_sync',v=>v.dayCount===3);
+    }
+    for(const c of [a,b]){
+      c.pose(kind==='thunder'?{x,y:y+1.25,z:z+2}:{x,y:y+2.25,z});
+      c.send('quest_action',{action:'wild',request:kind,kind,x,z,y});
+      assert.equal((await c.next('quest_ack',v=>v.request===kind)).error,'',kind);
+      await c.next('quest_state',v=>!!v.state.finds?.[kind]);
+    }
+  }
+  const point={x:27,y:12,z:-14};
+  const pos={x:27,y:13.25,z:-12};
+  a.pose(pos);
+  a.send('quest_action',{action:'dragon',request:'lay',op:'set',point});
+  assert.equal((await a.next('quest_ack',v=>v.request==='lay')).error,'');
+  const sees=predicate=>b.next('quest_state',v=>v.state.creatures?.some(predicate));
+  await sees(c=>c.x===27 && c.y===12 && c.z===-14);
+  elapsed=31000;
+  await a.next('quest_state',v=>v.state.companion?.state==='young');
+  await sees(c=>c.id===a.init.selfId && !c.large);
+  elapsed=91000;
+  await a.next('quest_state',v=>v.state.companion?.state==='adult');
+  a.send('quest_action',{action:'dragon',request:'ride',op:'ride'});
+  assert.equal((await a.next('quest_ack',v=>v.request==='ride')).error,'');
+  await sees(c=>c.id===a.init.selfId && c.large && c.ride);
+  b.msgs.length=0;
+  a.pose(pos,{isCrouching:true});
+  await b.next('quest_state',v=>!v.state.creatures);
+  a.pose(pos);
+  await sees(c=>c.id===a.init.selfId && c.ride);
+  await room.restart();
+  for(const name of ['Alice','Bob']){
+    const c=await room.connect(name,undefined,false,args);
+    const state=(await c.next('quest_state',v=>!!v.state.finds?.moon)).state;
+    assert.equal(Object.keys(state.finds).length,name==='Alice'?8:7);
+    assert.equal(state.companion.state,name==='Alice'?'adult':'carry');
+    assert.equal(state.companion.ride,false);
+    assert.ok(c.init.blocks.some(matches(tree)));
+    assert.ok(c.init.blocks.some(matches({x:44,y:10,z:-70},0)));
+  }
+});

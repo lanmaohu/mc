@@ -357,7 +357,7 @@ export class Player {
     // Ballistic height scales with the square of the launch speed.
     const height = (this.armor.legs === 'diamondLeggings' ? 1.2 : 1) *
       (this.potions.active('jumpPotion') ? 1.2 : 1);
-    this.velocity.y = this.jumpSpeed * Math.sqrt(height);
+    this.velocity.y = this.jumpSpeed * Math.sqrt(height*(this.dragonRide?1.5:1));
     this.onGround = false;
   }
 
@@ -747,7 +747,8 @@ export class Player {
     if (this.isActive) {
       const stanceSpeed = this.isCrouching ? CROUCH_SPEED_MULTIPLIER : (this.sprinting ? 1.5 : 1);
       const boots = this.onGround && !this.onLadder && this.armor.feet === 'diamondBoots';
-      const speedMultiplier = stanceSpeed * this.weatherSpeedMultiplier * (boots ? 1.2 : 1) *
+      const speedMultiplier = stanceSpeed * (this.dragonRide?1.4:1) *
+        (this.deerUntil>performance.now()?1.2:1) * this.weatherSpeedMultiplier * (boots ? 1.2 : 1) *
         (this.potions.active('speedPotion') ? 1.3 : 1);
       this.velocity.x = this.input.x * speedMultiplier;
       this.velocity.z = this.input.z * speedMultiplier;

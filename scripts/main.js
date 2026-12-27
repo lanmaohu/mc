@@ -1,5 +1,8 @@
 import { CloudArcade } from './arcade/client.js';
 import { wildlandHint } from './wildland.js';
+import { struckWood } from './wonders/storm.js';
+import { hasWorldEdit } from './offlineWorld.js';
+import { WonderField } from './wonders/field.js';
 import { NatureEffects } from './natureEffects.js';
 import { TeamView } from './teamView.js';
 import { SupplyView } from './supplyView.js';
@@ -248,6 +251,7 @@ player.onCrouchChanged = (active) => {
 let carpetMs = 0;
 let wasOnOfflineCarpet = false;
 const quests = mpClient.quests = new QuestPanel({ scene,world,player,mpClient,dayNight,forgeUI,hud,saveManager });
+quests.wild = new WonderField(quests);
 backpack.bindLayouts(quests.personal);
 quests.supplies=new SupplyView(backpack,forgeUI,quests);
 mpClient.team=new TeamView(mpClient,scene,saveManager,touchControls);
@@ -676,7 +680,14 @@ function animate() {
   const sheltered = weatherState.exposure === 'sheltered';
   const run = snowPark.ride;
   sound.setRain(weatherState.phase, sheltered, weatherActive, run && !run.finished ? run : null);
-  if (weatherState.impact) sound.playThunder(sheltered);
+  if (weatherState.impact) {
+    sound.playThunder(sheltered);
+    if(mpClient.canUseOfflineTnt() && !weatherTest) {
+      const wood=struckWood(weatherState.impact,getTerrainId,(x,y,z)=>
+        world.canEditTerrain(x,y,z) && !hasWorldEdit(world,{x,y,z}));
+      if(wood) world.addBlock(wood.x,wood.y,wood.z,wood.blockId);
+    }
+  }
 
   if (advanceSurvival) {
     mpClient.tryNightVanguard();
@@ -719,6 +730,7 @@ function animate() {
   quests.teamHint=mpClient.team.tick(compassYaw,playing);
   quests.update(dt,compassYaw,playing);
   natureEffects.update(dt, dayNight.timeOfDay, quests.nature.nearby);
+  quests.wild.update(dt,playing,weather);
   hud.updateCompass(computeCompassMarkers(player.position, compassYaw, [...mpClient.compassTargets, snowPark.compass]), playing);
   hud.update(player, dayNight, mobManager);
   hud.updateWeather(weatherState);

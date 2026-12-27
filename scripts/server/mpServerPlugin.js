@@ -19,7 +19,10 @@ import { createRoomArena, readRoomArena, visibleArenaBlock } from './roomArena.j
 import { openArcade } from './roomArcade.js';
 import { roomQuests } from './roomQuests.js';
 import { createRoomSleds } from './roomSleds.js';
-import { naturalBlockId } from './combatTerrain.js';
+import { preserveChunks } from '../wonders/terrain.js';
+import { struckWood } from '../wonders/storm.js';
+import { atSpring } from '../wonders/rules.js';
+import { naturalBlockId, naturalWonders } from './combatTerrain.js';
 import { NOTICE_MAX_LENGTH, readNoticeState } from '../noticeRules.js';
 import { createRoomNotice } from './roomNotice.js';
 import { ARENA_LEAF_ID, arenaInReach, arenaBlockId, arenaCanAffect, arenaCanEdit, arenaProtects } from '../arenaRules.js';
@@ -111,7 +114,7 @@ const visibleBed = (block, player) => isBedBlock(block.blockId) && !player?.beds
   ? { ...block, blockId: 3 } : block;
 
 const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock', 'bed', 'carpet', 'sign', 'cactus',
-  'peachLeaves', 'glowstone', ...THROW_KEYS, ...POTION_KEYS];
+  'peachLeaves', 'glowstone', 'thunderwood', ...THROW_KEYS, ...POTION_KEYS];
 
 function pickColorForName(name, fallbackIndex = 0) {
   const upper = String(name ?? '').trim().toUpperCase();
@@ -397,6 +400,7 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
       }
     }
 
+    blockChanges.wildPreserve = preserveChunks(raw.wildPreserve,blockChanges);
     if (raw?.profiles && typeof raw.profiles === 'object') {
       for (const [k, v] of Object.entries(raw.profiles)) {
         const key = normalizeProfileKey(k);
@@ -502,6 +506,7 @@ function persistRoomNow(saveDir, room, scores = room) {
       version: 1,
       savedAt,
       worldMode: room.worldMode,
+      wildPreserve: room.blockChanges.wildPreserve,
       feiyuLandmarksVersion: room.feiyuLandmarksVersion,
       dayNight: room.dayNight,
       sharedScore: scores.sharedScore,
@@ -600,7 +605,7 @@ function visibleEditedBlock(block, player) {
 function authoritativeEdit(room, cell) {
   return room.blockChanges.get(blockEditKey(cell)) ?? {
     x: cell.x, y: cell.y, z: cell.z,
-    blockId: arenaBlockId(room.arena?.site, cell.x, cell.y, cell.z) ?? naturalBlockId(cell.x, cell.y, cell.z)
+    blockId: arenaBlockId(room.arena?.site, cell.x, cell.y, cell.z) ?? naturalBlockId(cell.x, cell.y, cell.z, room.blockChanges.wildPreserve)
   };
 }
 
@@ -614,7 +619,7 @@ function acknowledgeBlockBatch(room, socket, { writerId, sequence, edits }, play
 }
 
 function weatherSnapshot(weather) {
-  return weather ? { ...weather.schedule.snapshot(), running: weather.running } : null;
+  return weather ? { ...weather.schedule.snapshot(), rainbowMs:weather.schedule.rainbowMs, running: weather.running } : null;
 }
 
 /**
@@ -961,6 +966,17 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       room.combatRuntime?.tick();
       room.questRuntime?.tick();
       for (const player of room.players.values()) {
+        if(player.joined && player.isActive && player.weatherActive && !player.isDead &&
+          player.hp<player.maxHp && now-player.weatherUpdatedAt<=WEATHER_PLAYER_TIMEOUT_MS &&
+          Math.hypot(player.x-(32*Math.floor(player.x/32)+16),player.z-(32*Math.floor(player.z/32)+16))<2.5 &&
+          atSpring(naturalWonders(Math.round(player.x),Math.round(player.z),room.blockChanges.wildPreserve),
+              player,(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId)){
+          player.springSince??=now;
+          if(now-player.springSince>=1000){
+            room.combatRuntime?.healPlayer(player,3);
+            player.springSince=now;
+          }
+        } else player.springSince=null;
         if (!player.carpetSupported || !player.joined) continue;
         updateCarpetHealing(room, player, now);
       }
@@ -987,9 +1003,16 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
 
       if (!changed && !impact) continue;
+      const tree=impact && struckWood(impact,(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId,
+        (x,y,z)=>!room.blockChanges.has(blockEditKey({x,y,z})) && !arenaProtects(room.arena?.site,x,y,z));
+      if(tree){
+        room.blockChanges.set(blockEditKey(tree),tree);
+        scheduleRoomSave(room);
+      }
       const update = { type: 'weather_sync', weather: weatherSnapshot(weather) };
       for (const player of room.players.values()) {
         if (!player.joined) continue;
+        if(tree) sendJson(player.socket,{type:'block_change',...tree});
         if (impact) sendJson(player.socket, { type: 'weather_impact', impact });
         sendJson(player.socket, update);
       }
@@ -1116,7 +1139,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
     };
 
-    const arena = room.arenaRuntime ??= createRoomArena({ room, sendJson, broadcast, saveRoom, naturalBlockId });
+    const arena = room.arenaRuntime ??= createRoomArena({ room, sendJson, broadcast, saveRoom, naturalBlockId:(x,y,z)=>naturalBlockId(x,y,z,room.blockChanges.wildPreserve) });
     const inventoryContext = {
       room, sendJson, saveRoom: () => saveRoom(room),
       activeOwner: (player) => getActiveOwnerKey(room, player),
@@ -1833,6 +1856,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             players: Array.from(room.players.values())
               .filter((p) => p.id !== player.id && p.joined)
               .map(p => serializePlayer(room, p)),
+            wildPreserve:room.blockChanges.wildPreserve,
             blocks: Array.from(room.blockChanges.values(), block => visibleEditedBlock(block, player)),
             largeCastleSite: player.largeCastleSupported ? room.largeCastle?.site ?? null : undefined,
             largeCastleKingHealth: player.largeCastleSupported ? room.largeCastle?.kingHealth : undefined,
@@ -2161,6 +2185,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             beds: player.bedsSupported ? beds.snapshot() : undefined,
             pollution: pollutionSnapshot(),
             doorDrops: player.durableDoorDrops ? doors.snapshot(player) : undefined,
+            wildPreserve:room.blockChanges.wildPreserve,
             blocks: Array.from(room.blockChanges.values(), block => visibleEditedBlock(block, player)),
             savedProfile,
             dayNight: room.dayNight,

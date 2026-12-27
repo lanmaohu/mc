@@ -2,6 +2,10 @@ import { SIGN_BLOCK_ID } from '../inventoryModel.js';
 
 // Stored edits are replaced, never mutated. A transaction may also swap the whole map.
 export class RoomBlocks extends Map {
+  constructor(previous) {
+    super(previous);
+    this.wildPreserve = previous?.wildPreserve ?? [];
+  }
   revision = 0;
   set(key, value) {
     this.revision++;
