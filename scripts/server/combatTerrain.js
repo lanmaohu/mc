@@ -13,10 +13,11 @@ function terrainAt(x,z,blocked) {
   const origin = { x: Math.floor(x / width) * width, y: 0, z: Math.floor(z / width) * width };
   const originKey = origin.x+','+origin.z;
   const legacy = blocked?.includes(originKey);
-  const key = (legacy?'legacy:':'')+originKey;
+  const v1 = !legacy && blocked?.includes('v1:'+originKey);
+  const key = (legacy?'legacy:':v1?'v1:':'')+originKey;
   let chunk = naturalChunks.get(key);
   if (!chunk) {
-    const terrain = new VoxelTerrain(CHUNK_SIZE, legacy ? {...params,wildPreserve:[originKey]} : params, origin);
+    const terrain = new VoxelTerrain(CHUNK_SIZE, legacy || v1 ? {...params,wildPreserve:blocked} : params, origin);
     chunk = Uint16Array.from(terrain.generate().flat(2), (block) => block.id);
     chunk.wonders = terrain.wonders;
     if (naturalChunks.size >= CACHE_LIMIT) naturalChunks.delete(naturalChunks.keys().next().value);

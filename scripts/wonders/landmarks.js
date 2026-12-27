@@ -5,7 +5,7 @@ export const stairs = [
   [0,-2],[-1,-2],[-2,-2],[-2,-1],[-2,0],[-2,1],[-2,2],[-1,2]
 ];
 
-export function landmarks({h,id,set,each,roll,site,style,floor,water}) {
+export function landmarks({h,id,set,each,roll,site,style,floor,water,original}) {
   if(h<=water || h>16) return;
   const sand=id(16,h,16)===8;
   const flatten=(x,z,y,block)=>{
@@ -28,16 +28,29 @@ export function landmarks({h,id,set,each,roll,site,style,floor,water}) {
     }
     site('oasis',16,h-1,16);
   } else if (sand && style<.94 && h>=water+4) {
+    const pose=Math.floor(roll(91)*3);
     each(8,(x,z,i,j)=>{
       if(Math.abs(j)>4 || Math.abs(i)>7) return;
       flatten(x,z,h,8);
       if(!j) set(x,h+1,z,49);
-      if(i%2===0 && i<=4 && i>=-4) {
+      if(original && i%2===0 && i<=4 && i>=-4) {
         const arch=[0,1,1,2,3,3,2];
         for (const s of [-1,1]) for (let y=0;y<arch.length;y++)
           set(x,h+y,z+s*arch[y],49);
       }
     });
+    // Build each rib only once, after grading the sand. Some ribs are
+    // shattered or leaning, with their missing tips reclining on the dune.
+    if(!original) for(let i=-4;i<=4;i+=2) for(const s of [-1,1]) {
+      const broken=(i+4+pose+(s>0?1:0))%3===0;
+      const arch=pose===1?[0,1,2,3,3,3,2]:[0,1,1,2,3,3,2];
+      const count=broken?3:7;
+      for(let y=0;y<count;y++) {
+        const tilt=pose===2 && y>4 ? -1 : 0;
+        set(16+i+tilt,h+y,16+s*arch[y],49);
+      }
+      if(broken) for(let k=2;k<=4;k++) set(16+i,h+(k===4?0:1),16+s*k,49);
+    }
     for(const s of [-1,1]){
       for(let j=0;j<=2;j++) for(let y=2;y<=4;y++)
         if(y!==3||j!==2) set(22,h+y,16+s*j,49);
@@ -45,7 +58,7 @@ export function landmarks({h,id,set,each,roll,site,style,floor,water}) {
       set(23,h+1,16+s,49);
     }
     set(17,h-3,17,47);
-    site('fossil',17,h-3,17);
+    site('fossil',17,h-3,17,{pose:original?0:pose});
   } else if (style<.45 && h<=14) {
     // Hollow trunk. The door faces south. Steps wrap around a living core.
     each(7,(x,z,i,j,d)=>{
@@ -86,16 +99,19 @@ export function landmarks({h,id,set,each,roll,site,style,floor,water}) {
       }
     }
   } else if (style<.705) {
-    each(6,(x,z,i,j,d)=>{
+    const shape=original?1:Math.floor(roll(92)*3);
+    each(original?6:8,(x,z,i,j,d)=>{
+      if(shape===0) d=Math.hypot(i*1.23,j*1.13);
+      if(shape===2) d=Math.min(Math.hypot((i+1)*.85,j*.94),Math.hypot(i-4,j-2)+2);
       if(d>5.5+Math.sin(j)*.6) return;
       for(let y=18;y<25;y++) set(x,y,z,0);
-      for(let n=0;n<=Math.floor((6-d)*.88);n++)
+      for(let n=0;n<=Math.floor((6-d)*[.68,.88,1.04][shape]);n++)
         set(x,25-n,z,n===0?1:n===1?2:3);
       for(let y=26;y<=31;y++) set(x,y,z,0);
     });
     for(let y=26;y<29;y++)set(14,y,14,6);
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)set(14+i,29,14+j,44);
     set(14,28,15,45);
-    site('isle',16,25,16);
+    site('isle',16,25,16,{shape});
   }
 }

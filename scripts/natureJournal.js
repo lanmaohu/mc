@@ -1,5 +1,12 @@
 import { targetGuide } from './rallyView.js';
 
+// Keep the exact key used by pre-sync browsers. Solo and each room/owner
+// must stay separate even when the display name is identical.
+export function journalScope(game,solo,name) {
+  return 'mc:quest-tab:' + JSON.stringify([game?.room ?? (solo ? 'solo' : 'default'),
+    game?.owner, name?.trim().toUpperCase()]);
+}
+
 export const scenery = {
   peach: { name: '落英桃林', clue: '找粉色树冠，挖下带果的树叶可获得仙桃。' },
   pond: { name: '流萤水岸', clue: '沿芦苇寻找睡莲，黄昏后水面会亮起萤火。' },
@@ -65,6 +72,19 @@ export class NatureJournal {
       catch { this.temporary = true; }
     }
     return found;
+  }
+
+  merge(remote=[]) {
+    let changed=false;
+    for(const id of remote) if(Object.hasOwn(scenery,id) && !this.seen.has(id)) {
+      this.seen.add(id);
+      changed=true;
+    }
+    if(changed && this.key){
+      try { localStorage.setItem(this.key,JSON.stringify([...this.seen])); }
+      catch { this.temporary=true; }
+    }
+    return [...this.seen].filter(id=>!remote.includes(id));
   }
 
   // Keep the chosen target fixed even if a closer one loads while walking.

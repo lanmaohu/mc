@@ -1,3 +1,4 @@
+import { dragonSeat } from '../wonders/flight.js';
 import { makeGear, resetPose, ridingPose } from '../snow/rider.js';
 import { SEAT_OFFSET, sledSeat } from '../snow/rides.js';
 import { PARK } from '../snow/layout.js';
@@ -386,6 +387,10 @@ export class RemotePlayer extends THREE.Group {
   }
 
   update(dt, localPlayerPos = null) {
+    if (this.onDragon && (!this.dragonPose || this.snowRide || this.isSleepingOnBed || this.isDead)) {
+      dragonSeat(this,null);
+      this.onDragon=false;
+    }
     if (this.isSleepingOnBed) {
       this.leftLegPivot.rotation.x = 0;
       this.rightLegPivot.rotation.x = 0;
@@ -428,6 +433,10 @@ export class RemotePlayer extends THREE.Group {
       this.rightArmPivot.rotation.x = -0.25 + Math.sin(this.#walkPhase) * 0.15;
     }
 
+    if (this.dragonPose && !this.isDead && !this.snowRide) {
+      dragonSeat(this,this.dragonPose);
+      this.onDragon=true;
+    }
     if (this.snowRide) {
       this.bodyGroup.position.y = ridingPose(this, this.snowRide);
       this.bodyGroup.rotation.x = -this.targetPitch;

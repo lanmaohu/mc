@@ -18,7 +18,7 @@ import { isSolidBlockId } from './voxelTerrain.js';
 import { labels, tabs, journey, JourneyModels } from './journeyView.js';
 import { followTarget, selectTarget } from './returnTarget.js';
 import { book } from './wonders/rules.js';
-import { NatureJournal, scenery, scenicDistance } from './natureJournal.js';
+import { NatureJournal, scenery, scenicDistance, journalScope } from './natureJournal.js';
 import './quests.css';
 
 const errors = { no_site:'大石城堡还没有生成，请稍后查看。', not_ready:'等待角色同步，请稍后重试。',
@@ -105,6 +105,7 @@ export class QuestPanel {
 
   reset() {
     this.nature.reset();
+    this.natureRetry=0;
     this.wild?.reset();
     this.player.dragonRide=false;
     this.player.deerUntil=0;
@@ -140,9 +141,7 @@ export class QuestPanel {
   }
 
   get pageKey() {
-    const game = this.mpClient.accountGame;
-    return 'mc:quest-tab:' + JSON.stringify([game?.room ?? (this.mpClient.solo ? 'solo' : 'default'),
-      game?.owner, this.player.playerName?.trim().toUpperCase()]);
+    return journalScope(this.mpClient.accountGame,this.mpClient.solo,this.player.playerName);
   }
 
   open(notice) {
@@ -185,12 +184,16 @@ export class QuestPanel {
       }
       this.resyncing = false;
       this.state = next;
+      if(old && next.companion?.saveFailed && !old.companion?.saveFailed)
+        this.hud.showToast('孵化保存失败，蛋已保留。请在月夜奇遇里重试。',4000);
+      const notices=[];
       if (old) for (const [id,entry] of Object.entries(book)) {
-        if (!old.finds?.[id] && next.finds?.[id]) {
+        if (old.finds?.[id]!==next.finds?.[id] && next.finds?.[id]) {
           const title=id==='wings' && next.finds[id]==='金蝶书签'?'金蝶书签':id==='bow' && next.finds[id]==='七彩宝匣'?'七彩宝匣':entry[3];
-          this.hud.showToast(id==='deer'?'白鹿祝福 · 15 秒内移速提高 20%':'发现'+entry[0]+' · 收藏 '+title,2800);
+          notices.push(id==='deer'?'白鹿祝福 · 15 秒内移速提高 20%':id==='bottle'?'瓶中信 · '+next.finds[id].split(' ').at(-1):'发现'+entry[0]+' · '+title);
         }
       }
+      if(notices.length) this.hud.showToast(notices.join('　'),3200);
       const deleted = t=>t?.kind==='place' && !this.state.personal?.places.some(p=>p.id===t.id);
       if (deleted(this.selected)) this.mark('clear');
       if (deleted(this.returnPoint?.selected)) this.returnPoint = null;
@@ -431,6 +434,7 @@ export class QuestPanel {
       }
       this.local.sites=(x,z)=>world.getChunk(Math.floor(x/32),Math.floor(z/32))?.wonders;
       this.local.sky=()=>this.wild?.sky;
+      this.local.wasStruck=(x,y,z)=>world.strikes.has([x,y,z].join(','));
       if (playing) this.elapsed += dt * 1000;
       const bedChanged = this.local.context.beds !== world.offlineBeds;
       this.local.updateContext(mp.questSite,new Map([[key,{...player.position, name:player.playerName,alive:!player.isDead}]]),
@@ -451,6 +455,15 @@ export class QuestPanel {
     if (this.state && this.nature.cooldown <= 0) {
       this.nature.cooldown = .36;
       const found = this.nature.scan(world, player.position, this.pageKey, exploring);
+      // Merge the original device journal into the current owner's world
+      // record, without sending coordinates or replacing discoveries from another device.
+      if(mp.connected && !this.local) {
+        const missing=this.nature.merge(this.state.scenery);
+        if(missing.length && !this.pending && performance.now()>=this.natureRetry) {
+          this.natureRetry=performance.now()+3000;
+          this.submit('nature',{ids:missing});
+        }
+      }
       if (!showingTask && found.length && !(this.target==='nature' && found.includes(this.selected.id))) {
         this.hud.showToast('发现'+found.map(id=>scenery[id].name).join('、')+' · 任务里查看寻景', 2500);
       }

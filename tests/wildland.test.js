@@ -179,3 +179,20 @@ test('natural lucky blocks yield one material, thunderwood can be mined and put 
   assert.equal(normalizeHotbar(assignHotbarItem(DEFAULT_HOTBAR,2,'thunderwood'))[1],'thunderwood');
   for(const natural of [true,false]) assert.deepEqual(getBlockDrops(52,{natural}),['thunderwood']);
 });
+test('meadow stems and petals share a fixed root and traveling phase, editing removes the flower',()=>{
+  const chunk=generate(0,64);
+  const plants=chunk.getObjectByName('wildScenery');
+  const roots=plants.geometry.attributes.flowerRoot;
+  assert.ok(chunk.meadowFlowers.size>5);
+  const phases=new Set();
+  for(let i=0;i<roots.count;i++) if(roots.getX(i)>0) phases.add(roots.getY(i));
+  assert.ok(phases.size>4);
+  const shader={vertexShader:'#include <begin_vertex>',uniforms:{}};
+  plants.material.onBeforeCompile(shader);
+  assert.ok(shader.uniforms.windTime);
+  assert.match(shader.vertexShader,/flowerRoot/);
+  const [key,f]=chunk.meadowFlowers.entries().next().value;
+  chunk.removeBlock(Math.round(f.x),Math.floor(f.y-1),Math.round(f.z)-64);
+  assert.ok(!chunk.meadowFlowers.has(key));
+  chunk.disposeInstances();
+});

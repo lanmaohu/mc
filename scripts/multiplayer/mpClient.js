@@ -592,6 +592,7 @@ export class MultiplayerClient {
   get questSite() { return this.#largeCastle?.activeSite; }
 
   sendQuest(payload) {
+    if (this.connected && payload.action==='wild') this.#sendPlayerUpdate();
     if (payload.action==='personal') {
       if (!this.connected || this.isProfileSaveBlocked(this.player.playerName)) return false;
       if (payload.op==='apply') payload = this.prepareProfileSave(payload);
@@ -693,6 +694,7 @@ export class MultiplayerClient {
     this.arenaController.restoreOffline(snapshot?.arena);
     this.world.signs?.replace(snapshot?.signs);
     this.world.offlineQuests = snapshot?.quests;
+    this.world.strikes = new Set(snapshot?.strikes??[]);
     this.meeting.clear();
     this.quests?.reset();
     this.world.offlineNotice = snapshot?.notice;
@@ -1915,6 +1917,8 @@ export class MultiplayerClient {
   }
 
   #rememberDoorBase(edit) {
+    if(edit.blockId===52 && edit.struck) this.world.strikes?.add(blockEditKey(edit));
+    else this.world.strikes?.delete(blockEditKey(edit));
     const bases = this.world.doorBases;
     if (!bases) return;
     const key = blockEditKey(edit);
@@ -1923,6 +1927,7 @@ export class MultiplayerClient {
   }
 
   #replaceBlockMetadata(edits) {
+    this.world.strikes?.clear();
     this.world.signs?.replace(edits);
     this.world.doorBases?.clear();
     for (const edit of edits ?? []) this.#rememberDoorBase(edit);
@@ -1948,6 +1953,7 @@ export class MultiplayerClient {
       }
       this.mobManager.clearAllMobs?.();
     }
+    this.world.params.wildVersion = 2;
     this.world.params.wildPreserve = wildPreserve ?? [];
     this.world.dataStore.clear();
     const width = this.world.chunkSize.width;

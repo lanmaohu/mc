@@ -13,7 +13,8 @@ function distanceSquared(position, strike) {
 export class WeatherController {
   phase = 'clear';
   rainbowMs = 0;
-  get rainbow() { return this.phase==='clear' && (this.#room?this.rainbowMs:this.#schedule.rainbowMs)>0; }
+  get rainbowRemaining() { return this.#room ? this.rainbowMs : this.#schedule.rainbowMs; }
+  get rainbow() { return this.phase==='clear' && this.rainbowRemaining>0; }
   #schedule;
   #room = false;
   #running = true;

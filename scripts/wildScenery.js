@@ -5,6 +5,24 @@ import { getCoordinateHash, terrainBlocks as blocks } from './voxelTerrain.js';
 
 const geometry = new THREE.BoxGeometry();
 const material = new THREE.MeshLambertMaterial();
+// A continuous wave in world space. Each petal uses the same phase as its
+// stem. Other scenery and the root vertices remain fixed.
+const windTime = {value:0};
+export function setMeadowTime(time) { windTime.value=time; }
+const gardenMaterial = new THREE.MeshLambertMaterial();
+gardenMaterial.onBeforeCompile=shader=>{
+  shader.uniforms.windTime=windTime;
+  shader.vertexShader='attribute vec2 flowerRoot; uniform float windTime;\n'+
+    shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      if(flowerRoot.x>0.0 && instanceMatrix[0].x>0.0){
+        float above = max(0.0,instanceMatrix[3].y+position.y*instanceMatrix[1].y-flowerRoot.x);
+        float wave = windTime*2.1-flowerRoot.y;
+        transformed.x += (0.14*sin(wave)+0.052*sin(wave*1.71))*above/instanceMatrix[0].x;
+        transformed.z += 0.08*cos(wave)*above/instanceMatrix[2].z;
+      }
+    `);
+};
 const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
 const deposits = new Map([
   [51, {hint:'下挖 1 格 · 幸运方块',body:0xfbbf18,tip:0xffed51}],
@@ -133,6 +151,7 @@ export function addWildScenery(chunk) {
   const { seed, terrain: { waterOffset } } = chunk.params;
   const minY = Math.max(0, waterOffset - 1);
   const parts = [];
+  const flowers = new Map();
   const patches = new Map();
   const sites = new Map();
   const field=chunk.wonders?.find(s=>s.kind==='bloom');
@@ -204,6 +223,9 @@ export function addWildScenery(chunk) {
         parts.length = start;
         continue;
       }
+      if (!ore && inField && r<.77) {
+        flowers.set(key,{x:chunk.position.x+cx,y:parts[start][1]+parts[start][4]/2,z:chunk.position.z+cz});
+      }
       if (ore) cell.mineralHint = ore.hint;
       if (ore === deposits.get(blocks.glowstone.id) || (pad && variation < .55)) {
         sites.set(key, { type: pad ? 'pond' : 'vein', x: wx, y: y + 2.25, z: wz });
@@ -213,7 +235,17 @@ export function addWildScenery(chunk) {
   }
 
   if (!patches.size) return null;
-  const mesh = new THREE.InstancedMesh(geometry, material, parts.length);
+  const mesh = new THREE.InstancedMesh(flowers.size ? geometry.clone() : geometry,
+    flowers.size ? gardenMaterial : material, parts.length);
+  if (flowers.size) {
+    const roots=new THREE.InstancedBufferAttribute(new Float32Array(parts.length*2),2);
+    for (const [key,f] of flowers) {
+      const patch=patches.get(key);
+      for(let i=patch.start;i<patch.end;i++) roots.setXY(i,patch.low+.5,f.x*.72+f.z*.48);
+    }
+    mesh.geometry.setAttribute('flowerRoot',roots);
+    mesh.addEventListener('dispose',()=>mesh.geometry.dispose());
+  }
   mesh.name = 'wildScenery';
   mesh.raycast = () => {};
   const matrix = new THREE.Matrix4(), color = new THREE.Color();
@@ -229,10 +261,11 @@ export function addWildScenery(chunk) {
     mesh.instanceMatrix.needsUpdate = true;
     delete patch.cell.mineralHint;
     patches.delete(key);
+    flowers.delete(key);
     sites.delete(key);
   }
   return {
-    sites,
+    sites,flowers,
     invalidate(x, y, z) {
       for (let i = Math.max(0, x - 1); i <= Math.min(width - 1, x + 1); i++) {
         for (let k = Math.max(0, z - 1); k <= Math.min(width - 1, z + 1); k++) {

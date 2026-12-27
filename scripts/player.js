@@ -1798,7 +1798,10 @@ export class Player {
           return;
         }
         if (targetBlock && targetBlock.id !== blocks.empty.id) {
-          const drops = getBlockDrops(targetBlock.id, { natural: !hasWorldEdit(this.world, this.selectedCoords) });
+          // Removing a cell mutates targetBlock in place.
+          const minedId=targetBlock.id;
+          const natural=!hasWorldEdit(this.world, this.selectedCoords);
+          const drops = getBlockDrops(targetBlock.id, { natural });
           for (const dropType of drops) {
             this.dropManager?.spawnDrop(this.selectedCoords, dropType);
           }
@@ -1816,8 +1819,10 @@ export class Player {
             this.dropManager?.spawnDrop(carpet, 'carpet');
           }
           this.world.removeBlock(x, y, z);
+          if (natural && minedId===blocks.lucky.id && this.world.getTerrainBlockId(x,y,z)===0)
+            this.onLuckyMined?.();
 
-          this.sound?.playBlockBreak(targetBlock.id);
+          this.sound?.playBlockBreak(minedId);
           this.#triggerToolSwing();
         }
       }

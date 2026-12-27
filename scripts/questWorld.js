@@ -88,6 +88,7 @@ export function readQuestSave(raw) {
 export class QuestWorld {
   riders=new Set();
   growth=new Map();
+  nestRetries=new Map();
   context = {};
   inspectAt = 0;
   members = new Map();
@@ -114,6 +115,22 @@ export class QuestWorld {
     this.data = next;
     this.revision++;
     return '';
+  }
+
+  // Pair a real removal with its miner. Preserve the trophy in any
+  // in-flight siege result too. Room edits share the block save transaction.
+  minedLucky(key,offline=false) {
+    const finds=this.record(key).finds;
+    if(!key || finds?.luck) return;
+    const patch=[[key,{finds:{...finds,luck:'好运金币'}}]];
+    if(offline) {
+      this.pending=withRecords(this.pending??this.data,patch);
+      this.retry();
+    } else {
+      this.data=withRecords(this.data,patch);
+      if(this.pending) this.pending=withRecords(this.pending,patch);
+    }
+    this.revision++;
   }
 
   died(key,p) {
@@ -143,6 +160,12 @@ export class QuestWorld {
     if (!this.actors.has(key)) return 'not_ready';
     if (msg.action === 'retry') return this.retry() ? '' : 'save_failed';
     if (this.pending) return 'save_failed';
+    if (msg.action==='nature') {
+      if(!Array.isArray(msg.ids) || msg.ids.length>4) return 'not_ready';
+      const old=this.record(key).scenery??[];
+      const ids=['peach','pond','pine','vein'].filter(id=>old.includes(id)||msg.ids.includes(id));
+      return ids.length===old.length?'':this.edit(key,{scenery:ids});
+    }
     if (msg.action==='dragon') return dragonAction(this,key,msg);
     if (msg.action==='wild') return collect(this,key,msg);
     if (msg.round !== this.round()) return 'stale';
@@ -338,7 +361,7 @@ export class QuestWorld {
     const progress = stats ? { kills: stats.kills, assists: stats.assists ?? 0,
       seconds: Math.floor(escort?.joined ? stats.seconds : stats.guardMs / 1000) } : undefined;
     return {
-      ...dragonState(this,key),finds:record.finds, personal:record.personal,
+      ...dragonState(this,key),scenery:record.scenery,finds:record.finds, personal:record.personal,
       death:record.death, bed:boundBed(this.context.beds,key,this.read),
       duel:record.duel, unlocks:unlocks(record), title:!!record.title,
       display:record.display ?? {}, exhibits:exhibits(this.data), trip:record.trip,
