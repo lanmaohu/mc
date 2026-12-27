@@ -16,7 +16,7 @@ export function roomQuests({room, activeOwner, ownsProfileWrite, readProfileForS
     }
   });
   game.sites=(x,z)=>naturalWonders(x,z,room.blockChanges?.wildPreserve);
-  game.sky=()=>({rainbow:room.weather?.schedule?.rainbowMs>0});
+  game.sky=()=>({phase:room.weather?.schedule?.snapshot().phase, rainbow:room.weather?.schedule?.rainbowMs>0});
   const clients = new Map();
 
   function refresh() {

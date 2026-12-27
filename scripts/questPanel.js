@@ -185,7 +185,7 @@ export class QuestPanel {
       this.state = next;
       if (old) for (const [id,entry] of Object.entries(book)) {
         if (!old.finds?.[id] && next.finds?.[id]) {
-          const title=id==='bow' && next.finds[id]==='七彩宝匣'?'七彩宝匣':entry[3];
+          const title=id==='wings' && next.finds[id]==='金蝶书签'?'金蝶书签':id==='bow' && next.finds[id]==='七彩宝匣'?'七彩宝匣':entry[3];
           this.hud.showToast('发现'+entry[0]+' · 收藏 '+title,2800);
         }
       }

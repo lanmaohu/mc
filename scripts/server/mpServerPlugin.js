@@ -20,7 +20,8 @@ import { openArcade } from './roomArcade.js';
 import { roomQuests } from './roomQuests.js';
 import { createRoomSleds } from './roomSleds.js';
 import { preserveChunks } from '../wonders/terrain.js';
-import { naturalBlockId } from './combatTerrain.js';
+import { atSpring } from '../wonders/rules.js';
+import { naturalBlockId, naturalWonders } from './combatTerrain.js';
 import { NOTICE_MAX_LENGTH, readNoticeState } from '../noticeRules.js';
 import { createRoomNotice } from './roomNotice.js';
 import { ARENA_LEAF_ID, arenaInReach, arenaBlockId, arenaCanAffect, arenaCanEdit, arenaProtects } from '../arenaRules.js';
@@ -964,6 +965,17 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       room.combatRuntime?.tick();
       room.questRuntime?.tick();
       for (const player of room.players.values()) {
+        if(player.joined && player.isActive && player.weatherActive && !player.isDead &&
+          player.hp<player.maxHp && now-player.weatherUpdatedAt<=WEATHER_PLAYER_TIMEOUT_MS &&
+          Math.hypot(player.x-(32*Math.floor(player.x/32)+16),player.z-(32*Math.floor(player.z/32)+16))<2.5 &&
+          atSpring(naturalWonders(Math.round(player.x),Math.round(player.z),room.blockChanges.wildPreserve),
+              player,(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId)){
+          player.springSince??=now;
+          if(now-player.springSince>=1000){
+            room.combatRuntime?.healPlayer(player,3);
+            player.springSince=now;
+          }
+        } else player.springSince=null;
         if (!player.carpetSupported || !player.joined) continue;
         updateCarpetHealing(room, player, now);
       }

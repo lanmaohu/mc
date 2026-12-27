@@ -81,3 +81,53 @@ test('proximity, intact support, persistence, failure and replay checked before 
   assert.equal(q.revision,revision);
   assert.equal(new QuestWorld({clock:{},data:saved}).record('A').finds.fox,'狐狸宝匣');
 });
+
+import { stairs } from '../scripts/wonders/landmarks.js';
+import { drawScene } from '../scripts/wonders/models.js';
+import { atSpring } from '../scripts/wonders/rules.js';
+
+const destinations=[[-49,3],[48,144],[-16,-80],[111,-15],[81,113],[-80,48],[-87,148],[-124,-137]];
+test('mountain landmarks match the server, including their vertical collision and special routes',()=>{
+  for(const [i,[x,z]] of destinations.entries()){
+    const t=build(x,z);
+    const p=t.wonders.find(p=>p.kind===Object.keys(book)[i+8]);
+    assert.ok(p);
+    assert.deepEqual(t.wonders,at(x,z));
+    for(let y=0;y<32;y++) assert.equal(t.getBlock(x-t.position.x,y,z-t.position.z).id,naturalBlockId(x,y,z));
+  }
+  for(const [i,[dx,dz]] of stairs.entries()){
+    const x=112+dx,z=-16+dz,y=14+Math.ceil(i*.68);
+    assert.equal(naturalBlockId(x,y,z),6);
+    for(let j=1;j<=3;j++) assert.equal(naturalBlockId(x,y+j,z),0);
+    if(i) assert.ok(Math.abs(dx-stairs[i-1][0])+Math.abs(dz-stairs[i-1][1])===1);
+  }
+  for(let y=10;y<=19;y++) assert.equal(naturalBlockId(-16,y,-79),15);
+  assert.equal(naturalBlockId(-16,19,-80),50);
+  assert.equal(naturalBlockId(-80,18,48),0);
+  assert.equal(naturalBlockId(-80,25,48),1);
+  assert.equal(naturalBlockId(-124,4,-137),5);
+  assert.equal(naturalBlockId(81,7,113),47);
+  assert.ok(!intact(at(81,113).find(p=>p.kind==='fossil'),naturalBlockId));
+});
+test('oasis requires real water basin support, access, position and height',()=>{
+  const sites=at(48,144),p={x:48,y:12.25,z:144};
+  assert.ok(atSpring(sites,p,naturalBlockId));
+  assert.ok(!atSpring(sites,{...p,x:51},naturalBlockId));
+  assert.ok(!atSpring(sites,{...p,y:13.25},naturalBlockId));
+  assert.ok(!atSpring(sites,p,()=>0));
+});
+test('aurora is animated only on selected nights, a rare gold butterfly upgrades the ordinary collection',()=>{
+  const p={kind:'aurora'};
+  const frame=t=>{const out=[];drawScene((...coords)=>out.push(coords),p,t);return out};
+  assert.notDeepEqual(frame(0),frame(1));
+  for (let dayCount=1;dayCount<=4;dayCount++) for(const timeOfDay of [.1,.78]){
+    assert.equal(available(p,{dayCount,timeOfDay}),dayCount%2===0 && timeOfDay>.6);
+  }
+  const q=new QuestWorld({clock:{dayCount:1,timeOfDay:.3},persist:()=>true,read:naturalBlockId});
+  q.sites=at;
+  for(const [x,z,y,title] of [[19,78,13.25,'蝶翼书签'],[-87,148,11.25,'金蝶书签']]){
+    q.actors=new Map([['A',{x,y,z,alive:true}]]);
+    assert.equal(collect(q,'A',{kind:'wings',x,z}),'');
+    assert.equal(q.record('A').finds.wings,title);
+  }
+});

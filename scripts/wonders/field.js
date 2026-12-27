@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { available, book, clockSeconds, intact, reachable } from './rules.js';
+import { available, atSpring, canFind, book, clockSeconds, intact, reachable } from './rules.js';
 import { drawScene } from './models.js';
 
 function batch(scene,water) {
@@ -45,6 +45,11 @@ export class WonderField {
   update(dt,playing,sky) {
     const q=this.panel, {world,player,dayNight:clock,state}=q;
     this.sky=sky;
+    if(q.local && playing && player.onGround && !player.bedRest && !player.isDead &&
+      player.health<player.maxHealth && atSpring(q.local.sites?.(Math.round(player.position.x),Math.round(player.position.z)),player.position,q.local.read)){
+      this.spring=(this.spring??0)+dt;
+      if(this.spring>=1){ player.heal(3); this.spring-=1; }
+    } else this.spring=0;
     this.remaining-=dt;
     this.retry-=dt;
     if (this.remaining>0) return;
@@ -64,19 +69,22 @@ export class WonderField {
         if (p.kind==='fox' && Array.from({length:7},(_,i)=>p.x-i-1).some(x=>
             !read(x,p.y,p.z)||read(x,p.y+1,p.z))) continue;
         if(p.kind==='falls' && read(p.x,p.y+8,p.z-2)!==3) continue;
-        near.push({p,d});
+        if (p.kind==='turtle' && p.ore && read(p.x,p.y+1,p.z)===5) {
+          near.push({p:{...p,showOre:true},d});
+        } else near.push({p,d});
       }
     }
     const active=playing && !player.isDead && !player.bedRest && !player.interactionModalOpen;
-    let rainbows=0, meteors=0;
+    let rainbows=0, meteors=0, curtains=0;
     for(const {p,d} of near.sort((a,b)=>a.d-b.d)) {
       const {kind,x,y,z}=p;
+      if(kind==='aurora' && (d>30 || ++curtains>1)) continue;
       if(kind==='bow' && ++rainbows>2 || kind==='meteor' && ++meteors>3) continue;
       this.visible.add(kind);
       this.x=x; this.y=y+.5; this.z=z;
       const found=state.finds?.[kind];
       if (d<34 || ['falls','bow','meteor'].includes(kind)) drawScene(this.box,p,t,clock,found);
-      if(!found && book[kind] && active && !q.pending && this.retry<=0 && reachable(p,pos) &&
+      if(canFind(p,found) && book[kind] && active && !q.pending && this.retry<=0 && reachable(p,pos) &&
         (kind!=='meteor'||clock.timeOfDay>=.64)) {
         this.retry=1;
         q.submit('wild',{kind,x,z});

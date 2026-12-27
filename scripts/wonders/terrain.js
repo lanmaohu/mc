@@ -1,3 +1,4 @@
+import { landmarks } from './landmarks.js';
 import { inPark } from '../snow/layout.js';
 
 // Freeze the pre-upgrade edit footprint once. Subsequent edits inside a grotto
@@ -118,7 +119,7 @@ export function shapeWilds(t, hash) {
     // Violet fragments on the surface mark the shaft, not the treasure itself.
     site('shard',16,h,16);
   }
-  // Additional landforms use disjoint style bands.
+  if (large && style>=.32) landmarks({h,id,set,each,roll,site,style,floor,water});
   if (roll(3)<.24) randomSpot(100,(x,y,z)=>land(x,y,z)&&[1,14].includes(id(x,y,z)) &&
     x>=9 && x<=23 && z>=9 && z<=23,(x,y,z)=>site('bloom',x,y,z));
   if (roll(4)<.15) randomSpot(200,(x,y,z)=>land(x,y,z)&&x>9&&
@@ -127,5 +128,13 @@ export function shapeWilds(t, hash) {
   if (roll(5)<.042) randomSpot(300,land,(x,y,z)=>site('beetle',x,y,z));
   if (roll(6)<.36) randomSpot(400,land,(x,y,z)=>site('meteor',x,y,z));
   if (roll(7)<.19) randomSpot(500,land,(x,y,z)=>site('bow',x,y,z,{prize:roll(8)<.45}));
+  const meadow=sites.find(p=>p.kind==='bloom');
+  if(meadow) site('wings',meadow.x-ox,meadow.y,meadow.z-oz,{gold:roll(9)<.16});
+  randomSpot(600,(x,y,z)=>y>water && id(x,y,z)===10,(x,y,z)=>site('aurora',x,y,z));
+  if(roll(10)<.36) randomSpot(700,(x,y,z)=>y===water-1 && id(x,y,z)===8,(x,y,z)=>{
+    const ore=large && roll(11)<.57;
+    if(ore) set(x,y+1,z,5);
+    site('turtle',x,y,z,{ore});
+  },60);
   return sites;
 }

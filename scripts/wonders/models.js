@@ -82,6 +82,54 @@ function meteor(b,t,phase) {
 }
 export function drawScene(b,p,t,clock,found) {
   switch(p.kind) {
+  case 'oasis':
+    for(let j=-3;j<=3;j++) {
+      const half=Math.floor(Math.sqrt(19-1.45*j*j));
+      b(0,.91,j,half*2+1,.12,1,j%2?0x28ddc2:0x29bede,0,true);
+    }
+    for(const [x,z] of [[-4,-3],[5,-1],[-2,5]]) {
+      for(const i of [-1,1]) b(x+i*.65,6.2,z,.43,.46,.41,0x995827);
+    }
+    for(let i=0;i<12;i++){
+      const s=(i*.21+t*.8)%1;
+      b(Math.sin(i*5)*s,1+5*s*(1-s),Math.cos(i*5)*s,.11,.14,.11,0xb8fff8);
+    }
+    break;
+  case 'turtle': {
+    const wave=.06*Math.sin(t*2);
+    b(0,.76,0,1.98,.29,2.02,0x235749);
+    if(!p.showOre) b(0,.99,0,1.6,.16,1.6,0x4e9264);
+    else for (const i of [-1,0,1]) {
+      b(.2*i,1.17,0,.2,i ? .34:.57,.3,0xaa6042,-i*.2);
+      b(.23*i,i?1.37:1.51,0,.15,.09,.22,0xffbd8d);
+    }
+    b(0,1.06+wave,1.15,.68,.55,.67,0x92c065);
+    for(const s of [-1,1]){
+      b(s*.24,1.14+wave,1.49,.09,.09,.05,dark);
+      for(const j of [-1,1]) b(s*1.02,.76+wave,j*.61,.55,.2,.51,0x76a359);
+    }
+    // Keep a real ore block visible and reachable through the shell.
+    for(let i=-1;i<=1;i++) for(let j=-1;j<=1;j++) if(i||j)
+      b(i*.54,1.05,j*.54,.48,.15,.48,0x30694b);
+    break;
+  }
+  case 'aurora':
+    for(let i=-36;i<=36;i++){
+      const bend=Math.sin(i*.21+t*.6),h=4+2*Math.cos(i*.15+t);
+      for(let j=0;j<4;j++) b(i,14+3*bend+j*h*.41,-15+3*Math.sin(i*.14+t*.5),
+        1.08,h*.47,.22,[0x7affc3,0x4bd7be,0x7587ed,0xc393ff][j],.09,true);
+    }
+    for(let i=0;i<10;i++) b(Math.sin(i*4),.6+((i*.25+t)%2),Math.cos(i*4),.09,.14,.09,0x60fff4);
+    break;
+  case 'elder': case 'isle': case 'fossil': return chest(b,found);
+  case 'cap':
+    for(let i=0;i<12;i++) b(Math.sin(i*3)*2,(i*.32+t*.42)%2,Math.cos(i*3)*2,.11,.11,.11,0xffdf8e);
+    break;
+  case 'wings':
+    for(let i=0;i<7;i++) butterfly(b,3*Math.sin(i*5+t*.51),1.5+.37*Math.sin(i+t),2.7*Math.cos(i*4+t*.61),t+i,
+      [0xff3758,0xff9438,0xffeb52,0x9fff65,0x5ce6fd,0x6474fe,0xd693ff][i]);
+    if(p.gold) butterfly(b,.58*Math.cos(t),1.6+.2*Math.sin(t),.62*Math.sin(t),t,gold);
+    break;
   case 'falls': return falls(b,t);
   case 'grotto':
     for(const s of [-1,1]){
@@ -100,9 +148,6 @@ export function drawScene(b,p,t,clock,found) {
       b(i*.19,h/2,0,.18,h,.2,0x9d57ff,-i*.28);
       b(i*.25,h,0,.12,.13,.12,0xe9ceff,.65);
     }
-    break;
-  case 'bloom':
-    for(let i=0;i<7;i++) butterfly(b,3*Math.sin(i*5+t*.51),1.5+.37*Math.sin(i+t),2.7*Math.cos(i*4+t*.61),t+i,i%2?0x8be9fe:0xf592ff);
     break;
   case 'bow':
     rainbow(b);

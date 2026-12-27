@@ -15,7 +15,7 @@ export function pages(panel,button,original) {
     const [name,rare,clue,prize]=book[id];
     const seen=Object.hasOwn(finds,id);
     const nearby=panel.wild?.visible.has(id);
-    const reward=seen && id==='bow' && finds[id]==='七彩宝匣'?'七彩宝匣':prize;
+    const reward=id==='wings' && finds[id]==='金蝶书签'?'金蝶书签':seen && id==='bow' && finds[id]==='七彩宝匣'?'七彩宝匣':prize;
     return '<article class="wild-card r'+rare+(seen?' acquired':'')+'"><header><i>'+icons[i]+'</i><strong>'+name+
       '</strong><small>'+'★'.repeat(rare)+'</small></header><p>'+clue+'</p><b>'+
       (seen?'✓ '+reward:nearby?'附近有迹象':'未发现')+'</b></article>';

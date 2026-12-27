@@ -479,3 +479,40 @@ test('both peers can approach all eight discoveries, share weather, host time, o
     assert.ok(back.init.blocks.some(matches({x:-16,y:11,z:80},0)));
   }
 });
+
+test('two explorers share sky bridges, fossil excavation and spring healing but keep their own mountain stamps',async t=>{
+  const room=await fixture(t);
+  const args={questsSupported:true};
+  const a=await room.connect('Alice',undefined,false,args), b=await room.connect('Bob',undefined,false,args);
+  const basin={x:48,y:12.25,z:144};
+  a.pose(basin,{hp:80});
+  assert.equal((await a.next('combat_state',m=>m.healing)).hp,83);
+  await b.next('player_state',m=>m.player.id===a.init.selfId && m.player.hp===83);
+  for(const [x,y,z,blockId] of [[81,10,113,0],[81,9,113,0],[81,8,113,0],[-124,4,-137,0],
+    ...Array.from({length:12},(_,i)=>[-80,14+i,54,3])]){
+    const edit={x,y,z,blockId};
+    a.send('block_change',edit);
+    await b.next('block_change',matches(edit));
+  }
+  for(const [kind,x,y,z] of [['oasis',48,10,144],['elder',111,25,-15],['fossil',81,7,113],['cap',-16,19,-80],
+    ['isle',-80,25,48],['turtle',-124,3,-137],['wings',-87,9,148],['aurora',-49,6,3]]){
+    if(kind==='aurora'){
+      a.send('time_sync',{action:'heartbeat',dayCount:2,timeOfDay:.77});
+      await b.next('time_sync',v=>v.dayCount===2);
+    }
+    for(const c of [a,b]){
+      c.pose({x,y:y+2.25,z});
+      c.send('quest_action',{action:'wild',request:kind,kind,x,z});
+      assert.equal((await c.next('quest_ack',v=>v.request===kind)).error,'',kind);
+      await c.next('quest_state',v=>!!v.state.finds?.[kind]);
+    }
+  }
+  await room.restart();
+  for(const name of ['Alice','Bob']){
+    const c=await room.connect(name,undefined,false,args);
+    const state=(await c.next('quest_state',v=>!!v.state.finds?.aurora)).state;
+    assert.equal(Object.keys(state.finds).length,8);
+    assert.equal(state.finds.wings,'金蝶书签');
+    assert.ok(c.init.blocks.some(matches({x:-80,y:25,z:54},3)));
+  }
+});
