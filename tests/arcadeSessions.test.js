@@ -373,7 +373,10 @@ function startCampaign(t,stage=1,difficulty='normal'){
   f.ms(20000);
   const m=f.match(a);
   assert.equal(m.journey.phase,'fight');
-  f.win=()=>{
+  f.win=(seed=1)=>{
+    // Fix this fixture's branch for legacy immediate retry tests. Separate
+    // cases exercise the encounter, timeout and recovery with a hit seed.
+    m.journey.seed=seed;
     // Only the final tick is synthetic. Whole boss runs use movement and weapons in CoopPlay.
     m.journey.boss.hp=0;m.journey.boss.phase=3;
     f.ms(50);assert.equal(m.journey.phase,'cleared');
@@ -723,4 +726,119 @@ test('P1 | ore rush is visible to both teams then frozen and only issued once af
   f.restart();
   const c=f.join(0);f.join(1);f.ms(3300);
   assert.equal(f.match(c).mines.find(s=>s.kind==='emerald').count,2);
+});
+
+test('P2 | recorded encounter survives a restart and blocks early retry, choice timeout releases both players',t=>{
+  const {f,a,b,m}=startCampaign(t);
+  f.win(7);
+  assert.ok(m.journey.wander.until);
+  assert.ok(!f.order(a,'retry',1).ok);
+  f.send(b,'finish');f.send(a,'finish');assert.equal(m.stage,'play');
+  f.ms(100);
+  assert.ok(f.order(a,'blessing',2,'energy').ok);
+  const deadline=m.journey.wander.until;
+  f.server.flush();f.restart();
+  const c=f.join(0),d=f.join(1);
+  f.ms(3450);
+  const match=f.match(d);
+  assert.equal(match.journey.wander.until,deadline);
+  f.sync(c,match.id);
+  const state=last(c,'state').data;
+  assert.equal(state.me.blessing,'energy');
+  assert.equal(state.me.growth.sand,1);
+  assert.ok(state.players.every(p=>!p.growth&&!p.blessing));
+  f.ms(10000);
+  assert.equal(match.players[1].blessing,'skip');
+  assert.equal(match.journey.wander.until,0);
+  assert.equal(f.db.growth('world',c.arcId).sand,1);
+  f.send(c,'action',{action:'next',seq:3});
+  f.ms(15000);
+  assert.equal(match.players[0].energy,20);
+  assert.equal(match.players[0].blessing,undefined);
+});
+
+const seven={cleared:[1,2,3,4,5,6,7],stars:{1:3}};
+function unlock(f,c,record=seven){
+  f.db.db.prepare('UPDATE seats SET progress=? WHERE id=?').run(JSON.stringify(record),c.arcId);
+}
+function launchFloors(f,a,b){
+  for(const peer of [a,b])unlock(f,peer);
+  f.send(a,'create',{mode:'journey',others:[b.arcId],endlessStart:1});
+  const table=last(a,'lobby').table;
+  assert.equal(table.endlessStart,1);
+  f.launch(table.id,a,b);f.ms(20000);
+  return f.match(a);
+}
+test('P2 | minimum floor qualification checked on invitation and again after the two saves',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  const invite=endlessStart=>f.send(a,'create',{mode:'journey',others:[b.arcId],endlessStart});
+  unlock(f,a);
+  invite(1);assert.match(last(a,'notice').message,/全队/);
+  unlock(f,b);
+  f.db.db.prepare('INSERT INTO endless_board VALUES(?,?,?,?,?,?)').run('world',a.arcId,1,'A',11,50000);
+  for(const n of [6,11,2,-1,'1']){
+    invite(n);assert.equal(f.server.active,false);
+    assert.match(last(a,'notice').message,/全队/);
+  }
+  f.db.db.prepare('INSERT INTO endless_board VALUES(?,?,?,?,?,?)').run('world',b.arcId,2,'B',5,31000);
+  invite(11);assert.equal(f.server.active,false);
+  invite(6);
+  const id=last(a,'lobby').table.id;
+  f.ready(id,a,b);f.server.saved(a,id,true);
+  unlock(f,b,{cleared:[1,2,3,4,5,6]});
+  f.server.saved(b,id,true);
+  assert.match(last(a,'cancel').message,/资格变化/);
+  assert.equal(f.server.active,false);
+  assert.equal(f.db.load('world'),null);
+});
+test('P2 | storage failure rolls back floor, board and choices together, then recovers, pauses and ends the party',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  const m=launchFloors(f,a,b),db=f.db.db;
+  const stars=()=>f.db.seat('world',owner(0)).progress;
+  const board=()=>f.db.stats('world',a.arcId).endless;
+  f.server.flush();
+  db.exec("CREATE TRIGGER refuse BEFORE INSERT ON endless_board BEGIN SELECT RAISE(ABORT,'full'); END");
+  m.journey.mobs=[];f.ms(50);
+  assert.ok(last(a,'hold'));
+  assert.deepEqual(board(),{});
+  assert.equal(f.db.load('world').endless.completed,0);
+  db.exec('DROP TRIGGER refuse');
+  f.ms(1550);
+  const restored=f.match(a);
+  restored.journey.mobs=[];f.ms(100);
+  assert.equal(board()[2].find(r=>r.self).floor,1);
+  for(const c of [a,b])f.send(c,'action',{action:'endlessNext',seq:1});
+  f.ms(2250);
+  assert.equal(restored.endless.floor,2);
+  f.drop(b);f.ms(2500);
+  assert.ok(restored.paused);
+  const frozen=restored.time;
+  f.ms(1250);assert.equal(restored.time,frozen);
+  const other=f.join(1);f.ms(3500);assert.ok(!restored.paused);
+  f.send(other,'exit');
+  assert.equal(restored.stage,'result');
+  assert.equal(board()[2][0].floor,1);
+  assert.deepEqual(stars(),seven);
+  assert.equal(f.db.growth('world',a.arcId).sand,0);
+  assert.equal(f.db.stats('world',a.arcId).recent.length,0);
+});
+test('P2 | unselected party members default to heal, replay cannot change a confirmed gift, timeout ends run',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  const m=launchFloors(f,a,b);
+  Object.assign(m.endless,{floor:5,boss:true,completed:4});
+  m.journey.boss.hp=0;m.players[1].hp=30;
+  f.ms(50);
+  assert.equal(m.endless.completed,5);
+  f.send(a,'action',{action:'endlessPick',target:'shield',seq:1});
+  f.ms(150);
+  f.sync(b,m.id);
+  assert.equal(last(b,'state').data.endless.choices[a.arcId],true);
+  f.ms(10000);
+  assert.equal(m.players[1].hp,60);
+  assert.equal(m.endless.pickUntil,0);
+  f.send(a,'action',{action:'endlessPick',target:'energy',seq:2});
+  assert.equal(last(a,'ack').ok,false);
+  f.drop(b);f.ms(45000);
+  assert.equal(m.stage,'result');
+  assert.equal(f.db.stats('world',a.arcId).endless[2][0].floor,5);
 });

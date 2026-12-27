@@ -4,6 +4,7 @@ import './market.css';
 import { marketClick, orderReceipt } from './market.js';
 import { wrapPlan, bridgePlan } from '../sky/construction.js';
 import './cloud.css';
+import './season.css';
 import './battleStrip.css';
 import { updateStrip } from './battleStrip.js';
 import { ControlEditor } from './controlEditor.js';
@@ -202,6 +203,11 @@ export class CloudArcade{
         const chapter=['cleared','failed'].includes(m.journey?.phase);
         if(chapter&&!m.result&&!m.paused&&this.page!=='chapter'&&this.page!=='exit')this.setPage('chapter');
         if(!chapter&&this.page==='chapter'){this.bow=false;this.setPage('');}
+        if(!!this.inMirror!==(m.journey?.phase==='mirror'))this.feedback.labels.clear();
+        if(m.journey?.phase==='mirror'&&!this.inMirror){
+          this.yaw=m.me.yaw;this.pitch=m.me.pitch;this.undo();this.bow=false;
+        }
+        this.inMirror=m.journey?.phase==='mirror';
         if(m.journey&&this.attempt!==m.id+'-'+m.journey.attempt){
           this.attempt=m.id+'-'+m.journey.attempt;
           this.yaw=m.me.yaw;this.pitch=m.me.pitch;this.undo();this.bow=false;
@@ -383,6 +389,13 @@ export class CloudArcade{
     if(cmd==='refresh')return this.request('lobby');
     if(cmd==='close')return this.close();
     if(!this.active){
+      if(cmd==='relics')return this.setPage('relics');
+      if(cmd==='relicBack')return this.setPage('mode');
+      if(cmd==='relicPick'){this.relicChoice=v;return this.paint();}
+      if(cmd==='upgrade'||cmd==='gold'){
+        const {version,hideGold}=this.lobby.growth||{};
+        return this.send(cmd,cmd==='gold'?{version,hideGold:!hideGold}:{version,relic:v});
+      }
       if(cmd==='train'){
         this.mode='bed';this.opts={...initial(),practice:'solo'};this.selected=[];return this.setPage('mode');
       }
@@ -390,17 +403,20 @@ export class CloudArcade{
         this.mode=v;this.opts=initial();this.selected=[];return this.setPage('mode');
       }
       if(cmd==='back'){this.waitFor=null;this.requestError=false;return this.setPage('lobby');}
-      if(cmd==='stats'){this.history=null;this.setPage('stats');return this.request('history');}
+      if(cmd==='season'&&this.page==='stats'){this.seasonTab=v;return this.paint();}
+      if(cmd==='stats'){this.seasonTab='board';this.history=null;this.setPage('stats');return this.request('history');}
       if(cmd==='pick'){
         const max=this.opts.practice?(this.opts.practice==='duo'?2:1):this.mode==='bed'?2*this.opts.size:modes[this.mode][3];
         this.opts.chapter=0;
         if(this.selected.includes(v))this.selected=this.selected.filter(i=>i!==v);
         else if(this.selected.length<max-1)this.selected.push(v);
         else this.toast('本局名额已满');
+      }else if(cmd==='endlessStart'){
+        this.opts.endlessStart=Number(v);this.opts.chapter=0;this.opts.difficulty='normal';
       }else if(Object.hasOwn(this.opts,cmd)){
         this.opts[cmd]=['variant','practice','difficulty','mapChoice'].includes(cmd)?v:Number(v);
         if(cmd==='practice'){this.opts.size=v==='solo'?1:2;this.selected=[];}
-        if(cmd==='difficulty')this.opts.chapter=0;
+        if(cmd==='difficulty'){this.opts.chapter=0;delete this.opts.endlessStart;}
         if(cmd==='size')this.selected=[];
       }else if(cmd==='create')this.send(cmd,{mode:this.mode,...this.opts,others:this.selected});
       else this.send(cmd,{target:v,role:v});
@@ -418,6 +434,8 @@ export class CloudArcade{
     }
     if(cmd==='retryPractice')return this.send('retryPractice');
     if(cmd==='finish')return this.send('finish');
+    if(['mirror','vote','blessing'].includes(cmd))return this.action(cmd,{target:v});
+    if(cmd==='endlessPick')return this.action(cmd,{target:v});
     if(cmd==='handover')return this.action('handover',{target:v});
     if(cmd==='ultimate'&&this.m.me.role==='tangseng')return this.setPage('rescue');
     if(cmd==='revive'){this.action('ultimate',{target:v});return this.close();}
@@ -458,6 +476,7 @@ export class CloudArcade{
         if(this.m?.result)this.send('exit');
         else if(this.page==='arrange')this.click('undoLayout');
         else if(this.page==='settings')this.click('cancelSettings');
+        else if(this.page==='relics')this.click('relicBack');
         else if(this.page==='mode'||this.page==='stats')this.click('back');
         else this.close();
       }

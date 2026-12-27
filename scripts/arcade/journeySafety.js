@@ -15,7 +15,7 @@ export function threatened(s,w,p){
 
 const labels=['← 向左','→ 向右','↑ 向前','↓ 后退','↖ 左前','↗ 右前','↙ 左后','↘ 右后'];
 const directions=[[-1,0],[1,0],[0,1],[0,-1],[-1,1],[1,1],[-1,-1],[1,-1]];
-const dangers={rock:'躲落石',charge:'躲冲锋',current:'躲水柱',fire:'上石台',flame:'躲烈焰',
+const dangers={arrow:'躲箭雨',rock:'躲落石',charge:'躲冲锋',current:'躲水柱',fire:'上石台',flame:'躲烈焰',
   clone:'躲移形',web:'躲蛛网',poison:'躲毒液'};
 const hot=(s,q)=>s.lava.some(o=>Math.abs(q.x-o.x)<=o.width/2&&Math.abs(q.z-o.z)<=o.depth/2);
 const trapped=(s,p)=>s.mobs?.find(e=>e.kind==='cage'&&e.player===p.id&&e.hp>0);

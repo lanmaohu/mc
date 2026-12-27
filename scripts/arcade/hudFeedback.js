@@ -63,7 +63,7 @@ export function touchAim(m,yaw,pitch){
   const solid=(x,y,z)=>y>0&&y<=2&&blocked(m,x,z);
   let best=.18, next=null;
   for(const q of [j.boss,...j.webs,...(j.mobs||[])]){
-    if(!(q.hp>0))continue;
+    if(!(q.hp>0)||q.guarded)continue;
     const x=q.x-p.x,z=q.z-p.z,d=Math.hypot(x,z);
     if(d<.35||d>24)continue;
     const dx=wrap(Math.atan2(-x,-z)-yaw);

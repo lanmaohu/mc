@@ -1,3 +1,4 @@
+import { drawMirror } from './mirrorView.js';
 import { eyeVisible } from './journeyCamera.js';
 import { threatened, escapeRoute } from './journeySafety.js';
 
@@ -217,15 +218,27 @@ function minion(view,m,e){
   if(e.kind==='cage'){
     for(const a of sides)for(const b of sides)p(a*.54,.86,b*.54,bone,.16,1.72,.16);
     p(0,1.87,0,bone,1.36,.15,1.36);
+    if(e.id==='guide'){
+      p(0,.56,0,teal,.66,.84,.58);
+      p(0,1.21,0,0xf6c893,.69,.63,.62);
+      p(0,1.59,0,gold,.9,.14,.83);
+      eyes(p,1.23,.31,ink,.16);
+    }
   }else if(e.kind==='spider')spider(body(view,e,m.me,.36),m.time);
   else {
     const c=e.kind==='stone'?0x8d9eb1:e.kind==='boar'?0xd67657:bone;
     p(0,.55,0,c,.77,.97,.7);p(0,1.12,0,c,.9,.74,.88);
     eyes(p,1.19,.45,0xffbc45,.24);
     for(const sign of sides)p(sign*.48,.56,.02,c,.22,.58,.34);
+    if(e.kind==='archer'){
+      p(0,1.52,0,0x5b3764,1,.17,.91);
+      p(.61,.83,.37,gold,.11,.84,.11);
+      for(const sign of sides)p(.57,.83+sign*.47,.22,gold,.13,.15,.36);
+      p(.61,.83,.08,bone,.04,.94,.04);
+    }
     if(e.kind==='boar')p(0,.92,.53,0xffa388,.57,.28,.25);
   }
-  view.label(e.x,e.y+(e.kind==='cage'?2.2:1.76),e.z,e.name+' '+e.hp,.37);
+  view.label(e.x,e.y+(e.kind==='cage'?2.2:1.76),e.z,(e.guarded?'封印 · ':'')+e.name+' '+e.hp,.37);
 }
 
 function safeArrow(view,m){
@@ -241,6 +254,7 @@ function safeArrow(view,m){
 }
 
 export function drawJourney(view,m) {
+  if(m.journey.phase==='mirror')return drawMirror(view,m);
   const s=m.journey,gate=s.warnings.find(w=>w.kind==='fire');
   scenery(view,s);
   const stageFloor=s.stage===7?[0,0xc38847,0xb5683e,0x4c4373][s.boss.phase]:floor[s.stage];

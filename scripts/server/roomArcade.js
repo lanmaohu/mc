@@ -18,7 +18,7 @@ const unavailable=e=>e.global===true||e.code==='ERR_INVALID_STATE'||[8,10,11,13,
 // One coordinator per world. Invitations hold the actual authenticated clients,
 // never just the account or the socket id supplied by another device.
 export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date.now,storage,manual=false}){
-  const db=storage||new ArcadeStore(saveDir), key=room.key;
+  const db=storage||new ArcadeStore(saveDir,now), key=room.key;
   const tables=new Map(), invited=new Map(), matches=new Set();
   const send=(c,what,data={})=>sendJson(c.socket,{type:'arcade',what,...data});
   const response=(c,message)=>send(c,'notice',{message});
@@ -28,6 +28,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
   const sessionFor=id=>{
     for(const session of matches)if(session.inside(id))return session;
   };
+  const floorFor=(id,record)=>db.unlockedFloor?.(key,id,record)??0;
   const available=c=>present(c)&&!invited.has(c.arcId)&&!sessionFor(c.arcId)&&allow(c);
   const erase=id=>db.remove?db.remove(key,id):db.save(key,null);
   function storageIssue(e){
@@ -61,12 +62,12 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       try{
         const players=free.filter(q=>q!==c).map(q=>{
           const book=progress(seat(q).progress);
-          return {...describe(q),unlocks:{normal:book.unlocked,hard:book.hard.unlocked}};
+          return {...describe(q),unlocks:{normal:book.unlocked,hard:book.hard.unlocked},endlessStart:floorFor(q.arcId,book)};
         });
         // Only the owner of this connection can see its progress and results.
         const book=progress(seat(c).progress);
         const wins=db.wins?.(key,c.arcId)??db.stats?.(key,c.arcId).wins??0;
-        send(c,'lobby',{id:c.arcId,players,progress:book,roomBusy:false,activeGames,wins,firstEasy:!db.introPlayed?.(c.arcId),
+        send(c,'lobby',{id:c.arcId,players,progress:book,growth:db.growth?.(key,c.arcId),endlessStart:floorFor(c.arcId,book),roomBusy:false,activeGames,wins,firstEasy:!db.introPlayed?.(c.arcId),
           table:t?{...t,deadline:Math.max(0,t.until-now())}:null});
       }catch(e){
         storageIssue(e);
@@ -109,11 +110,14 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       return response(c,'人数不符或好友正在忙，请重新选择');
     }
     const difficulty=a.difficulty??'normal';
+    const start=a.endlessStart??0;
+    if(![0,1,6,11].includes(start)||start&&(a.mode!=='journey'||difficulty!=='normal'||
+      ids.some(id=>floorFor(id,seat(peers.get(id)).progress)<start)))return response(c,'全队需通关普通七关，并拥有相应无尽层数资格');
     let chapter=0;
     if(a.mode==='journey'){
       if(!['normal','hard'].includes(difficulty))return response(c,'难度无效');
       const unlocked=commonStage(ids.map(id=>({progress:seat(peers.get(id)).progress})),difficulty);
-      chapter=a.chapter===0||a.chapter===undefined?unlocked:a.chapter;
+      chapter=start?1:a.chapter===0||a.chapter===undefined?unlocked:a.chapter;
       if(!Number.isInteger(chapter)||chapter<1||chapter>unlocked)return response(c,'还有队员未解锁此关，请重新选关');
     }
     const bed={};
@@ -129,7 +133,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
     const table={...bed,id:randomUUID(),mode:a.mode,size:a.mode==='bed'?a.size:1,
       ...(practice?{practice,difficulty:a.difficulty}:{}),
       variant:a.mode==='bed'&&a.variant==='magic'?'magic':'classic',
-      chapter,...(a.mode==='journey'?{difficulty}:{}),
+      chapter,...(start?{endlessStart:start}:{}),...(a.mode==='journey'?{difficulty}:{}),
       phase:ids.length===1?'ready':'invite',until:now()+(ids.length===1?30000:15000),
       players:ids.map((id,i)=>({...describe(peers.get(id)),hp:peers.get(id).hp,
         team:a.mode==='bed'&&!practice&&i%2?'blue':'red',accepted:i===0,ready:false}))};
@@ -144,6 +148,12 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
     if(a.op==='lobby'){c.lobbyWatch=true;broadcastLobby(c);return;}
     if(a.op==='hide'){c.lobbyWatch=false;return;}
     if(a.op==='history')return send(c,'history',db.stats(key,c.arcId));
+    if(a.op==='upgrade'||a.op==='gold'){
+      if(!available(c))return response(c,'请先离开对局或取消邀约');
+      const message=db.improve(key,c.arcId,a);
+      broadcastLobby(c);
+      return response(c,message);
+    }
     if(a.op==='create')return create(c,a);
     const entry=invited.get(c.arcId), t=entry?.table;
     if(!entry||entry.peers.get(c.arcId)!==c||t.id!==a.game)return response(c,'邀请已失效');
@@ -189,12 +199,15 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       const people=table.players.map(q=>{
         const peer=peers.get(q.id), current=seat(peer);
         if(current.id!==q.id||!room.profiles.has(peer.saveSession.profileKey))throw Error('状态已更改');
-        return {...describe(peer),team:q.team,role:q.role,duty:q.duty||'',progress:current.progress,relic:q.relic};
+        const growth=table.mode==='journey'?db.growth?.(key,q.id):undefined;
+        return {...describe(peer),growth,team:q.team,role:q.role,duty:q.duty||'',progress:current.progress,relic:q.relic};
       });
       const {mode,size,variant,chapter,practice,difficulty}=table;
       if(mode==='journey'&&chapter>commonStage(people,difficulty))return cancel(entry,'队伍进度变化，请重新选择共同关');
       const bed=mode==='bed'?{mapId:table.mapId,mapChoice:table.mapChoice,mapVersion:table.mapVersion,intro:table.intro}:{};
-      game=createGame({...bed,mode,size,variant,chapter,practice,difficulty,id:randomUUID(),seed:Math.floor(Math.random()*2147483647)},people);
+      const start=table.endlessStart;
+      if(start&&people.some(p=>floorFor(p.id,p.progress)<start))return cancel(entry,'队伍无尽资格变化，请重新选择');
+      game=createGame({...bed,...(start?{endlessStart:start}:{}),mode,size,variant,chapter,practice,difficulty,id:randomUUID(),seed:Math.floor(Math.random()*2147483647)},people);
       if(saveRoom(room)===null)throw Error('原档保存失败');
       game.origin=Object.fromEntries(people.map(p=>{
         const file=room.profiles.get(peers.get(p.id).saveSession.profileKey);

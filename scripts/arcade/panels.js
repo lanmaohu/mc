@@ -1,3 +1,5 @@
+import { endlessGear, endlessStatus, endlessTip, floorPanel } from './endlessPanel.js';
+import { seasonPanel, seasonResult } from './seasonPanel.js';
 import { MAP_IDS, MAPS } from '../sky/maps.js';
 import { mapPreview } from '../sky/mapPreview.js';
 import { DUTIES, wrapStrength, rushHint } from '../sky/defense.js';
@@ -5,6 +7,8 @@ import { challengeHint, challengeGoal, retryHint } from './challenges.js';
 import { trainingHint } from '../sky/training.js';
 import { warningHint } from './journeySafety.js';
 import { threatened } from './bosses.js';
+import { relicLevel, relicText } from './relics.js';
+import { relicSheet, resultEvents } from './relicPanel.js';
 import { campaignMap, mapState } from './campaignPanel.js';
 import { ROLES } from '../roles.js';
 import { reportReason } from './battleStrip.js';
@@ -43,6 +47,7 @@ const practiceModes={solo:'单挑电脑',ally:'电脑做队友',duo:'好友组�
 const levels={easy:'简单',normal:'普通',hard:'困难'};
 const training=o=>practiceModes[o.practice]+' · '+levels[o.difficulty];
 function rules(mode,o){
+  if(o.endlessStart)return note('无尽挑战 · '+(o.endlessStart===1?'正式计榜':'练习不计榜')+' · 从第 '+o.endlessStart+' 层出发。每人有 2 次基础复活，任一队员退出即全队结算。');
   return (o.practice?line('练习 · '+training(o)+'　'+(o.practice==='ally'?'一人一电脑':o.practice==='duo'?'两位好友':'一人')+' 对 '+o.size+' 台电脑。胜场单独计算。'):'')+note(modes[mode][4]+(mode==='bed'?(o.variant==='magic'?' 启用角色神通、特殊道具和团队强化。':' 角色只换外观。')+(o.size===2?' 双人同队共享一张床和强化。':''):''))
     +line('◆ '+modes[mode][1]+'　开局前保存原世界，比赛物品和积分独立');
 }
@@ -64,7 +69,7 @@ export function lobbySheet(a){
   if(l.table){
     const t=l.table, mine=t.players.find(p=>p.id===l.id);
     const invite=t.phase==='invite',ready=t.phase==='ready';
-    let h=(t.mode==='journey'&&t.chapter?line((t.difficulty==='hard'?'困难':'普通')+' · '+STAGES[t.chapter-1].name):'')+(t.mode==='bed'&&t.mapId?'':rules(t.mode,t));
+    let h=(!t.endlessStart&&t.mode==='journey'&&t.chapter?line((t.difficulty==='hard'?'困难':'普通')+' · '+STAGES[t.chapter-1].name):'')+(t.mode==='bed'&&t.mapId?'':rules(t.mode,t));
     if(t.mode==='bed'&&t.mapId){
       h+=line((t.intro?'首次简单练习 · ':t.mapChoice==='random'?'随机抽中 · ':'指定地图 · ')+MAPS[t.mapId].name+(t.practice?' · '+training(t):''));
       if(ready)h+='<h3>选择分工 · 可与队友相同</h3>'+
@@ -92,9 +97,13 @@ export function lobbySheet(a){
       '<h3>'+boardName(key)+'</h3>'+items.map(q=>line((q.self?'★ ':'')+'第 '+q.pos+' 名　'+esc(q.name)+'　'+
         (!key.startsWith('journey')?q.score+' 胜 · 拆床 '+q.extra:q.score+' 关'))).join('')).join('');
     const recent=data.recent.filter(r=>Object.hasOwn(modes,r.mode)).slice(0,10);
-    return sheet('同房战绩 · 前十与我',(h||note('还没有上榜成绩'))+
+    const floors=Object.entries(data.endless||{}).map(([size,rows])=>'<h3>无尽挑战 · '+size+' 人</h3>'+
+      rows.map(q=>line((q.self?'★ ':'')+'第 '+q.pos+' 名　'+esc(q.name)+'　通过 '+q.floor+' 层 · '+clock(q.elapsed))).join('')).join('');
+    return sheet('同房战绩 · 前十与我',seasonPanel(data.season,a.seasonTab,btn)+floors+
+      (data.season?'<h3>历史战绩</h3>':'')+(h||note('还没有上榜成绩'))+
       '<h3>最近战报</h3>'+(recent.map(r=>'<h4>'+(r.group?.startsWith('practice-')?boardName(r.group):modes[r.mode][0])+' · '+resultLabel(r)+'</h4>'+report(r)).join('')||note('尚无战报')),back);
   }
+  if(page==='relics')return relicSheet(a,btn);
   if(page==='mode'){
     const max=o.practice?(o.practice==='duo'?2:1):mode==='bed'?2*o.size:modes[mode][3], min=mode==='bed'?max:modes[mode][2];
     let body='';
@@ -111,7 +120,7 @@ export function lobbySheet(a){
       if(!intro&&o.practice==='duo'&&o.difficulty==='easy')body+=note('若队友首次简单练习，本局固定为云海天宫。');
     }
     const locked=mode==='journey'&&!!mapState(a).reason;
-    if(mode==='journey')body+=campaignMap(a,btn);
+    if(mode==='journey')body+=campaignMap(a,btn)+row(btn('relics','法宝修炼 · 灵砂 '+(l.growth?.sand||0)));
     body+=rules(mode,o);
     if(max>1)body+='<h3>同房好友　'+(selected.length+1)+' / '+max+'</h3>';
     if(max>1)body+=row(l.players.map(p=>btn('pick/'+p.id,who(p),selected.includes(p.id)?'chosen':'')).join('')||
@@ -161,7 +170,7 @@ function report(r,short=false){
   const reward=r.mode==='journey'?line('首通奖励　'+(r.rewards?.map(g=>[g.title,RELICS[g.relic],g.skin].filter(Boolean).map(esc).join(' · ')).join('，')||'本局未新增')):'';
   const level=!short&&r.chapter?line((r.difficulty==='hard'?'困难':'普通')+' · '+STAGES[r.chapter-1].name+'　'+'★'.repeat(r.stars||0)):'';
   return level+'<div class="ca-tally">'+tally+'</div>'+reward+
-    (r.mode==='bed'?'':note(esc(r.reason)))+(r.ignore?note('未计入排行，'+esc(r.ignore)):'');
+    (r.mode==='bed'?'':note(esc(r.reason)))+(r.season?seasonResult(r):r.ignore?note('未计入排行，'+esc(r.ignore)):'');
 }
 
 export function settingsSheet(a){
@@ -197,8 +206,6 @@ const talent={
   wukong:'近战伤害 +15%。大招召唤两个分身助战 10 秒。',
   tangseng:'治疗量 +20%。大招半血复活一名队友。单人耗尽复活后可满能自救一次。'
 };
-const relicTips={gold:'金色头饰',shard:'近战 +15%',water:'氧气 16 秒',gourd:'每 10 秒回复 5',fire:'降低熔岩伤害',
-  fan:'主动推开小怪',needle:'击退距离 −60%',pill:'额外复活一次',lotus:'普通技能冷却 −15%'};
 function teamOptions(m,p){
   const friends=m.players.filter(q=>!q.left&&q.id!==p.id);
   return friends.length?'<h3>队伍</h3>'+friends.map(q=>line(esc(q.name)+'　'+(q.online?'♥ '+q.hp:'重连 '+sec(q.remaining))+
@@ -223,7 +230,14 @@ function starRows(m){
 
 export function playSheet(a){
   const m=a.m,p=m.me,close=btn('close','继续游戏');
-  if(a.page==='exit')return sheet('离开这场比赛？',note('离开后不能再加入本局，原世界进度会保留。'),close+btn('exit','退出并返回世界','danger'));
+  if(a.page==='exit')return sheet('离开这场比赛？',note(m.endless?'退出将为所有队员结算。未完成的层不计入成绩。':'离开后不能再加入本局，原世界进度会保留。'),close+btn('exit','退出并返回世界','danger'));
+  if(m.result&&m.endless){
+    const e=m.endless;
+    return sheet('无尽挑战 · '+(e.practice?'练习结束':'本次战绩'),
+      line(esc(m.result.reason))+line((e.practice?'起点 '+e.start+' 层 · 完成 '+(e.completed-e.start+1)+' 层':'最高通过 '+e.completed+' 层')+
+        ' · 战斗 '+clock(e.elapsed))+note((e.practice?'练习不计榜。':'同房按人数分别排行，成绩以完整层为准。')+sec(m.wait)+' 后自动返回。'),
+      btn('exit','返回世界')+btn('returnLobby','回大厅','gold'));
+  }
   if(m.result){
     const r=m.report;
     const retry=m.mode==='bed'&&m.practice&&m.canRetryPractice!==false&&!m.result.abort;
@@ -252,27 +266,33 @@ export function playSheet(a){
   }
   if(m.journey){
     const s=m.journey;
-    const heading=(s.hard?'困难':'普通')+' · 第 '+s.stage+' 关 '+STAGES[s.stage-1].name;
+    if(a.page==='chapter'&&m.endless)return floorPanel(a,btn);
+    const heading=m.endless?'无尽 · 第 '+m.endless.floor+' 层':(s.hard?'困难':'普通')+' · 第 '+s.stage+' 关 '+STAGES[s.stage-1].name;
+    if(s.phase==='mirror')return sheet('镜月洞 · 第 '+s.mirror.round+' 轮',
+      line('击破脚下有倒影的真身。误击扣 10 点生命，并重新混排本轮。')+
+      note('靠近挥剑，或切换弓箭，瞄准后蓄力 1 秒。此处仅可普攻。主线进度与仙人赠礼已保留。'),
+      close+(m.leader===p.id?btn('do/leaveMirror','放弃挑战','danger'):''));
     if(a.page==='chapter'){
       const cleared=s.phase==='cleared', captain=p.id===m.leader;
       const why=!captain?'等待队长选择，可自行退出':(!m.retry?.ok?m.retry?.message:
         cleared&&s.stage<7&&!m.next?.ok?m.next?.message:'');
-      const foot=btn('leave','退出')+(captain?btn('do/retry','重打本关','',!m.retry?.ok)+
+      const choosing=s.wander?.until||s.mirror?.state==='voting';
+      const foot=btn('leave','退出')+(captain&&!choosing?btn('do/retry','重打本关','',!m.retry?.ok)+
         (cleared&&s.stage<7?btn('do/next','下一关','gold',!m.next?.ok):btn('finish','结算','gold',!m.retry?.ok)):'');
       return sheet(heading,line((cleared?'通关　'+'★'.repeat(p.starResult?.stars??s.stars??0):esc(s.reason))+
         (cleared&&!p.earnedStage?'　错过通关，可重打补关':''))+
-        (why?note(esc(why)):'')+starRows(m)+(m.report?report(m.report,true):'')+teamOptions(m,p),foot);
+        resultEvents(m,btn,!!a.pending)+(why?note(esc(why)):'')+starRows(m)+(m.report?report(m.report,true):'')+teamOptions(m,p),foot);
     }
     if(a.page==='rescue'){
       const fallen=m.players.filter(q=>q.online&&!q.left&&q.id!==p.id&&q.hp<=0&&(q.out||q.reviveAt));
       return sheet('选择复活的队友',row(fallen.map(q=>btn('revive/'+q.id,esc(q.name)+' · 半血复活','gold')).join('')||'没有可复活的队友'),close);
     }
     const items=p.loadout||[];
-    return sheet(heading,line('★ 击败首领　★ 本人未倒地　★ '+challengeGoal(s.stage))+note(STAGES[s.stage-1].tip)+line(role(p.role)+' · '+talent[p.role])+
+    return sheet(heading,(m.endless?endlessGear(m):line('★ 击败首领　★ 本人未倒地　★ '+challengeGoal(s.stage))+note(STAGES[s.stage-1].tip))+line(role(p.role)+' · '+talent[p.role])+
       note(SKILLS[p.role].name+' · '+SKILLS[p.role].description)+
       '<h3>法宝 '+items.length+' / 2'+(s.phase==='prepare'&&s.until-m.time>2000?'　点选装备或卸下':'　开战后锁定')+'</h3>'+
       '<div class="ca-relics">'+Object.entries(RELICS).map(([id,name])=>btn('equip/'+id,
-        (items.includes(id)?'✓ ':'')+name+'<small>'+relicTips[id]+(p.progress.relics.includes(id)?'':' · 未解锁')+'</small>',
+        (items.includes(id)?'✓ ':'')+name+'<small>'+relicText(id,relicLevel(p,id))+(p.progress.relics.includes(id)?'':' · 未解锁')+'</small>',
         items.includes(id)?'chosen':'',s.phase!=='prepare'||s.until-m.time<=2000||!p.progress.relics.includes(id)||!!a.pending)).join('')+'</div>'+
       note([p.progress.seals+' 枚印记',...p.progress.titles.map(esc)].join(' · '))+teamOptions(m,p),close);
   }
@@ -316,11 +336,12 @@ export function controls(a){
     }
   }
   if(j){
-    status+='　'+STAGES[j.stage-1].name+' · '+esc(j.boss.name)+' '+j.boss.hp+'<meter min="0" max="'+j.boss.maxHp+'" value="'+j.boss.hp+'"></meter>';
+    if(m.endless)status=endlessStatus(m);
+    else status+='　'+STAGES[j.stage-1].name+' · '+esc(j.boss.name)+' '+j.boss.hp+'<meter min="0" max="'+j.boss.maxHp+'" value="'+j.boss.hp+'"></meter>';
     info=hp+'　复活 ×'+p.revives+'　'+sec(j.until-t)+(j.stage===3?'　氧气 '+sec(p.oxygen):'');
     gear+=atSlot('length','perspective',a.view?.thirdPerson?'第一人称':'第三人称');
     if(j.phase==='prepare'){
-      alert=challengeHint(j,p)||STAGES[j.stage-1].tip;
+      alert=m.endless?endlessTip(m):challengeHint(j,p)||STAGES[j.stage-1].tip;
       const group=m.players.filter(q=>!q.left);
       const ready=group.filter(q=>j.readyIds?.includes(q.id)).length;
       const mine=j.readyIds?.includes(p.id);
@@ -330,9 +351,14 @@ export function controls(a){
     }
 
     if(p.webUntil>t)alert='被困，近战两击破网！';
-    gear+=btn('gear','法宝');
+    if(j.phase==='mirror'){
+      status='镜月洞 · 第 '+j.mirror.round+' / 3 轮';
+      info=hp+'　'+sec(j.until-t);
+      alert=p.mistakeUntil>t?'误击 −10 · 镜阵变换':j.mirror.ready>t?'破阵成功 · 镜阵变换':'找倒影 · 靠近攻击或切弓蓄力';
+      gear+=btn('gear','镜阵');
+    }else gear+=btn('gear','法宝');
     if(j.phase==='fight'){
-      const hint=challengeHint(j,p);
+      const hint=m.endless?endlessTip(m):challengeHint(j,p);
       if(hint)alert=hint;
       if(j.stage===6&&p.webUntil>t)info+='　破网 '+(2-(j.webs.find(w=>w.player===p.id)?.hp||2))+'/2';
       const solo=p.role==='tangseng'&&j.count===1;
@@ -346,9 +372,9 @@ export function controls(a){
       if(j.boss.armorUntil>t&&!(j.boss.stunUntil>t))alert='击败小石人，破除硬甲';
       if(j.mobs?.some(e=>e.kind==='cage'&&e.player===p.id))alert='攻击骨牢脱困';
     }
-    if(Number.isFinite(p.energy))info+='　能量 '+Math.floor(p.energy)+'/100';
+    if(j.phase!=='mirror'&&Number.isFinite(p.energy))info+='　能量 '+Math.floor(p.energy)+'/100';
   }
-  if(j||m.variant==='magic'){
+  if((j&&j.phase!=='mirror')||m.variant==='magic'){
     const skill=SKILLS[p.role];
     gear+=btn('skill',a.preview?.type==='skill'?'确认施放':p.skillAt>t?sec(p.skillAt-t):skill.name,'',p.skillAt>t);
   }
@@ -378,7 +404,7 @@ export function controls(a){
   if(m.countdown>0)alert=(m.mapId?MAPS[m.mapId].name+(DUTIES[p.duty]?' · '+DUTIES[p.duty]:''):'准备出发')+'　'+sec(m.countdown);
   if(m.paused)alert=m.recovery?'等待重连 '+sec(m.recovery):m.players.some(q=>!q.online&&!q.left&&!q.out&&!q.eliminated)?
     '比赛暂停 · 等待重连 '+sec(Math.min(...m.players.filter(q=>!q.online&&!q.left&&!q.out&&!q.eliminated).map(q=>q.remaining))):'继续比赛 '+sec(m.resume);
-  if(j&&['failed','cleared'].includes(j.phase)&&!m.paused){
+  if(j&&!m.endless&&['failed','cleared'].includes(j.phase)&&!m.paused){
     gear=btn('do/retry','重打本关','gold',m.retry?.ok===false);
     if(j.phase==='cleared'&&j.stage<7)gear+=atSlot('bag','do/next','下一关','gold',m.next?.ok===false);
     const reward=j.awards.find(r=>r.id===p.id);

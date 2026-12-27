@@ -1,3 +1,6 @@
+import { relicEffect } from './relics.js';
+import { applyBlessing, eventAction, mirrorHit, mirrorTick, startEvents, tickEvents } from './encounters.js';
+import { startFloor, prepareFloor, scaledDamage, waveTick, clearFloor, expirePicks, floorAction } from './endless.js';
 import { beginChallenge, brokenWeb, splitHit, starResult } from './challenges.js';
 import { count, feedback } from './feedback.js';
 import { STAGES, RELICS, progress, commonStage, leader, handover, canGo, award } from './campaign.js';
@@ -5,7 +8,7 @@ import { heroReset, gear, harm, gain, power, heroAct, heroTick, selfRescue } fro
 import { bossSetup, fightStart, bossTick, bossDamage, bossCleanup } from './bosses.js';
 
 export { STAGES, RELICS, commonStage };
-const ctx={visible:(...args)=>visible(...args),slide,hurt:harm,reset,blocked,ground,strike};
+const ctx={visible:(...args)=>visible(...args),slide,hurt:(m,p,n,combat,source)=>harm(m,p,combat?scaledDamage(m.endless,n):n,combat,source),reset,blocked,ground,strike};
 const STEP = 50;
 const online = p => p && p.online !== false && !p.left;
 const alive = p => online(p) && p.hp > 0;
@@ -18,6 +21,10 @@ const validStage = n => Number.isInteger(n) && n >= 1 && n <= STAGES.length;
 function reset(m,p) {
   const index=m.players.indexOf(p);
   p.barriers=[];p.tauntUntil=p.shieldUntil=p.protectedUntil=p.webImmuneUntil=0;
+  if(p.reviveAt&&p.revives===0&&p.loadout?.includes('pill')){
+    const hp=relicEffect(p,'pill');
+    if(hp)p.barriers.push({owner:null,hp,until:m.journey.now+5000});
+  }
   Object.assign(p, {
     x: [-1, 1, -3, 3][index], y: 0.5, z: 9, hp: p.maxHp||100, webUntil: 0,
     reviveAt: 0, shieldUntil: 0, heat: 0, suffocating: 0, oxygen: p.maxOxygen,
@@ -32,6 +39,8 @@ export function create(m, { seed = 1, now = 0, stage = commonStage(m.players,m.d
   if (team.length < 1 || m.players.length > 4 || new Set(m.players.map(p => p.id)).size !== m.players.length) {
     throw new RangeError('副本需 1–4 位不同玩家');
   }
+  const carry=m.endlessStart!=null?startFloor(m,team):null;
+  if(carry)stage=m.endless.stage;
   if (!validStage(stage) || stage > commonStage(team,m.difficulty)) throw new RangeError('还有队员未解锁该关');
   m.difficulty=m.difficulty==='hard'?'hard':'normal';
   const hard=m.difficulty==='hard';
@@ -66,11 +75,14 @@ export function create(m, { seed = 1, now = 0, stage = commonStage(m.players,m.d
     p.yaw=Math.atan2(p.x,p.z);p.pitch=0;
   }
   bossSetup(m,ctx);
+  if(carry)prepareFloor(m,team,carry);
   return s;
 }
 
 export function targets(m) {
   const s = m.journey;
+  if(m.endless&&!m.endless.boss)return s.mobs.filter(e=>e.hp>0&&!e.guarded);
+  if(s.phase==='mirror')return s.mirror.targets;
   return [s.boss, ...s.clones, ...s.webs, ...s.mobs];
 }
 
@@ -99,13 +111,14 @@ function freeWeb(m, w) {
 
 export function hit(m, p, targetId, weapon = 'sword', now = m.journey.now) {
   const s = m.journey, ranged = weapon === 'bow';
-  if (!m.players.includes(p) || !alive(p) || s.phase !== 'fight' || now >= s.until ||
+  if (!m.players.includes(p) || !alive(p) || !['fight','mirror'].includes(s.phase) || now >= s.until ||
       now < p.attackAt || (!ranged && weapon !== 'sword')) return fail('暂时无法攻击');
   const e = targets(m).find(e => e.id === targetId);
   if (!e || e.hp <= 0 || Math.hypot(dist(p, e), p.y - e.y) > (ranged ? 24 : 3) ||
       !visible(s, p, e)) return fail('目标被挡住或距离太远');
   if (s.warnings[0]?.kind === 'transition' && e.kind !== 'web') return fail('首领正在变招');
   p.attackAt = now + (ranged ? 1000 : 600);
+  if(s.phase==='mirror')return mirrorHit(m,p,e,now);
   if (e.kind === 'web') {
     if (--e.hp === 0) {
       brokenWeb(s,p,e,now);
@@ -116,7 +129,7 @@ export function hit(m, p, targetId, weapon = 'sword', now = m.journey.now) {
   }
   if (e.kind === 'clone') {
     splitHit(s,p,false);
-    harm(m,p,10,true,e);
+    ctx.hurt(m,p,10,true,e);
     p.mistakeUntil=now+1500;
     return success('击中分身，遭到反击');
   }
@@ -126,7 +139,7 @@ export function hit(m, p, targetId, weapon = 'sword', now = m.journey.now) {
 function strike(m,p,e,amount,summon=false){
   const s=m.journey;
   if(!alive(p)||s.phase!=='fight'||s.warnings[0]?.kind==='transition'||e.hp<=0||
-    e.kind==='clone'||e.kind==='web'||!Number.isFinite(amount)||amount<=0)return 0;
+    e.guarded||e.kind==='clone'||e.kind==='web'||!Number.isFinite(amount)||amount<=0)return 0;
   const damage=Math.min(e.hp,Math.round(bossDamage(m,e,amount)));
   if(!(damage>0))return 0;
   e.hp-=damage;
@@ -139,7 +152,7 @@ function strike(m,p,e,amount,summon=false){
 }
 
 function slide(m, e, dx, dz, length, avoidPlayers = false) {
-  if(!avoidPlayers&&e.loadout?.includes('needle'))length*=.4;
+  if(!avoidPlayers&&e.loadout?.includes('needle'))length*=(100-relicEffect(e,'needle'))/100;
   const size = Math.hypot(dx, dz);
   if (!size || !Number.isFinite(size)) return false;
   const steps = Math.ceil(length / 0.1);
@@ -159,8 +172,12 @@ export function act(m,p,input,now=m.journey.now){
   const s=m.journey;
   if(!m.players.includes(p)||!online(p)||!input)return fail('无法操作');
   const {type,target}=input;
+  if(['blessing','mirror','vote','leaveMirror'].includes(type))return eventAction(m,p,type,target);
+  if(type==='endlessPick'||type==='endlessNext')return floorAction(m,p,input,now,create);
+  if(m.endless&&(type==='next'||type==='retry'))return fail('无尽挑战不能跳关或重打');
   if(type==='handover')return handover(m,p,target);
   if(type==='next'||type==='retry'){
+    if(s.wander?.until||s.mirror?.state==='voting')return fail('请等队友完成选择');
     const check=canGo(m,p,type);
     if(!check.ok)return check;
     create(m,{seed:s.seed,now,stage:check.stage});
@@ -219,7 +236,11 @@ function finish(m, phase, reason) {
   const s = m.journey;
   Object.assign(s, { phase, reason, until: s.now, warnings: [] });
   bossCleanup(m);s.summons=[];
-  if(phase==='cleared')award(m);
+  if(m.endless){
+    if(phase==='cleared')clearFloor(m);
+    return;
+  }
+  if(phase==='cleared'){award(m);startEvents(m);}
   else for(const p of m.players){
     const path=s.hard?p.progress?.hard:p.progress;
     p.starResult=starResult(s,p,false,path?.stars?.[s.stage]);
@@ -233,29 +254,40 @@ export function disconnect(m,p){
 
 function tick(m){
   const s=m.journey;
+  if(s.phase==='mirror')return mirrorTick(m);
   if(s.phase==='prepare'){
     if(s.now>=s.until){
       s.startedAt=s.now;
       s.count=m.players.filter(p=>!p.left).length;
-      s.boss.hp=s.boss.maxHp=(300+s.stage*100)*(5+3*(s.count-1))/5*(s.hard?1.5:1);
-      s.phase='fight';s.until=s.now+360000;
-      fightStart(m,ctx);
+      if(!m.endless)s.boss.hp=s.boss.maxHp=(300+s.stage*100)*(5+3*(s.count-1))/5*(s.hard?1.5:1);
+      s.phase='fight';s.until=s.now+(m.endless?.duration??360000);
+      if(!m.endless||m.endless.boss)fightStart(m,ctx);
+      for(const p of m.players)applyBlessing(m,p);
     }
     return;
   }
   if(s.now>=s.until)return finish(m,'failed','本关超时');
   const party=m.players.filter(alive);
-  bossTick(m,party,ctx);
+  const wave=m.endless&&!m.endless.boss;
+  if(wave)waveTick(m,party,ctx);
+  else bossTick(m,party,ctx);
   heroTick(m,ctx);
   settleLives(m);
   if(!m.players.some(p=>online(p)&&(p.hp>0||p.reviveAt)))finish(m,'failed','全队阵亡');
-  else if(s.boss.hp<=0)finish(m,'cleared',STAGES[s.stage-1].name+'通关');
+  else if(wave?!s.mobs.some(e=>e.hp>0):s.boss.hp<=0){
+    finish(m,'cleared',m.endless?'第 '+m.endless.floor+' 层已过':STAGES[s.stage-1].name+'通关');
+  }
 }
 
 export function step(m, now) {
   const s = m.journey;
   if (!Number.isFinite(now) || !m.players.some(online)) return s;
-  while ((s.phase === 'prepare' || s.phase === 'fight') && s.now + STEP <= now) {
+  if(m.endless&&s.phase==='cleared'){
+    expirePicks(m,now);
+    return s;
+  }
+  if(s.phase==='cleared')tickEvents(m,now-s.now);
+  while ((s.phase === 'prepare' || s.phase === 'fight' || s.phase === 'mirror') && s.now + STEP <= now) {
     s.now += STEP;
     tick(m);
   }

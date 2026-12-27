@@ -71,6 +71,7 @@ function campaign(n,hard=false) {
     assert.equal(s.boss.maxHp,(300+100*stage)*(5+3*(n-1))/5*(hard?1.5:1));
     assert.ok(s.stars>=1&&s.stars<=3);
     console.log('journey clear',m.difficulty,n,stage,s.now-s.startedAt,s.stars);
+    if(s.wander?.until)for(const q of m.players)assert.ok(act(m,q,'blessing','skip').ok);
     if (stage < 7) assert.ok(act(m, p, 'next').ok);
   }
   assert.ok(m.players.every(q => q.progress.skin === '取经归来'));

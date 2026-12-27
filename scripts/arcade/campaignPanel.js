@@ -7,6 +7,16 @@ const esc = v => String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').re
 // A friend's exact stars, gear, and cleared chapters stay on their own device.
 // Only the highest selectable chapter per difficulty appears in invitations.
 export function mapState(a){
+  if(a.opts.endlessStart){
+    const party=[{name:'你',floor:a.lobby.endlessStart||0},...(a.selected||[]).map(id=>{
+      const q=a.lobby.players.find(p=>p.id===id);
+      return {name:q?.name||'好友',floor:q?.endlessStart||0};
+    })];
+    const common=Math.min(...party.map(p=>p.floor));
+    const locked=party.filter(p=>p.floor<a.opts.endlessStart).map(p=>p.name).join('、');
+    const reason=locked?locked+(common?'尚未解锁这个起点':'还未通关普通七关'):'';
+    return {party,common,reason};
+  }
   const d=a.opts.difficulty==='hard'?'hard':'normal';
   const r=progress(a.lobby.progress);
   const mine=d==='hard'?r.hard:r;
@@ -28,6 +38,20 @@ export function mapState(a){
 export function campaignMap(a,btn){
   const {chapter,common,reason,party,mine,d}=mapState(a);
   const hard=d==='hard', open=!!progress(a.lobby.progress).hard.unlocked;
+  const start=a.opts.endlessStart;
+  const tabs='<div class="ca-row ca-map-head"><b>取经地图</b>'+
+    btn('difficulty/normal','普通',!start&&!hard?'chosen':'')+
+    btn('difficulty/hard',open?'困难':'困难 · 待解锁',!start&&hard?'chosen':'',!open)+
+    (open?btn('endlessStart/1','无尽',start?'chosen':''):'')+'</div>';
+  if(start){
+    const buttons=[1,6,11].map(n=>btn('endlessStart/'+n,(n===1?'正式':'练习')+' · 第 '+n+' 层',
+      n===start?'chosen':'',n>common)).join('');
+    return tabs+'<div class="ca-chapter"><strong>无尽挑战　'+(start===1?'同房计榜':'练习不计榜')+'</strong>'+
+      '<div>每 5 层挑战一位首领，过关选补给。全程共用 2 次基础复活，生命和能量保留到下一层。</div>'+
+      '<small>从第 1 层开始计榜。通过第 5、10 层可练习后续层，起点按队内最低资格。任一队员退出即全队结算。</small></div>'+
+      '<div class="ca-row">'+buttons+'</div><div class="ca-roster">'+party.map(p=>esc(p.name)+(p.floor?'最高起点 '+p.floor+' 层':'未解锁')).join('　·　')+'</div>'+
+      (reason?'<div class="ca-line">'+esc(reason)+'</div>':'');
+  }
   const pick=chapter||1, stage=STAGES[pick-1];
   const gift=drop(pick,d);
   const levels=STAGES.map(({name},i)=>{
@@ -40,10 +64,8 @@ export function campaignMap(a,btn){
   const roster=party.map(p=>esc(p.name)+(p.level?'已开第 '+p.level+' 关':'未开放')).join('　·　');
   const hint=hard?'首领生命 ×1.5，伤害 ×1.2。留意连续招式与狂暴。':'';
   const reward=gift?'首通获得'+RELICS[gift]:'首通解锁下一关';
-  return '<div class="ca-row ca-map-head"><b>取经地图</b>'+
-    btn('difficulty/normal','普通',hard?'':'chosen')+
-    btn('difficulty/hard',open?'困难':'困难 · 待解锁',hard?'chosen':'',!open)+'</div>'+
-    (!open?'<small>普通七关全通后开启困难难度</small>':'')+
+  return tabs+
+    (!open?'<small>普通七关全通后开启困难难度与无尽挑战</small>':'')+
     '<div class="ca-route">'+levels+'</div>'+
     '<div class="ca-chapter"><strong>第 '+pick+' 关　'+stage.name+'</strong>　'+stage.boss+
     '<div>★ '+challengeGoal(pick)+'</div><div>'+stage.tip+'。'+hint+'</div><small>推荐'+RECOMMEND[pick-1]+'　·　'+reward+'</small></div>'+

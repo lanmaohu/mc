@@ -4,6 +4,7 @@ import { RemotePlayer } from '../multiplayer/remotePlayer.js';
 import { zone } from '../sky/board.js';
 import { mapFor } from '../sky/maps.js';
 import { cameraPose, readPerspective, savePerspective } from './journeyCamera.js';
+import { drawGold } from './mirrorView.js';
 import { drawJourney } from './journeyView.js';
 import { eye,dist } from './motion.js';
 
@@ -202,6 +203,7 @@ export class SkyView{
     this.fading=false;
     if(this.thirdPerson&&m.mode==='journey'){
       const p=m.me;
+      if(p.hp>0&&!p.out)drawGold(this,p,m.time);
       const self={...p,y:p.y+1.75,swingSeq:p.swing,isCrouching:p.crouch,slot:9};
       if(!this.avatar){
         this.avatar=new RemotePlayer(self);
@@ -225,7 +227,7 @@ export class SkyView{
         actor=new RemotePlayer(data);this.scene.add(actor);this.actors.set(p.id,actor);
       }else actor.applyNetworkState(data,dist(p,actor.position)>4);
       this.box(p.x,p.y+2.2,p.z,color,.45,.16,.45);
-      if(p.relic==='gold'||p.loadout?.includes('gold'))this.box(p.x,p.y+1.65,p.z,0xffce31,.71,.1,.71);
+      drawGold(this,p,m.time);
       if(p.channel?.id==='pearl')this.box(p.x,p.y+2,p.z,0x48eaff,.25,4,.25);
     }
     for(const c of this.preview||[])this.box(c.x,c.y+.53,c.z,0x57ffbd,.96,.055,.96);

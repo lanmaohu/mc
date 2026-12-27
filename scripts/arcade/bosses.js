@@ -1,3 +1,4 @@
+import { relicEffect } from './relics.js';
 import { lockCast, resolveChallenge, supplyAir, hazardLoss } from './challenges.js';
 import { escapeRoute, threatened, walkable } from './journeySafety.js';
 export { threatened };
@@ -341,7 +342,7 @@ function hazards(m,p,ctx) {
     p.heat=hot?p.heat+STEP:0;
     if(p.heat>=1000){
       p.heat=0;
-      if(ctx.hurt(m,p,p.loadout?.includes('fire')||p.relic==='fire'?3:5,false)>0)hazardLoss(s,p,'lava');
+      if(ctx.hurt(m,p,p.loadout?.includes('fire')||p.relic==='fire'?relicEffect(p,'fire'):5,false)>0)hazardLoss(s,p,'lava');
     }
   }
 }

@@ -1,0 +1,14 @@
+#cloud-arcade .ca-season{background:linear-gradient(116deg,#163956,#12243e 75%);border:1px solid #49739c;border-radius:10px;padding:12px 15px;margin-bottom:12px;overflow-wrap:anywhere}
+#cloud-arcade .ca-season-row,#cloud-arcade .ca-place{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 12px}
+#cloud-arcade .ca-season-row:first-child strong{font-size:17px}
+#cloud-arcade .ca-season small{line-height:1.5;margin:6px 0}
+#cloud-arcade .ca-season progress{display:block;width:100%;height:10px;margin-bottom:4px;accent-color:#57e3c6}
+#cloud-arcade .ca-rank{color:#ffe5a2}
+#cloud-arcade .ca-trail{color:#80f4ef;display:inline-flex;align-items:center;gap:6px}
+#cloud-arcade .ca-trail::before{content:"";display:inline-block;width:31px;height:3px;border-radius:50%;background:linear-gradient(90deg,transparent,#63d5fb 70%,#eeffff);box-shadow:-5px 4px 1px #58c2dd80,3px -4px 1px #8ef0ef66;transform:skewY(-10deg)}
+#cloud-arcade .ca-place{background:#0d1d36;padding:7px 10px;font-size:14px;border-radius:5px;margin:3px auto}
+#cloud-arcade .ca-place.ca-self{color:#a3ffeb;background:#13454a;box-shadow:inset 3px 0 #5de8ca}
+@media(max-width:420px){
+  #cloud-arcade .ca-season{padding:9px}
+  #cloud-arcade .ca-place{font-size:13px}
+}

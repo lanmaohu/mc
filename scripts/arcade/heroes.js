@@ -1,3 +1,4 @@
+import { relicEffect, goldStyle } from './relics.js';
 import { count, received, restored } from './feedback.js';
 
 const online = p => p && !p.left && p.online !== false;
@@ -20,7 +21,8 @@ export function gear(m, p, items) {
   }
   p.loadout = [...items];
   p.relic = items[0] || '';
-  p.maxOxygen = p.oxygen = equipped(p, 'water') ? 16000 : 12000;
+  p.goldStyle = goldStyle(p);
+  p.maxOxygen = p.oxygen = equipped(p, 'water') ? relicEffect(p,'water') * 1000 : 12000;
   p.revives = equipped(p, 'pill') ? 3 : 2;
   return ok('法宝已更新');
 }
@@ -42,7 +44,7 @@ export function heroReset(m, p) {
 
 export function power(p, weapon) {
   if (weapon === 'bow') return 15;
-  return 20 + (p.role === 'wukong' ? 3 : 0) + (equipped(p, 'shard') ? 3 : 0);
+  return 20 + (p.role === 'wukong' ? 3 : 0) + (equipped(p, 'shard') ? relicEffect(p,'shard') : 0);
 }
 
 // Twelfths represent both thirds and quarters exactly. Keep the same
@@ -226,7 +228,7 @@ function fan(m, p, ctx) {
     }
   }
   if (!moved) return fail('前方 5 格没有可击退的小怪');
-  p.fanAt = s.now + 30000;
+  p.fanAt = s.now + relicEffect(p,'fan') * 1000;
   return ok('芭蕉扇');
 }
 
@@ -237,7 +239,7 @@ export function heroAct(m, p, input, ctx) {
   }
   if (input.type === 'skill') {
     const result = skill(m, p, input, ctx);
-    if (result.ok) p.skillAt = s.now + cooldown[p.role] * (equipped(p, 'lotus') ? .85 : 1);
+    if (result.ok) p.skillAt = s.now + cooldown[p.role] * (equipped(p, 'lotus') ? 100 - relicEffect(p,'lotus') : 100) / 100;
     return result;
   }
   if (input.type === 'ultimate') {
@@ -280,7 +282,7 @@ export function heroTick(m, ctx) {
     p.gourdAt ||= s.startedAt + 10000;
     if (s.now >= p.gourdAt) {
       p.gourdAt = s.now + 10000;
-      if (alive(p)) restored(p, 5, s.now);
+      if (alive(p)) restored(p, relicEffect(p,'gourd'), s.now);
     }
   }
   s.summons = s.summons.filter(e => s.now < e.until);

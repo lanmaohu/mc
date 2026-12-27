@@ -1,3 +1,5 @@
+import {migrateJourney, growth, improve, paySand, unlockedFloor, saveFloor, endlessBoards} from './arcadeJourneyRecords.js';
+import {beijingDay, initializeSeasons, settleSeason, seasonStats} from './arcadeSeason.js';
 import {mergeProgress} from '../arcade/campaign.js';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -6,7 +8,6 @@ import { randomUUID, createHash } from 'node:crypto';
 
 const version = 2;
 const digest = payload => createHash('sha256').update(payload).digest('hex');
-const day = now => Math.floor((now + 28800000) / 86400000);
 const supported = mode => mode === 'bed' || mode === 'journey';
 const ownsSeat = p => !p.bot && !p.left && !p.returned;
 const keyOf = m => m.practice ? ['practice',m.practice,m.difficulty,m.variant].join('-') : m.mode === 'bed' ? ['bed', m.size, m.variant].join('-') : 'journey-' + (m.journey?.count||m.players.length) + (m.difficulty==='hard'?'-hard':'');
@@ -58,7 +59,8 @@ export function results(m, finish) {
       report.points = Number(winner);
       report.secondary = report.beds;
       if (m.players.some(q => q.left || q.practice)) report.ignore = '有人退赛';
-      else if (m.time < 60000 || !(m.hostile || m.players.some(q => q.beds))) report.ignore = '时长或有效互动不足';
+      else if (m.time < 60000) report.ignore = '对局未满 60 秒';
+      else if (!(m.hostile || m.players.some(q => q.beds))) report.ignore = '没有有效交战或拆床';
     } else {
       report.points = m.journey ? p.earnedStage || 0 : p.progress?.cleared?.length || 0;
       if (!report.points) report.ignore = '本次没有新增通关';
@@ -70,14 +72,19 @@ export function results(m, finish) {
 
 // A seat is specific to a room + account. No account identity is sent to a match.
 export class ArcadeStore {
-  constructor(saveDir) {
+  constructor(saveDir, clock = () => Date.now()) {
+    this.clock = clock;
     const dir = path.join(saveDir, '.arcade');
     mkdirSync(dir, {recursive:true, mode:0o700});
     const {DatabaseSync} = createRequire(import.meta.url)('node:sqlite');
     const db = this.db = new DatabaseSync(path.join(dir, 'arcade.sqlite'));
     try {
       db.exec('PRAGMA busy_timeout=800; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;');
-      this.atomic(() => this.migrate());
+      this.seasonStart = this.atomic(() => {
+        this.migrate();
+        migrateJourney(db);
+        return initializeSeasons(db, this.clock());
+      });
     } catch (err) {
       db.close();
       throw err;
@@ -130,6 +137,10 @@ export class ArcadeStore {
     return {id:row.id, progress, restore:!!row.restore};
   }
 
+  growth(room,id){return growth(this,room,id);}
+  improve(room,id,a){return improve(this,room,id,a);}
+  unlockedFloor(room,id,record){return unlockedFloor(this.db,room,id,record);}
+
   introPlayed(id){
     return !!this.db.prepare('SELECT 1 FROM practice_intro WHERE id=?').get(id);
   }
@@ -151,7 +162,13 @@ export class ArcadeStore {
       } else {
         this.atomic(() => {
           this.db.prepare('INSERT INTO quarantine(room,version,payload) VALUES(?,?,?)').run(room,row.version,row.payload);
-          this.remove(room,row.game);
+          const floor = this.db.prepare('SELECT * FROM endless_checkpoint WHERE room=? AND game=?').get(room,row.game);
+          const prior = floor && decode(floor,seats);
+          if(prior?.endless && prior.journey?.phase==='cleared'){
+            this.db.prepare('UPDATE live SET version=?,payload=? WHERE room=? AND game=?')
+              .run(floor.version,floor.payload,room,row.game);
+            games.push(prior);
+          }else this.remove(room,row.game);
         });
       }
     }
@@ -201,21 +218,26 @@ export class ArcadeStore {
           for(const p of active)started.run(p.id);
         }
       }
-      if (m.mode === 'journey') {
-        for (const p of active) if (p.progress) this.saveJourney(room,m,p);
+      if (m.mode === 'journey' && !m.endless) {
+        const today=beijingDay(this.clock());
+        for (const p of active) if (p.progress) {
+          this.saveJourney(room,m,p);
+          paySand(this.db,room,m,p,today);
+        }
       }
       // One row for each attempt, even if the party retries or ends a
       // seven-stage session without ever playing another chapter.
-      if(m.journey?.attempt){
+      if(!m.endless&&m.journey?.attempt){
         if(m.reports?.length){
           const first=m.reports[0].game;
           this.record(room,{...m,id:first,result:m.result||{abort:false}});
         }
-      }else if (finish) this.record(room,m);
-      const data = JSON.stringify(m);
+      }else if (finish&&!m.endless) this.record(room,m);
+      const data = JSON.stringify(m), payload=JSON.stringify({data,check:digest(data)});
       this.db.prepare(`INSERT INTO live(room,game,version,payload) VALUES(?,?,?,?)
         ON CONFLICT(room,game) DO UPDATE SET version=excluded.version,payload=excluded.payload`)
-        .run(room,m.id,version,JSON.stringify({data,check:digest(data)}));
+        .run(room,m.id,version,payload);
+      if(m.endless)saveFloor(this.db,room,m,version,payload);
 
       // Restore, progression, receipts, reports and seat ownership commit together.
       // A unique key also rejects concurrent acquisition through another DB handle.
@@ -254,17 +276,20 @@ export class ArcadeStore {
   record(room,m) {
     if (!supported(m.mode)) throw new RangeError('玩法已下线');
     if (!this.db.prepare('INSERT OR IGNORE INTO final VALUES(?)').run(m.id).changes) return;
-    const now = Date.now(), today = day(now);
+    const now = this.clock(), today = beijingDay(now);
     const limited = m.mode === 'bed';
-    const group = room + '|' + m.mode + '|' + m.players.map(p => p.id).sort().join(',');
-    let over = false;
+    let count, over = false;
     if (limited && !m.practice && !m.result.abort && !m.reports.some(r => r.ignore)) {
+      const group = room + '|bed|' + m.players.filter(p=>!p.bot).map(p => p.id).sort().join(',');
       this.db.prepare('DELETE FROM daily WHERE day<?').run(today-1);
-      const {count} = this.db.prepare('INSERT INTO daily VALUES(?,?,1) ON CONFLICT(pool,day) DO UPDATE SET count=count+1 RETURNING count').get(group,today);
-      over = count > 3;
+      const quota = this.db.prepare(`INSERT INTO daily VALUES(?,?,1)
+        ON CONFLICT(pool,day) DO UPDATE SET count=count+1 WHERE count<3 RETURNING count`).get(group,today);
+      count = quota?.count ?? 3;
+      over = !quota;
     }
     for (const r of m.reports) {
       if (over) r.ignore = '同组今日已计 3 场';
+      if (limited) r.season = settleSeason(this,room,m,r,now,count);
       if (!r.ignore && !m.result.abort && (r.points || limited)) {
         const prior = this.db.prepare('SELECT score,extra FROM board WHERE room=? AND kind=? AND id=?').get(room,r.group,r.player);
         const score = r.points + (limited ? prior?.score || 0 : 0);
@@ -298,7 +323,7 @@ export class ArcadeStore {
       const list = boards[r.kind] ??= [];
       if (list.length < 10 || r.id === id) list.push({name:r.name,score:r.score,extra:r.extra,pos:r.pos,self:r.id===id});
     }
-    return {recent,boards,wins:this.wins(room,id)};
+    return {recent,boards,endless:endlessBoards(this.db,room,id),wins:this.wins(room,id),season:seasonStats(this,room,id)};
   }
 }
 

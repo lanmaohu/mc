@@ -1,3 +1,5 @@
+import { tickEvents } from '../arcade/encounters.js';
+import { expirePicks } from '../arcade/endless.js';
 import { pickMap } from '../sky/maps.js';
 import { leader,canGo } from '../arcade/campaign.js';
 import { lineOfSight, look } from '../arcade/motion.js';
@@ -48,6 +50,10 @@ export function visibleGame(m,me){
     v.threat=m.players.some(q=>q.team!==me.team&&q.dig?.team===me.team);
   }
   if(m.journey){
+    if(m.endless){
+      const choices=Object.fromEntries(Object.entries(m.endless.choices).map(([id,k])=>[id,id===me.id?k:true]));
+      v.endless={...m.endless,choices};
+    }
     v.journey={...m.journey,awards:m.journey.awards.filter(r=>r.id===me.id)};
     if(me.starResult)v.journey.stars=me.starResult.stars;
     v.players=v.players.map(q=>{
@@ -56,10 +62,10 @@ export function visibleGame(m,me){
         q.starResult={...member.starResult};
         if(q.id!==me.id)delete q.starResult.best;
       }
-      return {...q,...keys(member,['maxHp','loadout','revives','barriers','tauntUntil'])};
+      return {...q,...keys(member,['maxHp','goldStyle','loadout','revives','barriers','tauntUntil'])};
     });
     // Only publish the reason, never the other players' campaign records.
-    if(['cleared','failed'].includes(m.journey.phase)){
+    if(!m.endless&&['cleared','failed'].includes(m.journey.phase)){
       v.next=canGo(m,me,'next');v.retry=canGo(m,me,'retry');
       v.report=m.reports?.find(r=>r.player===me.id);
     }
@@ -70,7 +76,7 @@ export function visibleGame(m,me){
 }
 
 function changed(m){
-  return JSON.stringify([m.stage,m.result,m.shots.length,m.teams,m.blocks,m.rush,m.journey?.phase,m.journey?.stage,
+  return JSON.stringify([m.stage,m.result,m.shots.length,m.teams,m.blocks,m.rush,m.journey?.phase,m.journey?.stage,m.journey?.mirror?.serial,
     m.players.map(p=>[p.hp,p.bag,p.respawnAt,p.out,p.eliminated,p.kills])]);
 }
 
@@ -154,7 +160,8 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
     if(m.mode==='bed'&&!result.winner&&!result.abort)result.draw=true;
     m.result=result;
     if(m.mode==='bed')clearTactics(m);
-    if(!m.journey||!m.reports?.length)m.reports=results(m,result);
+    if(m.endless)m.reports=[];
+    else if(!m.journey||!m.reports?.length)m.reports=results(m,result);
     m.stage='result';
     m.paused=false;m.votes=[];
     m.rematch=m.mode==='bed'&&!m.practice&&!m.players.some(p=>p.left||p.returned||!p.online)&&!result.abort;
@@ -243,7 +250,8 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
       return;
     }
     if(m.paused||m.stage!=='play'||!c.arcSynced)return;
-    if(m.journey&&a.op==='finish'&&m.leader===p.id&&['cleared','failed'].includes(m.journey.phase)){
+    if(!m.endless&&m.journey&&a.op==='finish'&&m.leader===p.id&&['cleared','failed'].includes(m.journey.phase)){
+      if(m.journey.wander?.until||m.journey.mirror?.state==='voting')return send(c,'notice',{message:'请先完成选择或等待投票结束'});
       if(participants(m).some(q=>!q.online))return send(c,'notice',{message:'请等待队友重连或保位结束'});
       const winners=m.players.filter(q=>q.earnedStage&&!q.left).map(q=>q.id);
       end({reason:m.journey.reason,winners});return;
@@ -262,8 +270,9 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
       send(c,'ack',{seq:a.seq,ok:false,message:'操作太快，请稍后再试'});return;
     }
     c.arcActionAt=now();
-    const attempt=m.journey?.attempt;
+    const attempt=m.journey?.attempt, phase=m.journey?.phase;
     const answer=action(m,p,{...a,type:a.action});
+    if(phase!==m.journey?.phase)inputs.clear();
     if(attempt!==m.journey?.attempt){inputs.clear();m.reports=[];}
     if(save()){state(c);send(c,'ack',{seq:a.seq,...answer});}
   }
@@ -290,7 +299,7 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
     unsynced.set(p.id,Math.min(unsynced.get(p.id)??Infinity,now()));
     disconnectGame(m,p);
     if(!terminal(m)){
-      if(m.mode==='bed'&&!p.out&&!p.eliminated){
+      if(m.endless||m.mode==='bed'&&!p.out&&!p.eliminated){
         m.paused=true;inputs.clear();m.resume=3000;
       }
       if(!broken)save();
@@ -349,7 +358,7 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
     }
     if(m.journey)leader(m);
     if(missing.length&&expire()){last=ts;return;}
-    if(missing.length&&(m.mode==='bed'||missing.length===pending.length)){
+    if(missing.length&&(m.endless||m.mode==='bed'||missing.length===pending.length)){
       m.paused=true;m.resume=3000;inputs.clear();
       if(Math.floor(ts/500)!==Math.floor(last/500)&&save())publish();
       last=ts;return;
@@ -362,8 +371,14 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
       return;
     }
     if(m.journey&&['failed','cleared'].includes(m.journey.phase)){
-      if(Math.floor(ts/500)!==Math.floor(last/500)){
-        if(missing.length&&!save())return;
+      const pick=m.endless?.pickUntil;
+      if(pick){
+        m.journey.now=m.time+=elapsed;
+        expirePicks(m,m.time);
+      }
+      const event=tickEvents(m,elapsed)||(pick&&!m.endless.pickUntil);
+      if(event||Math.floor(ts/500)!==Math.floor(last/500)){
+        if((event||missing.length||m.time-lastCheckpoint>=1000)&&!save())return;
         publish();
       }
       last=ts;return;
@@ -376,7 +391,10 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
     for(let n=0;n<steps;n++){
       if(m.countdown>0){
         m.countdown-=50;
-        if(!m.countdown)m.stage='play';
+        if(!m.countdown){
+          m.stage='play';
+          if(m.mode==='bed')m.seasonStartedAt=ts;
+        }
         continue;
       }
       const answer=advance(m,inputs);
@@ -384,7 +402,8 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
       const s=m.journey;
       if(s&&['cleared','failed'].includes(s.phase)){
         const winners=m.players.filter(p=>p.earnedStage&&!p.left).map(p=>p.id);
-        m.reports=results(m,{reason:s.reason,winners});
+        inputs.clear();
+        if(!m.endless&&!m.reports?.length)m.reports=results(m,{reason:s.reason,winners});
         if(save())publish(true);
         return;
       }

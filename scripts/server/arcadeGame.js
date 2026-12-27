@@ -28,7 +28,7 @@ export function createGame(settings,people){
     })));
   }
   const players=people.map((p,i)=>({
-    id:p.id,team:p.team,name:p.name,role:p.role,progress:p.progress||{cleared:[],unlocked:1},relic:p.relic||'',
+    id:p.id,team:p.team,name:p.name,role:p.role,...(settings.mode==='journey'&&p.growth?{growth:p.growth}:{}),progress:p.progress||{cleared:[],unlocked:1},relic:p.relic||'',
     ...(settings.mode==='bed'?{duty:p.duty}:{}),...(p.bot?{bot:true}:{}),online:true,hp:100,x:0,y:.5,z:4+i,vy:0,pitch:0,yaw:p.team==='red'?-Math.PI/2:Math.PI/2,
     remaining:45000,seq:0,receipts:[],stats:{}
   }));
@@ -169,7 +169,7 @@ function bedAction(m,p,a,solid){
 }
 
 function act(m,p,a,solid){
-  if(m.mode==='journey'&&['next','retry','equip','handover','prepareNow'].includes(a.type)){
+  if(m.mode==='journey'&&['next','retry','equip','handover','prepareNow','blessing','mirror','vote','leaveMirror','endlessPick','endlessNext'].includes(a.type)){
     return journey.act(m,p,{type:a.type,target:a.target},m.time);
   }
   if(!alive(p))return fail('请等待复活');
@@ -295,6 +295,7 @@ export function advance(m,inputs){
     }
     case 'journey':{
       journey.step(m,m.time);
+      if(m.endless&&m.journey.phase==='failed')return {reason:m.journey.reason};
     }
   }
   return null;
@@ -312,6 +313,7 @@ export function ownData(m,p){
 export function verdict(m,p){
   p.left=true;p.out=true;p.online=false;p.hp=0;p.respawnAt=null;
   if(m.mode==='journey'){p.eligible=false;leader(m);}
+  if(m.endless)return {reason:'队员离场，无尽挑战结束'};
   const remaining=participants(m);
   if(!remaining.length&&m.mode==='journey'&&m.players.some(q=>q.earnedStage))return {reason:'已保存通关进度'};
   if(!remaining.length)return {abort:true,reason:'本局已中止'};
