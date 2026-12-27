@@ -7,9 +7,11 @@ import steve from './accountArt/steve.svg?raw';
 import wukong from './accountArt/wukong.svg?raw';
 import bajie from './accountArt/bajie.svg?raw';
 import shaseng from './accountArt/shaseng.svg?raw';
+import tangseng from './accountArt/tangseng.svg?raw';
+import { ROLES } from './roles.js';
 
-const pictures = { steve, wukong, bajie, shaseng };
-const names = { steve:'普通角色', wukong:'孙悟空', bajie:'猪八戒', shaseng:'沙僧' };
+const pictures = { steve, wukong, bajie, shaseng, tangseng };
+const names = Object.fromEntries(ROLES.map(({ id, name }) => [id, name]));
 const portraits = Object.fromEntries(Object.entries(pictures).map(([id, svg]) =>
   [id, new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement]));
 const screen = document.querySelector('#account-screen');
@@ -133,7 +135,7 @@ const credentials = (fresh, reset = false) =>
 const submitButton = text => '<button type="submit" class="btn">' + text + '</button>';
 const back = text => '<button type="button" class="minor" data-back>' + text + '</button>';
 const art = '<div class="art">' + landscape + '<h1>小虫子的世界</h1><div class="tag">和伙伴一起冒险</div><div class="team">' +
-  bajie + wukong + shaseng + '</div></div>';
+  bajie + wukong + tangseng + shaseng + '</div></div>';
 function login(info) {
   user = null;
   display('<section class="hero">' + art + '<form class="form"><div class="tabs"><b>登录</b>' +

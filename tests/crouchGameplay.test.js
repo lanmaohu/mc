@@ -287,7 +287,7 @@ test('invisibility completely hides both stances and resumes the latest pose whe
   }
 });
 
-for (const role of ['steve', 'wukong', 'bajie', 'shaseng']) {
+for (const role of ['steve', 'wukong', 'bajie', 'shaseng', 'tangseng']) {
   test(role + ' keeps armor and weapon visible on rapid crouch changes and resets on a fresh snapshot', () => {
     const pose = { id: 'guest', name: 'guest', role, slot: 9, x: 0, y: 7.25, z: 0 };
     const remote = new RemotePlayer(pose);
@@ -409,6 +409,24 @@ test('remote ski and seated poses preserve the player’s armor and restore held
     assert.equal(remote.bodyGroup.position.y, 0);
     assert.equal(remote.handMount.visible, true);
     assert.equal(remote.handMount.children[0], weapon);
+  } finally {
+    remote.dispose();
+  }
+});
+
+test('changing role to Tang Seng replaces the held weapon without losing equipped armor', () => {
+  const remote = new RemotePlayer({ id: 'guest', name: 'ST', role: 'shaseng', slot: 9,
+    weaponTier: 2, armorAppearance: fullArmor, x: 0, y: 7.25, z: 0 });
+  try {
+    assert.equal(remoteParts(remote).weapon.name, '月牙铲');
+    remote.applyNetworkState({ name: 'ST', role: 'tangseng' });
+    assert.equal(remote.headGroup.name, 'tangseng');
+    assert.equal(remoteParts(remote).weapon.name, '九环锡杖');
+    assert.equal(remote.weaponTier, 2);
+    assert.equal(remoteParts(remote).armor.filter(m => m.visible).length, 8);
+    remote.applyNetworkState({ name: 'ST', role: 'shaseng' });
+    assert.equal(remoteParts(remote).weapon.name, '月牙铲');
+    assert.equal(remote.bodyGroup.getObjectByName('tangseng'), undefined);
   } finally {
     remote.dispose();
   }

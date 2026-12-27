@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Group } from 'three';
-import { buildSteveAvatar, buildWukongAvatar, buildBajieAvatar, buildShasengAvatar, getSkin, getSkinType, createExclusiveWeapon } from '../scripts/characterModels.js';
+import { buildSteveAvatar, buildWukongAvatar, buildBajieAvatar, buildShasengAvatar, buildTangsengAvatar, getSkin, getSkinType, createExclusiveWeapon } from '../scripts/characterModels.js';
 import { attachAvatarArmor } from '../scripts/avatarArmor.js';
 
 const mixed = { head: 'diamond', chest: 'iron', legs: 'diamond', feet: 'iron' };
 
-for (const [skin, build] of [['steve', buildSteveAvatar], ['wukong', buildWukongAvatar], ['bajie', buildBajieAvatar], ['shaseng', buildShasengAvatar]]) {
+for (const [skin, build] of [['steve', buildSteveAvatar], ['wukong', buildWukongAvatar], ['bajie', buildBajieAvatar], ['shaseng', buildShasengAvatar], ['tangseng', buildTangsengAvatar]]) {
   test(skin + ' armor follows joints, swaps only the equipped piece and restores the skin', () => {
     const body = new Group();
     const joints = build(body);
@@ -32,8 +32,7 @@ for (const [skin, build] of [['steve', buildSteveAvatar], ['wukong', buildWukong
       assert.equal(arm.getObjectByName('armor-shoulder').parent, arm);
       for (const part of ['armor-leg', 'armor-boot']) assert.equal(leg.getObjectByName(part).parent, leg);
     }
-    assert.ok(joints.coveredByArmor.head.every(part => !part.visible));
-    assert.ok((joints.coveredByArmor.chest ?? []).every(part => !part.visible));
+    assert.ok(Object.values(joints.coveredByArmor).flat().every(part => !part.visible));
     layer.update({ ...mixed, chest: 'diamond' });
     assert.deepEqual(all.filter((mesh, i) => mesh.geometry !== before[i]).map(mesh => mesh.name).sort(),
       ['armor-chest', 'armor-shoulder', 'armor-shoulder']);
@@ -82,6 +81,32 @@ test('Sha Seng equips a distinct moon spade at each melee tier', () => {
       if (node.material) palette.add(node.material.color.getHex());
     });
     colors.add([...palette].join(','));
+  }
+  assert.equal(colors.size, 4);
+});
+
+test('TS is distinct from ST and equips a nine-ring staff with each melee upgrade', () => {
+  for (const name of ['TS', ' ts ', '唐僧', '唐三藏', '玄奘', 'TangSeng', 'XuanZang']) {
+    assert.equal(getSkinType(name), 'tangseng');
+  }
+  assert.equal(getSkinType('ST'), 'shaseng');
+  assert.equal(getSkinType('Cats'), 'steve');
+  const skin = getSkin('tangseng');
+  assert.equal(skin.build, buildTangsengAvatar);
+  const { handMount, rightArmPivot } = skin.build(new Group());
+  assert.equal(handMount.parent, rightArmPivot);
+  const colors = new Set();
+  for (let level = 0; level <= 3; level++) {
+    const staff = createExclusiveWeapon('tangseng', level);
+    assert.equal(staff.name, '九环锡杖');
+    assert.equal(skin.weaponName, staff.name);
+    handMount.clear().add(staff);
+    const rings = [];
+    staff.traverse(child => {
+      if (child.geometry?.type === 'TorusGeometry') rings.push(child);
+    });
+    assert.equal(rings.length, 9);
+    colors.add(rings[0].material.color.getHex());
   }
   assert.equal(colors.size, 4);
 });

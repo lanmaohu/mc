@@ -2,14 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ARMOR_ITEMS } from '../armorRules.js';
 import { Accounts, check, fold, digest } from './accounts.js';
-
-function legacyRole(name) {
-  const n = name.trim().toUpperCase();
-  if (n === 'HYF' || /悟空|WUKONG/.test(n)) return 'wukong';
-  if (n === 'HB' || /八戒|BAJIE/.test(n)) return 'bajie';
-  if (n === 'ST' || /沙僧|沙悟净|SHASENG/.test(n)) return 'shaseng';
-  return 'steve';
-}
+import { getSkinType } from '../roles.js';
 
 export function inventoryOf(saveDir, room) {
   check(/^[A-Za-z0-9_-]{1,48}$/.test(room), '房间名无效');
@@ -34,7 +27,7 @@ export function inventoryOf(saveDir, room) {
     reserve(key, owner);
     reserve(name, owner);
     const armor = Object.values(value?.armor ?? {}).map(id => ARMOR_ITEMS.find(i => i.key === id)?.name).filter(Boolean);
-    profiles.set(owner, { name, role: legacyRole(name), armor, savedAt: Number(value?.updatedAt) || null });
+    profiles.set(owner, { name, role: getSkinType(name), armor, savedAt: Number(value?.updatedAt) || null });
   }
   function reference(key) {
     if (typeof key !== 'string' || !key.trim()) return;

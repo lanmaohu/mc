@@ -1,9 +1,4 @@
-const ROLES = Object.freeze([
-  Object.freeze({ id: 'steve', name: '普通角色', weapon: '铁剑' }),
-  Object.freeze({ id: 'wukong', name: '孙悟空', weapon: '如意金箍棒' }),
-  Object.freeze({ id: 'bajie', name: '猪八戒', weapon: '九齿钉耙' }),
-  Object.freeze({ id: 'shaseng', name: '沙僧', weapon: '月牙铲' })
-]);
+import { ROLES } from './roles.js';
 
 const ROLE_IDS = new Set(ROLES.map(role => role.id));
 

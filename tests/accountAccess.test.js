@@ -467,3 +467,27 @@ test('NG-3 active, skipped and completed guide follow only the authenticated roo
   host.end();
   assert.equal(a.connect(game,{saveSession:init.saveSession}).latest('init').guideStatus,'completed');
 });
+
+test('Tang Seng can be selected, remembered and changed live without changing save ownership', async t => {
+  const {client} = await fixture(t);
+  const a = await client(), b = await client();
+  await a.register('pilgrim','HYF');
+  await b.register('companion');
+  const game = await a.post('enter',{role:'tangseng'});
+  assert.equal(game.role,'tangseng');
+  const left = a.connect(game);
+  const right = b.connect(await b.post('enter',role));
+  assert.equal(right.latest('init').players[0].role,'tangseng');
+  assert.equal((await a.state()).user.role,'tangseng');
+  for (const id of ['shaseng','tangseng']) {
+    const appearance = await a.post('appearance',{role:id,ticket:game.ticket});
+    assert.equal(appearance.role,id);
+    assert.equal(right.latest('player_state').player.role,id);
+  }
+  left.send({type:'request_sync',name:'HYF'});
+  const profile = left.latest('sync_snapshot').savedProfile;
+  assert.equal(profile.inventory.diamond,8);
+  assert.equal(profile.armor.head,'diamondHelmet');
+  assert.equal(profile.weaponTier,1);
+  assert.equal(profile.health,85);
+});

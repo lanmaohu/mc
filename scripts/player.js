@@ -614,6 +614,11 @@ export class Player {
       return new THREE.Vector3(x, this.isTouchMode ? -0.12 : -0.2, -0.78);
     }
     if (this.activeSlot === BOW_SLOT) return new THREE.Vector3(0.43, -0.25, -0.55);
+    if (this.activeSlot === 9 && this.currentSkinType === 'tangseng') {
+      // 竖屏将杖头向内移并拉远，让最外侧的金环留在屏幕内。
+      const aspect = this.camera.aspect;
+      return new THREE.Vector3(Math.min(0.39, 0.245 * aspect), -0.34, -0.71 - Math.max(0, 0.86 - aspect) * 0.5);
+    }
     if (this.activeSlot === 9 && this.currentSkinType === 'shaseng') {
       return new THREE.Vector3(Math.min(0.39, 0.31 * this.camera.aspect), -0.33, -0.71);
     }
@@ -810,7 +815,7 @@ export class Player {
       this.tool.sword.rotation.set(0, 0, 0);
       this.tool.container.add(this.tool.sword);
       this.tool.container.position.copy(this.#getToolBasePosition());
-      this.tool.container.scale.setScalar(this.currentSkinType === 'shaseng' ? 0.345 : 0.45);
+      this.tool.container.scale.setScalar(getSkin(this.currentSkinType).longWeapon ? 0.345 : 0.45);
       this.tool.container.rotation.set(0, 0, 0);
       this.tool.container.visible = true;
     } else if (this.activeSlot === 0 && this.tool.pickaxe) {

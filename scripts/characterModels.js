@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { ROLES } from './roles.js';
+export { getSkinType } from './roles.js';
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
 
@@ -577,40 +579,149 @@ export function createMoonSpade(tier = 0) {
   return root;
 }
 
+// 法冠、袈裟和两片衣摆分别随头、胸、腿部装备显隐，避免穿甲时穿模。
+export function buildTangsengAvatar(body) {
+  const mat = color => new THREE.MeshLambertMaterial({ color });
+  const skin = mat(0xffc48f), blush = mat(0xe7885f), ink = mat(0x392330);
+  const red = mat(0xcd2922), wine = mat(0x861c22), saffron = mat(0xef8b1d);
+  const gold = mat(0xffbf32), light = mat(0xffe590), ivory = mat(0xfff0ca), jade = mat(0x0da899);
+  const head = new THREE.Group(), crown = new THREE.Group(), robe = new THREE.Group();
+  const joints = { headGroup: head, coveredByArmor: { head: [crown], chest: [robe], legs: [] } };
+  head.name = 'tangseng';
+  head.position.y = 1.59;
+  body.add(head, makeBox(0.51, 0.68, 0.29, saffron, 0, 1.02), robe);
+  head.add(crown, makeBox(0.46, 0.46, 0.45, skin),
+    makeBox(0.034, 0.034, 0.013, red, 0, 0.069, 0.23),
+    makeBox(0.058, 0.045, 0.037, skin, 0, -0.066, 0.239),
+    makeBox(0.077, 0.017, 0.012, wine, 0, -0.135, 0.23));
+  crown.add(makeBox(0.5, 0.157, 0.49, red, 0, 0.203),
+    makeBox(0.526, 0.052, 0.511, gold, 0, 0.139),
+    makeBox(0.48, 0.04, 0.47, light, 0, 0.282));
+  // 五瓣金冠从中央向两侧逐级降低，后侧垂下两条飘带。
+  for (let i = -2; i <= 2; i++) {
+    const petal = new THREE.Group();
+    const height = 0.222 - Math.abs(i) * 0.032;
+    petal.position.set(i * 0.107, 0.163, 0.25 - i * i * 0.012);
+    petal.rotation.z = -i * 0.083;
+    petal.rotation.y = i * 0.23;
+    petal.add(makeBox(0.104, height, 0.067, gold, 0, height / 2),
+      makeBox(0.065, 0.04, 0.068, light, 0, height + 0.012),
+      makeBox(0.065, height - 0.042, 0.018, wine, 0, height / 2, 0.035),
+      makeBox(0.044, 0.044, 0.021, i === 0 ? jade : light, 0, height / 2, 0.045));
+    petal.children.at(-1).rotation.z = Math.PI / 4;
+    crown.add(petal);
+  }
+  // 金线田相纹延伸到背后，第三人称下也能辨认袈裟。
+  robe.add(makeBox(0.528, 0.659, 0.309, red, 0, 1.013),
+    makeBox(0.54, 0.053, 0.326, wine, 0, 0.731),
+    makeBox(0.54, 0.026, 0.328, light, 0, 0.691));
+  for (const z of [-0.159, 0.159]) {
+    for (const y of [0.846, 1.036, 1.226]) {
+      robe.add(makeBox(0.53, 0.014, 0.012, gold, 0, y, z));
+    }
+    for (const x of [-0.175, 0, 0.175]) {
+      robe.add(makeBox(0.015, 0.59, 0.014, gold, x, 1.048, z));
+    }
+  }
+  const sash = makeBox(0.087, 0.692, 0.031, light, 0, 1.058, 0.18);
+  sash.rotation.z = -0.697;
+  robe.add(sash, makeBox(0.118, 0.118, 0.045, gold, 0.146, 1.243, 0.202),
+    makeBox(0.065, 0.065, 0.054, jade, 0.146, 1.243, 0.206));
+  for (const sign of [-1, 1]) {
+    const side = sign < 0 ? 'left' : 'right';
+    const brow = makeBox(0.113, 0.022, 0.018, ink, sign * 0.11, 0.046, 0.231);
+    brow.rotation.z = -sign * 0.038;
+    head.add(brow, makeBox(0.077, 0.057, 0.015, ivory, sign * 0.106, -0.016, 0.229),
+      makeBox(0.039, 0.06, 0.022, ink, sign * 0.096, -0.016, 0.236),
+      makeBox(0.069, 0.02, 0.013, blush, sign * 0.155, -0.075, 0.229));
+    crown.add(makeBox(0.063, 0.138, 0.087, skin, sign * 0.24, -0.064, 0.025),
+      makeBox(0.082, 0.51, 0.042, ivory, sign * 0.192, -0.077, -0.249),
+      makeBox(0.083, 0.05, 0.043, gold, sign * 0.192, -0.327, -0.249));
+    const lapel = makeBox(0.063, 0.241, 0.024, ivory, sign * 0.062, 1.253, 0.169);
+    lapel.rotation.z = -sign * 0.57;
+    robe.add(lapel);
+    const arm = new THREE.Group(), leg = new THREE.Group(), hem = new THREE.Group();
+    arm.position.set(sign * 0.39, 1.32, 0);
+    arm.add(makeBox(0.242, 0.465, 0.26, sign > 0 ? red : saffron, 0, -0.165),
+      makeBox(0.26, 0.064, 0.28, gold, 0, -0.39),
+      makeBox(0.238, 0.095, 0.252, ivory, 0, -0.459),
+      makeBox(0.2, 0.162, 0.21, skin, 0, -0.574));
+    leg.position.set(sign * 0.134, 0.68, 0);
+    leg.add(hem, makeBox(0.225, 0.54, 0.226, ivory, 0, -0.27),
+      makeBox(0.24, 0.165, 0.296, ink, 0, -0.592, 0.026),
+      makeBox(0.242, 0.039, 0.298, light, 0, -0.659, 0.026));
+    hem.add(makeBox(0.262, 0.342, 0.297, wine, 0, -0.165),
+      makeBox(0.264, 0.045, 0.301, gold, 0, -0.317),
+      makeBox(0.223, 0.25, 0.304, red, 0, -0.129));
+    joints.coveredByArmor.legs.push(hem);
+    body.add(arm, leg);
+    joints[side + 'ArmPivot'] = arm;
+    joints[side + 'LegPivot'] = leg;
+  }
+  joints.handMount = new THREE.Group();
+  joints.handMount.position.set(0, -0.545, 0.137);
+  joints.rightArmPivot.add(joints.handMount);
+  return joints;
+}
+
+const STAFF_RING = new THREE.TorusGeometry(0.061, 0.012, 4, 8);
+
+export function createNineRingStaff(tier = 0) {
+  const level = Math.max(0, Math.min(3, tier | 0));
+  const root = new THREE.Group(), staff = new THREE.Group();
+  root.name = '九环锡杖';
+  const wood = new THREE.MeshLambertMaterial({ color: 0x8c261e });
+  const gold = new THREE.MeshLambertMaterial({ color: 0xffba32, emissive: 0x582b02 });
+  const edge = new THREE.MeshLambertMaterial({ color: 0xffed96, emissive: 0x80520d });
+  const gem = new THREE.MeshLambertMaterial({
+    color: [0x13bdad, 0xffe043, 0x68eaff, 0xff7629][level],
+    emissive: [0x00574b, 0xba7602, 0x008edf, 0xf23804][level], emissiveIntensity: 0.75
+  });
+  staff.add(makeBox(0.077, 1.59, 0.077, wood, 0, 0.153),
+    makeBox(0.106, 0.154, 0.106, gold, 0, -0.639),
+    makeBox(0.142, 0.156, 0.128, gold, 0, 0.891),
+    makeBox(0.116, 0.117, 0.1, gem, 0, 1.164));
+  staff.children.at(-1).rotation.z = Math.PI / 4;
+  for (const y of [-0.475, 0.47, 0.744, 0.964, 1.365]) {
+    staff.add(makeBox(0.118, 0.04, 0.118, edge, 0, y));
+  }
+  for (const sign of [-1, 1]) {
+    for (const end of [-1, 1]) {
+      const arch = makeBox(0.061, 0.277, 0.068, gold, sign * 0.088, 1.164 + end * 0.094);
+      arch.rotation.z = sign * end * 0.75;
+      staff.add(arch);
+    }
+  }
+  // 两翼各悬四环，顶端一环。共用低多边形环几何体。
+  for (let i = -4; i <= 4; i++) {
+    const x = Math.sign(i) * (Math.abs(i) > 2 ? 0.206 : 0.142);
+    const y = i === 0 ? 1.438 : [1.289, 1.017, 1.195, 1.104][Math.abs(i) - 1];
+    const ring = new THREE.Mesh(STAFF_RING, level ? gem : edge);
+    ring.position.set(x, y, Math.abs(i) % 2 ? 0.035 : -0.035);
+    ring.rotation.y = Math.sign(i) * 0.33;
+    staff.add(ring);
+  }
+  staff.rotation.set(-0.2, 0, -0.144);
+  root.add(staff);
+  return root;
+}
+
 const skins = {
-  steve: { build: buildSteveAvatar, icon: '⚔️', weaponName: '铁剑', action: '挥砍' },
-  wukong: { build: buildWukongAvatar, icon: '🐒', weaponName: '如意金箍棒', action: '金箍棒', weapon: createRuyiJinguBang },
-  bajie: { build: buildBajieAvatar, icon: '🐷', weaponName: '九齿钉耙', action: '九齿钉耙', weapon: createNineTeethRake },
-  shaseng: { build: buildShasengAvatar, icon: '📿', weaponName: '月牙铲', action: '月牙铲', weapon: createMoonSpade }
+  steve: { build: buildSteveAvatar, icon: '⚔️', action: '挥砍' },
+  wukong: { build: buildWukongAvatar, icon: '🐒', action: '金箍棒', weapon: createRuyiJinguBang },
+  bajie: { build: buildBajieAvatar, icon: '🐷', action: '九齿钉耙', weapon: createNineTeethRake },
+  shaseng: { build: buildShasengAvatar, icon: '📿', action: '月牙铲', weapon: createMoonSpade, longWeapon: true },
+  tangseng: { build: buildTangsengAvatar, icon: '🪷', action: '锡杖', weapon: createNineRingStaff, longWeapon: true }
 };
+for (const { id, weapon } of ROLES) skins[id].weaponName = weapon;
 
 export function getSkin(skinType) {
   return Object.hasOwn(skins, skinType) ? skins[skinType] : skins.steve;
 }
 
 /**
- * 判断玩家名对应的皮肤类型
- * @param {string} name
- * @returns {'wukong' | 'bajie' | 'shaseng' | 'steve'}
- */
-export function getSkinType(name) {
-  if (!name) return 'steve';
-  const clean = name.trim().toUpperCase();
-  if (clean === 'HYF' || clean.includes('悟空') || clean.includes('WUKONG')) {
-    return 'wukong';
-  }
-  if (clean === 'HB' || clean.includes('八戒') || clean.includes('BAJIE')) {
-    return 'bajie';
-  }
-  if (clean === 'ST' || clean.includes('沙僧') || clean.includes('沙悟净') || clean.includes('SHASENG')) {
-    return 'shaseng';
-  }
-  return 'steve';
-}
-
-/**
  * 根据角色获取专属武器模型
- * @param {'wukong' | 'bajie' | 'shaseng' | 'steve'} skinType
+ * @param {keyof typeof skins} skinType
  * @param {number|boolean} tier 武器阶数，兼容旧存档的觉醒标记
  * @returns {THREE.Group|null}
  */

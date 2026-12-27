@@ -134,7 +134,7 @@ function isSelected(button) {
   return button.className.split(/\s+/).includes('role-picker__button--selected');
 }
 
-test('renders four native role buttons in the fixed order with names and weapons', () => {
+test('renders five native role buttons in the fixed order with names and weapons', () => {
   const { container, root, buttons, picker } = setup();
 
   assert.equal(container.children.length, 1);
@@ -143,14 +143,15 @@ test('renders four native role buttons in the fixed order with names and weapons
   assert.equal(root.getAttribute('aria-label'), '选择角色');
   assert.deepEqual(
     buttons.map(button => button.getAttribute('data-role-id')),
-    ['steve', 'wukong', 'bajie', 'shaseng']
+    ['steve', 'wukong', 'bajie', 'shaseng', 'tangseng']
   );
 
   const expected = [
     ['普通角色', '铁剑'],
     ['孙悟空', '如意金箍棒'],
     ['猪八戒', '九齿钉耙'],
-    ['沙僧', '月牙铲']
+    ['沙僧', '月牙铲'],
+    ['唐僧', '九环锡杖']
   ];
   buttons.forEach((button, index) => {
     assert.equal(button.tagName, 'BUTTON');
@@ -286,7 +287,7 @@ test('stylesheet keeps the frozen desktop, selected, mobile, and touch sizing co
   const css = readFileSync(new URL('../scripts/rolePicker.css', import.meta.url), 'utf8');
 
   assert.match(css, /\.role-picker\s*\{[^}]*background:\s*#142137/s);
-  assert.match(css, /grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(css, /grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(css, /gap:\s*14px/);
   assert.match(css, /linear-gradient\(180deg,\s*#1d3754\s+0%,\s*#1b2c44\s+100%\)/);
   assert.match(css, /border:\s*2px solid #394f70/);

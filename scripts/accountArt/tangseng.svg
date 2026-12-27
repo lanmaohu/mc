@@ -1,0 +1,51 @@
+<svg viewBox="0 -2 86 96" aria-hidden="true" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">
+  <path fill="#05091855" d="M12 88h55v3H12zm6-2h54v3H18z"/>
+  <!-- Cloud shoes and split hem -->
+  <path fill="#fff0cb" d="M24 67h12v16H24zm15 0h12v16H39z"/>
+  <path fill="#332538" d="M22 80h14v9H22zm16 0h14v9H38z"/>
+  <path fill="#1f182c" d="M36 80l3-3v9l-3 3zm16 0 4-3v9l-4 3z"/>
+  <path fill="#ffe3a2" d="M22 87h14v2H22zm16 0h14v2H38z"/>
+  <path fill="#98232a" d="M23 61h30v14H23z"/>
+  <path fill="#db3424" d="M24 62h12v11H24zm15 0h12v11H39z"/>
+  <path fill="#f6b629" d="M23 72h30v3H23z"/>
+  <path fill="#8c2029" d="M53 61l4-4v14l-4 4z"/>
+  <!-- Wide sleeves -->
+  <path fill="#d5751c" d="M10 47 17 40h44l5 16v9l-7 5H10z"/>
+  <path fill="#ffb22d" d="M10 47h13v14H10z"/>
+  <path fill="#fce8b3" d="M10 61h13v5H10zm44-1h12v5H54z"/>
+  <path fill="#ffbe89" d="M12 66h10v7H12zm45-1h9v7h-9z"/>
+  <path fill="#c93122" d="M54 44h10v16H54z"/>
+  <path fill="#ffca44" d="M54 57h12v3H54z"/>
+  <!-- Patched robe and jade clasp -->
+  <path fill="#cc2723" d="M22 40h32v24H22z"/>
+  <path fill="#972026" d="M22 61h32v4H22z"/>
+  <path fill="none" stroke="#ffb235" stroke-width="1.2" d="M22 51h32M22 58h32M27 44v17M36 44v17M46 44v17"/>
+  <path fill="#ffedb8" d="M27 43h20L37 53z"/>
+  <path fill="#ffcb44" d="M23 60 49 42h5L26 64h-3zm-1 4h32v2H22z"/>
+  <path fill="#ffec97" d="M44 45h8v8h-8z"/>
+  <path fill="#0e998c" d="M46 47h4v4h-4z"/>
+  <!-- Forehead, ears, and hanging ribbons -->
+  <path fill="#ffd07f" d="M15 18h43v23H15z"/>
+  <path fill="#ffe9be" d="M54 20h5v29h-5z"/>
+  <path fill="#dd8458" d="M53 19l5-4v24l-5 5z"/>
+  <path fill="#ffc38f" d="M18 19h35v25H18z"/>
+  <path fill="#e78a65" d="M21 34h5v2h-5zm23 0h5v2h-5zm-11-1h4v3h-4z"/>
+  <path fill="#fff2cd" d="M23 28h7v5h-7zm17 0h7v5h-7z"/>
+  <path fill="#372030" d="M22 25h9v2h-9zm17 0h9v2h-9zm5 4h-4v4h4zm-14 0h-4v4h4zm2 10h6v1h-6z"/>
+  <path fill="#bd2321" d="M34 24h2v3h-2z"/>
+  <!-- Five gold petals -->
+  <path fill="#ae2622" d="M15 11h40v10H15z"/>
+  <path fill="#b16518" d="M55 11l5-4v11l-5 4z"/>
+  <path fill="#ffbd2b" d="M14 21V9h2V6h4v3h2V6h2V3h4v3h2V3h2V0h6v3h2v3h2V3h4v3h2v3h2V6h4v3h2v12z"/>
+  <path fill="#b52423" d="M16 11h4v6h-4zm8-3h4v9h-4zm8-3h6v12h-6zm10 3h4v9h-4zm8 3h4v6h-4z"/>
+  <path fill="#ffe994" d="M14 19h42v3H14zm3-6h2v2h-2zm8-2h2v3h-2zm18 0h2v3h-2zm8 2h2v2h-2z"/>
+  <path fill="#26ddbd" d="M35 7l3 4-3 4-3-4z"/>
+  <!-- Nine-ring staff -->
+  <path fill="#892530" d="M69 31h4v54h-4z"/>
+  <path fill="#faac28" d="M68 30h6v10h-6zm0 16h6v3h-6zm0 33h6v7h-6z"/>
+  <path fill="#fff1a1" d="M69 36h3v45h-1V36zm-1 2h6v2h-6z"/>
+  <path fill="none" stroke="#ffbc2f" stroke-width="3" d="M71 11 79 22 71 33 63 22z"/>
+  <path fill="#39dbbe" d="M71 17l4 5-4 5-4-5z"/>
+  <path fill="none" stroke="#ffea8a" stroke-width="1.6" d="M69 6h4v5h-4zM62 15h4v4h-4zm-3 5h4v4h-4zm1 6h4v4h-4zm5 4h4v4h-4zm11-15h4v4h-4zm3 5h4v4h-4zm-1 6h4v4h-4zm-5 4h4v4h-4z"/>
+  <path fill="#ffc38f" d="M62 64h10v7H62z"/>
+</svg>

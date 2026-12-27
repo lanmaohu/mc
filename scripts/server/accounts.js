@@ -1,3 +1,4 @@
+import { ROLES } from '../roles.js';
 import { MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH, PASSWORD_LENGTH_ERROR } from '../passwordRules.js';
 import { createRequire } from 'node:module';
 import { createHash, randomBytes } from 'node:crypto';
@@ -10,7 +11,7 @@ export const secret = () => randomBytes(24).toString('base64url');
 export const digest = value => createHash('sha256').update(String(value)).digest('hex');
 const pwConfig = { algorithm: Algorithm.Argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 };
 const DAY = 86400000;
-const roles = ['steve', 'wukong', 'bajie', 'shaseng'];
+const roles = ROLES.map(role => role.id);
 export const fold = name => name.trim().normalize('NFKC').toUpperCase();
 export class AccountError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }

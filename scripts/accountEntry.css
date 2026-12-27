@@ -64,8 +64,8 @@
 #account-screen .foot small { display:block }
  @media(max-width:880px){#account-screen .hero { grid-template-columns:1fr 1fr }
 #account-screen .form, #account-screen article, #account-screen section.pick { padding:18px }
-#account-screen .team svg { width:31% }
-#account-screen .team svg:nth-child(2) { width:39% }
+#account-screen .team svg { width:25% }
+#account-screen .team svg:nth-child(2) { width:30% }
 #account-screen .single { gap:8px }
 #account-screen .summary { gap:8px }
 #account-screen .summary svg { width:54px }
@@ -91,8 +91,8 @@
 #account-screen .form .row { font-size:13px }
 #account-screen .field span { font-size:14px }
 }@media(min-width:741px) and (max-width:980px){#account-screen .team { bottom:16% }
-#account-screen .team svg { width:31% }
-#account-screen .team svg:nth-child(2) { width:38% }
+#account-screen .team svg { width:25% }
+#account-screen .team svg:nth-child(2) { width:30% }
 #account-screen .bar { flex-wrap:wrap }
 #account-screen .bar>div:last-child { flex-shrink:0 }
 }#account-screen .row label {display:flex; min-height:44px; align-items:center; margin:0}
@@ -126,3 +126,21 @@
 #account-screen #password-error:empty {display:none}
 #account-screen #password-error {color:#ff9393; font-weight:600}
 #account-screen .field:has(input[aria-invalid="true"]) {border-color:#ff8080; box-shadow:0 0 0 3px #ff808033}
+
+@media (min-width:570px) and (max-height:540px) {
+  #account-screen:has(.pick) .wrap {padding:6px 12px}
+  #account-screen section.pick {padding:8px 12px}
+  #account-screen .pick .bar, #account-screen .pick .foot {flex-direction:row; align-items:center; gap:4px}
+  #account-screen .pick .bar p {display:none}
+  #account-screen .pick h2 {font-size:18px}
+  #account-screen .role-picker {padding:8px 0}
+  #account-screen .foot button.btn {width:auto; min-width:32%}
+}
+
+@media (max-width:569px) and (max-height:810px) {
+  #account-screen:has(.pick) .wrap {padding:6px 10px}
+  #account-screen section.pick {padding:10px}
+  #account-screen .pick .bar, #account-screen .pick .foot {gap:4px}
+  #account-screen .pick .bar p {display:none}
+  #account-screen .role-picker {padding:7px 0}
+}

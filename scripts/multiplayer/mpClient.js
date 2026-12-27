@@ -1,3 +1,4 @@
+import { ROLES } from '../roles.js';
 import { canManual } from '../worldModeRules.js';
 import * as THREE from 'three';
 import { getDoorPlacement, isDoorBlock, isWithinDoorDropReach } from '../doorRules.js';
@@ -276,10 +277,6 @@ export class MultiplayerClient {
     this.#applyPlayerName(defaultName, false);
 
     const input = document.getElementById('player-name-input');
-    const btnHB = document.getElementById('btn-name-hb');
-    const btnHYF = document.getElementById('btn-name-hyf');
-    const btnST = document.getElementById('btn-name-st');
-
     const stopBubble = (el) => {
       if (!el) return;
       for (const evt of ['mousedown', 'touchstart', 'touchend', 'click']) {
@@ -288,9 +285,6 @@ export class MultiplayerClient {
     };
 
     stopBubble(input);
-    stopBubble(btnHB);
-    stopBubble(btnHYF);
-    stopBubble(btnST);
 
     if (input) {
       input.value = this.player.playerName;
@@ -311,19 +305,17 @@ export class MultiplayerClient {
       });
     }
 
-    const bindPreset = (btn, presetName) => {
-      if (!btn) return;
+    for (const { code } of ROLES) {
+      if (!code) continue;
+      const btn = document.getElementById('btn-name-' + code.toLowerCase());
+      if (!btn) continue;
+      stopBubble(btn);
       btn.addEventListener('click', (e) => {
         e.preventDefault();
-        e.stopPropagation();
-        if (input) input.value = presetName;
-        this.#applyPlayerName(presetName, true);
+        if (input) input.value = code;
+        this.#applyPlayerName(code, true);
       });
-    };
-
-    bindPreset(btnHB, 'HB');
-    bindPreset(btnHYF, 'HYF');
-    bindPreset(btnST, 'ST');
+    }
     this.#refreshNameButtons();
   }
 
@@ -454,9 +446,9 @@ export class MultiplayerClient {
 
   #refreshNameButtons() {
     const upper = this.player.playerName.toUpperCase();
-    document.getElementById('btn-name-hb')?.classList.toggle('active', upper === 'HB');
-    document.getElementById('btn-name-hyf')?.classList.toggle('active', upper === 'HYF');
-    document.getElementById('btn-name-st')?.classList.toggle('active', upper === 'ST');
+    for (const { code } of ROLES) {
+      if (code) document.getElementById('btn-name-' + code.toLowerCase())?.classList.toggle('active', upper === code);
+    }
   }
 
   #bindGameHooks() {
