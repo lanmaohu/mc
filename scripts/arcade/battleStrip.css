@@ -1,0 +1,20 @@
+#cloud-arcade .ca-battle-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 18px;
+  gap: 6px;
+  line-height: 1.35;
+  color: white;
+  background: #194861;
+  border-bottom: 2px solid #4ab6cd;
+}
+#cloud-arcade .ca-battle-strip.urgent {background: #952834; border-color: #ff9a68}
+#cloud-arcade .ca-battle-strip b {display: block; font-weight: 850}
+#cloud-arcade .ca-battle-strip span {color: #fff2cc}
+#cloud-arcade .ca-battle-strip button {flex: none}
+@media (max-width: 539px), (max-height: 480px) {
+  #cloud-arcade .ca-battle-strip {padding: 4px 8px; font-size: 13px}
+  #cloud-arcade .ca-battle-strip button {padding-inline: 9px}
+}

@@ -1,4 +1,5 @@
-import { threatened } from './bosses.js';
+import { eyeVisible } from './journeyCamera.js';
+import { threatened, escapeRoute } from './journeySafety.js';
 
 // One shared cube batch for the scenery, warning lines, silhouettes and adds.
 // Each local rig turns as a unit. The true body and its two decoys share a rig.
@@ -57,14 +58,15 @@ function crown(part,phase) {
 }
 
 function figure(view,m,e){
-  if(e.hp<=0)return;
+  if(e.hp<=0||!eyeVisible(m.journey,m.me,e))return;
   const s=m.journey,n=s.stage,b=s.boss;
   const warning=s.warnings[0],winding=warning&&warning.kind!=='transition';
-  const rise=winding?Math.max(0,1-(warning.at-s.now)/1500):0;
+  const rise=winding?Math.max(0,1-(warning.at-s.now)/(warning.windup||1500)):0;
   const bob=.05*Math.sin(s.now/235);
   const stun=b.stunUntil>s.now;
   const part=body(view,e,m.me,1.14);
   if(e.shadow)view.box(e.x,.534,e.z,0x221930,2.05,.033,1.7);
+  view.fading=Math.hypot(m.me.x-e.x,m.me.z-e.z)<=3.6;
   if(n===6)spider(part,s.now,rise*.46);
   else{
     const armor=[0,0x596c83,0xb35349,0x137f96,0x7f64aa,0xbc3432,0,0x422552][n];
@@ -127,6 +129,7 @@ function figure(view,m,e){
     }
     eyes(part,y+.09,.71,b.enraged?0xff483a:n===4?teal:gold);
   }
+  view.fading=false;
   if(winding){
     const a=s.now/320;
     for(const sign of sides)part(Math.sin(a)*sign*1.53,1.45+rise,Math.cos(a)*sign*1.53,0xffb845,.28,.28,.28);
@@ -202,7 +205,7 @@ function telegraph(view,s,w){
   }else if(w.radius>0&&w.kind!=='fire'){
     view.circle(w,color,.69);
     for(const angle of [0,Math.PI/2])view.box(w.x,.66,w.z,bone,w.radius*.76,.05,.14,angle);
-    if(w.kind==='rock')view.box(w.x,3+3*(w.at-s.now)/1500,w.z,0x596c83,1.4,1.4,1.4,s.now/950);
+    if(w.kind==='rock')view.box(w.x,3+3*(w.at-s.now)/(w.windup||1500),w.z,0x596c83,1.4,1.4,1.4,s.now/950);
   }
   if(w===s.warnings[0])view.label(w.x,3.58,w.z,w.text+' '+seconds+'秒',.73);
 }
@@ -221,6 +224,18 @@ function minion(view,m,e){
     if(e.kind==='boar')p(0,.92,.53,0xffa388,.57,.28,.25);
   }
   view.label(e.x,e.y+(e.kind==='cage'?2.2:1.76),e.z,e.name+' '+e.hp,.37);
+}
+
+function safeArrow(view,m){
+  const route=escapeRoute(m.journey,m.me,m.time,view.yaw??m.me.yaw);
+  if(route.state!=='move')return;
+  const {x,z,dx,dz}=route;
+  const angle=Math.atan2(dx,dz);
+  const color=0x63ffc7;
+  view.box(x-dx*.42,.81,z-dz*.42,color,.15,.06,.84,angle);
+  for(const sign of sides){
+    view.box(x-dx*.2+sign*dz*.17,.81,z-dz*.2-sign*dx*.17,color,.15,.06,.58,angle-sign*.76);
+  }
 }
 
 export function drawJourney(view,m) {
@@ -244,11 +259,13 @@ export function drawJourney(view,m) {
     for(let i=0;i<4;i++)view.box(o.x+Math.cos(i)*.7,.58+(i*.37+s.now/1450)%1.86,o.z+Math.sin(i)*.7,teal,.16,.16,.16);
   }
   for(const o of s.platforms)view.circle(o,0x63ffc7,.61);
+  for(const o of gate?.refuges||[])view.circle(o,0x63ffc7,.61);
   for(const o of s.lava)view.box(o.x,.54,o.z,0xff5026,o.width,.09,o.depth);
   for(const o of s.webs){
     for(let i=0;i<4;i++)view.box(o.x,1,o.z,bone,.08,.62,1.54,i*Math.PI/4);
   }
   for(const w of s.warnings)telegraph(view,s,w);
+  safeArrow(view,m);
   for(const e of [s.boss,...s.clones])figure(view,m,e);
-  for(const e of s.mobs||[])if(e.hp>0)minion(view,m,e);
+  for(const e of s.mobs||[])if(e.hp>0&&eyeVisible(s,m.me,e))minion(view,m,e);
 }

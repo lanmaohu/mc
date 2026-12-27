@@ -2,6 +2,7 @@ import { chestPoint } from '../sky/tactics.js';
 import * as T from 'three';
 import { RemotePlayer } from '../multiplayer/remotePlayer.js';
 import { ISLANDS,BASES,zone } from '../sky/board.js';
+import { cameraPose, readPerspective, savePerspective } from './journeyCamera.js';
 import { drawJourney } from './journeyView.js';
 import { eye,dist } from './motion.js';
 
@@ -38,7 +39,20 @@ export function pavilion(){
   return g;
 }
 
-// All terrain and animated props share a single instanced cube draw. Only
+// A separate cube batch retains thin, more opaque edges on close-up bosses.
+// Never modify the shared material used by terrain, shadows or ground marks.
+function ghostMaterial(){
+  const side=32, pixels=new Uint8Array(side*side*4).fill(255);
+  for(let i=0;i<side*side;i++){
+    const x=i%side,y=Math.floor(i/side);
+    pixels[i*4+3]=x===0||y===0||x===side-1||y===side-1?146:46;
+  }
+  const map=new T.DataTexture(pixels,side,side);
+  map.needsUpdate=true;
+  return new T.MeshLambertMaterial({map,transparent:true,depthWrite:false});
+}
+
+// Terrain and animated props share an opaque instanced cube draw. Only
 // regenerate on snapshots, not on every camera turn.
 export class SkyView{
   constructor(renderer){
@@ -54,6 +68,17 @@ export class SkyView{
     this.labels=[];this.actors=new Map();
     this.geo=new T.BoxGeometry();this.mat=new T.MeshLambertMaterial();
     this.allocate(4096);
+    this.ghost=new T.InstancedMesh(this.geo,ghostMaterial(),192);
+    this.ghost.frustumCulled=false;
+    this.ghost.count=0;
+    this.scene.add(this.ghost);
+    this.thirdPerson=readPerspective();
+  }
+  togglePerspective(){
+    this.thirdPerson=!this.thirdPerson;
+    savePerspective(this.thirdPerson);
+    this.initial=false;
+    return this.thirdPerson;
   }
   allocate(n){
     const old=this.mesh;
@@ -70,6 +95,11 @@ export class SkyView{
   box(x,y,z,c,w=.99,h=.99,d=.99,angle=0){
     if(this.count===this.mesh.instanceMatrix.count)this.allocate(this.count*2);
     const o=this.dummy;o.position.set(x,y,z);o.scale.set(w,h,d);o.rotation.y=angle;o.updateMatrix();
+    if(this.fading&&this.ghost.count<this.ghost.instanceMatrix.count){
+      this.ghost.setMatrixAt(this.ghost.count,o.matrix);
+      this.ghost.setColorAt(this.ghost.count++,this.tint.set(c));
+      return;
+    }
     this.mesh.setMatrixAt(this.count,o.matrix);
     this.mesh.setColorAt(this.count++,this.tint.set(c??0x9bb5d0));
   }
@@ -161,7 +191,16 @@ export class SkyView{
     }
   }
   sync(m){
-    this.count=this.lb=0;
+    this.count=this.lb=this.ghost.count=0;
+    this.fading=false;
+    if(this.thirdPerson&&m.mode==='journey'){
+      const p=m.me;
+      const self={...p,y:p.y+1.75,swingSeq:p.swing,isCrouching:p.crouch,slot:9};
+      if(!this.avatar){
+        this.avatar=new RemotePlayer(self);
+        this.scene.add(this.avatar);
+      }else this.avatar.applyNetworkState(self,dist(p,this.avatar.position)>3);
+    }
     if(m.mode==='bed')this.bed(m);
     else this.battle(m);
     for(let i=0;i<28;i++){
@@ -184,26 +223,44 @@ export class SkyView{
     }
     for(const c of this.preview||[])this.box(c.x,c.y+.53,c.z,0x57ffbd,.96,.055,.96);
     for(let i=this.lb;i<this.labels.length;i++)this.labels[i].visible=false;
+    if(this.ghost.count){
+      this.ghost.instanceMatrix.needsUpdate=true;
+      this.ghost.instanceColor.needsUpdate=true;
+    }
     this.mesh.count=this.count;
     this.mesh.instanceMatrix.needsUpdate=true;
     this.mesh.instanceColor.needsUpdate=true;
   }
   draw(m,yaw,pitch,dt){
+    this.yaw=yaw;
     const cam=this.camera, ratio=innerWidth/innerHeight;
     if(cam.aspect!==ratio){cam.aspect=ratio;cam.updateProjectionMatrix();}
     const ally=m.follow&&m.players.find(p=>p.id===m.follow);
     if(ally){yaw=ally.yaw;pitch=ally.pitch;}
-    const q=eye(ally||m.me);
+    const third=m.mode==='journey'&&this.thirdPerson&&!ally;
+    const q=third?cameraPose(m.journey,m.me,yaw,pitch,true):eye(ally||m.me);
     const dest=new T.Vector3(q.x,q.y,q.z);
-    cam.position.lerp(dest,!this.initial||cam.position.distanceTo(dest)>2.6?1:1-Math.exp(-dt*23));
+    cam.position.lerp(dest,third||!this.initial||cam.position.distanceTo(dest)>2.6?1:1-Math.exp(-dt*23));
     this.initial=true;
-    cam.rotation.set(pitch,yaw,0,'YXZ');
+    cam.rotation.set(q.pitch??pitch,yaw,0,'YXZ');
+    if(this.avatar){
+      const actor=this.avatar;
+      actor.visible=!!third&&q.boom>=1.6&&Math.abs(pitch)<1.18&&m.me.hp>0;
+      if(actor.visible){
+        actor.targetYaw=yaw;
+        actor.targetPitch=pitch;
+        actor.update(dt,cam.position);
+        for(const child of actor.children)if(child.isSprite)child.visible=false;
+      }
+    }
     for(const actor of this.actors.values())if(actor.visible)actor.update(dt,cam.position);
     this.renderer.render(this.scene,cam);
   }
   dispose(){
     for(const a of this.actors.values())a.dispose();
     for(const s of this.labels){s.material.map.dispose();s.material.dispose();}
+    this.avatar?.dispose();
+    this.ghost.material.map.dispose();this.ghost.material.dispose();this.ghost.dispose();
     this.mesh.dispose();this.geo.dispose();this.mat.dispose();this.scene.clear();
   }
 }

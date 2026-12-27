@@ -34,6 +34,14 @@ export function results(m, finish) {
       rewards:rewards(m,p), points:0, secondary:0, name:p.name, player:p.id, reason:finish.reason, winner,
       label:finish.abort ? '已中止' : p.left ? '已离开' : finish.draw ? '平局' : winner ? '获胜' : '战败'
     };
+    if(m.mode==='bed'){
+      const quit=m.players.some(q=>q.left);
+      report.cause=finish.abort?'abort':quit?'leave':finish.reason?.startsWith('时间到')?'timeout':
+        finish.draw?'draw':'elimination';
+      if(report.cause==='elimination'&&finish.reason==='对方全员出局'&&!winner)report.reason='我方全员出局';
+      if(quit&&!finish.abort)report.reason=p.left?'你已离场':finish.draw?'有人退赛，双方平局':
+        m.players.some(q=>q.team===p.team&&q.left)?'队友离场，比赛结束':'对方离场，比赛结束';
+    }
     if(m.journey?.attempt){
       const s=m.journey;
       report.game=m.id+'/'+s.attempt;

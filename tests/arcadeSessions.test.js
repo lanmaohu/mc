@@ -477,3 +477,100 @@ test('C4 — separate absence budgets survive an all-offline freeze',t=>{
   const again=f.join(0);assert.equal(f.match(again).id,m.id);
   f.ms(3100);assert.ok(m.time>clock);
 });
+
+test('P0 | practice rematch requires every human, valid origin and fresh equipment',t=>{
+  const f=fixture(t);
+  for(const [i,practice] of ['solo','ally','duo'].entries()){
+    const a=f.join(10+i),b=practice==='duo'?f.join(30):null;
+    const humans=b?[a,b]:[a];
+    f.send(a,'create',{mode:'bed',practice,size:i?2:1,difficulty:'easy',others:b?[b.arcId]:[]});
+    const old=f.launch(last(a,'lobby').table.id,...humans);
+    f.ms(5200);
+    const m=f.match(a);
+    m.players[0].bag.iron=71;m.players[0].armor=2;
+    m.time=899950;f.ms(50);
+    assert.ok(m.canRetryPractice&&!m.rematch);
+    f.send(a,'retryPractice');
+    if(b){
+      f.send(a,'retryPractice');
+      assert.deepEqual(m.votes,[a.arcId]);
+      assert.equal(f.match(a).id,old);
+      f.send(b,'retryPractice');
+    }
+    const id=last(a,'state').data.id;
+    assert.notEqual(id,old);
+    for(const q of humans)f.sync(q,id);
+    const next=f.match(a);
+    assert.equal(next.practice,practice);
+    assert.equal(next.difficulty,'easy');
+    assert.equal(next.players.length,i?4:2);
+    assert.equal(next.players[0].bag.iron,0);
+    assert.equal(next.players[0].bag.cloud,16);
+    assert.equal(next.players[0].seq,0);
+    assert.deepEqual(next.origin,m.origin);
+    f.send(a,'retryPractice',{game:old});
+    assert.equal(f.match(a).id,id);
+  }
+});
+
+test('P0 | a missing save or end of the 15 s window blocks practice rematch',t=>{
+  const f=fixture(t);
+  for(const i of [0,1]){
+    const a=f.players[i];
+    f.send(a,'create',{mode:'bed',practice:'solo',size:1,difficulty:'hard',others:[]});
+    const id=f.launch(last(a,'lobby').table.id,a);
+    f.ms(5200);
+    const m=f.match(a);m.time=899950;f.ms(50);
+    if(!i)f.room.profiles.delete(a.saveSession.profileKey);
+    else f.clock=m.returnAt;
+    f.send(a,'retryPractice');
+    assert.equal(f.match(a).id,id);
+    assert.deepEqual(m.votes,[]);
+  }
+});
+
+test('P0 | journey preparation shortens once, cancels readiness on gear change and freezes offline',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  f.enter('journey',a,b);f.ms(5200);
+  const m=f.match(a),s=m.journey;
+  const vote=(c,seq,action='prepareNow')=>f.send(c,'action',{seq,action,target:''});
+  vote(a,1);vote(a,1);
+  assert.deepEqual(s.readyIds,[a.arcId]);assert.equal(s.until,15000);
+  f.ms(100);vote(a,2,'equip');
+  assert.deepEqual(s.readyIds,[]);
+  f.ms(100);vote(b,1);
+  f.drop(a);f.ms(2500);assert.equal(s.until,15000);
+  const back=f.join(0);f.ms(3300);
+  vote(back,3);
+  assert.equal(s.until,m.time+2000);
+  const deadline=s.until;
+  f.ms(200);
+  vote(b,2,'equip');assert.equal(last(b,'ack').ok,false);
+  vote(back,4);assert.equal(s.until,deadline);
+  f.ms(1750);assert.equal(s.phase,'prepare');
+  f.ms(50);assert.equal(s.phase,'fight');assert.equal(s.startedAt,deadline);
+  assert.equal(s.boss.castAt,s.startedAt+8000);
+  f.ms(200);vote(b,3);assert.equal(s.startedAt,deadline);
+});
+
+test('P0 | solo journey can start early, normal deadline still works',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  for(const c of [a,b])f.enter('journey',c);
+  f.ms(5200);f.send(a,'action',{seq:1,action:'prepareNow'});
+  f.ms(2000);
+  assert.equal(f.match(a).journey.phase,'fight');
+  assert.equal(f.match(b).journey.phase,'prepare');
+  f.ms(13000);
+  assert.equal(f.match(b).journey.startedAt,15000);
+});
+
+test('P0 | bed last elimination gives both clients their own report',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  f.enter('bed',a,b);f.ms(5200);
+  const m=f.match(a);
+  m.teams.blue.bed=false;m.players[1].hp=0;f.ms(50);
+  for(const [c,label,reason] of [[a,'获胜','对方全员出局'],[b,'战败','我方全员出局']]){
+    const r=last(c,'state').data.report;
+    assert.deepEqual([r.label,r.reason,r.cause],[label,reason,'elimination']);
+  }
+});

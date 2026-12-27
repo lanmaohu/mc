@@ -14,7 +14,7 @@ function publicSeat(p){
 
 export function visibleGame(m,me){
   // No account/profile data, stored receipts, or enemy loadouts.
-  const v=keys(m,['id','mode','size','variant','leader','practice','difficulty','time','countdown','stage','resume','result','returnAt','rematch','votes','shots','journey','paused']);
+  const v=keys(m,['id','mode','size','variant','leader','practice','difficulty','time','countdown','stage','resume','result','returnAt','canRetryPractice','rematch','votes','shots','journey','paused']);
   v.me=ownData(m,me);
   const bed=m.mode==='bed';
   const spectator=bed&&(me.out||me.eliminated);
@@ -40,7 +40,7 @@ export function visibleGame(m,me){
     v.mines=m.mines.map(site=>keys(site,['kind','x','z','count','nextAt','id']));
     v.blocks=m.blocks;
     v.tracks=spectator||v.blind?[]:m.players.filter(q=>q.veilUntil>m.time&&q.movedAt>m.time-500).map(q=>({x:Math.round(q.x),y:q.y,z:Math.round(q.z)}));
-    v.threat=m.players.some(q=>q.team!==me.team&&q.dig);
+    v.threat=m.players.some(q=>q.team!==me.team&&q.dig?.team===me.team);
   }
   if(m.journey){
     v.journey={...m.journey,awards:m.journey.awards.filter(r=>r.id===me.id)};
@@ -66,7 +66,7 @@ function changed(m){
 
 // All clocks, actions, checkpoints and view deltas belong to one match. The
 // room routes by authenticated seat, then we check the socket and match id.
-export function openSession({game,recovering,db,key,now,send,detach,erase,storageIssue,closed}){
+export function openSession({game,recovering,db,key,now,send,detach,erase,storageIssue,canRestart,closed}){
   let m=game,last=now(),retryAt=0,lastCheckpoint=m.time,recovery=0,broken=false;
   const clients=new Map(),inputs=new Map(),views=new Map(),unsynced=new Map();
   if(recovering){
@@ -148,19 +148,25 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
     m.stage='result';
     m.paused=false;m.votes=[];
     m.rematch=m.mode==='bed'&&!m.practice&&!m.players.some(p=>p.left||p.returned||!p.online)&&!result.abort;
+    m.canRetryPractice=!!m.practice&&!result.abort&&m.players.every(q=>q.bot||(!q.left&&!q.returned&&q.online));
     m.returnAt=now()+15000;
     if(save({finish:true})){recovery=0;publish(true);}
   }
   function rematch(){
     // Save the new game and remove the old checkpoint in a single transaction.
-    const people=m.players.map(p=>{
+    const people=[];
+    for(const p of m.players.filter(q=>!q.bot)){
       const c=clients.get(p.id);
-      if(!c||c.removed||c.arcReturning||!c.joined||c.grant.user.owner===undefined)throw Error('玩家已离开');
-      const s=db.seat(key,c.grant.user.owner);
-      if(s.id!==p.id||!s.restore)throw Error('席位已失效');
-      return {id:p.id,name:p.name,role:p.role,team:p.team==='red'?'blue':'red',progress:s.progress};
-    });
-    const next=createGame({id:randomUUID(),mode:'bed',size:m.size,variant:m.variant,
+      const valid=c&&!c.removed&&!c.arcReturning&&c.joined&&c.arcSynced&&c.grant?.user?.owner!==undefined&&canRestart(c);
+      const s=valid&&db.seat(key,c.grant.user.owner);
+      if(!s||s.id!==p.id||!s.restore||!m.origin?.[p.id]){
+        m.votes=[];m.canRetryPractice=m.rematch=false;
+        for(const peer of clients.values())send(peer,'notice',{message:'席位或存档已变更，请回大厅重开'});
+        publish(true);return;
+      }
+      people.push({id:p.id,name:p.name,role:p.role,team:m.practice?'red':p.team==='red'?'blue':'red',progress:s.progress});
+    }
+    const next=createGame({id:randomUUID(),mode:'bed',size:m.size,variant:m.variant,practice:m.practice,difficulty:m.difficulty,
       seed:Math.floor(Math.random()*2147483647)},people);
     next.origin=m.origin;
     db.save(key,next,{enter:true,replace:m.id});
@@ -194,13 +200,14 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
       state(c,true);return;
     }
     if(terminal(m)){
-      if(a.op==='again'&&m.rematch&&now()<m.returnAt){
+      if(((a.op==='again'&&m.rematch)||(a.op==='retryPractice'&&m.canRetryPractice))&&
+        c.arcSynced&&now()<m.returnAt){
         if(!m.votes.includes(p.id))m.votes.push(p.id);
-        if(m.votes.length===m.players.length)rematch();
+        if(m.players.every(q=>q.bot||m.votes.includes(q.id)))rematch();
         else publish();
       }else if(a.op==='exit'){
         if(clients.size===1)return leaveAll();
-        m.rematch=false;p.returned=true;p.online=false;
+        m.canRetryPractice=m.rematch=false;p.returned=true;p.online=false;
         if(save()){release(c);publish();}
       }
       return;
@@ -276,7 +283,7 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
         m.paused=true;inputs.clear();m.resume=3000;
       }
       if(!broken)save();
-    }else m.rematch=false;
+    }else {m.canRetryPractice=m.rematch=false;m.votes=[];}
     publish();
   }
   function chargeAbsence(p,ts){

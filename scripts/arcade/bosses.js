@@ -1,3 +1,6 @@
+import { escapeRoute, threatened, walkable } from './journeySafety.js';
+export { threatened };
+
 // Journey combat uses the same fixed 50 ms clock as movement and the server.
 // A warning stores its final geometry; neither the impact nor the renderer
 // tracks a moving target once the wind-up has begun.
@@ -9,12 +12,6 @@ const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 const clamp = x => Math.max(-14,Math.min(x,14));
 const living = q => q && q.hp>0 && !q.left && q.online!==false;
 const nearest = (list,from) => list.reduce((a,b)=>!a || dist(b,from)<dist(a,from)?b:a,null);
-const onPad = (s,p) => s.platforms.some(a=>dist(p,a)<=a.radius);
-const lineDistance = (a,w,p) => {
-  const x=w.endX-a.x, z=w.endZ-a.z;
-  const f=Math.max(0,Math.min(1,((p.x-a.x)*x+(p.z-a.z)*z)/(x*x+z*z||1)));
-  return Math.hypot(a.x+x*f-p.x,a.z+z*f-p.z);
-};
 
 export function bossSetup(m) {
   const s=m.journey;
@@ -27,6 +24,8 @@ export function bossSetup(m) {
   // Extra refuge at the rim keeps even the corners within a normal walk of
   // safety during the 1.5 second wind-up. Leave the marked bridges clear.
   if(s.stage===5||s.stage===7){
+    // The lava bands divide stage five into disconnected walkable strips.
+    if(s.stage===5)for(const x of [-6,6])s.platforms.push({x,z:0,radius:1.5});
     for(const x of [-13,13])s.platforms.push({x,z:0,radius:1.5});
     for(const x of [-12,12])for(const z of [-12,12])s.platforms.push({x,z,radius:2});
     for(const x of [-4,4])for(const z of [-12,12])s.platforms.push({x,z,radius:1.6});
@@ -71,13 +70,6 @@ export function bossDamage(m,e,amount) {
   return Math.max(1,Math.round(amount));
 }
 
-// Ground telegraphs use circles or closed capsules, including both end caps.
-export function threatened(s,w,p) {
-  if(w.kind==='transition')return false;
-  if(w.kind==='fire')return !onPad(s,p);
-  return (Number.isFinite(w.endX)?lineDistance(w,w,p):dist(w,p))<=w.radius;
-}
-
 function mark(s,kind,text,p,radius,extra={}) {
   s.warnings.push({kind,text,x:p.x,z:p.z,radius,at:s.now+WINDUP,...extra});
 }
@@ -102,11 +94,6 @@ function line(s,aim,kind,text) {
 
 function warn(s,party,kind,secondary=false) {
   const b=s.boss,aim=party[s.casts%party.length];
-  if(!secondary){
-    s.casts++;
-    b.lastCast=s.now;
-    b.castAt=s.now+(b.enraged?6000:8000);
-  }
   switch(kind){
     case 'rock':
       for(const [i,[x,z]] of [[0,0],[-4,2],[4,-2]].entries()){
@@ -136,7 +123,43 @@ function warn(s,party,kind,secondary=false) {
       line(s,aim,kind,'烈焰冲锋 · 侧移再上石台');
       break;
   }
-  if(secondary)for(const w of s.warnings)w.secondary=true;
+  // Validate before publishing. If a web/cage overlaps the next strike,
+  // leave a full walk after it expires even if no teammate frees the player.
+  let start=s.now;
+  for(const p of party){
+    const cage=s.mobs.find(e=>e.kind==='cage'&&e.player===p.id&&e.hp>0);
+    start=Math.max(start,p.webUntil||0,cage?cage.until+STEP:0);
+  }
+  const future={...s,mobs:s.mobs.filter(e=>e.kind!=='cage')};
+  for(const duration of [WINDUP,WINDUP*2]){
+    for(const w of s.warnings){
+      w.at=start+duration;
+      w.windup=w.at-s.now;
+    }
+    const missed=party.filter(p=>escapeRoute(future,p,start).state==='blocked');
+    // A pillar or open bridge can isolate a corner during an arena-wide
+    // wave. Lock a small refuge there for this wave only, so camping that
+    // corner cannot stall all subsequent casts for the rest of the party.
+    if(kind==='fire'&&duration>WINDUP&&s.platforms.length&&missed.length){
+      const wave=s.warnings[0];
+      wave.refuges=missed.filter(p=>walkable(s,p)).map(p=>({x:p.x,z:p.z,radius:1}));
+    }
+    if(missed.every(p=>escapeRoute(future,p,start).state!=='blocked')){
+      if(secondary)for(const w of s.warnings)w.secondary=true;
+      else{
+        s.casts++;
+        b.lastCast=s.now;
+        b.castAt=s.now+(b.enraged?6000:8000);
+      }
+      return true;
+    }
+  }
+  // No reachable solution (for example a player falling into a gap).
+  // Retry before locking, never move a circle during a wind-up.
+  s.warnings=[];
+  if(secondary)s.combo.at=s.now+250;
+  else b.castAt=s.now+250;
+  return false;
 }
 
 // Name, health and base damage of the limited number of supporting enemies.
@@ -275,8 +298,7 @@ function bossTurn(m,party,ctx) {
   }
   if(!party.length)return;
   if(s.combo&&s.now>=s.combo.at){
-    warn(s,party,s.combo.kind,true);
-    s.combo=null;
+    if(warn(s,party,s.combo.kind,true))s.combo=null;
     return;
   }
   if(s.now<b.stunUntil)return;

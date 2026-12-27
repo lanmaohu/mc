@@ -33,6 +33,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
   }
   function register(game,recovering=false){
     const session=openSession({game,recovering,db,key,now,send,detach,erase,storageIssue,
+      canRestart:c=>c.inGame&&!!c.saveSession&&room.profiles.has(c.saveSession.profileKey),
       closed(){
         matches.delete(session);
         broadcastLobby();

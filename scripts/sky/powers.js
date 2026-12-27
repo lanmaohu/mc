@@ -62,6 +62,7 @@ export function damage(m, source, target, amount, kind = 'melee') {
   target.veilUntil = 0;
   if (source && source.team !== target.team) {
     target.lastHit = { id: source.id, at: m.time };
+    if(m.practice)m.lastClashAt=m.time;
     m.hostile = true;
   }
   return dealt;

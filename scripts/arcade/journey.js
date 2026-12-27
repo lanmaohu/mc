@@ -40,7 +40,7 @@ export function create(m, { seed = 1, now = 0, stage = commonStage(m.players,m.d
   const hp = (300 + stage * 100) * (5 + 3 * (team.length - 1)) / 5 * (hard?1.5:1);
   const s = m.journey = {
     attempt, hard, deaths:0, mobs:[], summons:[], startedAt:now+15000,
-    stage, seed: seed >>> 0, count: team.length, phase: 'prepare', now, until: now + 15000,
+    stage, seed: seed >>> 0, count: team.length, phase: 'prepare', readyIds: [], now, until: now + 15000,
     reason: '', serial: 1, awards: [], warnings: [], casts: 0, clones: [], webs: [],
     boss: {
       id: 'boss', name: meta.boss, kind: 'boss', move: meta.move, phase: 1, x: 0, y: 0.5, z: -6,
@@ -161,11 +161,21 @@ export function act(m,p,input,now=m.journey.now){
     create(m,{seed:s.seed,now,stage:check.stage});
     return success(STAGES[check.stage-1].name);
   }
+  if(type==='prepareNow'){
+    if(s.phase!=='prepare'||s.until-now<=2000)return fail('即将开战，备战已锁定');
+    const group=m.players.filter(q=>!q.left);
+    s.readyIds=(s.readyIds||[]).filter(id=>group.some(q=>q.id===id));
+    if(!s.readyIds.includes(p.id))s.readyIds.push(p.id);
+    if(group.every(q=>online(q)&&s.readyIds.includes(q.id)))s.until=now+2000;
+    return success(s.until-now===2000?'全员就绪，2 秒后开战':'已就绪，等待队友');
+  }
   if(type==='equip'){
     if(s.phase!=='prepare'||now>=s.until)return fail('只能在开战前装备法宝');
+    if(s.until-now<=2000)return fail('即将开战，装备已锁定');
     if(target!==''&&!p.progress.relics.includes(target))return fail('尚未解锁此法宝');
     const items=!target?[]:p.loadout.includes(target)?p.loadout.filter(k=>k!==target):p.loadout.concat(target);
     if(items.length>2)return fail('最多两件，请先卸下一件');
+    s.readyIds=s.readyIds?.filter(id=>id!==p.id)||[];
     gear(m,p,items);
     return success(items.length?'已装备 '+items.map(k=>RELICS[k]).join('、'):'已卸下法宝');
   }

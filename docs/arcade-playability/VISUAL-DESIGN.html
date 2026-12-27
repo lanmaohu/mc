@@ -1,0 +1,2782 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>云阙游乐场</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0b1026;color:#fff;font:13px/1.4 sans-serif;padding:8px}
+h1{font-size:15px;color:#38e8ff}h2{font-size:13px;color:#ffd166;margin:8px 0}
+ul{list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+li,p{border:2px solid #2b3a70;padding:8px}
+li{background:#131b3a;display:flex;flex-direction:column;gap:8px;min-width:0}
+p{background:#0d1430;flex:1;line-height:1.6}
+h3,mark,div{display:flex;gap:8px;align-items:center}h3,mark{justify-content:space-between;font-size:13px;font-weight:700}
+h3{border-bottom:2px solid #243263;padding-bottom:6px}
+mark{background:#6e1423;border:2px solid #ff5c77;color:#fff;padding:6px 8px}
+div{flex-wrap:wrap}
+em{font-style:normal;display:inline-block;background:#1b264f;border:1px solid #38e8ff;color:#38e8ff;padding:1px 6px;font-size:12px}p em{margin:0 4px 4px 0}
+b{font-family:monospace;font-variant-numeric:tabular-nums;color:#38e8ff}
+u{text-decoration:none;min-height:44px;min-width:44px;padding:0 8px;background:#c47f00;border:2px solid #ffd166;color:#fff;font-weight:700;display:grid;place-items:center;flex:1;text-align:center}
+u.s{background:#1b264f;border-color:#38e8ff}u.d{background:#252d4a;border-color:#53608a;color:#aeb8d9}
+u:focus{outline:2px solid #38e8ff;outline-offset:2px}
+.p{display:block;height:8px;margin:6px 0;background:#090d1f;border:1px solid #38e8ff}.p i{display:block;height:100%;background:#38e8ff}
+.g{color:#5ef2a5}.w{color:#ffd166}.e{color:#ff7b8f}
+@media(max-width:720px){ul{grid-template-columns:1fr}}
+
+:root{color-scheme:dark;--ink:#0b1426;--card:#1a2b46;--aqua:#7decd9;--yellow:#ffce72;--muted:#b0c2db;--line:#364e6b}
+body{background:#0c1629;color:#f6f8fe;font:15px/1.55 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;margin:auto;max-width:1280px;padding:24px 32px 40px;font-variant-numeric:tabular-nums}
+header,h2,h3,footer,div,mark{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,footer,h2,h3,mark,.apart{justify-content:space-between}
+header{padding:8px 0 23px;border-bottom:1px solid #314563}header span,footer,small{font-size:13px;font-weight:500;color:var(--muted)}
+h1{color:#fff;font-size:clamp(24px,3vw,36px);font-weight:850;letter-spacing:.025em;line-height:1.3}
+header h1 span{font-size:inherit;color:var(--yellow);font-weight:inherit}
+header strong{letter-spacing:.12em;font-size:13px;color:var(--aqua)}
+h2{font-size:21px;color:white;margin:28px 0 14px;line-height:1.4;justify-content:flex-start}h2 span{margin-left:auto;font-size:13px;color:var(--muted);font-weight:500}h2 em{padding:4px 10px;border:0;background:#254864;border-radius:4px;color:var(--aqua);font:750 14px/1.4 monospace}
+h3{font-size:17px;border:0;padding:0}h3 b,mark b{font-size:14px}h3 small{font:600 12px/1.4 monospace;letter-spacing:.05em;color:var(--muted)}
+ul{gap:16px;grid-template-columns:repeat(3,minmax(0,1fr))}
+li,article{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;gap:13px;box-shadow:0 4px #080f1c;min-width:0}
+li{display:flex;flex-direction:column}li>div:last-child{margin-top:auto}
+p,.pane{background:#101e35;border:1px solid #304762;border-radius:9px;padding:12px;font-size:14px;line-height:1.7;flex:0 1 auto}
+p.text{padding:0;border:0;background:none;color:var(--muted)}
+b{color:var(--aqua);font:inherit;font-weight:750}
+button{min-width:44px;min-height:46px;border:1px solid #ffde8e;border-bottom:4px solid #b67928;border-radius:7px;background:#ffcc6b;font-family:inherit;font-size:14px;font-weight:bold;line-height:1.35;color:#382608;text-align:center;padding:7px 10px;flex:1 1 auto;cursor:default}
+button.s{border-color:#4b6585;border-bottom-color:#0a172d;background:#2d4468;color:white}button.sel{background:#104b50;border-color:#73ecd9;border-bottom-color:#16827b;color:#c5fff6}
+button:disabled{background:#263956;color:#afbfdb;border-color:#415471;border-bottom-color:#15233e}
+button:focus-visible{outline:3px solid #8bfff0;outline-offset:2px}
+em,span.chip{background:#183f50;border:1px solid #356477;color:#8cf6e8;font-size:13px;padding:3px 7px;border-radius:5px}
+.g{color:#80e4bc}.e{color:#ffa99e}.w{color:var(--yellow)}
+mark{background:#762e3a;border:1px solid #e77572;border-left:5px solid #ff927c;padding:9px 11px;border-radius:8px;font-size:15px;flex-wrap:wrap}mark b{color:#ffe3b3}mark button{max-width:116px}
+hr{border:none;border-top:1px dashed #405875;margin:1px 0}
+.p{height:9px;overflow:hidden;border:none;background:#304562;border-radius:4px;margin:7px 0}.p i{background:#73dfd1}
+.num{font-weight:850;font-size:24px;letter-spacing:.02em}
+.scene{position:relative;display:block;overflow:hidden;background:#152744;border-radius:8px;border:1px solid #466183}
+.scene>svg{width:100%;height:auto;display:block}
+.scene .flag{position:absolute;top:7px;left:7px;padding:4px 8px;border-radius:4px;background:#0c142bea;color:#fff;font-size:13px;font-weight:bold}
+.scores{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.scores span{padding:10px 2px;border-radius:7px;display:block;text-align:center;background:#0e1e35;font-size:13px;color:#cbddf3}
+.scores b{display:block;color:#fff;font-weight:bold;font-size:19px}
+.cards>li{gap:9px}.cards .scene{border:none}.cards small{line-height:1.6}
+.inline{font-size:13px;padding:4px 0;color:var(--muted)}
+aside{background:#121f35;border:1px solid #31445f;padding:14px;border-radius:9px;margin:14px 0;color:#b8cae2;font-size:14px}
+aside b{color:#ffda94}
+footer{margin-top:24px;line-height:1.7}
+@media(min-width:741px) and (max-width:1050px){ul{gap:10px}body{padding:18px 12px}li{padding:12px}h3{font-size:15px}button{padding:5px 8px}div{gap:6px}}
+@media(max-width:740px){body{padding:14px 11px}ul{grid-template-columns:1fr;gap:16px}header{padding-bottom:14px}h2{font-size:18px;gap:8px;margin:24px 0 12px}h2 span{width:100%}li{padding:14px}button{font-size:14px}header strong{font-size:12px}.scene>svg{max-height:245px}}
+@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}li{break-inside:avoid}}
+</style></head><body><header><section><strong>云阙游乐场　/　玩法评审</strong><h1>守住云岛，<span>再闯西游</span></h1></section><span>三批联合视觉稿　·　静态示例<br>天空守床大战　/　西游副本</span></header><h2><em>P0</em>危险发生时，先看清再操作<span>战中弹窗　/　新手教学　/　动作预警</span></h2><ul>
+<li><h3>肥鱼商店<small>P0-1</small></h3>
+<mark><span>有人在拆床！<br>♥ 68　左侧受击</span><button>回到战斗</button></mark>
+<div class="apart"><small>对局继续中</small><b>铁 12　金 2　钻石 0</b></div>
+<p><strong>阵营云块 × 16</strong><br>每组 4 铁　·　阵亡清空<br>购买 1 组　<span class="w">支付后余 8 铁</span></p>
+<small>正在核对这一笔订单。回战后仍会通知结果。</small>
+<div><button disabled>支付中 · 4 铁</button></div></li>
+<li><h3>简单练习 · 第一次搭桥<small>P0-2</small></h3>
+<div class="scene"><svg role="img" aria-label="飞岛云桥" viewBox="0 0 600 246" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="bedsky" x2="0" y2="1">
+<stop stop-color="#317bb9"/>
+<stop offset="1" stop-color="#b7f3eb"/>
+</linearGradient>
+</defs>
+<rect x="0" y="0" width="600" height="246" fill="url(#bedsky)"/>
+<circle cx="480" cy="75" r="36" fill="#fff0b0"/>
+<g transform="translate(237 135) scale(0.4618307671187827)">
+<rect x="0" y="0" width="130" height="9" fill="#ffffff53"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffffff53"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffffff53"/>
+</g>
+<g transform="translate(530 148) scale(0.6881756369160712)">
+<rect x="0" y="0" width="130" height="9" fill="#ffffff53"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffffff53"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffffff53"/>
+</g>
+<g transform="translate(206 189) scale(0.8076863056844428)">
+<rect x="0" y="0" width="130" height="9" fill="#ffffff53"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffffff53"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffffff53"/>
+</g>
+<g transform="translate(387 151) scale(0.5657958545227817)">
+<rect x="0" y="0" width="130" height="9" fill="#ffffff53"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffffff53"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffffff53"/>
+</g>
+<g transform="translate(478 99) scale(1.3454135819888253)">
+<rect x="0" y="0" width="130" height="9" fill="#ffffff53"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffffff53"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffffff53"/>
+</g>
+<g transform="translate(-12 134) scale(0.9408889729881702)">
+<rect x="0" y="0" width="130" height="9" fill="#ffffff53"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffffff53"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffffff53"/>
+</g>
+<g transform="translate(456 84) scale(1.3467722187268927)">
+<rect x="0" y="0" width="130" height="9" fill="#ffffff53"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffffff53"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffffff53"/>
+</g>
+<g transform="translate(181 88) scale(1.3338667655669383)">
+<rect x="0" y="0" width="130" height="9" fill="#ffffff53"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffffff53"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffffff53"/>
+</g>
+<g transform="translate(398 202) scale(1.175732470525756)">
+<rect x="0" y="0" width="130" height="9" fill="#ffffff53"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffffff53"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffffff53"/>
+</g>
+<g transform="translate(306 55) scale(0.5943300869619985)">
+<rect x="0" y="0" width="130" height="9" fill="#ffffff53"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffffff53"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffffff53"/>
+</g>
+<g transform="translate(325 208) scale(1.211703733143102)">
+<rect x="0" y="0" width="130" height="9" fill="#ffffff53"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffffff53"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffffff53"/>
+</g>
+<g transform="translate(147 177) scale(0.74125783175834)">
+<rect x="0" y="0" width="130" height="9" fill="#ffffff53"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffffff53"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffffff53"/>
+</g>
+<g transform="translate(509 54) scale(1.3080428137047855)">
+<rect x="0" y="0" width="130" height="9" fill="#ffffff53"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffffff53"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffffff53"/>
+</g>
+<g transform="translate(147 154) scale(0.6235597833655528)">
+<rect x="0" y="0" width="130" height="9" fill="#ffffff53"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffffff53"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffffff53"/>
+</g>
+<g transform="translate(245 105) scale(0.32)">
+<g transform="translate(0.0 0.0) scale(8.0)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(13.1 1.4) scale(7.18)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(26.2 2.8) scale(6.36)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(39.3 4.199999999999999) scale(5.54)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(52.4 5.6) scale(4.720000000000001)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(65.5 7.0) scale(3.9000000000000004)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(78.6 8.399999999999999) scale(3.08)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(91.7 9.799999999999999) scale(2.2600000000000007)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(112 -72) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -64) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -56) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(32 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(16 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(0 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -64) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -56) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(32 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(16 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -56) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(32 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(192 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(208 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(192 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(224 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(208 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(192 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+</g>
+<g transform="translate(503 155) scale(0.28)">
+<g transform="translate(0.0 0.0) scale(8.0)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(13.1 1.4) scale(7.18)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(26.2 2.8) scale(6.36)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(39.3 4.199999999999999) scale(5.54)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(52.4 5.6) scale(4.720000000000001)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(65.5 7.0) scale(3.9000000000000004)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(78.6 8.399999999999999) scale(3.08)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(91.7 9.799999999999999) scale(2.2600000000000007)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(112 -72) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -64) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -56) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(32 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(16 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(0 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -64) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -56) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(32 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(16 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -56) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(32 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(192 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(208 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(192 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(224 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(208 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(192 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+</g>
+<g transform="translate(-60 130) scale(0.39)">
+<g transform="translate(0.0 0.0) scale(8.0)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(13.1 1.4) scale(7.18)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(26.2 2.8) scale(6.36)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(39.3 4.199999999999999) scale(5.54)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(52.4 5.6) scale(4.720000000000001)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(65.5 7.0) scale(3.9000000000000004)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(78.6 8.399999999999999) scale(3.08)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(91.7 9.799999999999999) scale(2.2600000000000007)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(112 -72) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -64) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -56) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(32 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(16 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(0 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -64) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -56) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(32 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(16 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -56) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(32 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(192 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(208 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(192 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(224 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(208 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(192 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#a3dc6d" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+</g>
+<g transform="translate(366 134) scale(0.78)">
+<g transform="translate(0.0 0.0) scale(8.0)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(13.1 1.4) scale(7.18)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(26.2 2.8) scale(6.36)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(39.3 4.199999999999999) scale(5.54)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(52.4 5.6) scale(4.720000000000001)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(65.5 7.0) scale(3.9000000000000004)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(78.6 8.399999999999999) scale(3.08)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(91.7 9.799999999999999) scale(2.2600000000000007)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(112 -72) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -64) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -56) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(32 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(16 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(0 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -64) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -56) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(32 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(16 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -56) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(32 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(192 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(208 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(192 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(224 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(208 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(192 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#4298ff" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+</g>
+<g transform="translate(459 107) scale(0.68)">
+<rect x="-28" y="-57" width="56" height="57" fill="#763944"/>
+<rect x="-21" y="-54" width="42" height="54" fill="#f7bd7c"/>
+<rect x="-10" y="-36" width="20" height="36" fill="#36233f"/>
+<rect x="-30" y="-57" width="60" height="8" fill="#a94745"/>
+<rect x="-47" y="-61" width="94" height="7" fill="#234260"/>
+<rect x="-40" y="-68" width="80" height="7" fill="#315f79"/>
+<rect x="-33" y="-75" width="66" height="7" fill="#315f79"/>
+<rect x="-33" y="-79" width="66" height="3" fill="#ffca68"/>
+<rect x="-5" y="-92" width="9" height="14" fill="#523342"/>
+<rect x="-3" y="-121" width="5" height="34" fill="#523342"/>
+<rect x="2" y="-119" width="42" height="19" fill="#3782ff"/>
+<rect x="35" y="-111" width="16" height="16" fill="#3782ff"/>
+</g>
+<g transform="translate(418 120) scale(0.52)">
+<g transform="translate(0 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fffde5" />
+<polygon points="0,0 16,8 16,22 0,14" fill="#cab189" />
+<polygon points="16,8 32,0 32,14 16,22" fill="#957678" />
+</g>
+<g transform="translate(16 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#438cff" />
+<polygon points="0,0 16,8 16,22 0,14" fill="#a53744" />
+<polygon points="16,8 32,0 32,14 16,22" fill="#762c44" />
+</g>
+<g transform="translate(32 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#438cff" />
+<polygon points="0,0 16,8 16,22 0,14" fill="#a53744" />
+<polygon points="16,8 32,0 32,14 16,22" fill="#762c44" />
+</g>
+</g>
+<g transform="translate(370 133.0) scale(0.83)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e1faff" />
+<polygon points="0,0 16,8 16,18 0,10" fill="#7db7d3" />
+<polygon points="16,8 32,0 32,10 16,18" fill="#5a89b9" />
+</g>
+<g transform="translate(357 139.5) scale(0.83)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e1faff" />
+<polygon points="0,0 16,8 16,18 0,10" fill="#7db7d3" />
+<polygon points="16,8 32,0 32,10 16,18" fill="#5a89b9" />
+</g>
+<g transform="translate(344 146.0) scale(0.83)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e1faff" />
+<polygon points="0,0 16,8 16,18 0,10" fill="#7db7d3" />
+<polygon points="16,8 32,0 32,10 16,18" fill="#5a89b9" />
+</g>
+<g transform="translate(331 152.5) scale(0.83)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e1faff" />
+<polygon points="0,0 16,8 16,18 0,10" fill="#7db7d3" />
+<polygon points="16,8 32,0 32,10 16,18" fill="#5a89b9" />
+</g>
+<g transform="translate(318 159.0) scale(0.83)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e1faff" />
+<polygon points="0,0 16,8 16,18 0,10" fill="#7db7d3" />
+<polygon points="16,8 32,0 32,10 16,18" fill="#5a89b9" />
+</g>
+<g transform="translate(305 165.5) scale(0.83)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e1faff" />
+<polygon points="0,0 16,8 16,18 0,10" fill="#7db7d3" />
+<polygon points="16,8 32,0 32,10 16,18" fill="#5a89b9" />
+</g>
+<g transform="translate(292 172.0) scale(0.83)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e1faff" />
+<polygon points="0,0 16,8 16,18 0,10" fill="#7db7d3" />
+<polygon points="16,8 32,0 32,10 16,18" fill="#5a89b9" />
+</g>
+<g transform="translate(279 178.5) scale(0.83)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e1faff" />
+<polygon points="0,0 16,8 16,18 0,10" fill="#7db7d3" />
+<polygon points="16,8 32,0 32,10 16,18" fill="#5a89b9" />
+</g>
+<g transform="translate(266 185.0) scale(0.83)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e1faff" />
+<polygon points="0,0 16,8 16,18 0,10" fill="#7db7d3" />
+<polygon points="16,8 32,0 32,10 16,18" fill="#5a89b9" />
+</g>
+<g transform="translate(253 191.5) scale(0.83)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e1faff" />
+<polygon points="0,0 16,8 16,18 0,10" fill="#7db7d3" />
+<polygon points="16,8 32,0 32,10 16,18" fill="#5a89b9" />
+</g>
+<g transform="translate(240 198.0) scale(0.83)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e1faff" />
+<polygon points="0,0 16,8 16,18 0,10" fill="#7db7d3" />
+<polygon points="16,8 32,0 32,10 16,18" fill="#5a89b9" />
+</g>
+<g transform="translate(227 204.5) scale(0.83)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e1faff" />
+<polygon points="0,0 16,8 16,18 0,10" fill="#7db7d3" />
+<polygon points="16,8 32,0 32,10 16,18" fill="#5a89b9" />
+</g>
+<g transform="translate(214 211.0) scale(0.83)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e1faff" />
+<polygon points="0,0 16,8 16,18 0,10" fill="#7db7d3" />
+<polygon points="16,8 32,0 32,10 16,18" fill="#5a89b9" />
+</g>
+<g transform="translate(201 217.5) scale(0.83)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e1faff" />
+<polygon points="0,0 16,8 16,18 0,10" fill="#7db7d3" />
+<polygon points="16,8 32,0 32,10 16,18" fill="#5a89b9" />
+</g>
+<g transform="translate(-6 200) scale(1.16)">
+<g transform="translate(0.0 0.0) scale(8.0)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(13.1 1.4) scale(7.18)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(26.2 2.8) scale(6.36)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(39.3 4.199999999999999) scale(5.54)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(52.4 5.6) scale(4.720000000000001)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(65.5 7.0) scale(3.9000000000000004)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(78.6 8.399999999999999) scale(3.08)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#334b73" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#1c3255" />
+</g>
+<g transform="translate(91.7 9.799999999999999) scale(2.2600000000000007)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#466286" />
+<polygon points="0,0 16,8 16,11 0,3" fill="#24375c" />
+<polygon points="16,8 32,0 32,3 16,11" fill="#192944" />
+</g>
+<g transform="translate(112 -72) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -64) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -56) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(32 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(16 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(0 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -64) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -56) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(32 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(16 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -56) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(32 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 -48) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(48 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 -40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(64 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(192 -32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(80 24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(208 -24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(192 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#e5c794" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff0ce" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f2daaf" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(96 32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(224 -16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(208 -8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(192 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(176 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(160 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(144 24) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(128 32) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+<g transform="translate(112 40) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#f7594c" />
+<polygon points="0,0 16,8 16,16 0,8" fill="#648699" />
+<polygon points="16,8 32,0 32,8 16,16" fill="#456682" />
+</g>
+</g>
+<g transform="translate(110 166) scale(1)">
+<rect x="-28" y="-57" width="56" height="57" fill="#763944"/>
+<rect x="-21" y="-54" width="42" height="54" fill="#f7bd7c"/>
+<rect x="-10" y="-36" width="20" height="36" fill="#36233f"/>
+<rect x="-30" y="-57" width="60" height="8" fill="#a94745"/>
+<rect x="-47" y="-61" width="94" height="7" fill="#234260"/>
+<rect x="-40" y="-68" width="80" height="7" fill="#315f79"/>
+<rect x="-33" y="-75" width="66" height="7" fill="#315f79"/>
+<rect x="-33" y="-79" width="66" height="3" fill="#ffca68"/>
+<rect x="-5" y="-92" width="9" height="14" fill="#523342"/>
+<rect x="-3" y="-121" width="5" height="34" fill="#523342"/>
+<rect x="2" y="-119" width="42" height="19" fill="#ff4542"/>
+<rect x="35" y="-111" width="16" height="16" fill="#ff4542"/>
+</g>
+<g transform="translate(167 176) scale(1.2)">
+<g transform="translate(0 0) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fffde5" />
+<polygon points="0,0 16,8 16,22 0,14" fill="#cab189" />
+<polygon points="16,8 32,0 32,14 16,22" fill="#957678" />
+</g>
+<g transform="translate(16 8) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#ff4835" />
+<polygon points="0,0 16,8 16,22 0,14" fill="#a53744" />
+<polygon points="16,8 32,0 32,14 16,22" fill="#762c44" />
+</g>
+<g transform="translate(32 16) scale(1)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#ff4835" />
+<polygon points="0,0 16,8 16,22 0,14" fill="#a53744" />
+<polygon points="16,8 32,0 32,14 16,22" fill="#762c44" />
+</g>
+</g>
+<g transform="translate(303 110) scale(0.52)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff89d" />
+<polygon points="0,0 16,8 16,18 0,10" fill="#ffc24b" />
+<polygon points="16,8 32,0 32,10 16,18" fill="#cd8428" />
+</g>
+<g transform="translate(320 99) scale(0.52)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff89d" />
+<polygon points="0,0 16,8 16,18 0,10" fill="#ffc24b" />
+<polygon points="16,8 32,0 32,10 16,18" fill="#cd8428" />
+</g>
+<g transform="translate(337 88) scale(0.52)">
+<polygon points="0,0 16,-8 32,0 16,8" fill="#fff89d" />
+<polygon points="0,0 16,8 16,18 0,10" fill="#ffc24b" />
+<polygon points="16,8 32,0 32,10 16,18" fill="#cd8428" />
+</g>
+</svg><span class="flag">00:42　·　简单电脑</span></div>
+<div class="apart"><strong>① 到右侧铁矿采铁</strong><b>3 / 4</b></div>
+<p>② 用 4 铁购买 16 个云块<br>③ 到桥头长按搭桥，铺第一段路</p>
+<small>前 60 秒电脑不会主动越过中线。它仍会自卫。</small>
+<div><button class="s">跳过引导</button><button>查看方向 →</button></div></li>
+<li><h3>五行山 · 山石巨人<small>P0-3</small></h3>
+<mark><span>← 向左躲开落石</span><b>1.5 秒</b></mark>
+<div class="scene"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 173" role="img" aria-label="山石巨人抬臂，脚下三处落石范围，左侧可走">
+<path fill="#88cbe6" d="M0 0H360V174H0Z"/><path fill="#50667d" d="M0 51H28V33H50V50H76V72H112V81H270V38H312V55H337V22H360V115H0Z"/>
+<path fill="#876657" d="M0 96H360V173H0Z"/><path d="M0 113H360M0 140H360M180 96V173M90 96L15 173M270 96L345 173" stroke="#ad896d" stroke-width="2" fill="none"/>
+<g opacity=".62"><path d="M128 38H222V93H240V133H199V110H162V133H119V74H91V21H123V53H128Z" fill="#384867" stroke="#303c52" stroke-width="4"/><path d="M135 10H213V63H135Z" fill="#909fb6"/><path d="M135 10H213V20H135Z" fill="#d8e2ed"/><path d="M146 35H163V44H146ZM184 35H201V44H184Z" fill="#ffed72"/><path d="M225 32H264V82H225Z" fill="#7485a2"/></g>
+<g stroke="#ffab87" stroke-width="3" fill="#d8503c" fill-opacity=".55"><ellipse cx="182" cy="145" rx="68" ry="21"/><ellipse cx="282" cy="121" rx="45" ry="15"/><ellipse cx="325" cy="160" rx="48" ry="16"/></g>
+<path d="M24 119L57 100V111H99V128H57V139Z" fill="#6cffdf" stroke="#0c4454" stroke-width="2"/>
+<path d="M170 86H190M180 76V96" stroke="#fff" stroke-width="3"/></svg></div>
+<div class="apart"><b>♥ 52　复活 × 2</b><span>能量 60 / 100</span></div>
+<small>第三人称 · 首领近身变淡，落点边界保持清晰。</small><div><button class="s">切回第一人称</button><button>攻击</button></div></li>
+</ul>
+<ul class="cards" style="margin-top:16px">
+<li><h3>同房暂无好友<small>大厅</small></h3><small>练习成绩单独记录，随时可邀好友对战。</small><div><button>人机练习</button><button class="s">邀请好友</button></div></li>
+<li><h3>战败 · 我方全员出局<small>结算</small></h3><small>简单 · 经典 1V1　|　同配置重试还剩 12 秒</small><div><button class="s">回大厅</button><button>同难度再来</button></div></li>
+<li><h3>五行山 · 备战<small>准备 3 / 4</small></h3><small>还剩 9 秒。全员就绪后，倒计时缩短到 2 秒。</small><div><button class="s">调整法宝</button><button>我准备好了</button></div></li>
+</ul><h2><em>P1</em>选路线、分工、破招<span>三张镜像地图　/　护床与抢矿　/　个人三星</span></h2>
+<ul class="cards"><li><h3>云海天宫<small>原图</small></h3><div class="scene"><svg viewBox="0 0 280 110" role="img" aria-label="直桥五岛" xmlns="http://www.w3.org/2000/svg"><path d="M30 55H250 M140 17V93" stroke="#456892" stroke-width="9" fill="none"/><path d="M30 55H250 M140 17V93" stroke="#a4daef" stroke-width="2" stroke-dasharray="4 3" fill="none"/><rect x="15.5" y="44.5" width="29" height="29" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="15.5" y="40.5" width="29" height="29" fill="#f57f6a" stroke="#e5fff6" stroke-width="1.5"/><rect x="235.5" y="44.5" width="29" height="29" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="235.5" y="40.5" width="29" height="29" fill="#589ffb" stroke="#e5fff6" stroke-width="1.5"/><rect x="128" y="47" width="24" height="24" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="128" y="43" width="24" height="24" fill="#38bd9d" stroke="#e5fff6" stroke-width="1.5"/><rect x="132" y="11" width="16" height="16" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="132" y="7" width="16" height="16" fill="#78d1f9" stroke="#e5fff6" stroke-width="1.5"/><rect x="132" y="91" width="16" height="16" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="132" y="87" width="16" height="16" fill="#78d1f9" stroke="#e5fff6" stroke-width="1.5"/><g font-size="12" fill="#101e35" font-weight="bold" text-anchor="middle"><text x="30" y="59">红</text><text x="250" y="59">蓝</text><text x="140" y="59">矿</text></g></svg></div><small>直桥五岛，先占中岛再向两翼抢钻。</small></li><li><h3>双虹渡<small>新图 01</small></h3><div class="scene"><svg viewBox="0 0 280 110" role="img" aria-label="上下双线" xmlns="http://www.w3.org/2000/svg"><path d="M30 55L74 20 140 55 206 20 250 55 206 90 140 55 74 90Z M140 17V93" stroke="#456892" stroke-width="9" fill="none"/><path d="M30 55L74 20 140 55 206 20 250 55 206 90 140 55 74 90Z M140 17V93" stroke="#a4daef" stroke-width="2" stroke-dasharray="4 3" fill="none"/><rect x="15.5" y="44.5" width="29" height="29" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="15.5" y="40.5" width="29" height="29" fill="#f57f6a" stroke="#e5fff6" stroke-width="1.5"/><rect x="235.5" y="44.5" width="29" height="29" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="235.5" y="40.5" width="29" height="29" fill="#589ffb" stroke="#e5fff6" stroke-width="1.5"/><rect x="128" y="47" width="24" height="24" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="128" y="43" width="24" height="24" fill="#38bd9d" stroke="#e5fff6" stroke-width="1.5"/><rect x="132" y="11" width="16" height="16" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="132" y="7" width="16" height="16" fill="#78d1f9" stroke="#e5fff6" stroke-width="1.5"/><rect x="132" y="91" width="16" height="16" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="132" y="87" width="16" height="16" fill="#78d1f9" stroke="#e5fff6" stroke-width="1.5"/><rect x="67.5" y="17.5" width="13" height="13" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="67.5" y="13.5" width="13" height="13" fill="#eda94d" stroke="#e5fff6" stroke-width="1.5"/><rect x="67.5" y="87.5" width="13" height="13" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="67.5" y="83.5" width="13" height="13" fill="#eda94d" stroke="#e5fff6" stroke-width="1.5"/><rect x="199.5" y="17.5" width="13" height="13" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="199.5" y="13.5" width="13" height="13" fill="#eda94d" stroke="#e5fff6" stroke-width="1.5"/><rect x="199.5" y="87.5" width="13" height="13" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="199.5" y="83.5" width="13" height="13" fill="#eda94d" stroke="#e5fff6" stroke-width="1.5"/><g font-size="12" fill="#101e35" font-weight="bold" text-anchor="middle"><text x="30" y="59">红</text><text x="250" y="59">蓝</text><text x="140" y="59">矿</text></g></svg></div><small>上下分线，借接力小岛铺桥或绕后。</small></li><li><h3>星环谷<small>新图 02</small></h3><div class="scene"><svg viewBox="0 0 280 110" role="img" aria-label="四桥环路" xmlns="http://www.w3.org/2000/svg"><path d="M30 55H250 M140 17V93 M103 23H177V87H103Z" stroke="#456892" stroke-width="9" fill="none"/><path d="M30 55H250 M140 17V93 M103 23H177V87H103Z" stroke="#a4daef" stroke-width="2" stroke-dasharray="4 3" fill="none"/><rect x="15.5" y="44.5" width="29" height="29" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="15.5" y="40.5" width="29" height="29" fill="#f57f6a" stroke="#e5fff6" stroke-width="1.5"/><rect x="235.5" y="44.5" width="29" height="29" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="235.5" y="40.5" width="29" height="29" fill="#589ffb" stroke="#e5fff6" stroke-width="1.5"/><rect x="128" y="47" width="24" height="24" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="128" y="43" width="24" height="24" fill="#38bd9d" stroke="#e5fff6" stroke-width="1.5"/><rect x="132" y="11" width="16" height="16" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="132" y="7" width="16" height="16" fill="#78d1f9" stroke="#e5fff6" stroke-width="1.5"/><rect x="132" y="91" width="16" height="16" fill="#142239" stroke="#172d45" stroke-width="2"/><rect x="132" y="87" width="16" height="16" fill="#78d1f9" stroke="#e5fff6" stroke-width="1.5"/><g font-size="12" fill="#101e35" font-weight="bold" text-anchor="middle"><text x="30" y="59">红</text><text x="250" y="59">蓝</text><text x="140" y="59">矿</text></g></svg></div><small>沿外环截击，经四座短桥进入中心矿台。</small></li></ul>
+<ul style="margin-top:16px">
+<li><h3>守床 · 经典 2V2<small>P1-1</small></h3>
+<div class="apart"><strong>双虹渡</strong><em>双方镜像</em></div>
+<p>赛前可指定地图，也可交给系统随机抽选。进场后锁定地图。</p>
+<div><button class="sel">指定地图 ✓</button><button class="s">随机</button></div>
+<div class="apart"><small>准备阶段 · 2 / 4 已就绪</small><b>18 秒</b></div>
+<small>可不选分工。建筑师起始多 4 云块。</small>
+<div><button class="sel">建筑师</button><button class="s">突击手</button><button class="s">守卫</button></div></li>
+<li><h3>基地守卫<small>P1-2</small></h3>
+<div class="apart"><em>守卫 · 本局已锁定</em><b>01:20</b></div>
+<mark><span>中岛加矿　+2 绿宝石</span><b>10 秒</b></mark>
+<p>第一层护床　<b>6 / 8 块</b><span class="p"><i style="width:75%"></i></span>补齐消耗 2 云块 · 持有 12<br>基础挖掘 1.5 秒 · 桥上 0.4 秒</p>
+<small>在自家有床的基地里，敌方近战和箭伤降低 10%。</small>
+<div><button class="s">取消</button><button>确认包床</button></div></li>
+<li><h3>高老庄 · 已通关<small>P1-3</small></h3>
+<div class="apart"><span class="num w">★★☆</span><span>历史最佳 ★★★</span></div>
+<p><span class="g">✓　击败野猪妖王</span><br><span class="g">✓　本人没有倒地</span><br><span class="w">◇　引首领撞柱　1 / 2</span></p>
+<p class="text">还差 1 次。让柱子挡在冲锋路线上，等它锁定后横移。旧三星已保留。</p>
+<div><button class="s">下一关</button><button>再试本关</button></div></li>
+</ul><h2><em>P2</em>打完一局，还有下一次目标<span>真人赛季　/　西游成长　/　无尽挑战</span></h2><ul>
+<li><h3>第 1 赛季 · 同房真人<small>P2-1</small></h3>
+<div class="apart"><em>经典 2V2</em><span>本季还剩 19 天</span></div>
+<div class="apart"><span class="w num">◆ 黄金　390</span><b>+24 分</b></div>
+<p>距离钻石 450 分还差 60 分<span class="p"><i style="width:70%"></i></span>三连胜　<b>胜利 +20　连胜 +4</b><br>解锁尾迹「青云」· 仅大厅与结算</p>
+<small>今日同组计分 2 / 3 场 · 人机不计入真人段位。每季 30 天。</small>
+<div><button class="s">往季徽章</button><button>同房赛季榜</button></div></li>
+<li><h3>法宝修炼<small>P2-2</small></h3>
+<div class="apart"><em>已装备 2 / 2</em><b>灵砂 2</b></div>
+<p>第一槽　<b>金箍棒碎片</b><br>第二槽　芭蕉扇</p>
+<div class="apart"><strong>金箍棒碎片</strong><b>二级 → 三级</b></div>
+<p>近战额外伤害　<b>+4 → +5</b><br><span class="w">需要 4 灵砂 · 还差 2</span></p>
+<small>每日首次通过不同主线关卡可得灵砂。</small>
+<div><button class="s">返回地图</button><button disabled>灵砂不足</button></div></li>
+<li><h3>无尽 · 第 5 层已过<small>P2-3</small></h3>
+<div class="scene"><svg role="img" aria-label="群峰雷音寺" viewBox="0 0 600 246" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="westsky" x2="0" y2="1">
+<stop stop-color="#cd5967"/>
+<stop offset="1" stop-color="#ffd391"/>
+</linearGradient>
+</defs>
+<rect x="0" y="0" width="600" height="246" fill="url(#westsky)"/>
+<circle cx="356" cy="75" r="58" fill="#fff0b0"/>
+<g transform="translate(237 135) scale(0.4618307671187827)">
+<rect x="0" y="0" width="130" height="9" fill="#ffe7ae70"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffe7ae70"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffe7ae70"/>
+</g>
+<g transform="translate(530 148) scale(0.6881756369160712)">
+<rect x="0" y="0" width="130" height="9" fill="#ffe7ae70"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffe7ae70"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffe7ae70"/>
+</g>
+<g transform="translate(206 189) scale(0.8076863056844428)">
+<rect x="0" y="0" width="130" height="9" fill="#ffe7ae70"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffe7ae70"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffe7ae70"/>
+</g>
+<g transform="translate(387 151) scale(0.5657958545227817)">
+<rect x="0" y="0" width="130" height="9" fill="#ffe7ae70"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffe7ae70"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffe7ae70"/>
+</g>
+<g transform="translate(478 99) scale(1.3454135819888253)">
+<rect x="0" y="0" width="130" height="9" fill="#ffe7ae70"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffe7ae70"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffe7ae70"/>
+</g>
+<g transform="translate(-12 134) scale(0.9408889729881702)">
+<rect x="0" y="0" width="130" height="9" fill="#ffe7ae70"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffe7ae70"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffe7ae70"/>
+</g>
+<g transform="translate(456 84) scale(1.3467722187268927)">
+<rect x="0" y="0" width="130" height="9" fill="#ffe7ae70"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffe7ae70"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffe7ae70"/>
+</g>
+<g transform="translate(181 88) scale(1.3338667655669383)">
+<rect x="0" y="0" width="130" height="9" fill="#ffe7ae70"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffe7ae70"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffe7ae70"/>
+</g>
+<g transform="translate(398 202) scale(1.175732470525756)">
+<rect x="0" y="0" width="130" height="9" fill="#ffe7ae70"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffe7ae70"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffe7ae70"/>
+</g>
+<g transform="translate(306 55) scale(0.5943300869619985)">
+<rect x="0" y="0" width="130" height="9" fill="#ffe7ae70"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffe7ae70"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffe7ae70"/>
+</g>
+<g transform="translate(325 208) scale(1.211703733143102)">
+<rect x="0" y="0" width="130" height="9" fill="#ffe7ae70"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffe7ae70"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffe7ae70"/>
+</g>
+<g transform="translate(147 177) scale(0.74125783175834)">
+<rect x="0" y="0" width="130" height="9" fill="#ffe7ae70"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffe7ae70"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffe7ae70"/>
+</g>
+<g transform="translate(509 54) scale(1.3080428137047855)">
+<rect x="0" y="0" width="130" height="9" fill="#ffe7ae70"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffe7ae70"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffe7ae70"/>
+</g>
+<g transform="translate(147 154) scale(0.6235597833655528)">
+<rect x="0" y="0" width="130" height="9" fill="#ffe7ae70"/>
+<rect x="26" y="-11" width="78" height="11" fill="#ffe7ae70"/>
+<rect x="52" y="-20" width="27" height="9" fill="#ffe7ae70"/>
+</g>
+<g transform="translate(-30 120) scale(0.98)">
+<rect x="0" y="0" width="22" height="24" fill="#c56663"/>
+<rect x="11" y="0" width="11" height="24" fill="#ae4b57"/>
+<rect x="-11" y="23" width="44" height="24" fill="#c56663"/>
+<rect x="11" y="23" width="22" height="24" fill="#ae4b57"/>
+<rect x="-22" y="46" width="66" height="24" fill="#c56663"/>
+<rect x="11" y="46" width="33" height="24" fill="#ae4b57"/>
+<rect x="-33" y="69" width="88" height="24" fill="#c56663"/>
+<rect x="11" y="69" width="44" height="24" fill="#ae4b57"/>
+<rect x="-44" y="92" width="110" height="24" fill="#c56663"/>
+<rect x="11" y="92" width="55" height="24" fill="#ae4b57"/>
+<rect x="-55" y="115" width="132" height="24" fill="#c56663"/>
+<rect x="11" y="115" width="66" height="24" fill="#ae4b57"/>
+<rect x="-66" y="138" width="154" height="24" fill="#c56663"/>
+<rect x="11" y="138" width="77" height="24" fill="#ae4b57"/>
+<rect x="-77" y="161" width="176" height="24" fill="#c56663"/>
+<rect x="11" y="161" width="88" height="24" fill="#ae4b57"/>
+</g>
+<g transform="translate(27 62) scale(0.98)">
+<rect x="0" y="0" width="22" height="24" fill="#c56663"/>
+<rect x="11" y="0" width="11" height="24" fill="#ae4b57"/>
+<rect x="-11" y="23" width="44" height="24" fill="#c56663"/>
+<rect x="11" y="23" width="22" height="24" fill="#ae4b57"/>
+<rect x="-22" y="46" width="66" height="24" fill="#c56663"/>
+<rect x="11" y="46" width="33" height="24" fill="#ae4b57"/>
+<rect x="-33" y="69" width="88" height="24" fill="#c56663"/>
+<rect x="11" y="69" width="44" height="24" fill="#ae4b57"/>
+<rect x="-44" y="92" width="110" height="24" fill="#c56663"/>
+<rect x="11" y="92" width="55" height="24" fill="#ae4b57"/>
+<rect x="-55" y="115" width="132" height="24" fill="#c56663"/>
+<rect x="11" y="115" width="66" height="24" fill="#ae4b57"/>
+<rect x="-66" y="138" width="154" height="24" fill="#c56663"/>
+<rect x="11" y="138" width="77" height="24" fill="#ae4b57"/>
+<rect x="-77" y="161" width="176" height="24" fill="#c56663"/>
+<rect x="11" y="161" width="88" height="24" fill="#ae4b57"/>
+</g>
+<g transform="translate(84 92) scale(0.98)">
+<rect x="0" y="0" width="22" height="24" fill="#c56663"/>
+<rect x="11" y="0" width="11" height="24" fill="#ae4b57"/>
+<rect x="-11" y="23" width="44" height="24" fill="#c56663"/>
+<rect x="11" y="23" width="22" height="24" fill="#ae4b57"/>
+<rect x="-22" y="46" width="66" height="24" fill="#c56663"/>
+<rect x="11" y="46" width="33" height="24" fill="#ae4b57"/>
+<rect x="-33" y="69" width="88" height="24" fill="#c56663"/>
+<rect x="11" y="69" width="44" height="24" fill="#ae4b57"/>
+<rect x="-44" y="92" width="110" height="24" fill="#c56663"/>
+<rect x="11" y="92" width="55" height="24" fill="#ae4b57"/>
+<rect x="-55" y="115" width="132" height="24" fill="#c56663"/>
+<rect x="11" y="115" width="66" height="24" fill="#ae4b57"/>
+<rect x="-66" y="138" width="154" height="24" fill="#c56663"/>
+<rect x="11" y="138" width="77" height="24" fill="#ae4b57"/>
+<rect x="-77" y="161" width="176" height="24" fill="#c56663"/>
+<rect x="11" y="161" width="88" height="24" fill="#ae4b57"/>
+</g>
+<g transform="translate(141 137) scale(0.98)">
+<rect x="0" y="0" width="22" height="24" fill="#c56663"/>
+<rect x="11" y="0" width="11" height="24" fill="#ae4b57"/>
+<rect x="-11" y="23" width="44" height="24" fill="#c56663"/>
+<rect x="11" y="23" width="22" height="24" fill="#ae4b57"/>
+<rect x="-22" y="46" width="66" height="24" fill="#c56663"/>
+<rect x="11" y="46" width="33" height="24" fill="#ae4b57"/>
+<rect x="-33" y="69" width="88" height="24" fill="#c56663"/>
+<rect x="11" y="69" width="44" height="24" fill="#ae4b57"/>
+<rect x="-44" y="92" width="110" height="24" fill="#c56663"/>
+<rect x="11" y="92" width="55" height="24" fill="#ae4b57"/>
+<rect x="-55" y="115" width="132" height="24" fill="#c56663"/>
+<rect x="11" y="115" width="66" height="24" fill="#ae4b57"/>
+<rect x="-66" y="138" width="154" height="24" fill="#c56663"/>
+<rect x="11" y="138" width="77" height="24" fill="#ae4b57"/>
+<rect x="-77" y="161" width="176" height="24" fill="#c56663"/>
+<rect x="11" y="161" width="88" height="24" fill="#ae4b57"/>
+</g>
+<g transform="translate(198 93) scale(0.98)">
+<rect x="0" y="0" width="22" height="24" fill="#c56663"/>
+<rect x="11" y="0" width="11" height="24" fill="#ae4b57"/>
+<rect x="-11" y="23" width="44" height="24" fill="#c56663"/>
+<rect x="11" y="23" width="22" height="24" fill="#ae4b57"/>
+<rect x="-22" y="46" width="66" height="24" fill="#c56663"/>
+<rect x="11" y="46" width="33" height="24" fill="#ae4b57"/>
+<rect x="-33" y="69" width="88" height="24" fill="#c56663"/>
+<rect x="11" y="69" width="44" height="24" fill="#ae4b57"/>
+<rect x="-44" y="92" width="110" height="24" fill="#c56663"/>
+<rect x="11" y="92" width="55" height="24" fill="#ae4b57"/>
+<rect x="-55" y="115" width="132" height="24" fill="#c56663"/>
+<rect x="11" y="115" width="66" height="24" fill="#ae4b57"/>
+<rect x="-66" y="138" width="154" height="24" fill="#c56663"/>
+<rect x="11" y="138" width="77" height="24" fill="#ae4b57"/>
+<rect x="-77" y="161" width="176" height="24" fill="#c56663"/>
+<rect x="11" y="161" width="88" height="24" fill="#ae4b57"/>
+</g>
+<g transform="translate(255 108) scale(0.98)">
+<rect x="0" y="0" width="22" height="24" fill="#c56663"/>
+<rect x="11" y="0" width="11" height="24" fill="#ae4b57"/>
+<rect x="-11" y="23" width="44" height="24" fill="#c56663"/>
+<rect x="11" y="23" width="22" height="24" fill="#ae4b57"/>
+<rect x="-22" y="46" width="66" height="24" fill="#c56663"/>
+<rect x="11" y="46" width="33" height="24" fill="#ae4b57"/>
+<rect x="-33" y="69" width="88" height="24" fill="#c56663"/>
+<rect x="11" y="69" width="44" height="24" fill="#ae4b57"/>
+<rect x="-44" y="92" width="110" height="24" fill="#c56663"/>
+<rect x="11" y="92" width="55" height="24" fill="#ae4b57"/>
+<rect x="-55" y="115" width="132" height="24" fill="#c56663"/>
+<rect x="11" y="115" width="66" height="24" fill="#ae4b57"/>
+<rect x="-66" y="138" width="154" height="24" fill="#c56663"/>
+<rect x="11" y="138" width="77" height="24" fill="#ae4b57"/>
+<rect x="-77" y="161" width="176" height="24" fill="#c56663"/>
+<rect x="11" y="161" width="88" height="24" fill="#ae4b57"/>
+</g>
+<g transform="translate(312 85) scale(0.98)">
+<rect x="0" y="0" width="22" height="24" fill="#c56663"/>
+<rect x="11" y="0" width="11" height="24" fill="#ae4b57"/>
+<rect x="-11" y="23" width="44" height="24" fill="#c56663"/>
+<rect x="11" y="23" width="22" height="24" fill="#ae4b57"/>
+<rect x="-22" y="46" width="66" height="24" fill="#c56663"/>
+<rect x="11" y="46" width="33" height="24" fill="#ae4b57"/>
+<rect x="-33" y="69" width="88" height="24" fill="#c56663"/>
+<rect x="11" y="69" width="44" height="24" fill="#ae4b57"/>
+<rect x="-44" y="92" width="110" height="24" fill="#c56663"/>
+<rect x="11" y="92" width="55" height="24" fill="#ae4b57"/>
+<rect x="-55" y="115" width="132" height="24" fill="#c56663"/>
+<rect x="11" y="115" width="66" height="24" fill="#ae4b57"/>
+<rect x="-66" y="138" width="154" height="24" fill="#c56663"/>
+<rect x="11" y="138" width="77" height="24" fill="#ae4b57"/>
+<rect x="-77" y="161" width="176" height="24" fill="#c56663"/>
+<rect x="11" y="161" width="88" height="24" fill="#ae4b57"/>
+</g>
+<g transform="translate(369 61) scale(0.98)">
+<rect x="0" y="0" width="22" height="24" fill="#c56663"/>
+<rect x="11" y="0" width="11" height="24" fill="#ae4b57"/>
+<rect x="-11" y="23" width="44" height="24" fill="#c56663"/>
+<rect x="11" y="23" width="22" height="24" fill="#ae4b57"/>
+<rect x="-22" y="46" width="66" height="24" fill="#c56663"/>
+<rect x="11" y="46" width="33" height="24" fill="#ae4b57"/>
+<rect x="-33" y="69" width="88" height="24" fill="#c56663"/>
+<rect x="11" y="69" width="44" height="24" fill="#ae4b57"/>
+<rect x="-44" y="92" width="110" height="24" fill="#c56663"/>
+<rect x="11" y="92" width="55" height="24" fill="#ae4b57"/>
+<rect x="-55" y="115" width="132" height="24" fill="#c56663"/>
+<rect x="11" y="115" width="66" height="24" fill="#ae4b57"/>
+<rect x="-66" y="138" width="154" height="24" fill="#c56663"/>
+<rect x="11" y="138" width="77" height="24" fill="#ae4b57"/>
+<rect x="-77" y="161" width="176" height="24" fill="#c56663"/>
+<rect x="11" y="161" width="88" height="24" fill="#ae4b57"/>
+</g>
+<g transform="translate(426 65) scale(0.98)">
+<rect x="0" y="0" width="22" height="24" fill="#c56663"/>
+<rect x="11" y="0" width="11" height="24" fill="#ae4b57"/>
+<rect x="-11" y="23" width="44" height="24" fill="#c56663"/>
+<rect x="11" y="23" width="22" height="24" fill="#ae4b57"/>
+<rect x="-22" y="46" width="66" height="24" fill="#c56663"/>
+<rect x="11" y="46" width="33" height="24" fill="#ae4b57"/>
+<rect x="-33" y="69" width="88" height="24" fill="#c56663"/>
+<rect x="11" y="69" width="44" height="24" fill="#ae4b57"/>
+<rect x="-44" y="92" width="110" height="24" fill="#c56663"/>
+<rect x="11" y="92" width="55" height="24" fill="#ae4b57"/>
+<rect x="-55" y="115" width="132" height="24" fill="#c56663"/>
+<rect x="11" y="115" width="66" height="24" fill="#ae4b57"/>
+<rect x="-66" y="138" width="154" height="24" fill="#c56663"/>
+<rect x="11" y="138" width="77" height="24" fill="#ae4b57"/>
+<rect x="-77" y="161" width="176" height="24" fill="#c56663"/>
+<rect x="11" y="161" width="88" height="24" fill="#ae4b57"/>
+</g>
+<g transform="translate(483 55) scale(0.98)">
+<rect x="0" y="0" width="22" height="24" fill="#c56663"/>
+<rect x="11" y="0" width="11" height="24" fill="#ae4b57"/>
+<rect x="-11" y="23" width="44" height="24" fill="#c56663"/>
+<rect x="11" y="23" width="22" height="24" fill="#ae4b57"/>
+<rect x="-22" y="46" width="66" height="24" fill="#c56663"/>
+<rect x="11" y="46" width="33" height="24" fill="#ae4b57"/>
+<rect x="-33" y="69" width="88" height="24" fill="#c56663"/>
+<rect x="11" y="69" width="44" height="24" fill="#ae4b57"/>
+<rect x="-44" y="92" width="110" height="24" fill="#c56663"/>
+<rect x="11" y="92" width="55" height="24" fill="#ae4b57"/>
+<rect x="-55" y="115" width="132" height="24" fill="#c56663"/>
+<rect x="11" y="115" width="66" height="24" fill="#ae4b57"/>
+<rect x="-66" y="138" width="154" height="24" fill="#c56663"/>
+<rect x="11" y="138" width="77" height="24" fill="#ae4b57"/>
+<rect x="-77" y="161" width="176" height="24" fill="#c56663"/>
+<rect x="11" y="161" width="88" height="24" fill="#ae4b57"/>
+</g>
+<g transform="translate(540 67) scale(0.98)">
+<rect x="0" y="0" width="22" height="24" fill="#c56663"/>
+<rect x="11" y="0" width="11" height="24" fill="#ae4b57"/>
+<rect x="-11" y="23" width="44" height="24" fill="#c56663"/>
+<rect x="11" y="23" width="22" height="24" fill="#ae4b57"/>
+<rect x="-22" y="46" width="66" height="24" fill="#c56663"/>
+<rect x="11" y="46" width="33" height="24" fill="#ae4b57"/>
+<rect x="-33" y="69" width="88" height="24" fill="#c56663"/>
+<rect x="11" y="69" width="44" height="24" fill="#ae4b57"/>
+<rect x="-44" y="92" width="110" height="24" fill="#c56663"/>
+<rect x="11" y="92" width="55" height="24" fill="#ae4b57"/>
+<rect x="-55" y="115" width="132" height="24" fill="#c56663"/>
+<rect x="11" y="115" width="66" height="24" fill="#ae4b57"/>
+<rect x="-66" y="138" width="154" height="24" fill="#c56663"/>
+<rect x="11" y="138" width="77" height="24" fill="#ae4b57"/>
+<rect x="-77" y="161" width="176" height="24" fill="#c56663"/>
+<rect x="11" y="161" width="88" height="24" fill="#ae4b57"/>
+</g>
+<g transform="translate(597 110) scale(0.98)">
+<rect x="0" y="0" width="22" height="24" fill="#c56663"/>
+<rect x="11" y="0" width="11" height="24" fill="#ae4b57"/>
+<rect x="-11" y="23" width="44" height="24" fill="#c56663"/>
+<rect x="11" y="23" width="22" height="24" fill="#ae4b57"/>
+<rect x="-22" y="46" width="66" height="24" fill="#c56663"/>
+<rect x="11" y="46" width="33" height="24" fill="#ae4b57"/>
+<rect x="-33" y="69" width="88" height="24" fill="#c56663"/>
+<rect x="11" y="69" width="44" height="24" fill="#ae4b57"/>
+<rect x="-44" y="92" width="110" height="24" fill="#c56663"/>
+<rect x="11" y="92" width="55" height="24" fill="#ae4b57"/>
+<rect x="-55" y="115" width="132" height="24" fill="#c56663"/>
+<rect x="11" y="115" width="66" height="24" fill="#ae4b57"/>
+<rect x="-66" y="138" width="154" height="24" fill="#c56663"/>
+<rect x="11" y="138" width="77" height="24" fill="#ae4b57"/>
+<rect x="-77" y="161" width="176" height="24" fill="#c56663"/>
+<rect x="11" y="161" width="88" height="24" fill="#ae4b57"/>
+</g>
+<g transform="translate(654 112) scale(0.98)">
+<rect x="0" y="0" width="22" height="24" fill="#c56663"/>
+<rect x="11" y="0" width="11" height="24" fill="#ae4b57"/>
+<rect x="-11" y="23" width="44" height="24" fill="#c56663"/>
+<rect x="11" y="23" width="22" height="24" fill="#ae4b57"/>
+<rect x="-22" y="46" width="66" height="24" fill="#c56663"/>
+<rect x="11" y="46" width="33" height="24" fill="#ae4b57"/>
+<rect x="-33" y="69" width="88" height="24" fill="#c56663"/>
+<rect x="11" y="69" width="44" height="24" fill="#ae4b57"/>
+<rect x="-44" y="92" width="110" height="24" fill="#c56663"/>
+<rect x="11" y="92" width="55" height="24" fill="#ae4b57"/>
+<rect x="-55" y="115" width="132" height="24" fill="#c56663"/>
+<rect x="11" y="115" width="66" height="24" fill="#ae4b57"/>
+<rect x="-66" y="138" width="154" height="24" fill="#c56663"/>
+<rect x="11" y="138" width="77" height="24" fill="#ae4b57"/>
+<rect x="-77" y="161" width="176" height="24" fill="#c56663"/>
+<rect x="11" y="161" width="88" height="24" fill="#ae4b57"/>
+</g>
+<g transform="translate(-16 116) scale(1.09)">
+<rect x="0" y="0" width="22" height="24" fill="#914053"/>
+<rect x="11" y="0" width="11" height="24" fill="#713652"/>
+<rect x="-11" y="23" width="44" height="24" fill="#914053"/>
+<rect x="11" y="23" width="22" height="24" fill="#713652"/>
+<rect x="-22" y="46" width="66" height="24" fill="#914053"/>
+<rect x="11" y="46" width="33" height="24" fill="#713652"/>
+<rect x="-33" y="69" width="88" height="24" fill="#914053"/>
+<rect x="11" y="69" width="44" height="24" fill="#713652"/>
+<rect x="-44" y="92" width="110" height="24" fill="#914053"/>
+<rect x="11" y="92" width="55" height="24" fill="#713652"/>
+<rect x="-55" y="115" width="132" height="24" fill="#914053"/>
+<rect x="11" y="115" width="66" height="24" fill="#713652"/>
+<rect x="-66" y="138" width="154" height="24" fill="#914053"/>
+<rect x="11" y="138" width="77" height="24" fill="#713652"/>
+<rect x="-77" y="161" width="176" height="24" fill="#914053"/>
+<rect x="11" y="161" width="88" height="24" fill="#713652"/>
+</g>
+<g transform="translate(61 145) scale(1.09)">
+<rect x="0" y="0" width="22" height="24" fill="#914053"/>
+<rect x="11" y="0" width="11" height="24" fill="#713652"/>
+<rect x="-11" y="23" width="44" height="24" fill="#914053"/>
+<rect x="11" y="23" width="22" height="24" fill="#713652"/>
+<rect x="-22" y="46" width="66" height="24" fill="#914053"/>
+<rect x="11" y="46" width="33" height="24" fill="#713652"/>
+<rect x="-33" y="69" width="88" height="24" fill="#914053"/>
+<rect x="11" y="69" width="44" height="24" fill="#713652"/>
+<rect x="-44" y="92" width="110" height="24" fill="#914053"/>
+<rect x="11" y="92" width="55" height="24" fill="#713652"/>
+<rect x="-55" y="115" width="132" height="24" fill="#914053"/>
+<rect x="11" y="115" width="66" height="24" fill="#713652"/>
+<rect x="-66" y="138" width="154" height="24" fill="#914053"/>
+<rect x="11" y="138" width="77" height="24" fill="#713652"/>
+<rect x="-77" y="161" width="176" height="24" fill="#914053"/>
+<rect x="11" y="161" width="88" height="24" fill="#713652"/>
+</g>
+<g transform="translate(116 71) scale(1.09)">
+<rect x="0" y="0" width="22" height="24" fill="#914053"/>
+<rect x="11" y="0" width="11" height="24" fill="#713652"/>
+<rect x="-11" y="23" width="44" height="24" fill="#914053"/>
+<rect x="11" y="23" width="22" height="24" fill="#713652"/>
+<rect x="-22" y="46" width="66" height="24" fill="#914053"/>
+<rect x="11" y="46" width="33" height="24" fill="#713652"/>
+<rect x="-33" y="69" width="88" height="24" fill="#914053"/>
+<rect x="11" y="69" width="44" height="24" fill="#713652"/>
+<rect x="-44" y="92" width="110" height="24" fill="#914053"/>
+<rect x="11" y="92" width="55" height="24" fill="#713652"/>
+<rect x="-55" y="115" width="132" height="24" fill="#914053"/>
+<rect x="11" y="115" width="66" height="24" fill="#713652"/>
+<rect x="-66" y="138" width="154" height="24" fill="#914053"/>
+<rect x="11" y="138" width="77" height="24" fill="#713652"/>
+<rect x="-77" y="161" width="176" height="24" fill="#914053"/>
+<rect x="11" y="161" width="88" height="24" fill="#713652"/>
+</g>
+<g transform="translate(200 109) scale(1.09)">
+<rect x="0" y="0" width="22" height="24" fill="#914053"/>
+<rect x="11" y="0" width="11" height="24" fill="#713652"/>
+<rect x="-11" y="23" width="44" height="24" fill="#914053"/>
+<rect x="11" y="23" width="22" height="24" fill="#713652"/>
+<rect x="-22" y="46" width="66" height="24" fill="#914053"/>
+<rect x="11" y="46" width="33" height="24" fill="#713652"/>
+<rect x="-33" y="69" width="88" height="24" fill="#914053"/>
+<rect x="11" y="69" width="44" height="24" fill="#713652"/>
+<rect x="-44" y="92" width="110" height="24" fill="#914053"/>
+<rect x="11" y="92" width="55" height="24" fill="#713652"/>
+<rect x="-55" y="115" width="132" height="24" fill="#914053"/>
+<rect x="11" y="115" width="66" height="24" fill="#713652"/>
+<rect x="-66" y="138" width="154" height="24" fill="#914053"/>
+<rect x="11" y="138" width="77" height="24" fill="#713652"/>
+<rect x="-77" y="161" width="176" height="24" fill="#914053"/>
+<rect x="11" y="161" width="88" height="24" fill="#713652"/>
+</g>
+<g transform="translate(478 101) scale(1.09)">
+<rect x="0" y="0" width="22" height="24" fill="#914053"/>
+<rect x="11" y="0" width="11" height="24" fill="#713652"/>
+<rect x="-11" y="23" width="44" height="24" fill="#914053"/>
+<rect x="11" y="23" width="22" height="24" fill="#713652"/>
+<rect x="-22" y="46" width="66" height="24" fill="#914053"/>
+<rect x="11" y="46" width="33" height="24" fill="#713652"/>
+<rect x="-33" y="69" width="88" height="24" fill="#914053"/>
+<rect x="11" y="69" width="44" height="24" fill="#713652"/>
+<rect x="-44" y="92" width="110" height="24" fill="#914053"/>
+<rect x="11" y="92" width="55" height="24" fill="#713652"/>
+<rect x="-55" y="115" width="132" height="24" fill="#914053"/>
+<rect x="11" y="115" width="66" height="24" fill="#713652"/>
+<rect x="-66" y="138" width="154" height="24" fill="#914053"/>
+<rect x="11" y="138" width="77" height="24" fill="#713652"/>
+<rect x="-77" y="161" width="176" height="24" fill="#914053"/>
+<rect x="11" y="161" width="88" height="24" fill="#713652"/>
+</g>
+<g transform="translate(535 85) scale(1.09)">
+<rect x="0" y="0" width="22" height="24" fill="#914053"/>
+<rect x="11" y="0" width="11" height="24" fill="#713652"/>
+<rect x="-11" y="23" width="44" height="24" fill="#914053"/>
+<rect x="11" y="23" width="22" height="24" fill="#713652"/>
+<rect x="-22" y="46" width="66" height="24" fill="#914053"/>
+<rect x="11" y="46" width="33" height="24" fill="#713652"/>
+<rect x="-33" y="69" width="88" height="24" fill="#914053"/>
+<rect x="11" y="69" width="44" height="24" fill="#713652"/>
+<rect x="-44" y="92" width="110" height="24" fill="#914053"/>
+<rect x="11" y="92" width="55" height="24" fill="#713652"/>
+<rect x="-55" y="115" width="132" height="24" fill="#914053"/>
+<rect x="11" y="115" width="66" height="24" fill="#713652"/>
+<rect x="-66" y="138" width="154" height="24" fill="#914053"/>
+<rect x="11" y="138" width="77" height="24" fill="#713652"/>
+<rect x="-77" y="161" width="176" height="24" fill="#914053"/>
+<rect x="11" y="161" width="88" height="24" fill="#713652"/>
+</g>
+<g transform="translate(609 132) scale(1.09)">
+<rect x="0" y="0" width="22" height="24" fill="#914053"/>
+<rect x="11" y="0" width="11" height="24" fill="#713652"/>
+<rect x="-11" y="23" width="44" height="24" fill="#914053"/>
+<rect x="11" y="23" width="22" height="24" fill="#713652"/>
+<rect x="-22" y="46" width="66" height="24" fill="#914053"/>
+<rect x="11" y="46" width="33" height="24" fill="#713652"/>
+<rect x="-33" y="69" width="88" height="24" fill="#914053"/>
+<rect x="11" y="69" width="44" height="24" fill="#713652"/>
+<rect x="-44" y="92" width="110" height="24" fill="#914053"/>
+<rect x="11" y="92" width="55" height="24" fill="#713652"/>
+<rect x="-55" y="115" width="132" height="24" fill="#914053"/>
+<rect x="11" y="115" width="66" height="24" fill="#713652"/>
+<rect x="-66" y="138" width="154" height="24" fill="#914053"/>
+<rect x="11" y="138" width="77" height="24" fill="#713652"/>
+<rect x="-77" y="161" width="176" height="24" fill="#914053"/>
+<rect x="11" y="161" width="88" height="24" fill="#713652"/>
+</g>
+<g transform="translate(345 185) scale(0.8)">
+<g transform="translate(0 0) scale(1.0)">
+<rect x="-63" y="-37" width="126" height="37" fill="#7b2a3e"/>
+<rect x="-54" y="-29" width="108" height="29" fill="#ffba63"/>
+<rect x="-55" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="-33" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="-11" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="11" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="33" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="55" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="-76" y="-41" width="152" height="8" fill="#ffc36c"/>
+<rect x="-86" y="-50" width="172" height="10" fill="#492845"/>
+<rect x="-95" y="-55" width="14" height="11" fill="#492845"/>
+<rect x="-102" y="-63" width="8" height="12" fill="#492845"/>
+<rect x="81" y="-55" width="14" height="11" fill="#492845"/>
+<rect x="94" y="-63" width="8" height="12" fill="#492845"/>
+<rect x="-72" y="-56" width="144" height="7" fill="#41233c"/>
+<rect x="-58" y="-62" width="116" height="7" fill="#41233c"/>
+<rect x="-44" y="-68" width="88" height="7" fill="#41233c"/>
+<rect x="-30" y="-74" width="60" height="7" fill="#41233c"/>
+</g>
+<g transform="translate(0 -63) scale(0.81)">
+<rect x="-63" y="-37" width="126" height="37" fill="#7b2a3e"/>
+<rect x="-54" y="-29" width="108" height="29" fill="#ffba63"/>
+<rect x="-55" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="-33" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="-11" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="11" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="33" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="55" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="-76" y="-41" width="152" height="8" fill="#ffc36c"/>
+<rect x="-86" y="-50" width="172" height="10" fill="#492845"/>
+<rect x="-95" y="-55" width="14" height="11" fill="#492845"/>
+<rect x="-102" y="-63" width="8" height="12" fill="#492845"/>
+<rect x="81" y="-55" width="14" height="11" fill="#492845"/>
+<rect x="94" y="-63" width="8" height="12" fill="#492845"/>
+<rect x="-72" y="-56" width="144" height="7" fill="#41233c"/>
+<rect x="-58" y="-62" width="116" height="7" fill="#41233c"/>
+<rect x="-44" y="-68" width="88" height="7" fill="#41233c"/>
+<rect x="-30" y="-74" width="60" height="7" fill="#41233c"/>
+</g>
+<g transform="translate(0 -126) scale(0.62)">
+<rect x="-63" y="-37" width="126" height="37" fill="#7b2a3e"/>
+<rect x="-54" y="-29" width="108" height="29" fill="#ffba63"/>
+<rect x="-55" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="-33" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="-11" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="11" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="33" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="55" y="-34" width="6" height="34" fill="#892b3d"/>
+<rect x="-76" y="-41" width="152" height="8" fill="#ffc36c"/>
+<rect x="-86" y="-50" width="172" height="10" fill="#492845"/>
+<rect x="-95" y="-55" width="14" height="11" fill="#492845"/>
+<rect x="-102" y="-63" width="8" height="12" fill="#492845"/>
+<rect x="81" y="-55" width="14" height="11" fill="#492845"/>
+<rect x="94" y="-63" width="8" height="12" fill="#492845"/>
+<rect x="-72" y="-56" width="144" height="7" fill="#41233c"/>
+<rect x="-58" y="-62" width="116" height="7" fill="#41233c"/>
+<rect x="-44" y="-68" width="88" height="7" fill="#41233c"/>
+<rect x="-30" y="-74" width="60" height="7" fill="#41233c"/>
+</g>
+<rect x="-3" y="-198" width="6" height="28" fill="#50253c"/>
+<rect x="-6" y="-203" width="12" height="11" fill="#ffe594"/>
+</g>
+<rect x="180" y="184" width="330" height="64" fill="#592743"/>
+<rect x="318" y="184" width="54" height="8" fill="#d06a56"/>
+<rect x="318" y="184" width="54" height="3" fill="#ffb466"/>
+<rect x="311" y="192" width="68" height="8" fill="#d06a56"/>
+<rect x="311" y="192" width="68" height="3" fill="#ffb466"/>
+<rect x="304" y="200" width="82" height="8" fill="#d06a56"/>
+<rect x="304" y="200" width="82" height="3" fill="#ffb466"/>
+<rect x="297" y="208" width="96" height="8" fill="#d06a56"/>
+<rect x="297" y="208" width="96" height="3" fill="#ffb466"/>
+<rect x="290" y="216" width="110" height="8" fill="#d06a56"/>
+<rect x="290" y="216" width="110" height="3" fill="#ffb466"/>
+<rect x="283" y="224" width="124" height="8" fill="#d06a56"/>
+<rect x="283" y="224" width="124" height="3" fill="#ffb466"/>
+<rect x="276" y="232" width="138" height="8" fill="#d06a56"/>
+<rect x="276" y="232" width="138" height="3" fill="#ffb466"/>
+<rect x="269" y="240" width="152" height="8" fill="#d06a56"/>
+<rect x="269" y="240" width="152" height="3" fill="#ffb466"/>
+<rect x="262" y="248" width="166" height="8" fill="#d06a56"/>
+<rect x="262" y="248" width="166" height="3" fill="#ffb466"/>
+<rect x="192" y="146" width="5" height="58" fill="#5c2441"/>
+<rect x="184" y="138" width="20" height="26" fill="#f54c38"/>
+<rect x="188" y="139" width="12" height="24" fill="#ffae46"/>
+<rect x="184" y="132" width="20" height="6" fill="#582139"/>
+<rect x="228" y="146" width="5" height="58" fill="#5c2441"/>
+<rect x="220" y="138" width="20" height="26" fill="#f54c38"/>
+<rect x="224" y="139" width="12" height="24" fill="#ffae46"/>
+<rect x="220" y="132" width="20" height="6" fill="#582139"/>
+<rect x="463" y="146" width="5" height="58" fill="#5c2441"/>
+<rect x="455" y="138" width="20" height="26" fill="#f54c38"/>
+<rect x="459" y="139" width="12" height="24" fill="#ffae46"/>
+<rect x="455" y="132" width="20" height="6" fill="#582139"/>
+<rect x="497" y="146" width="5" height="58" fill="#5c2441"/>
+<rect x="489" y="138" width="20" height="26" fill="#f54c38"/>
+<rect x="493" y="139" width="12" height="24" fill="#ffae46"/>
+<rect x="489" y="132" width="20" height="6" fill="#582139"/>
+<g transform="translate(-5 155) scale(1.06)">
+<rect x="0" y="0" width="22" height="24" fill="#552840"/>
+<rect x="11" y="0" width="11" height="24" fill="#3e213c"/>
+<rect x="-11" y="23" width="44" height="24" fill="#552840"/>
+<rect x="11" y="23" width="22" height="24" fill="#3e213c"/>
+<rect x="-22" y="46" width="66" height="24" fill="#552840"/>
+<rect x="11" y="46" width="33" height="24" fill="#3e213c"/>
+<rect x="-33" y="69" width="88" height="24" fill="#552840"/>
+<rect x="11" y="69" width="44" height="24" fill="#3e213c"/>
+<rect x="-44" y="92" width="110" height="24" fill="#552840"/>
+<rect x="11" y="92" width="55" height="24" fill="#3e213c"/>
+<rect x="-55" y="115" width="132" height="24" fill="#552840"/>
+<rect x="11" y="115" width="66" height="24" fill="#3e213c"/>
+<rect x="-66" y="138" width="154" height="24" fill="#552840"/>
+<rect x="11" y="138" width="77" height="24" fill="#3e213c"/>
+<rect x="-77" y="161" width="176" height="24" fill="#552840"/>
+<rect x="11" y="161" width="88" height="24" fill="#3e213c"/>
+</g>
+<g transform="translate(117 155) scale(1.06)">
+<rect x="0" y="0" width="22" height="24" fill="#552840"/>
+<rect x="11" y="0" width="11" height="24" fill="#3e213c"/>
+<rect x="-11" y="23" width="44" height="24" fill="#552840"/>
+<rect x="11" y="23" width="22" height="24" fill="#3e213c"/>
+<rect x="-22" y="46" width="66" height="24" fill="#552840"/>
+<rect x="11" y="46" width="33" height="24" fill="#3e213c"/>
+<rect x="-33" y="69" width="88" height="24" fill="#552840"/>
+<rect x="11" y="69" width="44" height="24" fill="#3e213c"/>
+<rect x="-44" y="92" width="110" height="24" fill="#552840"/>
+<rect x="11" y="92" width="55" height="24" fill="#3e213c"/>
+<rect x="-55" y="115" width="132" height="24" fill="#552840"/>
+<rect x="11" y="115" width="66" height="24" fill="#3e213c"/>
+<rect x="-66" y="138" width="154" height="24" fill="#552840"/>
+<rect x="11" y="138" width="77" height="24" fill="#3e213c"/>
+<rect x="-77" y="161" width="176" height="24" fill="#552840"/>
+<rect x="11" y="161" width="88" height="24" fill="#3e213c"/>
+</g>
+<g transform="translate(559 155) scale(1.06)">
+<rect x="0" y="0" width="22" height="24" fill="#552840"/>
+<rect x="11" y="0" width="11" height="24" fill="#3e213c"/>
+<rect x="-11" y="23" width="44" height="24" fill="#552840"/>
+<rect x="11" y="23" width="22" height="24" fill="#3e213c"/>
+<rect x="-22" y="46" width="66" height="24" fill="#552840"/>
+<rect x="11" y="46" width="33" height="24" fill="#3e213c"/>
+<rect x="-33" y="69" width="88" height="24" fill="#552840"/>
+<rect x="11" y="69" width="44" height="24" fill="#3e213c"/>
+<rect x="-44" y="92" width="110" height="24" fill="#552840"/>
+<rect x="11" y="92" width="55" height="24" fill="#3e213c"/>
+<rect x="-55" y="115" width="132" height="24" fill="#552840"/>
+<rect x="11" y="115" width="66" height="24" fill="#3e213c"/>
+<rect x="-66" y="138" width="154" height="24" fill="#552840"/>
+<rect x="11" y="138" width="77" height="24" fill="#3e213c"/>
+<rect x="-77" y="161" width="176" height="24" fill="#552840"/>
+<rect x="11" y="161" width="88" height="24" fill="#3e213c"/>
+</g>
+<rect x="66" y="63" width="4" height="4" fill="#ffe393"/>
+<rect x="303" y="199" width="4" height="4" fill="#ffe393"/>
+<rect x="505" y="174" width="4" height="4" fill="#ffe393"/>
+<rect x="518" y="164" width="4" height="4" fill="#ffe393"/>
+<rect x="372" y="121" width="4" height="4" fill="#ffe393"/>
+<rect x="388" y="147" width="4" height="4" fill="#ffe393"/>
+<rect x="283" y="114" width="4" height="4" fill="#ffe393"/>
+<rect x="584" y="154" width="4" height="4" fill="#ffe393"/>
+<rect x="42" y="187" width="4" height="4" fill="#ffe393"/>
+<rect x="199" y="120" width="4" height="4" fill="#ffe393"/>
+<rect x="515" y="113" width="4" height="4" fill="#ffe393"/>
+</svg><span class="flag">4 人组　·　最佳第 12 层</span></div>
+<div class="apart"><strong>选择一项带入第 6 层</strong><b>10 秒</b></div>
+<div><button>回血 30</button><button class="s">护盾 20</button><button class="s">能量 30</button></div>
+<small>超时自动回血。当前纪录已保存，退出将结束本队本次挑战。</small>
+<div><button class="s">退出并结算</button></div></li>
+</ul>
+<ul class="cards" style="margin-top:16px">
+<li><h3>奇遇 · 云游仙人<small>10 秒</small></h3><p>下一主线关可选一项。选择只对自己生效，超时跳过。</p><div><button class="s">跳过</button><button>护盾 15</button><button class="s">能量 20</button></div></li>
+<li><h3>隐藏关 · 镜月洞<small>同意 2 / 3</small></h3><p>90 秒内辨真身，连破 3 轮镜阵。今日有奖次数还剩 1 次，主线奖励已保存。</p><div><button class="s">跳过</button><button>同意进入 · 12 秒</button></div></li>
+<li><h3>无尽 · 选起点<small>新一局</small></h3><p>全队已解锁第 6 层练习。正式记录从第 1 层开始，练习不参与排名。</p><div><button>第 1 层</button><button class="s">练习 6</button><button disabled>练习 11</button></div></li>
+</ul>
+<h2><em>状态</em>等待、失败与恢复</h2>
+<ul class="cards">
+<li><h3>正在同步云阙地图<b>72%</b></h3><p>双虹渡　·　恢复原来的桥和护床<span class="p"><i style="width:72%"></i></span></p><small>同步完成前暂停操作，保留本场地图。</small></li>
+<li><h3>暂时断开<small>剩余 31 秒</small></h3><small>正在恢复本场位置和订单。无需重复支付。</small><div><button>重新连接</button></div></li>
+<li><h3>第 5 层尚未保存<small>上次保存 4 层</small></h3><small>连接恢复后再试，保留本次选择，暂不进入下一层。</small><div><button>重试保存</button></div></li></ul>
+<footer><span>键盘 Tab 切换焦点，Enter 确认，Esc 从商店直接回到战斗。</span><span>静态视觉稿 · 每张卡片为独立时刻，按键仅作示意。</span></footer></body></html>

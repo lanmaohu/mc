@@ -1,3 +1,4 @@
+import { trainingEvent } from '../sky/training.js';
 import {leader} from '../arcade/campaign.js';
 import { botTick } from '../sky/bots.js';
 import { buildAction } from '../sky/construction.js';
@@ -165,7 +166,7 @@ function bedAction(m,p,a,solid){
 }
 
 function act(m,p,a,solid){
-  if(m.mode==='journey'&&['next','retry','equip','handover'].includes(a.type)){
+  if(m.mode==='journey'&&['next','retry','equip','handover','prepareNow'].includes(a.type)){
     return journey.act(m,p,{type:a.type,target:a.target},m.time);
   }
   if(!alive(p))return fail('请等待复活');
@@ -183,6 +184,7 @@ export function action(m,p,a){
   const signature=JSON.stringify([a.type,a.item,a.origin,a.target,a.n,a.token]);
   if(a.seq<=p.seq)return p.receipts.find(x=>x.seq===a.seq&&x.signature===signature)?.result??fail('操作已过期');
   const raw=act(m,p,a,terrain(m));
+  if(raw?.ok&&m.mode==='bed'&&!p.bot)trainingEvent(m,p,a);
   const result={ok:!!raw?.ok,message:raw?.message||raw?.reason||(raw?.ok?'已完成':'操作不可用')};
   p.seq=a.seq;
   p.receipts.push({seq:a.seq,signature,result});
@@ -276,7 +278,11 @@ export function advance(m,inputs){
         magic.itemTick(m,p,{grounded:p.grounded,spawn:safePearl(m,p)});
         excavate(m,p,inputs.get(p.id)||{},solid);
       }
-      for (const drop of market.mineTick(m)) count(m.players.find(q=>q.id===drop.id),'resources');
+      for(const drop of market.mineTick(m)){
+        const recipient=m.players.find(q=>q.id===drop.id);
+        count(recipient,'resources');
+        if(recipient&&!recipient.bot)trainingEvent(m,recipient,drop);
+      }
       const settled=round.settle(m,board.safeSpawn,market.kit);
       for(const e of settled.events)notice(m,e);
       return settled.result;

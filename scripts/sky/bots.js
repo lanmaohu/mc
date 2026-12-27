@@ -4,6 +4,7 @@
 import { BASES, ground, reserved, solid } from './board.js';
 import { coord, dist, eye, facing, lineOfSight } from '../arcade/motion.js';
 import { quote } from './economy.js';
+import { OPENING_MS } from './training.js';
 
 const INTERVAL = { easy: 800, normal: 450, hard: 250 };
 const round = Math.round;
@@ -19,7 +20,7 @@ const cardinals = [[1,0],[-1,0],[0,1],[0,-1]];
 // The board and its placed blocks are public. Search walkable ground, cheap
 // repairs, new bridges and breakable obstructions. Integer priorities keep
 // routes deterministic on ties and are bounded by the 69 × 49 board.
-function route(p,goal,lane,terrain) {
+function route(p,goal,lane,terrain,half) {
   const start={x:round(p.x),z:round(p.z),cost:0};
   const cost=new Map(), key=(x,z)=>x*64+z;
   cost.set(key(start.x,start.z),0);
@@ -36,6 +37,7 @@ function route(p,goal,lane,terrain) {
       }
       for(const [dx,dz] of cardinals){
         const x=prev.x+dx,z=prev.z+dz,k=key(x,z);
+        if(half && half*x<Math.min(0,half*start.x))continue;
         if(Math.abs(x)>34||Math.abs(z)>24||cost.get(k)<=prev.cost+2)continue;
         const build=!terrain(x,0,z);
         if(build&&(!p.bag.cloud||reserved({x,y:0,z})))continue;
@@ -68,14 +70,16 @@ function steer(p,command){
   return input;
 }
 
-function navigate(m,p,ai,goal,terrain,send){
+function navigate(m,p,ai,goal,terrain,send,half){
   const idle=stationary(p);
-  const path=route(p,goal,ai.lane,terrain), first=path[0];
+  const path=route(p,goal,ai.lane,terrain,half), first=path[0];
+  delete ai.blocked;
   if(!first){
     if(round(p.x)===goal.x && round(p.z)===goal.z)return advanceTo(p,goal);
     // A newly severed crossing can exhaust the last blocks. Replenish
     // instead of walking into the void if there is still a route home.
-    if(!p.bag.cloud && ai.task!=='mine')ai.task='mine';
+    ai.blocked=p.bag.cloud?'道路不通，正在重新寻路':'桥路中断，云块不足';
+    if(!p.bag.cloud)ai.task='mine';
     return idle;
   }
   if(first.mine) return {...idle,...lookAt(p,{x:first.x,y:first.mine,z:first.z}),dig:true};
@@ -168,14 +172,47 @@ function dig(m,p,ai,where,terrain,send) {
   return cmd;
 }
 
+// Both beds are gone. Alternate public bridge approaches and bases;
+// neither controller state nor search destinations store enemy positions.
+function patrol(m,p,ai,since,go,send){
+  if(ai.search?.since!==since){
+    ai.search={since,side:Math.sign(p.x)||Math.sign(BASES[p.team].x),step:0,until:m.time+10000};
+  }
+  const scan=ai.search;
+  const stops=[{x:0,z:ai.lane},{x:-26*scan.side,z:-1},{x:0,z:-ai.lane},{x:26*scan.side,z:1}];
+  if(m.time>=scan.until || gap(p,stops[scan.step])<.6){
+    scan.step=(scan.step+1)%stops.length;
+    scan.until=m.time+10000;
+  }
+  const goal=stops[scan.step];
+  // Try an intact detour first, even without blocks. If stranded, retry
+  // the public routes on every decision while trying to resupply at home.
+  if(!p.bag.cloud && scan.resupply){
+    const home=BASES[p.team];
+    const supply=objective(m,p,ai,home,goal,send);
+    if(!supply)return stationary(p);
+    const move=go(supply);
+    if(!ai.blocked)return move;
+  }
+  const move=go(goal);
+  scan.resupply=!!ai.blocked&&!p.bag.cloud;
+  return move;
+}
+
 function decide(m,p,ai,terrain,send){
   const hard=m.difficulty==='hard', easy=m.difficulty==='easy';
   const other=p.team==='blue'?'red':'blue', home=BASES[p.team], enemy=BASES[other];
   const bed=enemy.beds[0], approach={x:bed.x-2*Math.sign(bed.x),z:0};
-  const go=t=>navigate(m,p,ai,t,terrain,send);
+  const half=easy && m.time<OPENING_MS ? Math.sign(home.x) : 0;
+  const go=t=>navigate(m,p,ai,t,terrain,send,half);
+  const duel=!m.teams.red.bed && !m.teams.blue.bed;
+  const since=Math.max(m.duelAt||0,m.lastClashAt||0);
+  const searching=duel && !half && m.time-since>=20000;
   const idle=stationary(p);
   const foes=m.players.filter(q=>q.team!==p.team && living(q) && !(q.veilUntil>m.time)
-    && dist(p,q)<(p.blindUntil>m.time?4:32) && lineOfSight(p,q,terrain))
+    && (!half || half*q.x>=0)
+    && dist(p,q)<(p.blindUntil>m.time?4:32) && lineOfSight(p,q,terrain)
+    && (!duel || (p.x-q.x)*Math.sin(p.yaw)+(p.z-q.z)*Math.cos(p.yaw)>=-1e-6))
     .sort((a,b)=>dist(p,a)-dist(p,b));
   const target=foes[0], distance=target?dist(p,target):Infinity;
   const here=ground(p.x,p.z);
@@ -215,6 +252,13 @@ function decide(m,p,ai,terrain,send){
     }
   }
   if(m.time>=720000)return go({x:0,z:0});
+  if(searching){
+    if(target){
+      const move=chase(target);
+      if(!ai.blocked)return move;
+    }
+    return patrol(m,p,ai,since,go,send);
+  }
   if(hard&&m.size===2){
     // Teammate orders contain no enemy position. A help call leads to
     // the caller, an alarm leads to the bed, and a raid has its own path.
@@ -228,16 +272,18 @@ function decide(m,p,ai,terrain,send){
   if(distance<7&&here &&here===ground(target.x,target.z)){
     return chase(target);
   }
-  if(m.teams[other].bed&&dist(p,bed)<2.95){
+  if(!half&&m.teams[other].bed&&dist(p,bed)<2.95){
     if(ai.blastUntil>m.time)return go({x:approach.x,z:-4});
     const command=dig(m,p,ai,bed,terrain,send);
     if(command)return command;
   }
   if(!m.teams[other].bed){
     if(target)return chase(target);
-    if(here===other)return go(enemy.spawns[Math.floor(m.time/3500)%2]);
+    if(!half&&here===other)return go(enemy.spawns[Math.floor(m.time/3500)%2]);
   }
-  const goal=objective(m,p,ai,home,approach,send);
+  // Gather and build normally during the opening, then hold this side
+  // of mid. Skipping the tutorial never changes the simulation clock.
+  const goal=objective(m,p,ai,home,half?{x:6*half,z:ai.lane}:approach,send);
   return goal?go(goal):idle;
 }
 
@@ -250,6 +296,7 @@ function controller(m,p){
 
 export function botTick(m,inputs,dispatch) {
   if(m.paused||m.result||m.mode!=='bed'||!m.practice)return;
+  if(!m.teams.red.bed && !m.teams.blue.bed)m.duelAt??=m.time;
   const terrain=(x,y,z)=>solid(m,{x,y,z});
   for(const p of m.players){
     if(p.bot!==true)continue;
@@ -259,7 +306,11 @@ export function botTick(m,inputs,dispatch) {
     const refresh=m.time>=ai.next;
     if(refresh){
       ai.next=m.time+(INTERVAL[m.difficulty]||INTERVAL.normal);
+      delete ai.blocked;
       ai.command=decide(m,p,ai,terrain,cmd=>dispatch(p,cmd));
+      if(ai.search && ai.blocked && (!m.news || m.time-m.news.at>10000)){
+        m.news={at:m.time,text:'桥路中断，电脑正在重新寻路'};
+      }
     }
     const input=steer(p,ai.command);
     if(m.difficulty==='easy'&&!refresh)input.attack=false;

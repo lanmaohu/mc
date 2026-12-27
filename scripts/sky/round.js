@@ -225,6 +225,7 @@ export function digBed(m, p, team, visibleDistance = Infinity) {
   const elapsed = m.time - p.dig.start;
   if (elapsed < 2500) return { ok: true, progress: elapsed / 2500 };
   m.teams[team].bed = false;
+  if(m.practice&&!m.teams.red.bed&&!m.teams.blue.bed)m.duelAt=m.time;
   for (const q of m.players) if (q.dig?.team === team) q.dig = null;
   m.hostile = true;
   p.beds++;
