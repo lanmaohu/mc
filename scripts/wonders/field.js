@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { available, atSpring, canFind, book, clockSeconds, intact, reachable } from './rules.js';
+import { available, atSpring, canFind, book, clockSeconds, intact, reachable, unobstructed } from './rules.js';
 import { drawScene, eggModel, hatchling } from './models.js';
 
 function batch(scene,water) {
@@ -137,7 +137,7 @@ export class WonderField {
       const y=Math.round(pos.y-1.25);
       search: for(let i=-2;i<=2;i++) for(let j=-2;j<=2;j++){
         const x=Math.round(pos.x)+i,z=Math.round(pos.z)+j;
-        if(world.getBlock(x,y,z)?.id===52 && Math.hypot(x-pos.x,z-pos.z)<=2.4){
+        if(world.strikes?.has([x,y,z].join(',')) && world.getBlock(x,y,z)?.id===52 && Math.hypot(x-pos.x,z-pos.z)<=2.4){
           this.retry=1;
           q.submit('wild',{kind:'thunder',x,y,z});
           break search;
@@ -151,7 +151,9 @@ export class WonderField {
       if(kind==='bow' && ++rainbows>2 || kind==='meteor' && ++meteors>3) continue;
       this.visible.add(kind);
       this.x=x; this.y=y+.5; this.z=z;
-      const found=state.finds?.[kind];
+      const previous=state.finds?.[kind];
+      const eligible=canFind(p,previous,state.finds);
+      const found=eligible ? undefined : previous;
       if (d<34 || ['falls','bow','meteor'].includes(kind)) drawScene(this.box,p,t,clock,found);
       if(active && kind==='deer' && reachable(p,pos) && !(performance.now()<this.deerReady)) {
         player.deerUntil=performance.now()+15000;
@@ -159,7 +161,8 @@ export class WonderField {
         q.hud.showToast('白鹿祝福 · 15 秒内移速提高 20%',2600);
       }
       if(kind==='air' && clock.timeOfDay<.23) continue;
-      if(canFind(p,found) && book[kind] && active && !q.pending && this.retry<=0 && reachable(p,pos) &&
+      if(eligible && book[kind] && active && !q.pending && this.retry<=0 && reachable(p,pos) &&
+        unobstructed(p,pos,(x,y,z)=>world.getBlock(x,y,z)?.id) &&
         (kind!=='meteor'||clock.timeOfDay>=.64)) {
         this.retry=1;
         q.submit('wild',{kind,x,z});

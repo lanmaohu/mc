@@ -162,7 +162,9 @@ test('only exposed natural timber changes on an eligible strike, ore and letters
   for(const [x,z] of [[44,-70],[-27,-11],[47,13],[-61,-15],[68,-11],[5,73]]){
     assert.deepEqual(build(x,z).wonders,at(x,z));
   }
-  assert.ok(!intact(at(44,-70).find(p=>p.kind==='luck'),naturalBlockId));
+  const lucky=at(44,-70).find(p=>p.kind==='luck');
+  assert.ok(intact(lucky,naturalBlockId));
+  assert.ok(!intact(lucky,()=>0));
 });
 test('airborne supplies cannot be taken early, moon rabbits and stag do not appear by day',()=>{
   const q=new QuestWorld({clock:{dayCount:1,timeOfDay:.19},persist:()=>true,read:naturalBlockId});
@@ -223,4 +225,102 @@ test('one egg per owner, safe reversible nest, timed growth, hiding, dismount on
   const fresh=new QuestWorld({clock:{},data:saved});
   assert.equal(dragonState(fresh,'A',97000).companion.state,'adult');
   assert.equal(dragonState(fresh,'B',97000).companion.state,'carry');
+});
+
+import { readLetters, canFind, unobstructed, letters } from '../scripts/wonders/rules.js';
+import { NatureJournal } from '../scripts/natureJournal.js';
+import { Scene, Vector3 } from 'three';
+import { WonderField } from '../scripts/wonders/field.js';
+
+function personalWorld() {
+  const q=new QuestWorld({clock:{dayCount:1,timeOfDay:.29},persist:()=>true,read:naturalBlockId});
+  q.actors=new Map([['A',{x:27,y:13.25,z:-12,alive:true}]]);
+  q.sites=at;
+  return q;
+}
+test('a meadow and its active butterflies enter one receipt even during a sprint',()=>{
+  for(const phase of ['rain','clear']) for(const speed of [5,7.5,10]){
+    const q=personalWorld(),position=new Vector3();
+    q.sky=()=>({phase});
+    const world={children:[{loaded:true,position:{x:0,z:64},wonders:at(19,78),
+      getBlock:(x,y,z)=>({id:q.read(x,y,z+64)})}],getBlock:(...pos)=>({id:q.read(...pos)})};
+    const panel={scene:new Scene(),state:{},dayNight:q.clock,world,mpClient:{},player:{position},
+      submit(action,msg){
+        assert.equal(q.command('A',{action,...msg}),'');
+        this.state=q.snapshot('A');
+      }};
+    const field=new WonderField(panel);
+    for(let frame=0;frame<60*8/speed;frame++){
+      const z=74+speed*frame/60;
+      position.set(19,z>=78.5?14.25:13.25,z);
+      Object.assign(q.actors.get('A'),position);
+      field.update(1/60,true,q.sky());
+    }
+    assert.equal(q.revision,1);
+    assert.equal(q.record('A').finds.bloom,'百花笺');
+    assert.equal(!!q.record('A').finds.wings,phase==='clear');
+  }
+});
+test('legacy bottle, different letters, repeated pickups and special chests use individual discovery status',()=>{
+  const q=personalWorld();
+  q.edit('A',{finds:{bottle:letters[0]}});
+  for(const [x,z] of [[-498,231],[-509,485],[-499,-73]]){
+    const p=at(x,z).find(s=>s.kind==='bottle');
+    Object.assign(q.actors.get('A'),{x,z,y:p.y+2.25});
+    assert.equal(!!canFind(p,q.record('A').finds.bottle),p.note!==0);
+    assert.equal(collect(q,'A',p),'');
+  }
+  assert.equal(q.revision,3);
+  assert.deepEqual(readLetters(q.record('A').finds),letters);
+  const markup=pages({state:q.snapshot('A'),wildPage:3},()=>'', '');
+  for(const note of letters) assert.ok(markup.includes(note));
+  const rare=at(-80,60).find(p=>p.kind==='bow');
+  assert.ok(canFind(rare,'彩虹石'));
+  assert.ok(!canFind(rare,'七彩宝匣'));
+});
+test('a solid wall blocks contact, a dug pit and decorative wood never grant stamps',()=>{
+  const q=personalWorld(),fox=at(27,-14).find(p=>p.kind==='fox');
+  q.read=(x,y,z)=>z===-13 && [12,13].includes(y)?3:naturalBlockId(x,y,z);
+  assert.equal(unobstructed(fox,q.actors.get('A'),q.read),false);
+  assert.equal(collect(q,'A',fox),'not_ready');
+  q.read=naturalBlockId;
+  assert.equal(collect(q,'A',fox),'');
+  q.read=(x,y,z)=>y===12&&z===-14?52:naturalBlockId(x,y,z);
+  const msg={x:27,y:12,z:-14,kind:'thunder'};
+  assert.equal(collect(q,'A',msg),'not_ready');
+  q.wasStruck=()=>true;
+  assert.equal(collect(q,'A',msg),'');
+  q.actors.set('A',{alive:true,x:44,y:11.25,z:-70});
+  q.read=()=>0;
+  assert.equal(collect(q,'A',{x:44,z:-70,kind:'luck'}),'not_ready');
+  q.minedLucky('A',true);
+  assert.equal(q.record('A').finds.luck,'好运金币');
+});
+test('failed hatching backs off and presents retry and take without losing the egg',()=>{
+  for(const op of ['retry','take','automatic']){
+    const q=personalWorld(),start=Date.now()-31000;
+    q.edit('A',{finds:{egg:'金斑龙蛋'}});
+    assert.equal(dragonAction(q,'A',{op:'set',point:{x:27,y:12,z:-14}},start),'');
+    let writes=0;
+    q.persist=()=>{writes++;return false};
+    for(let i=0;i<120;i++) advanceDragons(q,start+31000+i*16);
+    assert.equal(writes,1);
+    assert.ok(q.snapshot('A').companion.saveFailed);
+    assert.match(pages({state:q.snapshot('A'),wildPage:3},(_,name)=>name,''),/重试保存.*收回蛋/);
+    q.persist=()=>true;
+    if(op==='automatic')advanceDragons(q,start+37000);
+    else assert.equal(dragonAction(q,'A',{op},start+34000),'');
+    assert.equal(q.snapshot('A').companion.state,op==='take'?'carry':'young');
+    assert.equal(q.snapshot('A').companion.saveFailed,false);
+  }
+});
+test('scenery merges the original local entries and the cloud record without an overwrite',()=>{
+  const q=personalWorld(),n=new NatureJournal();
+  n.seen.add('peach');
+  assert.deepEqual(n.merge(['pine']),['peach']);
+  assert.ok(n.seen.has('pine'));
+  for(const ids of [['pine'],['peach','bad'],['pine']])assert.equal(q.command('A',{action:'nature',ids}),'');
+  assert.deepEqual(q.snapshot('A').scenery,['peach','pine']);
+  assert.deepEqual(n.merge(q.snapshot('A').scenery),[]);
+  assert.equal(q.snapshot('B').scenery,undefined);
 });

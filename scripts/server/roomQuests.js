@@ -16,6 +16,7 @@ export function roomQuests({room, activeOwner, ownsProfileWrite, readProfileForS
     }
   });
   game.sites=(x,z)=>naturalWonders(x,z,room.blockChanges?.wildPreserve);
+  game.wasStruck=(x,y,z)=>room.blockChanges.get([x,y,z].join(','))?.struck===true;
   game.sky=()=>({phase:room.weather?.schedule?.snapshot().phase, rainbow:room.weather?.schedule?.rainbowMs>0});
   const clients = new Map();
 
@@ -113,5 +114,11 @@ export function roomQuests({room, activeOwner, ownsProfileWrite, readProfileForS
     game.tick(room.dayNight, skip);
     publish();
   }
-  return {game, handle, tick, tandem, stage:combatJournal(room,game,activeOwner)};
+  function minedLucky(player) {
+    const key=activeOwner(player);
+    if(!key) return;
+    game.minedLucky(key);
+    room.quests=game.data;
+  }
+  return {game, handle, tick, tandem, minedLucky, stage:combatJournal(room,game,activeOwner)};
 }

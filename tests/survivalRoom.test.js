@@ -511,7 +511,8 @@ test('two explorers share sky bridges, fossil excavation and spring healing but 
   for(const name of ['Alice','Bob']){
     const c=await room.connect(name,undefined,false,args);
     const state=(await c.next('quest_state',v=>!!v.state.finds?.aurora)).state;
-    assert.equal(Object.keys(state.finds).length,8);
+    assert.equal(Object.keys(state.finds).length,9);
+    assert.equal(state.finds.bloom,'百花笺');
     assert.equal(state.finds.wings,'金蝶书签');
     assert.ok(c.init.blocks.some(matches({x:-80,y:25,z:54},3)));
   }
@@ -527,11 +528,16 @@ test('moonlit discoveries sync strikes and dragon growth across two explorers an
   t.mock.method(Date,'now',()=>realNow()+elapsed);
   a.send('time_sync',{action:'heartbeat',dayCount:1,timeOfDay:.29});
   await b.next('time_sync',v=>v.timeOfDay===.29);
+  a.pose({x:44,y:13.25,z:-70});
   for(const y of [11,10]){
     const edit={x:44,y,z:-70,blockId:0};
     a.send('block_change',edit);
     await b.next('block_change',matches(edit));
   }
+  await a.next('quest_state',v=>v.state.finds?.luck==='好运金币');
+  b.pose({x:44,y:11.25,z:-70});
+  b.send('quest_action',{action:'wild',kind:'luck',request:'old-pit',x:44,z:-70});
+  assert.equal((await b.next('quest_ack',v=>v.request==='old-pit')).error,'not_ready');
   a.pose({x:20,y:15.25,z:45});
   const tree={x:20,y:14,z:43,blockId:52};
   let issued=false;
@@ -544,7 +550,7 @@ test('moonlit discoveries sync strikes and dragon growth across two explorers an
   await Promise.all([a,b].map(c=>c.next('block_change',matches(tree))));
   rng.mock.restore();
   weather.mock.restore();
-  for(const [kind,x,y,z] of [['air',47,13,13],['bottle',-27,3,-11],['luck',44,10,-70],
+  for(const [kind,x,y,z] of [['air',47,13,13],['bottle',-27,3,-11],
     ['thunder',20,14,43],['egg',-61,9,-15],['deer',68,9,-11],['moon',5,14,73]]){
     if(kind==='deer'){
       a.send('time_sync',{action:'heartbeat',dayCount:3,timeOfDay:.72});
@@ -581,10 +587,54 @@ test('moonlit discoveries sync strikes and dragon growth across two explorers an
   for(const name of ['Alice','Bob']){
     const c=await room.connect(name,undefined,false,args);
     const state=(await c.next('quest_state',v=>!!v.state.finds?.moon)).state;
-    assert.equal(Object.keys(state.finds).length,name==='Alice'?8:7);
+    assert.equal(Object.keys(state.finds).length,name==='Alice'?8:6);
+    assert.equal(!!state.finds.luck,name==='Alice');
+    assert.equal(c.init.blocks.find(matches(tree)).struck,true);
     assert.equal(state.companion.state,name==='Alice'?'adult':'carry');
     assert.equal(state.companion.ride,false);
     assert.ok(c.init.blocks.some(matches(tree)));
     assert.ok(c.init.blocks.some(matches({x:44,y:10,z:-70},0)));
   }
+});
+
+test('device handoff merges all four scenic visits and rejects manually placed thunderwood',async t=>{
+  const r=await fixture(t),args={questsSupported:true};
+  const a=await r.connect('Alice',undefined,false,args),b=await r.connect('Bob',undefined,false,args);
+  const merge=async(c,ids)=>{
+    c.send('quest_action',{request:'nature-'+ids[0],action:'nature',ids});
+    assert.equal((await c.next('quest_ack')).error,'');
+  };
+  await merge(a,['pond','pine']);
+  await merge(b,['vein']);
+  a.pose({x:27,y:13.25,z:-12});
+  const wood={x:27,y:12,z:-14,blockId:52,struck:true};
+  a.send('block_change',wood);
+  assert.ok(!(await b.next('block_change',matches(wood))).struck);
+  a.send('quest_action',{request:'placed',action:'wild',kind:'thunder',...wood});
+  assert.equal((await a.next('quest_ack')).error,'not_ready');
+  await r.restart();
+  const next=await r.connect('Alice',undefined,false,args);
+  await next.next('quest_state',m=>m.state.scenery?.length===2);
+  await merge(next,['peach','vein']);
+  assert.deepEqual((await next.next('quest_state',m=>m.state.scenery?.length===4)).state.scenery,['peach','pond','pine','vein']);
+  const other=await r.connect('Bob',undefined,false,args);
+  assert.deepEqual((await other.next('quest_state',m=>!!m.state.scenery)).state.scenery,['vein']);
+});
+
+test('racing block batches grant the first real lucky removal once, including after replay and restart',async t=>{
+  const r=await fixture(t),args={questsSupported:true};
+  const a=await r.connect('Alice',undefined,false,args),b=await r.connect('Bob',undefined,false,args);
+  const edits=[11,10].map(y=>({x:44,y,z:-70,blockId:0}));
+  for(const c of [a,b]) c.pose({x:44,y:13.25,z:-70});
+  const batch=(c,id)=>c.send('block_changes',{writerId:id.repeat(32),sequence:1,edits});
+  batch(a,'a');batch(b,'b');
+  for(const c of [a,b])await c.next('block_changes_ack');
+  batch(a,'a');await a.next('block_changes_ack');
+  await r.restart();
+  const winners=[];
+  for(const name of ['Alice','Bob']){
+    const c=await r.connect(name,undefined,false,args);
+    if((await c.next('quest_state')).state.finds?.luck)winners.push(name);
+  }
+  assert.equal(winners.length,1);
 });

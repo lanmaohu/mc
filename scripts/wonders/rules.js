@@ -1,3 +1,5 @@
+import { isSolidBlockId } from '../voxelTerrain.js';
+
 // Relics live in the expedition book. Award at most one of each type per
 // profile, through the same acknowledged save as siege and escort trophies.
 export const chapters = ['山野初遇','山海秘境','月夜奇遇'];
@@ -46,7 +48,7 @@ export function available(p, clock, sky) {
 }
 export function intact(p, read) {
   const {x,y,z}=p;
-  if (p.kind==='luck') return read(x,y,z)===0 && !read(x,y+1,z);
+  if (p.kind==='luck') return read(x,y,z)===51;
   if (p.kind==='thunder') return read(x,y,z)===52;
   const above=read(x,y+1,z);
   return read(x,y,z)===p.base && (!above || p.kind==='turtle'&&p.ore&&above===5) && !read(x,y+2,z);
@@ -57,22 +59,59 @@ export function reachable(p, actor) {
 export function atSpring(sites,actor,read) {
   return sites?.some(p=>p.kind==='oasis' && reachable(p,actor) && Math.abs(p.y+2.25-actor.y)<.2 && intact(p,read));
 }
-export function canFind(p,previous) {
+export const letters=['水帘后有仙桃，寻青光而入。','最老的树把宝藏藏在年轮上方。','沙海巨骨，数到中间肋骨往东南挖。'];
+export function readLetters(finds) {
+  // The first release stored a single letter as the trophy itself.
+  return letters.filter(v=>typeof finds?.bottle==='string' && finds.bottle.includes(v));
+}
+export function canFind(p,previous,finds) {
+  if(p.kind==='luck') return false; // Only awarded by the mining operation.
+  if(p.kind==='bottle') return !readLetters(finds??{bottle:previous}).includes(letters[p.note]);
   return !previous || (p.gold && previous!=='金蝶书签') || (p.prize && previous!=='七彩宝匣');
 }
-export const letters=['水帘后有仙桃，寻青光而入。','最老的树把宝藏藏在年轮上方。','沙海巨骨，数到中间肋骨往东南挖。'];
+
+// Trace the short segment from the eye to the chest/creature, using the
+// current edited terrain on both peers. The destination itself can be ore.
+export function unobstructed(p,actor,read) {
+  const dx=p.x-actor.x, dy=p.y+(p.kind==='thunder'?0:1.08)-actor.y, dz=p.z-actor.z;
+  const steps=Math.ceil(Math.hypot(dx,dy,dz)*12);
+  for(let i=1;i<steps;i++){
+    const x=Math.round(actor.x+dx*i/steps),y=Math.round(actor.y+dy*i/steps),z=Math.round(actor.z+dz*i/steps);
+    if(x===p.x && y===p.y && z===p.z) continue;
+    if(isSolidBlockId(read(x,y,z))) return false;
+  }
+  return true;
+}
+
 export function collect(world,key,msg) {
   const actor=world.actors.get(key);
   const {kind,x,z}=msg;
-  if (!actor?.alive || actor.active===false || !Object.hasOwn(book,kind) ||
+  if (!actor?.alive || actor.active===false || !Object.hasOwn(book,kind) || kind==='luck' ||
     !Number.isSafeInteger(x)||!Number.isSafeInteger(z)||Math.hypot(x-actor.x,z-actor.z)>2.4) return 'not_ready';
   const finds=world.record(key).finds ?? {};
-  const p=kind==='thunder' && Number.isSafeInteger(msg.y) && msg.y>=1 && msg.y<=30 ?
-    {kind,x,y:msg.y,z} : world.sites?.(x,z)?.find(s=>s.kind===kind && s.x===x && s.z===z);
-  if (!p || !reachable(p,actor) || !intact(p,world.read) || !available(p,world.clock,world.sky?.()) ||
-    (kind==='air' && world.clock.timeOfDay<.23) ||
+  const sites=world.sites?.(x,z)??[];
+  const p=kind==='thunder' ? (Number.isSafeInteger(msg.y) && msg.y>=1 && msg.y<=30 &&
+    world.wasStruck?.(x,msg.y,z) && {kind,x,y:msg.y,z}) :
+    sites.find(s=>s.kind===kind && s.x===x && s.z===z);
+  const eligible=site=>reachable(site,actor) && intact(site,world.read) && available(site,world.clock,world.sky?.()) &&
+    unobstructed(site,actor,world.read);
+  if (!p || !eligible(p) || (kind==='air' && world.clock.timeOfDay<.23) ||
     (kind==='meteor' && world.clock.timeOfDay<.64)) return 'not_ready';
-  if(!canFind(p,finds[kind])) return '';
-  const prize=kind==='bottle'?letters[p.note] : kind==='wings' && p.gold ? '金蝶书签' : kind==='bow' && p.prize ? '七彩宝匣' : book[kind][3];
-  return world.edit(key,{finds:{...finds,[kind]:prize}});
+  const next={...finds};
+  let changed=false;
+  const grant=site=>{
+    const k=site.kind;
+    if(!canFind(site,finds[k],finds)) return;
+    changed=true;
+    next[k]=k==='bottle'?letters[site.note] : k==='wings' && site.gold ? '金蝶书签' :
+      k==='bow' && site.prize ? '七彩宝匣' : book[k][3];
+    if(k==='bottle') next.bottle=[...readLetters(finds),next[k]].join(' ');
+  };
+  grant(p);
+  // One acknowledgement, even when the player runs through the meadow.
+  if(kind==='bloom'||kind==='wings') {
+    const other=sites.find(s=>s.x===x && s.z===z && s.kind===(kind==='wings'?'bloom':'wings'));
+    if(other && eligible(other)) grant(other);
+  }
+  return changed?world.edit(key,{finds:next}):'';
 }

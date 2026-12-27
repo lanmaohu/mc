@@ -74,6 +74,7 @@ export function natureView(panel, button) {
         tracked?'取消指路':'指路', tracked?'q-on':'',!tracked && (!site || guide.arrived))+'</footer></section>';
   });
   return pages(panel,button,'<section class="q-actions"><h3>寻景手记　'+nature.seen.size+' / 4</h3><span>'+
-    (nature.temporary?'仅本次有效':'本机记录')+'</span>跟随罗盘，走进 3 格内自动记录。</section>'+
+    (panel.mpClient?.connected ? ([...nature.seen].every(id=>panel.state?.scenery?.includes(id))?'已同步至当前存档':'等待同步') :
+      nature.temporary?'仅本次有效':'本机记录')+'</span>跟随罗盘，走进 3 格内自动记录。</section>'+
     '<div class="nature-grid">'+cards.join('')+'</div>');
 }

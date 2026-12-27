@@ -51,6 +51,7 @@ export class World extends THREE.Group {
   #terrainRevision = 0;
   #blockChangeListeners = [];
   onBlockChanged = null;
+  strikes = new Set();
   onTorchChange = null;
   onSave = null;
   onLoad = null;
@@ -124,6 +125,7 @@ export class World extends THREE.Group {
   generate(clearCache = false) {
     this.#terrainRevision++;
     if (clearCache) {
+      this.strikes.clear();
       this.dataStore.clear();
     }
 
@@ -475,6 +477,7 @@ export class World extends THREE.Group {
     if (y <= BEDROCK_Y || blockId === blocks.bedrock.id) return;
     if (notify && !this.canEditTerrain(x, y, z)) return;
     this.#terrainRevision++;
+    this.strikes.delete([x,y,z].join(','));
     if (door && Number.isSafeInteger(door.doorBase)) this.doorBases.set(`${x},${y},${z}`, door);
     else this.doorBases.delete(`${x},${y},${z}`);
     const coords = this.worldToChunkCoords(x, y, z);
@@ -518,6 +521,7 @@ export class World extends THREE.Group {
   removeBlock(x, y, z, notify = true) {
     if (y <= BEDROCK_Y) return;
     if (notify && !this.canEditTerrain(x, y, z)) return;
+    this.strikes.delete([x,y,z].join(','));
     this.doorBases.delete(`${x},${y},${z}`);
     const coords = this.worldToChunkCoords(x, y, z);
 

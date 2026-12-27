@@ -27,7 +27,16 @@ export function dragonAction(world,key,msg,now=Date.now()) {
         r.nest?.z===z && r.nest?.y===y && stage(r,now)==='nest')) return '前方需要两格空位和坚实地面，请换个方向';
     return world.edit(key,{nest:{x,y,z,since:now}});
   }
-  if(msg.op==='take' && state==='nest') return world.edit(key,{nest:null});
+  if(msg.op==='take' && record.nest && !record.finds.dragon) {
+    const error=world.edit(key,{nest:null});
+    if(!error) world.nestRetries.delete(key);
+    return error;
+  }
+  if(msg.op==='retry' && world.nestRetries.has(key)) {
+    world.nestRetries.delete(key);
+    advanceDragons(world,now);
+    return world.nestRetries.has(key)?'save_failed':'';
+  }
   if((msg.op==='ride'||msg.op==='walk') && state==='adult' && record.finds.dragon) {
     if(msg.op==='ride') world.riders.add(key);
     else world.riders.delete(key);
@@ -49,8 +58,18 @@ export function advanceDragons(world,now=Date.now()) {
     const r=world.record(key);
     if(!r.nest || !actor.alive || !r.finds?.egg) continue;
     if(!r.finds.dragon) {
-      if(!safeNest(world,r.nest)) world.edit(key,{nest:null});
-      else if(stage(r,now)!=='nest') world.edit(key,{finds:{...r.finds,dragon:'幼龙伙伴'}});
+      const retry=world.nestRetries.get(key);
+      if(retry && retry>now) continue;
+      const patch=!safeNest(world,r.nest)?{nest:null}:
+        stage(r,now)!=='nest'?{finds:{...r.finds,dragon:'幼龙伙伴'}}:null;
+      if(patch){
+        if(world.edit(key,patch)){
+          world.nestRetries.set(key,now+5000);
+          if(!retry) world.revision++;
+          continue;
+        }
+        world.nestRetries.delete(key);
+      }
     }
     const value=stage(r,now);
     if(world.growth.get(key)!==value) { world.growth.set(key,value);world.revision++; }
@@ -71,5 +90,5 @@ export function dragonState(world,key,now=Date.now()){
   const state=stage(record,now);
   return {creatures:creatures.length?creatures:undefined,
     companion:state?{state:record.nest&&!record.finds.dragon?'nest':state,
-      ride:world.riders.has(key),since:record.nest?.since}:undefined};
+      ride:world.riders.has(key),saveFailed:world.nestRetries.has(key),since:record.nest?.since}:undefined};
 }

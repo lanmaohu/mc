@@ -67,6 +67,19 @@ export class NatureJournal {
     return found;
   }
 
+  merge(remote=[]) {
+    let changed=false;
+    for(const id of remote) if(Object.hasOwn(scenery,id) && !this.seen.has(id)) {
+      this.seen.add(id);
+      changed=true;
+    }
+    if(changed && this.key){
+      try { localStorage.setItem(this.key,JSON.stringify([...this.seen])); }
+      catch { this.temporary=true; }
+    }
+    return [...this.seen].filter(id=>!remote.includes(id));
+  }
+
   // Keep the chosen target fixed even if a closer one loads while walking.
   resolve(world, selected) {
     if (selected?.kind !== 'nature' || !Object.hasOwn(scenery, selected.id)) return null;

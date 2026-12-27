@@ -376,6 +376,7 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
           Number.isFinite(blockId) && blockId !== BEDROCK_ID
         ) {
           const block = { x: bx, y: by, z: bz, blockId };
+          if (blockId===52 && (metadata??item).struck===true) block.struck=true;
           if (blockId === SIGN_BLOCK_ID) {
             const sign = metadata ?? item;
             block.signId = isRequestId(sign.signId) ? sign.signId : crypto.randomUUID();
@@ -1006,6 +1007,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       const tree=impact && struckWood(impact,(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId,
         (x,y,z)=>!room.blockChanges.has(blockEditKey({x,y,z})) && !arenaProtects(room.arena?.site,x,y,z));
       if(tree){
+        tree.struck=true;
         room.blockChanges.set(blockEditKey(tree),tree);
         scheduleRoomSave(room);
       }
@@ -1267,6 +1269,11 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         block.text = '';
       }
       if (block.blockId === FIST_BLOCK_ID) block.fist = { epoch: crypto.randomUUID() };
+      if (!previous && block.blockId===0 && player.questsSupported && !player.isDead &&
+          Math.hypot(block.x-player.x,block.y-player.y,block.z-player.z)<4.2 &&
+          naturalBlockId(block.x,block.y,block.z,room.blockChanges.wildPreserve)===51) {
+        quests.minedLucky(player);
+      }
       room.blockChanges.set(key, block);
       // A new accepted edit is a fresh placement even if the outbox merged a
       // removal and a replacement into a single entry with the original ID.

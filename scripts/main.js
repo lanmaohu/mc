@@ -253,6 +253,7 @@ let wasOnOfflineCarpet = false;
 const quests = mpClient.quests = new QuestPanel({ scene,world,player,mpClient,dayNight,forgeUI,hud,saveManager });
 quests.wild = new WonderField(quests);
 backpack.bindLayouts(quests.personal);
+player.onLuckyMined=()=>quests.local?.minedLucky(quests.key,true);
 quests.supplies=new SupplyView(backpack,forgeUI,quests);
 mpClient.team=new TeamView(mpClient,scene,saveManager,touchControls);
 const arcade=mpClient.arcade=new CloudArcade({mpClient,player,sound,renderer,scene,saveManager,touchControls,hud,world});
@@ -685,7 +686,11 @@ function animate() {
     if(mpClient.canUseOfflineTnt() && !weatherTest) {
       const wood=struckWood(weatherState.impact,getTerrainId,(x,y,z)=>
         world.canEditTerrain(x,y,z) && !hasWorldEdit(world,{x,y,z}));
-      if(wood) world.addBlock(wood.x,wood.y,wood.z,wood.blockId);
+      if(wood) {
+        world.addBlock(wood.x,wood.y,wood.z,wood.blockId);
+        world.strikes.add([wood.x,wood.y,wood.z].join(','));
+        mpClient.saveLocalCastleWorld();
+      }
     }
   }
 
