@@ -191,7 +191,8 @@ function scenery(view,s){
 
 function telegraph(view,s,w){
   const color=w.kind==='current'?teal:w.kind==='poison'?0xdf6bff:0xff4b44;
-  const seconds=Math.max(0,(w.at-s.now)/1000).toFixed(1);
+  // Keep the countdown in the HUD. A second floating caption can fill the
+  // camera when the target and the third-person boom overlap.
   if(Number.isFinite(w.endX)){
     const dx=w.endX-w.x,dz=w.endZ-w.z;
     const angle=Math.atan2(dx,dz);
@@ -207,7 +208,6 @@ function telegraph(view,s,w){
     for(const angle of [0,Math.PI/2])view.box(w.x,.66,w.z,bone,w.radius*.76,.05,.14,angle);
     if(w.kind==='rock')view.box(w.x,3+3*(w.at-s.now)/(w.windup||1500),w.z,0x596c83,1.4,1.4,1.4,s.now/950);
   }
-  if(w===s.warnings[0])view.label(w.x,3.58,w.z,w.text+' '+seconds+'秒',.73);
 }
 
 function minion(view,m,e){
