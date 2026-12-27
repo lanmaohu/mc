@@ -38,6 +38,10 @@ export class TntController {
     return this.mpClient.hasSharedWorld || this.mpClient.connected;
   }
 
+  get activeFuses() {
+    return this.#usesRoom() ? this.#room.fuses : this.world.offlineTnt?.fuses ?? [];
+  }
+
   #commitOffline(next, edits = []) {
     const previous = this.world.offlineTnt;
     this.world.offlineTnt = next;

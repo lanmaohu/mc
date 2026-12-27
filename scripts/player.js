@@ -70,6 +70,7 @@ export class Player {
   sprinting = false;
   isCrouching = false;
   onCrouchChanged = null;
+  onReturnToSpawn = null;
   holdingJump = false;
   onGround = false;
 
@@ -415,6 +416,8 @@ export class Player {
     const overlay = document.getElementById('overlay');
     if (overlay) {
       overlay.classList.remove('first-entry');
+      const spawnStatus = document.getElementById('return-spawn-status');
+      if (spawnStatus) spawnStatus.textContent = '';
       overlay.style.visibility = 'hidden';
       const button = document.getElementById('btn-start-game');
       if (button) button.textContent = '继续游戏';
@@ -1456,6 +1459,15 @@ export class Player {
 
   onKeyDown(event) {
     if (this.interactionModalOpen || event.key === '!') return;
+    // Home also moves the caret in editors. Never let it start a paused game.
+    if (event.code === 'Home') {
+      if (!this.isActive || event.defaultPrevented || event.isComposing || event.ctrlKey ||
+          event.altKey || event.metaKey || event.shiftKey ||
+          event.target?.closest?.('input, textarea, select, [contenteditable], dialog')) return;
+      event.preventDefault();
+      if (!event.repeat) this.onReturnToSpawn?.();
+      return;
+    }
     const nonLockKeys = ['KeyU', 'KeyC', 'KeyF', 'KeyH', 'KeyI', 'F10', 'F1', 'F2', 'F5', 'KeyN', 'KeyG', 'KeyB', 'KeyM', 'KeyX', 'Escape', 'Tab'];
     if (!this.isActive && !this.isDead && !nonLockKeys.includes(event.code)) {
       this.startPlaying(true);

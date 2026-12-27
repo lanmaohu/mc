@@ -1659,7 +1659,7 @@ export class MultiplayerClient {
     this.sendTntAction(message, sendPosition);
   }
 
-  syncCrouchState() {
+  syncPlayerState() {
     if (this.#blockEditsReady) this.#sendPlayerUpdate();
   }
 

@@ -8,6 +8,7 @@ import { TeamView } from './teamView.js';
 import { SupplyView } from './supplyView.js';
 import './p4.css';
 import { SnowPark } from './snow/park.js';
+import { returnToSpawn } from './spawnReturn.js';
 import { ArmorController } from './armorController.js';
 import { carpetHealing, isStandingOnCarpet } from './carpetRules.js';
 import { SalvageController } from './salvageController.js';
@@ -246,7 +247,7 @@ player.armorController = mpClient.armorController = new ArmorController(player, 
 const crouchStatus = document.getElementById('crouch-status');
 player.onCrouchChanged = (active) => {
   crouchStatus.hidden = !active;
-  mpClient.syncCrouchState();
+  mpClient.syncPlayerState();
 };
 let carpetMs = 0;
 let wasOnOfflineCarpet = false;
@@ -257,6 +258,18 @@ player.onLuckyMined=()=>quests.local?.minedLucky(quests.key,true);
 quests.supplies=new SupplyView(backpack,forgeUI,quests);
 mpClient.team=new TeamView(mpClient,scene,saveManager,touchControls);
 const arcade=mpClient.arcade=new CloudArcade({mpClient,player,sound,renderer,scene,saveManager,touchControls,hud,world});
+
+const spawnReturn = { player, touchControls, mpClient, saveManager, snowPark };
+const spawnStatus = document.getElementById('return-spawn-status');
+player.onReturnToSpawn = () => {
+  const error = returnToSpawn(spawnReturn);
+  if (error) hud.showToast(error, 2200);
+};
+document.getElementById('btn-return-spawn').addEventListener('click', () => {
+  if (document.getElementById('overlay').classList.contains('first-entry')) return;
+  spawnStatus.textContent = returnToSpawn(spawnReturn, true);
+});
+
 const getTerrainId = world.getTerrainBlockId.bind(world);
 const tnt = new TntController({ world, player, mpClient, toolEffects, dropManager, hud, saveManager });
 mpClient.tntController = tnt;

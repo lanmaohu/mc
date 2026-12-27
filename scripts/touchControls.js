@@ -330,6 +330,10 @@ export class TouchControls {
       this.onTeleportTeammate?.();
     });
 
+    // A swipe through the scrollable drawer must not teleport the player.
+    const returnSpawn = document.getElementById('btn-touch-return-spawn');
+    returnSpawn.addEventListener('click', () => this.player.onReturnToSpawn?.());
+
     this.#bindTapButton(this.btnCam, () => {
       this.player.toggleViewMode();
     });
@@ -366,6 +370,7 @@ export class TouchControls {
         const button = e.target.closest('button');
         // The team toggle handles native clicks. Keep it visible for the server reply.
         if (!button || button.disabled || button.hasAttribute('data-team-damage')) return;
+        if (button === returnSpawn && event === 'touchstart') return;
         queueMicrotask(() => toggle(false));
       }, true);
       document.addEventListener(event, e => {

@@ -2716,6 +2716,16 @@ body.transferring::after {
   box-shadow: 0 4px #aa721d; min-width: 190px;
 }
 #overlay.first-entry .mp-name-bar { order: -3; }
+#overlay.first-entry #btn-return-spawn, body.touch-mode #btn-return-spawn kbd,
+#return-spawn-status:empty { display: none; }
+/* The nearby entrance shares the banner's space at the world spawn. */
+body:has(#event-banner.visible, #touch-more-drawer:not([hidden])) #cloud-arcade #ca-near { visibility: hidden; }
+#btn-return-spawn, body.touch-mode #touch-more-drawer #btn-touch-return-spawn {
+  color: #aff5e3; border-color: #60cbb6; min-height: 44px; white-space: nowrap;
+}
+#btn-return-spawn kbd { font: 600 12px system-ui; margin-left: 4px; padding: 1px 5px; border: 1px solid #60cbb688; border-radius: 4px; }
+#return-spawn-status { color: #ffcf98; font-size: 14px; text-align: center; }
+body.touch-mode #touch-more-drawer [data-team-damage] { grid-column: 1 / -1; }
 #overlay #instructions { max-height: calc(100dvh - var(--edge-t) - var(--edge-b)); }
 #instructions > * { flex-shrink: 0; }
 #instructions [hidden] { display: none; }

@@ -90,6 +90,7 @@
         <button type="button" class="touch-pill" id="btn-touch-cam">📷 视角</button>
         <button type="button" class="touch-pill" id="btn-touch-feiyu">召唤肥鱼</button>
         <button type="button" class="touch-pill" id="btn-touch-tp">📍 找队友</button>
+        <button type="button" class="touch-pill" id="btn-touch-return-spawn"><span aria-hidden="true">🏠</span> 回到出生点</button>
         <button type="button" class="touch-pill" data-team-damage aria-pressed="false" disabled>我可攻击队友 · 同步中</button>
         <div class="room-hints"><div data-team-hint></div><div data-world-mode></div></div>
         <button type="button" class="touch-pill" id="btn-touch-night">🌙 入夜</button>
@@ -443,11 +444,13 @@
           <button type="button" class="save-btn" id="btn-arcade" aria-keyshortcuts="O" aria-haspopup="dialog">☁ 小游戏</button>
           <button type="button" class="save-btn" id="btn-quests" aria-haspopup="dialog">⚑ 任务</button>
           <button type="button" class="save-btn" id="btn-pause-backpack" aria-haspopup="dialog">! 背包</button>
+          <button type="button" class="save-btn" id="btn-return-spawn" aria-keyshortcuts="Home" title="回到初始出生点，保留床的重生位置"><span aria-hidden="true">🏠</span> 回到出生点 <kbd aria-hidden="true">Home</kbd></button>
           <button type="button" class="save-btn" id="btn-pause-skip-first-night" hidden>跳过引导</button>
           <button type="button" class="save-btn" id="btn-replay-guide" hidden>重看引导</button>
           <button type="button" class="save-btn" id="btn-toggle-debug">🛠️ 调试面板</button>
           <button type="button" class="save-btn save-btn-danger" id="btn-reset-save">🔄 重置角色</button>
         </div>
+        <div id="return-spawn-status" role="status"></div>
         <div class="room-hints"><div data-team-hint></div><div data-world-mode></div></div>
         <div class="sound-panel">
           <button type="button" class="save-btn" id="btn-sound-mute" aria-pressed="false">🔊 音效开启</button>

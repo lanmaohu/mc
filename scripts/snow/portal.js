@@ -18,7 +18,7 @@ const floors = new Set([
 
 // Read the actual save, including unloaded chunks. Only use a clear surface,
 // never the bottom of a shaft, a ceiling inside a building or a dangerous block.
-export function findSnowLanding(world, target, radius = 4) {
+export function findSnowLanding(world, target, radius = 4, unsafe = null) {
   let best = null, score = Infinity;
   const minY = Math.floor(world.params.terrain.waterOffset) + 1;
   for (let r = 0; r <= radius; r++) {
@@ -33,7 +33,7 @@ export function findSnowLanding(world, target, radius = 4) {
           if (!floors.has(id) || y + 2 >= world.chunkSize.height) break;
           const feet = y + (id === CARPET_BLOCK_ID ? CARPET_TOP : 0.5);
           const cost = Math.hypot(dx, dz) + Math.abs(feet - target.y);
-          if (cost < score && feet >= target.y - 4) {
+          if (cost < score && feet >= target.y - 4 && !unsafe?.(x, feet, z)) {
             score = cost;
             best = { x, y: feet, z };
           }

@@ -5,6 +5,7 @@ import { SharedSled } from './sharedSled.js';
 import { makeGear, resetPose, ridingPose } from './rider.js';
 import { SnowFX } from './scenery.js';
 import { SPAWN_EXIT, PARK_EXIT, SPAWN_GATE, findSnowLanding, nearSnowGate } from './portal.js';
+import { moveToLanding } from '../spawnReturn.js';
 import './park.css';
 
 const modes = { slide: '滑梯', ski: '滑雪', sled: '爬犁' };
@@ -140,21 +141,7 @@ export class SnowPark {
       return;
     }
     this.exit();
-    this.touch.cancelInput();
-    p.clearHeldInputs();
-    p.velocity.set(0, 0, 0);
-    p.knockbackVelocity.set(0, 0, 0);
-    p.onLadder = false;
-    p.onGround = true;
-    p.position.set(spot.x, spot.y + p.height, spot.z);
-    const target = homeward ? SPAWN_GATE : PARK;
-    p.lookAtPosition(target.x, p.position.y, target.z);
-    p.world.update(p);
-    // Both arrivals lie on chunk boundaries. The frame budget may have
-    // loaded the equally close neighbouring chunk first.
-    const { chunk } = p.world.worldToChunkCoords(spot.x, spot.y, spot.z);
-    const ground = p.world.getChunk(chunk.x, chunk.z);
-    if (!ground.loaded) ground.generate();
+    moveToLanding(p, this.touch, spot, homeward ? SPAWN_GATE : PARK);
     this.portalReadyAt = performance.now() + 850;
     p.sound.playUiClick();
     p.hud?.showToast(homeward ? '已返回出生点' : '已到达冰雪大世界', 1600);
