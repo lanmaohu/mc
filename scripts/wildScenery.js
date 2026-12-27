@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { inPark } from './snow/layout.js';
+import { PEACH_CANOPY } from './wildland.js';
 import { getCoordinateHash, terrainBlocks as blocks } from './voxelTerrain.js';
 
 const geometry = new THREE.BoxGeometry();
@@ -61,6 +62,52 @@ function lily(box, r) {
   }
 }
 
+// Tundra trees already have solid trunks. Keep the lowest two blocks clear
+// for walking and add non-colliding tiers only in unobstructed space.
+function snowPine(parts, x, y, z, width) {
+  // Clip the outer branches at chunk boundaries so another chunk's builds
+  // can never be obscured by a crown they don't manage.
+  function layer(level, w, h, d, color) {
+    const left = Math.max(-.5, x - w/2), right = Math.min(width - .5, x + w/2);
+    const back = Math.max(-.5, z - d/2), front = Math.min(width - .5, z + d/2);
+    parts.push([(left+right)/2, y+level, (back+front)/2, right-left, h, front-back, color]);
+  }
+  for (const [level, span] of [[-.92, 2.92], [-.18, 2.26], [.54, 1.57], [1.18, .81]]) {
+    for (const [w, d] of [[span, span * .53], [span * .53, span]]) {
+      layer(level, w, .54, d, level < 0 ? 0x175850 : 0x247966);
+      layer(level + .33, w * .96, .26, d * .96, 0xdaefff);
+    }
+  }
+  parts.push([x, y + 1.74, z, .42, .52, .42, 0xeafaff]);
+}
+
+function treeSite(chunk, x, top, z) {
+  const id = y => chunk.data[x][y][z].id;
+  let y = top;
+  // Sparse canopies have air gaps, and neighbouring trees can overlap.
+  while (y > 0 && (id(y) === 0 || PEACH_CANOPY.includes(id(y)) ||
+      id(y) === blocks.leaves.id || id(y) === blocks.jungleLeaves.id)) y--;
+  if (id(y) !== blocks.tree.id && id(y) !== blocks.jungleTree.id) return null;
+  const trunk = id(y), tip = y;
+  while (y > 0 && id(y) === trunk) y--;
+  if (tip - y < 4) return null;
+  if (tip !== top) {
+    if (id(y) !== blocks.grass.id && id(y) !== blocks.jungleGrass.id) return null;
+    return { type: 'peach', low: y, high: top, tip };
+  }
+  const { width, height } = chunk.size;
+  if (id(y) !== blocks.snow.id || top + 2 >= height - 1) return null;
+  for (let i = Math.max(0, x - 1); i <= Math.min(width - 1, x + 1); i++) {
+    for (let k = Math.max(0, z - 1); k <= Math.min(width - 1, z + 1); k++) {
+      for (let j = top - 1; j <= top + 2; j++) {
+        if ((i !== x || k !== z) && chunk.data[i][j][k].id !== 0) return null;
+        if (chunk.dataStore.contains(chunk.position.x, chunk.position.z, i, j, k)) return null;
+      }
+    }
+  }
+  return { type: 'pine', low: y, high: top + 2 };
+}
+
 // The terrain (including stored edits) remains the only source of collision,
 // targeting and drops. One shared batch per chunk, no per-frame plant updates.
 export function addWildScenery(chunk) {
@@ -69,6 +116,8 @@ export function addWildScenery(chunk) {
   const minY = Math.max(0, waterOffset - 1);
   const parts = [];
   const patches = new Map();
+  const sites = new Map();
+  const edited = (x, y, z) => chunk.dataStore.contains(chunk.position.x, chunk.position.z, x, y, z);
 
   for (let x = 0; x < width; x++) {
     for (let z = 0; z < width; z++) {
@@ -78,6 +127,21 @@ export function addWildScenery(chunk) {
       while (y >= minY && chunk.data[x][y][z].id === 0) y--;
       if (y < minY) continue;
       const cell = chunk.data[x][y][z];
+      const key = x * width + z;
+      if (cell.id === blocks.tree.id || PEACH_CANOPY.includes(cell.id)) {
+        const tree = treeSite(chunk, x, y, z);
+        if (!tree) continue;
+        let natural = true;
+        for (let j = tree.low; j <= tree.high; j++) {
+          if (edited(x, j, z)) natural = false;
+        }
+        if (!natural) continue;
+        const start = parts.length;
+        if (tree.type === 'pine') snowPine(parts, x, y, z, width);
+        patches.set(key, { ...tree, start, end: parts.length, cell });
+        sites.set(key, { type: tree.type, x: wx, y: tree.low + 2.25, z: wz, top: tree.tip ?? y });
+        continue;
+      }
       if (!surfaces.has(cell.id)) continue;
       const ore = y > waterOffset && deposits.get(chunk.getBlock(x, y - 1, z)?.id);
       const pad = y === waterOffset - 1;
@@ -110,20 +174,23 @@ export function addWildScenery(chunk) {
       if (parts.length === start) continue;
 
       const low = ore ? y - 1 : y, high = pad ? y + 2 : y + 1;
-      let edited = false;
+      let touched = false;
       for (let i = low; i <= high; i++) {
-        if (chunk.dataStore.contains(chunk.position.x, chunk.position.z, x, i, z)) edited = true;
+        if (edited(x, i, z)) touched = true;
       }
-      if (edited) {
+      if (touched) {
         parts.length = start;
         continue;
       }
       if (ore) cell.mineralHint = ore.hint;
-      patches.set(x * width + z, { low, high, start, end: parts.length, cell });
+      if (ore === deposits.get(blocks.glowstone.id) || (pad && variation < .55)) {
+        sites.set(key, { type: pad ? 'pond' : 'vein', x: wx, y: y + 2.25, z: wz });
+      }
+      patches.set(key, { low, high, start, end: parts.length, cell });
     }
   }
 
-  if (!parts.length) return null;
+  if (!patches.size) return null;
   const mesh = new THREE.InstancedMesh(geometry, material, parts.length);
   mesh.name = 'wildScenery';
   mesh.raycast = () => {};
@@ -134,15 +201,25 @@ export function addWildScenery(chunk) {
   });
   chunk.add(mesh);
 
+  function clear(key) {
+    const patch = patches.get(key);
+    for (let i = patch.start; i < patch.end; i++) mesh.setMatrixAt(i, hidden);
+    mesh.instanceMatrix.needsUpdate = true;
+    delete patch.cell.mineralHint;
+    patches.delete(key);
+    sites.delete(key);
+  }
   return {
+    sites,
     invalidate(x, y, z) {
-      const key = x * width + z;
-      const patch = patches.get(key);
-      if (!patch || y < patch.low || y > patch.high) return;
-      for (let i = patch.start; i < patch.end; i++) mesh.setMatrixAt(i, hidden);
-      mesh.instanceMatrix.needsUpdate = true;
-      delete patch.cell.mineralHint;
-      patches.delete(key);
+      for (let i = Math.max(0, x - 1); i <= Math.min(width - 1, x + 1); i++) {
+        for (let k = Math.max(0, z - 1); k <= Math.min(width - 1, z + 1); k++) {
+          const key = i * width + k;
+          const patch = patches.get(key);
+          if (!patch || y < patch.low || y > patch.high) continue;
+          if ((i === x && k === z) || (patch.type === 'pine' && y >= patch.high - 3)) clear(key);
+        }
+      }
     }
   };
 }

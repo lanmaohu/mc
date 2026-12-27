@@ -1,0 +1,81 @@
+import { targetGuide } from './rallyView.js';
+
+export const scenery = {
+  peach: { name: '落英桃林', clue: '找粉色树冠，挖下带果的树叶可获得仙桃。' },
+  pond: { name: '流萤水岸', clue: '沿芦苇寻找睡莲，黄昏后水面会亮起萤火。' },
+  pine: { name: '霜雪松林', clue: '登上白色雪坡，寻找顶着积雪的深绿松枝。' },
+  vein: { name: '萤石矿脉', clue: '找到青色晶簇，挖开一层土或沙就能采到萤石。' }
+};
+
+const distance2 = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
+
+// Never round a player just outside the three-block discovery radius into it.
+export function scenicDistance(position, site) {
+  return Math.ceil(Math.sqrt(distance2(position, site)));
+}
+
+// Locations come from already-rendered, unedited terrain. No scanning new chunks
+// or sending a player's route to the room. Only the four discovery IDs persist.
+export class NatureJournal {
+  nearest = new Map();
+  seen = new Set();
+  nearby = [];
+  cooldown = 0;
+
+  reset() {
+    this.nearest.clear();
+    this.nearby.length = 0;
+    this.seen.clear();
+    this.key = null;
+    this.cooldown = 0;
+  }
+
+  scan(world, position, profile, discover) {
+    const key = 'mc:nature:' + world.params.seed + ':' + profile;
+    if (this.key !== key) {
+      this.reset();
+      this.key = key;
+      this.temporary = false;
+      try {
+        const ids = JSON.parse(localStorage.getItem(key));
+        if (Array.isArray(ids)) this.seen = new Set(ids.filter(id => typeof id === 'string' && Object.hasOwn(scenery, id)));
+      } catch { this.temporary = true; }
+    }
+    this.nearest.clear();
+    this.nearby.length = 0;
+    for (const chunk of world.children) {
+      if (!chunk.loaded || !chunk.natureSites) continue;
+      for (const site of chunk.natureSites.values()) {
+        const d2 = distance2(site, position);
+        const prev = this.nearest.get(site.type);
+        if (!prev || d2 < distance2(prev, position)) this.nearest.set(site.type, site);
+        if (d2 <= 22 ** 2 && Math.abs(site.y - position.y) <= 12) this.nearby.push(site);
+      }
+    }
+    this.nearby.sort((a, b) => distance2(a, position) - distance2(b, position));
+    if (!discover) return [];
+    const found = [];
+    for (const site of this.nearby) {
+      if (this.seen.has(site.type) || !targetGuide(position, 0, site).arrived) continue;
+      this.seen.add(site.type);
+      found.push(site.type);
+    }
+    if (found.length) {
+      try { localStorage.setItem(key, JSON.stringify([...this.seen])); }
+      catch { this.temporary = true; }
+    }
+    return found;
+  }
+
+  // Keep the chosen target fixed even if a closer one loads while walking.
+  resolve(world, selected) {
+    if (selected?.kind !== 'nature' || !Object.hasOwn(scenery, selected.id)) return null;
+    const { chunk, block } = world.worldToChunkCoords(selected.x, 0, selected.z);
+    const area = world.getChunk(chunk.x, chunk.z);
+    if (area?.loaded) {
+      const site = area.natureSites?.get(block.x * area.size.width + block.z);
+      if (site?.type !== selected.id || site.y !== selected.y) return null;
+    }
+    return { ...selected, name: scenery[selected.id].name };
+  }
+}

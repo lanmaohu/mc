@@ -1,4 +1,5 @@
 import { placesView } from './placeView.js';
+import { natureView } from './natureView.js';
 import { progressCard } from './questInterface.js';
 import { road, emblems } from './questIllustrations.js';
 import * as THREE from 'three';
@@ -6,12 +7,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { targetGuide } from './rallyView.js';
 
 export const labels = {gate:'南门集合',bed:'我的床',death:'上次阵亡处'};
-export const tabs = {siege:'守城',escort:'护送',home:'导航',arena:'竞技场',case:'收藏'};
+export const tabs = {siege:'守城',escort:'护送',home:'导航',nature:'寻景',arena:'竞技场',case:'收藏'};
 const prizes = {cup:'守城奖杯',flag:'护送纪念旗'};
 const number = n => Math.round(n*100)/100;
 
 export function journey(panel,button,escape,time) {
   const {page,state:s,player,preview} = panel;
+  if (page==='nature') return natureView(panel,button);
   if (page==='home') {
     const points = panel.points();
     const hints = {gate:'城堡尚未生成',bed:'还没有绑定床，用武器敲一下空床认主。',death:'还没有阵亡记录'};

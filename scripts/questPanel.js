@@ -17,6 +17,7 @@ import { sweepImpact } from './rangedCombatRules.js';
 import { isSolidBlockId } from './voxelTerrain.js';
 import { labels, tabs, journey, JourneyModels } from './journeyView.js';
 import { followTarget, selectTarget } from './returnTarget.js';
+import { NatureJournal, scenery, scenicDistance } from './natureJournal.js';
 import './quests.css';
 
 const errors = { no_site:'大石城堡还没有生成，请稍后查看。', not_ready:'等待角色同步，请稍后重试。',
@@ -41,6 +42,7 @@ function banner() {
 }
 
 export class QuestPanel {
+  nature = new NatureJournal();
   models = new Map();
   flag = banner();
   target = '';
@@ -101,6 +103,7 @@ export class QuestPanel {
   }
 
   reset() {
+    this.nature.reset();
     this.personal.reset();
     this.resyncing = false;
     this.shortcut.clear();
@@ -119,13 +122,15 @@ export class QuestPanel {
 
   points() {
     const gate = southGate(this.mpClient.questSite);
-    return {place:this.state?.personal?.places?.find(p=>p.id===this.selected?.id),gate:gate && {...gate,id:[gate.x,gate.y,gate.z].join('/')},
+    return {nature:this.nature.resolve(this.world,this.selected),
+      place:this.selected?.kind==='place' ? this.state?.personal?.places?.find(p=>p.id===this.selected.id) : null,
+      gate:gate && {...gate,id:[gate.x,gate.y,gate.z].join('/')},
       bed:this.state?.bed,death:this.player.isDead ? null : this.state?.death};
   }
 
   mark(kind,place) {
     this.returnPoint = null;
-    this.selected = selectTarget(kind,place?{place}:this.points());
+    this.selected = selectTarget(kind,place?{[kind]:place}:this.points());
     this.target = this.selected?.kind ?? '';
     this.feedback = this.target ? '已标记'+(place?.name ?? labels[kind]) : '已清除导航';
   }
@@ -225,6 +230,19 @@ export class QuestPanel {
     if (action.startsWith('escort')) return this.submit(action,{trip:this.state?.escort?.id || ''});
     if (action.startsWith('recall-')) return this.submit('recall',{item:action.slice(7)});
     if (action.startsWith('pin-')) return placeAction(this,action);
+    if (action.startsWith('nature-')) {
+      const id = action.slice(7);
+      this.nature.scan(this.world, this.player.position, this.pageKey, false);
+      const site = this.nature.nearest.get(id);
+      if (site) {
+        this.mark('nature',{ ...site, id, name: scenery[id].name });
+        this.close();
+      } else {
+        this.feedback = '附近景物已变化，请重新选择。';
+        this.render();
+      }
+      return;
+    }
     if (action==='place' && this.preview) return this.submit('place',this.preview);
     if (action==='cancel') { this.preview = null; this.feedback = ''; return this.render(); }
     if (action.startsWith('preview-')) {
@@ -400,16 +418,31 @@ export class QuestPanel {
     let text = '';
     const event = this.state?.event;
     const showingTask = event && (event.kind === 'escort' || player.position.distanceTo(this.flag.position) < 36);
+    const exploring = playing && !player.isDead && !player.bedRest && !player.snowRide;
+    this.nature.cooldown -= .12;
+    if (this.state && this.nature.cooldown <= 0) {
+      this.nature.cooldown = .36;
+      const found = this.nature.scan(world, player.position, this.pageKey, exploring);
+      if (!showingTask && found.length && !(this.target==='nature' && found.includes(this.selected.id))) {
+        this.hud.showToast('发现'+found.map(id=>scenery[id].name).join('、')+' · 任务里查看寻景', 2500);
+      }
+    }
     if (this.target && !showingTask) {
-      const guide = followTarget(this.selected,this.points(),player.position,yaw);
+      const points = this.points();
+      const place = points.place ?? points.nature;
+      const guide = followTarget(this.selected,points,player.position,yaw);
       if (!guide || guide.arrived) {
-        if (guide?.arrived && !player.isDead) { this.feedback = '已到达'+(this.points().place?.name ?? labels[this.target]); this.hud.showToast(this.feedback,1800); }
+        if (guide?.arrived && !player.isDead) {
+          if (this.target==='nature' && exploring) this.nature.scan(world, player.position, this.pageKey, true);
+          this.feedback = '已到达'+(place?.name ?? labels[this.target]);
+          this.hud.showToast(this.feedback,1800);
+        } else if (!guide && this.target==='nature') this.hud.showToast('景物已变化，寻景指路已结束',2000);
         this.target = '';
       } else {
         const arrow = guide.turn || (guide.offset > 0.12 ? '↗' : guide.offset < -0.12 ? '↖' : '↑');
-        const place = this.points().place;
+        const distance = points.nature ? scenicDistance(player.position, points.nature) : guide.distance;
         text = arrow+' '+(place?.name ?? (this.target==='gate'?'南门':labels[this.target]))+' ' +
-          guide.direction + guide.distance + '格' + (place?heightHint(place.y-player.position.y):'');
+          guide.direction + distance + '格' + (place?heightHint(place.y-player.position.y):'');
         if (place && player.isTouchMode) text = text.replace(' '+guide.direction,'\n'+guide.direction);
       }
     }
@@ -437,7 +470,7 @@ export class QuestPanel {
     if (auxiliary) text=auxiliary;
     this.strip.classList.toggle('team-hint',!!auxiliary);
     this.strip.hidden = !text || !playing;
-    this.strip.classList.toggle('tracking-fish',event?.kind==='escort' || this.target==='place' || !!auxiliary);
+    this.strip.classList.toggle('tracking-fish',event?.kind==='escort' || this.target==='place' || this.target==='nature' || !!auxiliary);
     this.strip.textContent = text;
     this.render();
   }

@@ -1,5 +1,5 @@
 const sleepOutcomes = new Set(['sleep', 'trapped']);
-const pages = new Set(['siege', 'escort', 'home', 'arena', 'case']);
+const pages = new Set(['siege', 'escort', 'home', 'nature', 'arena', 'case']);
 const sleepContextFields = ['owner', 'session', 'bedId', 'round', 'day', 'outcome'];
 const confirmationWindowMs = 10000;
 

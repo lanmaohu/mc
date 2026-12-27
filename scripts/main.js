@@ -1,5 +1,6 @@
 import { CloudArcade } from './arcade/client.js';
 import { wildlandHint } from './wildland.js';
+import { NatureEffects } from './natureEffects.js';
 import { TeamView } from './teamView.js';
 import { SupplyView } from './supplyView.js';
 import './p4.css';
@@ -126,6 +127,7 @@ renderer.domElement.addEventListener('webglcontextrestored', () => {
   hud.showBanner('✅ 画面已恢复', '可继续游玩', 'good', 2500);
 });
 const dayNight = new DayNightCycle(scene, renderer, sun, ambient);
+const natureEffects = new NatureEffects(scene);
 const weather = new WeatherController(world, player);
 const weatherVisuals = new WeatherVisuals(scene, world, { isTouch });
 let weatherTest = null;
@@ -716,6 +718,7 @@ function animate() {
   const compassYaw = Math.atan2(-compassForwardVec.x, -compassForwardVec.z);
   quests.teamHint=mpClient.team.tick(compassYaw,playing);
   quests.update(dt,compassYaw,playing);
+  natureEffects.update(dt, dayNight.timeOfDay, quests.nature.nearby);
   hud.updateCompass(computeCompassMarkers(player.position, compassYaw, [...mpClient.compassTargets, snowPark.compass]), playing);
   hud.update(player, dayNight, mobManager);
   hud.updateWeather(weatherState);

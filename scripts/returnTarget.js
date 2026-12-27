@@ -1,6 +1,6 @@
 import { targetGuide } from './rallyView.js';
 
-const TARGET_KINDS = new Set(['gate', 'bed', 'death', 'place']);
+const TARGET_KINDS = new Set(['gate', 'bed', 'death', 'place', 'nature']);
 
 function isPoint(value) {
   return value !== null &&

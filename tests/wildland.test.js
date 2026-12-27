@@ -121,3 +121,47 @@ test('different seeds preserve reproducible groves, shallow deposits and mineral
   assert.deepEqual(make(0), first);
   assert.notDeepEqual(make(42), first);
 });
+
+test('the peach at spawn is discoverable through gaps in its canopy but a harvested trunk is not', () => {
+  const store = new DataStore();
+  const chunk = generate(32, 32, store);
+  const key = 1 * size.width + 4;
+  assert.deepEqual(chunk.natureSites.get(key), { type: 'peach', x: 33, y: 16.25, z: 36, top: 20 });
+  assert.equal(chunk.getBlock(1, 23, 4).id, 0);
+  chunk.removeBlock(1, 16, 4);
+  assert.equal(chunk.natureSites.has(key), false);
+  chunk.disposeInstances();
+  const reload = generate(32, 32, store);
+  assert.equal(reload.natureSites.has(key), false);
+  reload.disposeInstances();
+});
+
+test('snow boughs do not add solids, yield to adjacent builds and remain gone on reload', () => {
+  const store = new DataStore();
+  const chunk = generate(-64, -32, store);
+  const key = 19 * size.width + 27;
+  assert.deepEqual(chunk.natureSites.get(key), { type:'pine', x:-45, y:8.25, z:-5, top:12 });
+  for (let y=5; y<16; y++) {
+    assert.equal(chunk.getBlock(19,y,27).id, naturalBlockId(-45,y,-5));
+    assert.equal(chunk.getBlock(20,y,27).id, naturalBlockId(-44,y,-5));
+  }
+  chunk.addBlock(20,11,27,blocks.stone.id);
+  assert.equal(chunk.natureSites.has(key),false);
+  chunk.disposeInstances();
+  const reload = generate(-64, -32, store);
+  assert.equal(reload.getBlock(20,11,27).id,blocks.stone.id);
+  assert.equal(reload.natureSites.has(key),false);
+  reload.disposeInstances();
+});
+
+test('lily and mineral destinations disappear with their supports, even at negative coordinates', () => {
+  for (const [x,z,y,type] of [[-14,-7,3,'pond'],[47,47,13,'vein']]) {
+    const ox = Math.floor(x/32)*32, oz = Math.floor(z/32)*32;
+    const chunk = generate(ox, oz);
+    const key = (x-ox)*32 + z-oz;
+    assert.equal(chunk.natureSites.get(key).type,type);
+    chunk.removeBlock(x-ox,y,z-oz);
+    assert.equal(chunk.natureSites.has(key), false);
+    chunk.disposeInstances();
+  }
+});
