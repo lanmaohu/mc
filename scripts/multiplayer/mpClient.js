@@ -1750,7 +1750,7 @@ export class MultiplayerClient {
       this.onConnectionChange?.(true);
       const { yaw, pitch } = this.#getCameraLookAngles();
       this.#send({
-        type: 'join', worldModesSupported: true,
+        type: 'join', worldModesSupported: true, arcadeV1:true,
         ticket: this.accountGame?.ticket,
         name: this.player.playerName,
         profileSaveSessions: true,
@@ -1869,7 +1869,11 @@ export class MultiplayerClient {
     }, 2000);
   }
 
+  sendArcadeHandover(handover) { return this.#send({type:'save_progress',handover,manual:true}); }
+  sendArcade(data) { return this.#send({...data,type:'arcade'}); }
+
   #send(payload) {
+    if (this.arcade?.active && !['arcade','join'].includes(payload.type) && !payload.handover) return false;
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
       if (this.arenaController.round !== undefined && !Object.hasOwn(payload, 'arenaRound') &&
           /^(bed_|bow_|combat_|door_|fist_|monster_block_|pollution_|tnt_)/.test(payload.type)) {
@@ -2045,6 +2049,7 @@ export class MultiplayerClient {
       case 'account_menu':
         if (msg.ok) this.accountGame?.menu(msg.savedAt);
         break;
+      case 'arcade': this.arcade?.receive(msg);break;
       case 'account_save':
         this.accountGame?.transfer?.start(msg.nonce);
         break;
@@ -2165,6 +2170,7 @@ export class MultiplayerClient {
 
         this.#updateStatusBadge();
         this.accountGame?.ready();
+        this.arcade?.joined(msg);
         break;
       }
 

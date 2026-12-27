@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>云阙游乐场</title>
+<style>
+:root{--bg:#0c1222;--p1:#151e36;--p2:#1d2a4a;--p3:#263760;--bd:#070b15;--tx:#eef3ff;--mt:#9db0d8;--yl:#f6c431;--rd:#e5484d;--bl:#3898ff;--gn:#39c675;--am:#f59e0b}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 50% 0,#1b294d,var(--bg) 62%);color:var(--tx);font:14px/1.45 'PingFang SC','Microsoft YaHei',system-ui,sans-serif;overflow-wrap:anywhere}
+.wrap{max-width:1240px;margin:0 auto;padding:16px}
+.vx{border:3px solid var(--bd);border-radius:6px;box-shadow:0 4px 0 var(--bd),inset 0 2px 0 rgba(255,255,255,.14)}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:var(--p1);padding:12px 16px;margin-bottom:16px}
+.brand{font-size:20px;font-weight:900;letter-spacing:.5px}
+.brand small{display:block;font-size:12px;font-weight:600;color:var(--mt)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:4px 10px;border:2px solid var(--bd);border-radius:4px;font-size:12px;font-weight:800;background:var(--p2)}
+.cr{background:#471a24;color:#ff9ba0;border-color:#7d232b}
+.cb{background:#163159;color:#8cc8ff;border-color:#24599c}
+.cy{background:#46350c;color:#ffe07d;border-color:#8a6510}
+.cg{background:#133d29;color:#82f0b1;border-color:#217048}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.card{background:var(--p1);padding:14px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.hd{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:2px solid #243359}
+.hd h2{margin:0;font-size:16px;font-weight:900}
+.id{font-size:12px;font-weight:800;color:#ffe07d;background:#2b2310;padding:2px 8px;border:2px solid var(--bd);border-radius:4px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.col2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(max-width:480px){.col2{grid-template-columns:1fr}}
+.box{background:var(--p2);padding:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:6px 14px;font-weight:900;font-size:14px;border:3px solid var(--bd);border-radius:6px;box-shadow:0 4px 0 var(--bd),inset 0 2px 0 rgba(255,255,255,.32)}
+.by{background:var(--yl);color:#1e1302}
+.bs{background:var(--p3);color:var(--tx)}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+@media(max-width:520px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.st{background:var(--p2);border:2px solid var(--bd);border-radius:5px;padding:6px;text-align:center;font-size:12px;font-weight:800}
+.st.on{background:#2d3f70;border-color:var(--yl);color:#ffe27a}
+.team{padding:10px;border:3px solid var(--bd);border-radius:6px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tr{background:linear-gradient(135deg,#4c1822,#2b1524);border-left:6px solid var(--rd)}
+.tb{background:linear-gradient(135deg,#15355e,#14213e);border-left:6px solid var(--bl)}
+.av{width:36px;height:36px;border:2px solid var(--bd);border-radius:4px;display:flex;align-items:center;justify-content:center;font-weight:900;flex-shrink:0}
+.note{font-size:12px;color:var(--mt)}
+.stage{position:relative;overflow:hidden;background:#0b1124}
+.stage svg{display:block;width:100%;height:auto}
+.hud-t{position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;align-items:center;gap:6px;pointer-events:none}
+.pill{background:rgba(11,17,36,.88);border:2px solid var(--bd);border-radius:5px;padding:3px 8px;font-size:12px;font-weight:900}
+.cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;pointer-events:none}
+.xh{font-size:20px;font-weight:900;line-height:1;color:#fff;text-shadow:0 0 4px #000}
+.prog{margin-top:4px;background:rgba(11,17,36,.92);border:2px solid var(--bd);border-radius:5px;padding:4px 8px;min-width:146px}
+.bar{height:8px;background:#1e2947;border:2px solid var(--bd);border-radius:3px;overflow:hidden;margin-top:3px}
+.fill{height:100%}
+.hud-b{position:absolute;left:8px;right:8px;bottom:8px;display:flex;justify-content:space-between;align-items:flex-end;gap:8px;pointer-events:none}
+.hp{min-width:140px;background:rgba(11,17,36,.9);border:2px solid var(--bd);border-radius:5px;padding:4px 8px;font-size:12px;font-weight:900}
+.phone{max-width:370px;width:100%;margin:0 auto;background:#10182d;padding:12px;display:flex;flex-direction:column;gap:10px}
+.bal{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.bitem{background:var(--p2);border:2px solid var(--bd);border-radius:5px;padding:5px 4px;text-align:center;font-size:12px;font-weight:900}
+.shop-it{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:6px 10px;background:var(--p2);border:2px solid var(--bd);border-radius:6px}
+.kbd{outline:3px solid #fff;outline-offset:1px;background:#263866}
+.pad{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#111a31;padding:12px;border:3px solid var(--bd);border-radius:8px}
+.stick{width:76px;height:76px;border-radius:50%;background:#1e2c52;border:3px solid var(--bd);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.knob{width:32px;height:32px;border-radius:50%;background:#7088be;border:3px solid var(--bd)}
+.acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:150px}
+.act{min-height:44px;display:flex;align-items:center;justify-content:center;border:3px solid var(--bd);border-radius:6px;font-size:12px;font-weight:900;background:var(--p3)}
+.warn{background:#521822;border:3px solid var(--rd);border-radius:6px;padding:8px 10px;font-weight:900;color:#ffd0d3;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
+.pause{background:#2d2647;border:3px solid #8b74ff;border-radius:6px;padding:8px 10px;font-weight:800;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
+.res{background:linear-gradient(180deg,#24335c,#141d36);padding:10px;display:flex;flex-direction:column;gap:8px}
+.foot{font-size:12px;font-weight:800;color:#cde0ff;background:#13203d;border:2px solid #2b4478;border-radius:5px;padding:7px 10px;text-align:center}
+body{font-variant-numeric:tabular-nums}.wrap{max-width:1296px}.top{padding:15px 18px}.brand{font-size:23px}.brand small{margin-top:4px}.card{gap:13px;padding:16px}.spread{justify-content:space-between}.invite,.checks{background:linear-gradient(115deg,#203660,#15233f);padding:15px}.invite{display:grid;gap:12px}.invite strong{font-size:19px}.history,.checks b{font-size:13px;color:#ffdb66}.av{font-size:24px}.box{padding:12px}.box .note,.checks .note{margin-top:4px}.prog{display:block;margin:0;min-width:0;padding:8px 14px;color:#ffe17f;font-size:13px}.bar,.fill{display:block}.breakline{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px}.breakline .prog{flex:1 0 180px}.breakline .note{flex:1 0 138px}.route{color:#c1d5fa}.hp{min-width:112px}.hud-b{align-items:center}.phone{max-width:385px;gap:13px;border-radius:17px;padding:15px 14px 21px}.shop-it{padding:8px;min-height:62px}.shop-it .chip{flex-shrink:0}.close{padding:5px 13px;font-size:13px;min-width:55px;min-height:44px}.pad{position:relative;display:block;aspect-ratio:2.3;min-height:183px;overflow:hidden;padding:0}
+.pad svg{position:absolute;inset:0;width:100%;height:100%}.pad .hud-t{top:6px}.cross{font-size:26px;color:#fff}.aim,.inventory{position:absolute;left:50%;transform:translateX(-50%);background:#0b1124ec;border-radius:4px;padding:4px 8px;white-space:nowrap;font-size:12px;font-weight:800;text-align:center}.aim{top:62%;color:#ffe17f}.inventory{bottom:5px}.acts{position:absolute;bottom:10px;right:10px;min-width:0;grid-template-columns:repeat(2,48px);gap:5px}.stick{position:absolute;bottom:13px;left:13px;width:68px;height:68px}.warn,.pause{align-items:center;font-size:13px}.checks{margin-top:18px;display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.col2{grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}
+@media(max-width:1020px){.grid{grid-template-columns:minmax(0,1fr)}.pad{max-width:680px;width:100%;align-self:center}.checks{grid-template-columns:1fr}}
+@media(max-width:590px){.wrap{padding:9px}.card{padding:11px;gap:11px}.top{padding:13px 11px}.brand{font-size:19px}.brand small{font-size:11px}.row,.chips{gap:6px}.chip{padding:4px 6px}.hud-t,.hud-b{position:relative;top:auto;bottom:auto;left:auto;right:auto;gap:3px;padding:4px}.stage,.pad{display:flex;flex-direction:column}.stage .hud-t{order:-1}.pill,.hp{font-size:11px;border:0;padding:4px;white-space:nowrap}.hp{min-width:0}.stage svg{margin-top:-5%}.stage svg text{font-size:18px}.pad{display:block;aspect-ratio:1.9;min-height:198px}.pad .hud-t{top:2px}.pad .inventory{top:37px;bottom:auto;font-size:10px}.aim{top:60%;left:45%;font-size:11px;padding:4px}.acts{right:6px;bottom:6px;grid-template-columns:repeat(2,44px);gap:3px}.stick{width:54px;height:54px;bottom:10px;left:7px}.act{font-size:11px}.btn{padding:5px 10px}.phone{padding:12px 9px;gap:10px}.close{min-width:44px}.id{font-size:11px}.hd h2{font-size:15px}.phone .note{font-size:11px}.shop-it{padding:6px}.breakline .prog,.breakline .note{flex-basis:100%}.breakline br{display:none}.breakline .note{display:block}.breakline{gap:5px}}
+@media(max-width:370px){.card{padding:9px}.invite{padding:10px}.phone{padding:10px 6px}.hd{gap:4px}.chip{font-size:11px}.stick{width:47px;height:47px}.aim{left:40%;font-size:10px}.hud-t .pill{font-size:10px}.shop-it{font-size:13px}.phone .row,.phone .bal{gap:4px}.close{padding:5px 7px}.res .btn{font-size:12px}.inventory{padding:3px 4px}}
+
+
+*{box-sizing:border-box}
+body{margin:0;min-width:320px;background:#0c1222;color:#f3f6ff;font:13px/1.4 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:10px}
+.w{max-width:1120px;margin:0 auto}
+.jhd,.cd,.ft{background:#151e36;border:3px solid #000;box-shadow:4px 4px 0 #000;padding:10px;margin-bottom:12px}
+.jhd,.ft,.r{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.jhd,.ft{justify-content:space-between}
+h1{margin:0;font-size:19px;color:#f6c431}
+.cd h2{margin:0 0 6px;font-size:14px;color:#f6c431;display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px}
+.jid{font-size:11px;background:#0c1222;color:#93c5fd;border:2px solid #000;padding:1px 5px}
+.g,.sp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.sp{gap:6px;margin:6px 0}
+.ms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0}
+.b,.b2{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 11px;border:3px solid #000;box-shadow:3px 3px 0 #000;text-decoration:none;font-weight:700;font-size:12px}
+.b{background:#f6c431;color:#0c1222}
+.b2{background:#23335a;color:#f3f6ff}
+a:focus-visible{outline:3px solid #f6c431;outline-offset:2px}
+.t{font-size:11px;padding:2px 6px;border:2px solid #000;background:#1e2b4d;color:#e6eeff}
+.ok{background:#14532d;color:#bbf7d0}.wn{background:#7c2d12;color:#ffedd5}.er{background:#7f1d1d;color:#fee2e2}.gd{background:#713f12;color:#fef08a}
+.m{display:block;min-height:48px;padding:6px;background:#1c294a;border:2px solid #000;border-top:5px solid #f6c431;text-decoration:none;color:#f3f6ff}
+.m2{border-top-color:#ef4444}.m3{border-top-color:#22c55e}.m4{border-top-color:#f97316}.m5{border-top-color:#38bdf8}.m6{border-top-color:#c084fc}
+.m b{display:block}.m i{font-style:normal;font-size:11px;color:#b9c7e6}
+.bx{background:#0f172b;border:2px solid #000;padding:6px}
+.sl{display:flex;justify-content:space-between;font-size:11px;padding:3px 5px;margin-top:4px;background:#1a2542;border:2px solid #000}
+.rd{border-left:5px solid #ef4444}.bl{border-left:5px solid #3b82f6}
+.mp{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;background:#090e1a;border:2px solid #000;padding:3px;margin:6px 0}
+.mp6{grid-template-columns:repeat(6,minmax(0,1fr))}
+.c{font-size:10px;text-align:center;padding:4px 1px;border:2px solid #000;font-weight:700}
+.cs{background:#450a0a;color:#fca5a5}.cp{background:#523b18;color:#fde68a}.cw{background:#475569}.ct{background:#a16207;color:#fef08a}
+.ci{background:#0e7490;color:#cffafe}.ck{background:#9a3412;color:#fed7aa}.cc{background:#15803d;color:#dcfce7}.cv{background:#0c1222;color:#64748b}
+.cg{background:#166534;color:#bbf7d0}.jcb{background:#78350f;color:#fde68a}.cn{background:#b91c1c}.cf{background:#f59e0b;color:#0c1222}
+.br{height:10px;background:#090e1a;border:2px solid #000;flex:1;min-width:64px}.fl{height:100%;width:70%;background:#22c55e}
+.nd{font-size:11px;padding:3px 5px;border:2px solid #000;background:#1e2b4d}.nw{background:#f6c431;color:#0c1222;font-weight:700}
+@media(max-width:720px){.g,.sp{grid-template-columns:1fr}.ms{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.w{max-width:1264px;margin:auto}.g{gap:16px}.cd,.jhd,.ft{margin:0;padding:16px;border-radius:7px;border-color:#070b15;box-shadow:0 4px #070b15,inset 0 2px #ffffff1a}.jhd{margin:6px 0 17px}.ft{margin-top:16px}.cd{display:flex;flex-direction:column;gap:11px;min-width:0}.cd h2{color:#eff5ff;font-size:17px;border-bottom:2px solid #243359;padding-bottom:10px;margin:0}.jid{color:#ffde7f;display:flex;align-items:center;border-radius:4px;font-size:12px}.w h1{font-size:24px;color:#fff}.r{gap:7px}.b,.b2,.buy{min-width:44px;border-radius:6px;padding:7px 12px;font-size:13px;border:3px solid #070b15;box-shadow:0 3px #070b15,inset 0 2px #ffffff29}.buy{display:inline-flex;align-items:center;background:#f6c431;color:#172137;font-weight:900;min-height:44px}.bx{border-color:#080e1c;border-radius:6px;padding:10px;display:grid;gap:9px;min-width:0}.m{padding:12px;border-radius:6px;border-width:2px 2px 2px 5px;border-left-color:#f6c431;display:flex;flex-direction:column;justify-content:center;gap:6px}.m2{border-left-color:#fd7169}.m3{border-left-color:#43d098}.m4{border-left-color:#ff923c}.m5{border-left-color:#69c9ff}.m6{border-left-color:#ce94ff}.m b{font-size:16px}.m i{font-size:13px}.ms{gap:10px;flex:1}.nd,.t,.sl{font-size:12px;border-radius:4px;border-color:#0a1123;padding:4px 7px}.sl{font-size:13px;margin:0;gap:4px}.sl.rd{border-left-color:#f95a65}.sl.bl{border-left-color:#4db9ff}.sp{margin:0;gap:10px}.sp .bx{align-content:start}.pan{display:block;width:100%;max-height:194px;border-radius:4px;border:2px solid #070b15;background:#23315b}.lineup{padding:9px;color:#ffc1a9;background:#511f2c;border-left:4px solid #ff714c}.tip,.intro{font-size:13px;color:#c1d0f0;margin:0}.w{font-size:14px;line-height:1.45}.w .cd:target,.w .bx:target{outline:3px solid #f6c431;outline-offset:1px}html{scroll-padding-top:12px}#sky>.bx,#park>.bx{flex:1;align-content:start}#jny .nd{padding:4px}.ft{font-size:13px}.wrap{padding-left:0;padding-right:0;max-width:1264px}body{min-width:0}.jhd .r{gap:8px}
+@media(max-width:1020px){.g{grid-template-columns:1fr}.pan{max-height:none}}
+@media(max-width:680px){.sp{grid-template-columns:minmax(0,1fr)}.cd,.jhd,.ft{padding:10px}.m b{font-size:14px}.m{padding:9px}.w h1{font-size:20px}.w .cd h2{font-size:16px}.t,.nd{padding:4px;font-size:12px}.bx{padding:7px}.ms{gap:7px}.w{font-size:13px}.b,.b2,.buy{padding:6px 9px}.jid{font-size:11px}}
+</style>
+</head>
+<body>
+<div class="w">
+<header class="jhd" id="top">
+<h1>云阙游乐场　/　六种玩法</h1>
+<div class="r"><span class="t ok">好友同房</span><span class="t gd">进场前保存原档</span><a class="b2" href="#b1">经典 1V1</a><a class="b" href="#v2">组队 2V2</a></div>
+</header>
+<div class="g">
+<section class="cd" id="lobby">
+<h2>今天玩什么？ <span class="jid">L1–L3 / C1–C6</span></h2>
+<div class="intro">从出生点的云亭或菜单「小游戏」进入。选一张卡片，查看对应玩法。</div><div class="ms">
+<a class="m" href="#v2"><b>天空守床</b><i>1V1 / 2V2</i></a>
+<a class="m m2" href="#siege"><b>怪兽围城</b><i>1–8 人</i></a>
+<a class="m m3" href="#sky"><b>空岛生存</b><i>1–8 人</i></a>
+<a class="m m4" href="#tnt"><b>TNT 地板</b><i>2–8 人</i></a>
+<a class="m m5" href="#park"><b>方块跑酷</b><i>1–8 人</i></a>
+<a class="m m6" href="#jny"><b>西游副本</b><i>1–4 人</i></a>
+</div>
+<div class="r"><span class="t">每个房间同时开一场</span><a class="b" href="#v2">邀请好友</a><a class="b2" href="#shop">战绩榜</a></div><p class="tip">自己玩也可以开怪兽围城、空岛生存、方块跑酷和西游副本。</p>
+</section>
+<section class="cd" id="v2">
+<h2>天空守床 · 双人组队 <span class="jid">G1–G6 / D1–D4 / U1</span></h2>
+<div class="r"><span class="t gd">神通局 · 2V2</span><span class="t wn">准备时间 30 秒</span><span class="t ok">全员就绪存档后倒数 5 秒</span></div>
+<div class="sp">
+<div class="bx"><b>☀ 红日队 · 两人</b><div class="sl rd"><span>悟空·云游</span><span>已就绪✓</span></div><div class="sl rd"><span>八戒 · 等待回应</span><span>15 秒</span></div></div>
+<div class="bx"><b>☾ 蓝月队 · 两人</b><div class="sl bl"><span>沙僧·玄霄</span><span>已就绪✓</span></div><div class="sl bl"><span>唐僧·未准备</span><span>待确认</span></div></div>
+</div>
+<div class="r"><span class="t ok">床在 · 5 秒复活</span><span class="t er">床毁 · 最后一命</span></div>
+<div class="bx"><b>断线示例 · 比赛暂停</b><div class="r"><span class="t wn">蓝月唐僧掉线</span><span class="t">每人 45 秒 · 还剩 32 秒</span><span class="t ok">到齐 3 秒后续局</span><a class="b2" href="#lobby">返回目录</a></div></div>
+</section>
+<section class="cd" id="shop">
+<h2>神通商店与战绩 <span class="jid">S1–S3 / K1 / I1 / T1 / R1</span></h2>
+<b>角色神通　/　效果与冷却</b><div class="r"><span class="t gd">悟空 · 突进 8 格 / 35 秒</span><span class="t">八戒 · 击退 / 40 秒</span><span class="t">沙僧 · 护盾 / 50 秒</span><span class="t">唐僧 · 治疗 30 / 45 秒</span><span class="t">普通 · 搭桥 6 格 / 30 秒</span></div>
+<b>特殊道具</b><div class="r"><span class="t wn">火焰弹 30 铁</span><span class="t ok">短隐 2 绿宝石</span><span class="t ok">二段跳 2 绿宝石</span><span class="t ok">回云珠 4 绿宝石</span></div>
+<div class="bx"><b>团队强化　/　个人支付 · 全队共享</b><div class="r"><span class="t ok">锋利 4 钻 · 队友已购买</span><span class="t er">保护 4 钻 · 还差 1 钻</span><span class="t">急迫 2 钻</span><span class="t">工厂 4 钻</span><span class="t">警报 1 钻</span><span class="t">光环 3 钻</span></div></div>
+<div class="r"><span class="t gd">持有 3 钻石</span><span class="buy">购买治疗光环 · 3 钻</span></div><div class="sp">
+<div class="bx"><b>神通 2V2 · 本房榜</b><div class="sl"><span>#1 凌云</span><span>12胜</span></div><div class="sl"><span>#2 栖霞</span><span>9胜</span></div></div>
+<div class="bx"><b>神通 1V1</b><div class="sl"><span>暂无战绩</span><span>等首场有效成绩</span></div></div>
+</div>
+</section>
+<section class="cd" id="siege">
+<h2>怪兽围城 · 守护核心 <span class="jid">W1–W2 / A1 / F1 / B1</span></h2>
+<div class="r"><span class="t ok">备战 60 秒</span><span class="t er">第 5 波 · 牛魔王即将冲撞</span><span class="t gd">核心 300/300</span></div>
+<svg class="pan" viewBox="0 0 480 119" role="img" aria-label="牛魔王即将冲撞，左侧箭塔和城墙保护绿宝石核心"><defs><linearGradient id="nsiege" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#302354"/><stop offset="1" stop-color="#b35469"/></linearGradient></defs><rect x="0" y="0" width="480" height="119" fill="url(#nsiege)"/><rect x="0" y="8" width="2" height="2" fill="#fbcda8"/><rect x="47" y="49" width="2" height="2" fill="#fbcda8"/><rect x="94" y="45" width="2" height="2" fill="#fbcda8"/><rect x="141" y="41" width="2" height="2" fill="#fbcda8"/><rect x="188" y="37" width="2" height="2" fill="#fbcda8"/><rect x="235" y="33" width="2" height="2" fill="#fbcda8"/><rect x="282" y="29" width="2" height="2" fill="#fbcda8"/><rect x="329" y="25" width="2" height="2" fill="#fbcda8"/><rect x="376" y="21" width="2" height="2" fill="#fbcda8"/><rect x="423" y="17" width="2" height="2" fill="#fbcda8"/><rect x="470" y="13" width="2" height="2" fill="#fbcda8"/><rect x="39" y="9" width="2" height="2" fill="#fbcda8"/><rect x="86" y="50" width="2" height="2" fill="#fbcda8"/><rect x="133" y="46" width="2" height="2" fill="#fbcda8"/><path d="M0 50h19V38h48v6h24v8h34v5H0zM345 47h22v-7h47v-9h37v8h29v11H345z" fill="#b985ae"/><path d="M0 106h56V92h42v9h118v-7h44v5h117V88h63v9h40v22H0z" fill="#b985ae"/><g transform="translate(-10 78) scale(1)"><polygon points="0,0 493,0 501,-5 8,-5" fill="#9e805e"/><rect x="0" y="0" width="493" height="44" fill="#523c56"/><polygon points="493,0 501,-5 501,39 493,44" fill="#33253d"/><rect x="0" y="41" width="493" height="3" fill="#33253d"/></g><rect x="0" y="78" width="214" height="18" fill="#aa3c43"/><path d="M73 80l9 6-9 7h5l9-7-9-6z" fill="#ffbd75"/><path d="M93 80l9 6-9 7h5l9-7-9-6z" fill="#ffbd75"/><path d="M113 80l9 6-9 7h5l9-7-9-6z" fill="#ffbd75"/><path d="M133 80l9 6-9 7h5l9-7-9-6z" fill="#ffbd75"/><path d="M153 80l9 6-9 7h5l9-7-9-6z" fill="#ffbd75"/><path d="M173 80l9 6-9 7h5l9-7-9-6z" fill="#ffbd75"/><path d="M193 80l9 6-9 7h5l9-7-9-6z" fill="#ffbd75"/><g transform="translate(19 27) scale(1.05)"><rect x="7" y="15" width="31" height="28" fill="#371e31"/><rect x="0" y="36" width="45" height="17" fill="#692d38"/><rect x="6" y="22" width="32" height="9" fill="#df7456"/><rect x="10" y="23" width="6" height="5" fill="#ffdc57"/><rect x="27" y="23" width="6" height="5" fill="#ffdc57"/><rect x="9" y="10" width="28" height="6" fill="#ffb74f"/><path d="M7 20h-9v-6h-7V1h6v9H7zM37 20h9v-6h7V1h-6v9H37z" fill="#ffecab"/></g><g transform="translate(158 38) scale(1)"><g transform="translate(0 0) scale(1)"><polygon points="0,0 32,0 40,-5 8,-5" fill="#dfccbc"/><rect x="0" y="0" width="32" height="41" fill="#8f91b5"/><polygon points="32,0 40,-5 40,36 32,41" fill="#454875"/><rect x="0" y="38" width="32" height="3" fill="#454875"/></g><rect x="11" y="7" width="8" height="14" fill="#252043"/><g transform="translate(-5 -7) scale(1)"><polygon points="0,0 42,0 50,-5 8,-5" fill="#fdda81"/><rect x="0" y="0" width="42" height="9" fill="#cf8143"/><polygon points="42,0 50,-5 50,4 42,9" fill="#713647"/><rect x="0" y="6" width="42" height="3" fill="#713647"/></g><rect x="0" y="-27" width="5" height="19" fill="#b87553"/><rect x="26" y="-27" width="5" height="19" fill="#b87553"/><path d="M-10 -26h52l-12 -9H2z" fill="#20355a"/><rect x="-10" y="-29" width="52" height="4" fill="#ffcc62"/><rect x="12" y="-40" width="6" height="6" fill="#ffcc62"/></g><g transform="translate(376 38) scale(1)"><g transform="translate(0 0) scale(1)"><polygon points="0,0 32,0 40,-5 8,-5" fill="#dfccbc"/><rect x="0" y="0" width="32" height="41" fill="#8f91b5"/><polygon points="32,0 40,-5 40,36 32,41" fill="#454875"/><rect x="0" y="38" width="32" height="3" fill="#454875"/></g><rect x="11" y="7" width="8" height="14" fill="#252043"/><g transform="translate(-5 -7) scale(1)"><polygon points="0,0 42,0 50,-5 8,-5" fill="#fdda81"/><rect x="0" y="0" width="42" height="9" fill="#cf8143"/><polygon points="42,0 50,-5 50,4 42,9" fill="#713647"/><rect x="0" y="6" width="42" height="3" fill="#713647"/></g><rect x="0" y="-27" width="5" height="19" fill="#b87553"/><rect x="26" y="-27" width="5" height="19" fill="#b87553"/><path d="M-10 -26h52l-12 -9H2z" fill="#20355a"/><rect x="-10" y="-29" width="52" height="4" fill="#ffcc62"/><rect x="12" y="-40" width="6" height="6" fill="#ffcc62"/></g><g transform="translate(206 65) scale(1)"><polygon points="0,0 16,0 24,-5 8,-5" fill="#c1c1d0"/><rect x="0" y="0" width="16" height="22" fill="#7b7394"/><polygon points="16,0 24,-5 24,17 16,22" fill="#383b62"/><rect x="0" y="19" width="16" height="3" fill="#383b62"/></g><g transform="translate(224 65) scale(1)"><polygon points="0,0 16,0 24,-5 8,-5" fill="#c1c1d0"/><rect x="0" y="0" width="16" height="22" fill="#7b7394"/><polygon points="16,0 24,-5 24,17 16,22" fill="#383b62"/><rect x="0" y="19" width="16" height="3" fill="#383b62"/></g><g transform="translate(242 65) scale(1)"><polygon points="0,0 16,0 24,-5 8,-5" fill="#c1c1d0"/><rect x="0" y="0" width="16" height="22" fill="#7b7394"/><polygon points="16,0 24,-5 24,17 16,22" fill="#383b62"/><rect x="0" y="19" width="16" height="3" fill="#383b62"/></g><g transform="translate(268 69) scale(1)"><polygon points="0,0 49,0 57,-5 8,-5" fill="#69f3c2"/><rect x="0" y="0" width="49" height="14" fill="#47619a"/><polygon points="49,0 57,-5 57,9 49,14" fill="#2e315c"/><rect x="0" y="11" width="49" height="3" fill="#2e315c"/></g><g transform="translate(291 54) scale(1)"><polygon points="0,-22 13,-5 0,9 -13,-5" fill="#41f5ac"/><polygon points="-9,-5 0,-17 0,4" fill="#e3ffe8"/><polygon points="0,5 9,-5 0,-16" fill="#28b9af"/></g><g transform="translate(342 45) scale(1)"><rect x="0" y="0" width="18" height="18" fill="#221d37"/><rect x="2" y="4" width="14" height="12" fill="#ffc186"/><rect x="0" y="0" width="18" height="6" fill="#58bbff"/><rect x="3" y="8" width="3" height="4" fill="#221d37"/><rect x="12" y="8" width="3" height="4" fill="#221d37"/><rect x="1" y="18" width="16" height="15" fill="#58bbff"/><rect x="-4" y="18" width="5" height="12" fill="#fbcda8"/><rect x="17" y="18" width="5" height="12" fill="#fbcda8"/><rect x="1" y="32" width="6" height="8" fill="#1d2140"/><rect x="11" y="32" width="6" height="8" fill="#1d2140"/></g><polygon points="113,104 118,91 123,104" fill="#dae4ee"/><polygon points="124,104 129,91 134,104" fill="#dae4ee"/><polygon points="135,104 140,91 145,104" fill="#dae4ee"/><polygon points="146,104 151,91 156,104" fill="#dae4ee"/><polygon points="157,104 162,91 167,104" fill="#dae4ee"/><rect x="112" y="103" width="56" height="5" fill="#e89b4f"/><rect x="73" y="54" width="68" height="3" fill="#ffdc84"/><polygon points="71,55 82,51 82,59" fill="#ffea9d"/><g transform="translate(436 42) scale(1)"><rect x="0" y="0" width="3" height="33" fill="#f9eedc"/><rect x="3" y="1" width="21" height="12" fill="#4ca7eb"/><rect x="24" y="4" width="5" height="11" fill="#4ca7eb"/></g></svg><div class="lineup"><b>西门遇袭</b>　冲撞倒数 2 秒　·　离开红色路线</div><div class="r"><span class="t gd">箭塔 30 金</span><span class="t wn">尖刺 12 金</span><span class="t">冰霜 15 金</span></div>
+<div class="r"><span class="t ok">按住救援 3 秒</span><div class="br"><div class="fl"></div></div><span>2.1 秒</span><a class="b2" href="#lobby">返回目录</a></div><p class="tip">每 5 波出现首领。打完这波后可修复核心，或全队同意收队。</p>
+</section>
+<section class="cd" id="sky">
+<h2>空岛生存与地板大战 <span class="jid">Y1–Y2 / X1–X2</span></h2>
+<div class="bx"><b>空岛生存　/　阿青的岛</b>
+<svg class="pan" viewBox="0 0 480 119" role="img" aria-label="从树岛搭桥前往物资侧岛"><defs><linearGradient id="nsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#487ec7"/><stop offset="1" stop-color="#ffa762"/></linearGradient></defs><rect x="0" y="0" width="480" height="119" fill="url(#nsky)"/><rect x="0" y="8" width="2" height="2" fill="#fbcda8"/><rect x="47" y="49" width="2" height="2" fill="#fbcda8"/><rect x="94" y="45" width="2" height="2" fill="#fbcda8"/><rect x="141" y="41" width="2" height="2" fill="#fbcda8"/><rect x="188" y="37" width="2" height="2" fill="#fbcda8"/><rect x="235" y="33" width="2" height="2" fill="#fbcda8"/><rect x="282" y="29" width="2" height="2" fill="#fbcda8"/><rect x="329" y="25" width="2" height="2" fill="#fbcda8"/><rect x="376" y="21" width="2" height="2" fill="#fbcda8"/><rect x="423" y="17" width="2" height="2" fill="#fbcda8"/><rect x="470" y="13" width="2" height="2" fill="#fbcda8"/><rect x="39" y="9" width="2" height="2" fill="#fbcda8"/><rect x="86" y="50" width="2" height="2" fill="#fbcda8"/><rect x="133" y="46" width="2" height="2" fill="#fbcda8"/><path d="M0 50h19V38h48v6h24v8h34v5H0zM345 47h22v-7h47v-9h37v8h29v11H345z" fill="#e3f3fe"/><path d="M0 106h56V92h42v9h118v-7h44v5h117V88h63v9h40v22H0z" fill="#e3f3fe"/><g transform="translate(20 73) scale(1)"><polygon points="4,4 142,4 130,24 80,24 80,31 56,31 56,22 16,22" fill="#543e59"/><g transform="translate(0 0) scale(1)"><polygon points="0,0 142,0 150,-5 8,-5" fill="#acfc7c"/><rect x="0" y="0" width="142" height="13" fill="#a65a42"/><polygon points="142,0 150,-5 150,8 142,13" fill="#6d403c"/><rect x="0" y="10" width="142" height="3" fill="#6d403c"/></g><rect x="0" y="0" width="142" height="5" fill="#57c27c"/><rect x="6" y="8" width="7" height="5" fill="#764331"/><rect x="28" y="8" width="7" height="5" fill="#764331"/><rect x="50" y="8" width="7" height="5" fill="#764331"/><rect x="72" y="8" width="7" height="5" fill="#764331"/><rect x="94" y="8" width="7" height="5" fill="#764331"/><rect x="116" y="8" width="7" height="5" fill="#764331"/></g><rect x="58" y="29" width="14" height="40" fill="#784432"/><rect x="40" y="18" width="53" height="28" fill="#218571"/><rect x="49" y="8" width="37" height="12" fill="#91e36d"/><rect x="34" y="23" width="36" height="16" fill="#5dcf6c"/><g transform="translate(116 30) scale(1)"><rect x="0" y="0" width="18" height="18" fill="#221d37"/><rect x="2" y="4" width="14" height="12" fill="#ffc186"/><rect x="0" y="0" width="18" height="6" fill="#f4be39"/><rect x="3" y="8" width="3" height="4" fill="#221d37"/><rect x="12" y="8" width="3" height="4" fill="#221d37"/><rect x="1" y="18" width="16" height="15" fill="#f4be39"/><rect x="-4" y="18" width="5" height="12" fill="#fbcda8"/><rect x="17" y="18" width="5" height="12" fill="#fbcda8"/><rect x="1" y="32" width="6" height="8" fill="#1d2140"/><rect x="11" y="32" width="6" height="8" fill="#1d2140"/></g><g transform="translate(359 70) scale(1)"><polygon points="4,4 98,4 86,24 58,24 58,31 34,31 34,22 16,22" fill="#543e59"/><g transform="translate(0 0) scale(1)"><polygon points="0,0 98,0 106,-5 8,-5" fill="#acfc7c"/><rect x="0" y="0" width="98" height="13" fill="#a65a42"/><polygon points="98,0 106,-5 106,8 98,13" fill="#6d403c"/><rect x="0" y="10" width="98" height="3" fill="#6d403c"/></g><rect x="0" y="0" width="98" height="5" fill="#57c27c"/><rect x="6" y="8" width="7" height="5" fill="#764331"/><rect x="28" y="8" width="7" height="5" fill="#764331"/><rect x="50" y="8" width="7" height="5" fill="#764331"/><rect x="72" y="8" width="7" height="5" fill="#764331"/></g><g transform="translate(166 73) scale(1)"><polygon points="0,0 17,0 25,-5 8,-5" fill="#ffd88a"/><rect x="0" y="0" width="17" height="9" fill="#b67548"/><polygon points="17,0 25,-5 25,4 17,9" fill="#5f354d"/><rect x="0" y="6" width="17" height="3" fill="#5f354d"/></g><g transform="translate(184 73) scale(1)"><polygon points="0,0 17,0 25,-5 8,-5" fill="#ffd88a"/><rect x="0" y="0" width="17" height="9" fill="#b67548"/><polygon points="17,0 25,-5 25,4 17,9" fill="#5f354d"/><rect x="0" y="6" width="17" height="3" fill="#5f354d"/></g><g transform="translate(202 73) scale(1)"><polygon points="0,0 17,0 25,-5 8,-5" fill="#ffd88a"/><rect x="0" y="0" width="17" height="9" fill="#b67548"/><polygon points="17,0 25,-5 25,4 17,9" fill="#5f354d"/><rect x="0" y="6" width="17" height="3" fill="#5f354d"/></g><g transform="translate(220 73) scale(1)"><polygon points="0,0 17,0 25,-5 8,-5" fill="#ffd88a"/><rect x="0" y="0" width="17" height="9" fill="#b67548"/><polygon points="17,0 25,-5 25,4 17,9" fill="#5f354d"/><rect x="0" y="6" width="17" height="3" fill="#5f354d"/></g><g transform="translate(238 73) scale(1)"><polygon points="0,0 17,0 25,-5 8,-5" fill="#ffd88a"/><rect x="0" y="0" width="17" height="9" fill="#b67548"/><polygon points="17,0 25,-5 25,4 17,9" fill="#5f354d"/><rect x="0" y="6" width="17" height="3" fill="#5f354d"/></g><g transform="translate(256 73) scale(1)"><polygon points="0,0 17,0 25,-5 8,-5" fill="#ffd88a"/><rect x="0" y="0" width="17" height="9" fill="#b67548"/><polygon points="17,0 25,-5 25,4 17,9" fill="#5f354d"/><rect x="0" y="6" width="17" height="3" fill="#5f354d"/></g><g transform="translate(274 73) scale(1)"><polygon points="0,0 17,0 25,-5 8,-5" fill="#ffd88a"/><rect x="0" y="0" width="17" height="9" fill="#b67548"/><polygon points="17,0 25,-5 25,4 17,9" fill="#5f354d"/><rect x="0" y="6" width="17" height="3" fill="#5f354d"/></g><g transform="translate(375 54) scale(1)"><polygon points="0,0 26,0 34,-5 8,-5" fill="#e1e8ff"/><rect x="0" y="0" width="26" height="12" fill="#8a90b1"/><polygon points="26,0 34,-5 34,7 26,12" fill="#515c87"/><rect x="0" y="9" width="26" height="3" fill="#515c87"/></g><g transform="translate(391 40) scale(1)"><polygon points="0,-22 13,-5 0,9 -13,-5" fill="#56eec2"/><polygon points="-9,-5 0,-17 0,4" fill="#e3ffe8"/><polygon points="0,5 9,-5 0,-16" fill="#28b9af"/></g><g transform="translate(428 34) scale(1)"><rect x="0" y="0" width="3" height="33" fill="#f9eedc"/><rect x="3" y="1" width="21" height="12" fill="#eb5b55"/><rect x="24" y="4" width="5" height="11" fill="#eb5b55"/></g></svg><div class="r"><span class="t ok">采石 16 ✓</span><span class="t gd">搭桥 18 / 32</span><span class="t">下一步 · 种植 4 株</span></div>
+<div class="r"><a class="b" href="#sky">找回起步物资</a><a class="b2" href="#lobby">保存返回</a></div>
+</div>
+<div class="bx" id="tnt"><b>TNT 地板大战　/　剩余 3 人</b>
+<svg class="pan" viewBox="0 0 480 119" role="img" aria-label="三层地板被踩后会塌落，黄色方块即将消失"><defs><linearGradient id="ntnt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#171f43"/><stop offset="1" stop-color="#49386b"/></linearGradient></defs><rect x="0" y="0" width="480" height="119" fill="url(#ntnt)"/><rect x="0" y="8" width="2" height="2" fill="#fbcda8"/><rect x="47" y="49" width="2" height="2" fill="#fbcda8"/><rect x="94" y="45" width="2" height="2" fill="#fbcda8"/><rect x="141" y="41" width="2" height="2" fill="#fbcda8"/><rect x="188" y="37" width="2" height="2" fill="#fbcda8"/><rect x="235" y="33" width="2" height="2" fill="#fbcda8"/><rect x="282" y="29" width="2" height="2" fill="#fbcda8"/><rect x="329" y="25" width="2" height="2" fill="#fbcda8"/><rect x="376" y="21" width="2" height="2" fill="#fbcda8"/><rect x="423" y="17" width="2" height="2" fill="#fbcda8"/><rect x="470" y="13" width="2" height="2" fill="#fbcda8"/><rect x="39" y="9" width="2" height="2" fill="#fbcda8"/><rect x="86" y="50" width="2" height="2" fill="#fbcda8"/><rect x="133" y="46" width="2" height="2" fill="#fbcda8"/><path d="M0 50h19V38h48v6h24v8h34v5H0zM345 47h22v-7h47v-9h37v8h29v11H345z" fill="#7f699a"/><path d="M0 106h56V92h42v9h118v-7h44v5h117V88h63v9h40v22H0z" fill="#7f699a"/><g transform="translate(8 104) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ffe881"/><rect x="0" y="0" width="24" height="13" fill="#ffb72d"/><polygon points="24,0 32,-5 32,8 24,13" fill="#b76727"/><rect x="0" y="10" width="24" height="3" fill="#b76727"/></g><rect x="8" y="108" width="24" height="4" fill="#ffdbbe"/><rect x="18" y="108" width="4" height="4" fill="#3f3253"/><g transform="translate(34 104) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="34" y="108" width="24" height="4" fill="#ffdbbe"/><rect x="44" y="108" width="4" height="4" fill="#3f3253"/><g transform="translate(60 104) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="60" y="108" width="24" height="4" fill="#ffdbbe"/><rect x="70" y="108" width="4" height="4" fill="#3f3253"/><g transform="translate(86 104) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="86" y="108" width="24" height="4" fill="#ffdbbe"/><rect x="96" y="108" width="4" height="4" fill="#3f3253"/><g transform="translate(112 104) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ffe881"/><rect x="0" y="0" width="24" height="13" fill="#ffb72d"/><polygon points="24,0 32,-5 32,8 24,13" fill="#b76727"/><rect x="0" y="10" width="24" height="3" fill="#b76727"/></g><rect x="112" y="108" width="24" height="4" fill="#ffdbbe"/><rect x="122" y="108" width="4" height="4" fill="#3f3253"/><g transform="translate(138 104) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="138" y="108" width="24" height="4" fill="#ffdbbe"/><rect x="148" y="108" width="4" height="4" fill="#3f3253"/><g transform="translate(190 104) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="190" y="108" width="24" height="4" fill="#ffdbbe"/><rect x="200" y="108" width="4" height="4" fill="#3f3253"/><g transform="translate(216 104) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ffe881"/><rect x="0" y="0" width="24" height="13" fill="#ffb72d"/><polygon points="24,0 32,-5 32,8 24,13" fill="#b76727"/><rect x="0" y="10" width="24" height="3" fill="#b76727"/></g><rect x="216" y="108" width="24" height="4" fill="#ffdbbe"/><rect x="226" y="108" width="4" height="4" fill="#3f3253"/><g transform="translate(242 104) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="242" y="108" width="24" height="4" fill="#ffdbbe"/><rect x="252" y="108" width="4" height="4" fill="#3f3253"/><g transform="translate(268 104) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="268" y="108" width="24" height="4" fill="#ffdbbe"/><rect x="278" y="108" width="4" height="4" fill="#3f3253"/><g transform="translate(294 104) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="294" y="108" width="24" height="4" fill="#ffdbbe"/><rect x="304" y="108" width="4" height="4" fill="#3f3253"/><g transform="translate(320 104) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ffe881"/><rect x="0" y="0" width="24" height="13" fill="#ffb72d"/><polygon points="24,0 32,-5 32,8 24,13" fill="#b76727"/><rect x="0" y="10" width="24" height="3" fill="#b76727"/></g><rect x="320" y="108" width="24" height="4" fill="#ffdbbe"/><rect x="330" y="108" width="4" height="4" fill="#3f3253"/><g transform="translate(398 104) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="398" y="108" width="24" height="4" fill="#ffdbbe"/><rect x="408" y="108" width="4" height="4" fill="#3f3253"/><g transform="translate(424 104) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ffe881"/><rect x="0" y="0" width="24" height="13" fill="#ffb72d"/><polygon points="24,0 32,-5 32,8 24,13" fill="#b76727"/><rect x="0" y="10" width="24" height="3" fill="#b76727"/></g><rect x="424" y="108" width="24" height="4" fill="#ffdbbe"/><rect x="434" y="108" width="4" height="4" fill="#3f3253"/><g transform="translate(450 104) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="450" y="108" width="24" height="4" fill="#ffdbbe"/><rect x="460" y="108" width="4" height="4" fill="#3f3253"/><g transform="translate(8 72) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="8" y="76" width="24" height="4" fill="#ffdbbe"/><rect x="18" y="76" width="4" height="4" fill="#3f3253"/><g transform="translate(34 72) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="34" y="76" width="24" height="4" fill="#ffdbbe"/><rect x="44" y="76" width="4" height="4" fill="#3f3253"/><g transform="translate(60 72) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ffe881"/><rect x="0" y="0" width="24" height="13" fill="#ffb72d"/><polygon points="24,0 32,-5 32,8 24,13" fill="#b76727"/><rect x="0" y="10" width="24" height="3" fill="#b76727"/></g><rect x="60" y="76" width="24" height="4" fill="#ffdbbe"/><rect x="70" y="76" width="4" height="4" fill="#3f3253"/><g transform="translate(112 72) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="112" y="76" width="24" height="4" fill="#ffdbbe"/><rect x="122" y="76" width="4" height="4" fill="#3f3253"/><g transform="translate(138 72) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="138" y="76" width="24" height="4" fill="#ffdbbe"/><rect x="148" y="76" width="4" height="4" fill="#3f3253"/><g transform="translate(164 72) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ffe881"/><rect x="0" y="0" width="24" height="13" fill="#ffb72d"/><polygon points="24,0 32,-5 32,8 24,13" fill="#b76727"/><rect x="0" y="10" width="24" height="3" fill="#b76727"/></g><rect x="164" y="76" width="24" height="4" fill="#ffdbbe"/><rect x="174" y="76" width="4" height="4" fill="#3f3253"/><g transform="translate(216 72) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="216" y="76" width="24" height="4" fill="#ffdbbe"/><rect x="226" y="76" width="4" height="4" fill="#3f3253"/><g transform="translate(242 72) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="242" y="76" width="24" height="4" fill="#ffdbbe"/><rect x="252" y="76" width="4" height="4" fill="#3f3253"/><g transform="translate(294 72) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="294" y="76" width="24" height="4" fill="#ffdbbe"/><rect x="304" y="76" width="4" height="4" fill="#3f3253"/><g transform="translate(320 72) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="320" y="76" width="24" height="4" fill="#ffdbbe"/><rect x="330" y="76" width="4" height="4" fill="#3f3253"/><g transform="translate(346 72) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="346" y="76" width="24" height="4" fill="#ffdbbe"/><rect x="356" y="76" width="4" height="4" fill="#3f3253"/><g transform="translate(372 72) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ffe881"/><rect x="0" y="0" width="24" height="13" fill="#ffb72d"/><polygon points="24,0 32,-5 32,8 24,13" fill="#b76727"/><rect x="0" y="10" width="24" height="3" fill="#b76727"/></g><rect x="372" y="76" width="24" height="4" fill="#ffdbbe"/><rect x="382" y="76" width="4" height="4" fill="#3f3253"/><g transform="translate(424 72) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="424" y="76" width="24" height="4" fill="#ffdbbe"/><rect x="434" y="76" width="4" height="4" fill="#3f3253"/><g transform="translate(34 40) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="34" y="44" width="24" height="4" fill="#ffdbbe"/><rect x="44" y="44" width="4" height="4" fill="#3f3253"/><g transform="translate(60 40) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="60" y="44" width="24" height="4" fill="#ffdbbe"/><rect x="70" y="44" width="4" height="4" fill="#3f3253"/><g transform="translate(86 40) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="86" y="44" width="24" height="4" fill="#ffdbbe"/><rect x="96" y="44" width="4" height="4" fill="#3f3253"/><g transform="translate(112 40) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ffe881"/><rect x="0" y="0" width="24" height="13" fill="#ffb72d"/><polygon points="24,0 32,-5 32,8 24,13" fill="#b76727"/><rect x="0" y="10" width="24" height="3" fill="#b76727"/></g><rect x="112" y="44" width="24" height="4" fill="#ffdbbe"/><rect x="122" y="44" width="4" height="4" fill="#3f3253"/><g transform="translate(138 40) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="138" y="44" width="24" height="4" fill="#ffdbbe"/><rect x="148" y="44" width="4" height="4" fill="#3f3253"/><g transform="translate(164 40) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="164" y="44" width="24" height="4" fill="#ffdbbe"/><rect x="174" y="44" width="4" height="4" fill="#3f3253"/><g transform="translate(242 40) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="242" y="44" width="24" height="4" fill="#ffdbbe"/><rect x="252" y="44" width="4" height="4" fill="#3f3253"/><g transform="translate(268 40) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="268" y="44" width="24" height="4" fill="#ffdbbe"/><rect x="278" y="44" width="4" height="4" fill="#3f3253"/><g transform="translate(294 40) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="294" y="44" width="24" height="4" fill="#ffdbbe"/><rect x="304" y="44" width="4" height="4" fill="#3f3253"/><g transform="translate(320 40) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ffe881"/><rect x="0" y="0" width="24" height="13" fill="#ffb72d"/><polygon points="24,0 32,-5 32,8 24,13" fill="#b76727"/><rect x="0" y="10" width="24" height="3" fill="#b76727"/></g><rect x="320" y="44" width="24" height="4" fill="#ffdbbe"/><rect x="330" y="44" width="4" height="4" fill="#3f3253"/><g transform="translate(346 40) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="346" y="44" width="24" height="4" fill="#ffdbbe"/><rect x="356" y="44" width="4" height="4" fill="#3f3253"/><g transform="translate(398 40) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="398" y="44" width="24" height="4" fill="#ffdbbe"/><rect x="408" y="44" width="4" height="4" fill="#3f3253"/><g transform="translate(450 40) scale(1)"><polygon points="0,0 24,0 32,-5 8,-5" fill="#ff7370"/><rect x="0" y="0" width="24" height="13" fill="#d6404c"/><polygon points="24,0 32,-5 32,8 24,13" fill="#8b244d"/><rect x="0" y="10" width="24" height="3" fill="#8b244d"/></g><rect x="450" y="44" width="24" height="4" fill="#ffdbbe"/><rect x="460" y="44" width="4" height="4" fill="#3f3253"/><g transform="translate(117 3) scale(0.82)"><rect x="0" y="0" width="18" height="18" fill="#221d37"/><rect x="2" y="4" width="14" height="12" fill="#ffc186"/><rect x="0" y="0" width="18" height="6" fill="#f4be39"/><rect x="3" y="8" width="3" height="4" fill="#221d37"/><rect x="12" y="8" width="3" height="4" fill="#221d37"/><rect x="1" y="18" width="16" height="15" fill="#f4be39"/><rect x="-4" y="18" width="5" height="12" fill="#fbcda8"/><rect x="17" y="18" width="5" height="12" fill="#fbcda8"/><rect x="1" y="32" width="6" height="8" fill="#1d2140"/><rect x="11" y="32" width="6" height="8" fill="#1d2140"/></g><g transform="translate(256 30) scale(0.86)"><rect x="0" y="0" width="18" height="18" fill="#221d37"/><rect x="2" y="4" width="14" height="12" fill="#ffc186"/><rect x="0" y="0" width="18" height="6" fill="#5fc8ff"/><rect x="3" y="8" width="3" height="4" fill="#221d37"/><rect x="12" y="8" width="3" height="4" fill="#221d37"/><rect x="1" y="18" width="16" height="15" fill="#5fc8ff"/><rect x="-4" y="18" width="5" height="12" fill="#fbcda8"/><rect x="17" y="18" width="5" height="12" fill="#fbcda8"/><rect x="1" y="32" width="6" height="8" fill="#1d2140"/><rect x="11" y="32" width="6" height="8" fill="#1d2140"/></g><g transform="translate(396 44) scale(1)"><rect x="0" y="0" width="18" height="18" fill="#221d37"/><rect x="2" y="4" width="14" height="12" fill="#ffc186"/><rect x="0" y="0" width="18" height="6" fill="#ad98ff"/><rect x="3" y="8" width="3" height="4" fill="#221d37"/><rect x="12" y="8" width="3" height="4" fill="#221d37"/><rect x="1" y="18" width="16" height="15" fill="#ad98ff"/><rect x="-4" y="18" width="5" height="12" fill="#fbcda8"/><rect x="17" y="18" width="5" height="12" fill="#fbcda8"/><rect x="1" y="32" width="6" height="8" fill="#1d2140"/><rect x="11" y="32" width="6" height="8" fill="#1d2140"/></g></svg><div class="r"><span class="t wn">踩过 0.8 秒后消失</span><span class="t ok">空中补跳 3/3</span></div>
+</div>
+</section>
+<section class="cd" id="park">
+<h2>方块跑酷与西游副本 <span class="jid">P1–P2 / J1–J2</span></h2>
+<div class="bx"><b>凌霄顶　/　下一面旗 4 / 7</b>
+<svg class="pan" viewBox="0 0 480 119" role="img" aria-label="前三旗已过，金色跳台指向第四旗"><defs><linearGradient id="npark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#173b69"/><stop offset="1" stop-color="#5f92c8"/></linearGradient></defs><rect x="0" y="0" width="480" height="119" fill="url(#npark)"/><rect x="0" y="8" width="2" height="2" fill="#fbcda8"/><rect x="47" y="49" width="2" height="2" fill="#fbcda8"/><rect x="94" y="45" width="2" height="2" fill="#fbcda8"/><rect x="141" y="41" width="2" height="2" fill="#fbcda8"/><rect x="188" y="37" width="2" height="2" fill="#fbcda8"/><rect x="235" y="33" width="2" height="2" fill="#fbcda8"/><rect x="282" y="29" width="2" height="2" fill="#fbcda8"/><rect x="329" y="25" width="2" height="2" fill="#fbcda8"/><rect x="376" y="21" width="2" height="2" fill="#fbcda8"/><rect x="423" y="17" width="2" height="2" fill="#fbcda8"/><rect x="470" y="13" width="2" height="2" fill="#fbcda8"/><rect x="39" y="9" width="2" height="2" fill="#fbcda8"/><rect x="86" y="50" width="2" height="2" fill="#fbcda8"/><rect x="133" y="46" width="2" height="2" fill="#fbcda8"/><path d="M0 50h19V38h48v6h24v8h34v5H0zM345 47h22v-7h47v-9h37v8h29v11H345z" fill="#a1dbe6"/><path d="M0 106h56V92h42v9h118v-7h44v5h117V88h63v9h40v22H0z" fill="#a1dbe6"/><g transform="translate(10 87) scale(1)"><polygon points="0,0 42,0 50,-5 8,-5" fill="#adf29a"/><rect x="0" y="0" width="42" height="13" fill="#4fce9c"/><polygon points="42,0 50,-5 50,8 42,13" fill="#238270"/><rect x="0" y="10" width="42" height="3" fill="#238270"/></g><g transform="translate(17 52) scale(1)"><rect x="0" y="0" width="3" height="33" fill="#f9eedc"/><rect x="3" y="1" width="21" height="12" fill="#ffce60"/><rect x="24" y="4" width="5" height="11" fill="#ffce60"/></g><text x="30" y="63" text-anchor="middle" fill="#122343" font-size="10" font-weight="900">1</text><g transform="translate(77 77) scale(1)"><polygon points="0,0 42,0 50,-5 8,-5" fill="#adf29a"/><rect x="0" y="0" width="42" height="13" fill="#4fce9c"/><polygon points="42,0 50,-5 50,8 42,13" fill="#238270"/><rect x="0" y="10" width="42" height="3" fill="#238270"/></g><g transform="translate(84 42) scale(1)"><rect x="0" y="0" width="3" height="33" fill="#f9eedc"/><rect x="3" y="1" width="21" height="12" fill="#ffce60"/><rect x="24" y="4" width="5" height="11" fill="#ffce60"/></g><text x="97" y="53" text-anchor="middle" fill="#122343" font-size="10" font-weight="900">2</text><g transform="translate(144 67) scale(1)"><polygon points="0,0 42,0 50,-5 8,-5" fill="#adf29a"/><rect x="0" y="0" width="42" height="13" fill="#4fce9c"/><polygon points="42,0 50,-5 50,8 42,13" fill="#238270"/><rect x="0" y="10" width="42" height="3" fill="#238270"/></g><g transform="translate(151 32) scale(1)"><rect x="0" y="0" width="3" height="33" fill="#f9eedc"/><rect x="3" y="1" width="21" height="12" fill="#ffce60"/><rect x="24" y="4" width="5" height="11" fill="#ffce60"/></g><text x="164" y="43" text-anchor="middle" fill="#122343" font-size="10" font-weight="900">3</text><g transform="translate(211 57) scale(1)"><polygon points="0,0 42,0 50,-5 8,-5" fill="#ffe970"/><rect x="0" y="0" width="42" height="13" fill="#f6ae40"/><polygon points="42,0 50,-5 50,8 42,13" fill="#af562c"/><rect x="0" y="10" width="42" height="3" fill="#af562c"/></g><g transform="translate(218 22) scale(1)"><rect x="0" y="0" width="3" height="33" fill="#f9eedc"/><rect x="3" y="1" width="21" height="12" fill="#f86e54"/><rect x="24" y="4" width="5" height="11" fill="#f86e54"/></g><text x="231" y="33" text-anchor="middle" fill="#122343" font-size="10" font-weight="900">4</text><g transform="translate(278 87) scale(1)"><polygon points="0,0 42,0 50,-5 8,-5" fill="#9a9dd1"/><rect x="0" y="0" width="42" height="13" fill="#515094"/><polygon points="42,0 50,-5 50,8 42,13" fill="#33346b"/><rect x="0" y="10" width="42" height="3" fill="#33346b"/></g><g transform="translate(285 52) scale(1)"><rect x="0" y="0" width="3" height="33" fill="#f9eedc"/><rect x="3" y="1" width="21" height="12" fill="#668dec"/><rect x="24" y="4" width="5" height="11" fill="#668dec"/></g><text x="298" y="63" text-anchor="middle" fill="#122343" font-size="10" font-weight="900">5</text><g transform="translate(345 77) scale(1)"><polygon points="0,0 42,0 50,-5 8,-5" fill="#9a9dd1"/><rect x="0" y="0" width="42" height="13" fill="#515094"/><polygon points="42,0 50,-5 50,8 42,13" fill="#33346b"/><rect x="0" y="10" width="42" height="3" fill="#33346b"/></g><g transform="translate(352 42) scale(1)"><rect x="0" y="0" width="3" height="33" fill="#f9eedc"/><rect x="3" y="1" width="21" height="12" fill="#668dec"/><rect x="24" y="4" width="5" height="11" fill="#668dec"/></g><text x="365" y="53" text-anchor="middle" fill="#122343" font-size="10" font-weight="900">6</text><g transform="translate(412 67) scale(1)"><polygon points="0,0 42,0 50,-5 8,-5" fill="#9a9dd1"/><rect x="0" y="0" width="42" height="13" fill="#515094"/><polygon points="42,0 50,-5 50,8 42,13" fill="#33346b"/><rect x="0" y="10" width="42" height="3" fill="#33346b"/></g><g transform="translate(419 32) scale(1)"><rect x="0" y="0" width="3" height="33" fill="#f9eedc"/><rect x="3" y="1" width="21" height="12" fill="#668dec"/><rect x="24" y="4" width="5" height="11" fill="#668dec"/></g><text x="432" y="43" text-anchor="middle" fill="#122343" font-size="10" font-weight="900">7</text><g transform="translate(168 24) scale(0.94)"><rect x="0" y="0" width="18" height="18" fill="#221d37"/><rect x="2" y="4" width="14" height="12" fill="#ffc186"/><rect x="0" y="0" width="18" height="6" fill="#ffbd43"/><rect x="3" y="8" width="3" height="4" fill="#221d37"/><rect x="12" y="8" width="3" height="4" fill="#221d37"/><rect x="1" y="18" width="16" height="15" fill="#ffbd43"/><rect x="-4" y="18" width="5" height="12" fill="#fbcda8"/><rect x="17" y="18" width="5" height="12" fill="#fbcda8"/><rect x="1" y="32" width="6" height="8" fill="#1d2140"/><rect x="11" y="32" width="6" height="8" fill="#1d2140"/></g></svg><div class="r"><span class="nd ok">⚑1✓</span><span class="nd ok">⚑2✓</span><span class="nd ok">⚑3✓</span><span class="nd nw">⚑4●</span><span class="nd">⚑5</span><span class="nd">⚑6</span><span class="nd">⚑7顶</span></div>
+<div class="r"><span class="t gd">计时 01:18.40</span><span class="t ok">分段快 0.40 秒</span><span class="t wn">漏旗回检查点</span></div>
+</div>
+<div class="bx" id="jny"><b>西游副本　/　已闯过 3 关</b>
+<svg class="pan" viewBox="0 0 480 119" role="img" aria-label="白骨洞中有三道身影，中央真身地面有影子"><defs><linearGradient id="njny" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26264c"/><stop offset="1" stop-color="#815093"/></linearGradient></defs><rect x="0" y="0" width="480" height="119" fill="url(#njny)"/><rect x="0" y="8" width="2" height="2" fill="#fbcda8"/><rect x="47" y="49" width="2" height="2" fill="#fbcda8"/><rect x="94" y="45" width="2" height="2" fill="#fbcda8"/><rect x="141" y="41" width="2" height="2" fill="#fbcda8"/><rect x="188" y="37" width="2" height="2" fill="#fbcda8"/><rect x="235" y="33" width="2" height="2" fill="#fbcda8"/><rect x="282" y="29" width="2" height="2" fill="#fbcda8"/><rect x="329" y="25" width="2" height="2" fill="#fbcda8"/><rect x="376" y="21" width="2" height="2" fill="#fbcda8"/><rect x="423" y="17" width="2" height="2" fill="#fbcda8"/><rect x="470" y="13" width="2" height="2" fill="#fbcda8"/><rect x="39" y="9" width="2" height="2" fill="#fbcda8"/><rect x="86" y="50" width="2" height="2" fill="#fbcda8"/><rect x="133" y="46" width="2" height="2" fill="#fbcda8"/><path d="M0 50h19V38h48v6h24v8h34v5H0zM345 47h22v-7h47v-9h37v8h29v11H345z" fill="#9b77af"/><path d="M0 106h56V92h42v9h118v-7h44v5h117V88h63v9h40v22H0z" fill="#9b77af"/><path d="M0 0h480v119h-32V45h-34V31h-50V19H138v9H87v20H40v71H0z" fill="#211a40"/><g transform="translate(-10 93) scale(1)"><polygon points="0,0 484,0 492,-5 8,-5" fill="#8873ba"/><rect x="0" y="0" width="484" height="31" fill="#51477c"/><polygon points="484,0 492,-5 492,26 484,31" fill="#34244f"/><rect x="0" y="28" width="484" height="3" fill="#34244f"/></g><rect x="211" y="96" width="61" height="7" fill="#2b2040"/><g transform="translate(126 36) scale(1)"><rect x="-3" y="0" width="32" height="29" fill="#a9c4e7"/><rect x="0" y="3" width="26" height="27" fill="#f1edff"/><rect x="1" y="11" width="8" height="8" fill="#311f4a"/><rect x="16" y="11" width="8" height="8" fill="#311f4a"/><rect x="6" y="24" width="14" height="3" fill="#645078"/><rect x="4" y="30" width="18" height="23" fill="#bb9bf4"/><rect x="-2" y="37" width="30" height="6" fill="#f3edff"/><rect x="1" y="53" width="8" height="6" fill="#796bea"/><rect x="17" y="53" width="8" height="6" fill="#796bea"/></g><g transform="translate(227 36) scale(1)"><rect x="-3" y="0" width="32" height="29" fill="#a9c4e7"/><rect x="0" y="3" width="26" height="27" fill="#f1edff"/><rect x="1" y="11" width="8" height="8" fill="#311f4a"/><rect x="16" y="11" width="8" height="8" fill="#311f4a"/><rect x="6" y="24" width="14" height="3" fill="#645078"/><rect x="4" y="30" width="18" height="23" fill="#bb9bf4"/><rect x="-2" y="37" width="30" height="6" fill="#f3edff"/><rect x="1" y="53" width="8" height="6" fill="#796bea"/><rect x="17" y="53" width="8" height="6" fill="#796bea"/></g><g transform="translate(328 36) scale(1)"><rect x="-3" y="0" width="32" height="29" fill="#a9c4e7"/><rect x="0" y="3" width="26" height="27" fill="#f1edff"/><rect x="1" y="11" width="8" height="8" fill="#311f4a"/><rect x="16" y="11" width="8" height="8" fill="#311f4a"/><rect x="6" y="24" width="14" height="3" fill="#645078"/><rect x="4" y="30" width="18" height="23" fill="#bb9bf4"/><rect x="-2" y="37" width="30" height="6" fill="#f3edff"/><rect x="1" y="53" width="8" height="6" fill="#796bea"/><rect x="17" y="53" width="8" height="6" fill="#796bea"/></g><rect x="69" y="4" width="2" height="41" fill="#ffb951"/><rect x="60" y="38" width="20" height="23" fill="#dc445b"/><rect x="65" y="40" width="10" height="18" fill="#ff9059"/><rect x="68" y="61" width="4" height="10" fill="#ffad56"/><rect x="414" y="4" width="2" height="41" fill="#ffb951"/><rect x="405" y="38" width="20" height="23" fill="#dc445b"/><rect x="410" y="40" width="10" height="18" fill="#ff9059"/><rect x="413" y="61" width="4" height="10" fill="#ffad56"/></svg><div class="r"><span class="nd ok">1五行山</span><span class="nd ok">2高老庄</span><span class="nd ok">3流沙河</span><span class="nd nw">4白骨洞⚔</span><span class="nd">5火焰山</span><span class="nd">6盘丝洞</span><span class="nd">7雷音寺</span></div>
+<div class="r"><span class="t er">第 4 关 · 找到有影子的真身</span><span class="t">个人复活 2/2</span><span class="t wn">失败原关重试</span><span class="t gd">首通 · 获得专属称号</span></div>
+<div class="r"><a class="b" href="#jny">继续白骨洞</a><a class="b2" href="#jny">本关重试</a><a class="b2" href="#lobby">安全返回</a></div>
+</div>
+</section>
+</div>
+<div class="ft"><span>保存未完成，比赛已暂停。正在重试…</span><span class="buy">重试保存</span></div><div class="ft" id="b1">
+<span>下方为经典 1V1 的邀请、战局、商店、操作和返回示意。</span>
+<a class="b" href="#top">返回云阙大厅</a>
+</div>
+</div>
+
+<div class='wrap'>
+  <header class='top vx'>
+    <div class='brand'>经典守床 · 1V1<small>同房好友约战　/　四屏静态预览　/　示例昵称</small></div>
+    <div class='chips'>
+      <span class='chip cr'>红日方</span>
+      <span class='chip cb'>蓝月方</span>
+      <span class='chip cy'>限时 15 分钟</span>
+      <span class='chip'>独立比赛存档</span>
+    </div>
+  </header>
+  <main class='grid'>
+    <section class='card vx'>
+      <div class='hd'><h2>01　小游戏大厅 · 好友约战</h2><span class='id'>L1–L3</span></div>
+      <div class='row'>
+        <span class='chip cy'>L1 入口</span>
+        <span class='chip'>云亭旁按 E 或点提示</span>
+        <span class='chip'>菜单「小游戏」直达</span>
+      </div>
+      <div class='invite vx'>
+        <div class='row spread'><span class='note'>小游戏　/　天空守床 · 1V1</span><b class='history'>最近 10 局　›</b></div>
+        <div class='row spread'><div><strong>阿青邀你到云端一战</strong><div class='note'>拆掉敌床，再击败对手。</div></div><span class='chip cy'>剩 15 秒</span></div>
+        <div class='row'><div class='btn by'>接受约战</div><div class='btn bs'>拒绝</div><span class='note'>接受后 30 秒内双方准备</span></div>
+      </div>
+      <div class='steps'>
+        <div class='st'>① 好友邀请</div>
+        <div class='st'>② 对手接受</div>
+        <div class='st'>③ 两人准备</div>
+        <div class='st on'>④ 开战倒数</div>
+      </div>
+      <div class='col2'>
+        <div class='team tr'>
+          <div class='row'><div class='av' style='background:var(--rd)'>☀</div><div><b>红日方 · 阿青</b><div class='note'>发起挑战</div></div></div>
+          <span class='chip cg'>就绪</span>
+        </div>
+        <div class='team tb'>
+          <div class='row'><div class='av' style='background:var(--bl)'>☾</div><div><b>蓝月方 · 墨羽</b><div class='note'>接受挑战</div></div></div>
+          <span class='chip cg'>就绪</span>
+        </div>
+      </div>
+      <div class='row' style='justify-content:space-between'>
+        <span class='chip cg'>角色只换外观，双方满血开局</span>
+        <div class='btn by'>原档已保存 · 5 秒后开战</div>
+      </div>
+      <div class='col2'>
+        <div class='box vx'><b>同房无人</b><div class='note'>等一位好友进入同一房间。</div></div>
+        <div class='box vx'><b>对手忙碌</b><div class='note'>好友暂时无法参赛，请稍后再邀。</div></div>
+      </div>
+    </section>
+    <section class='card vx'>
+      <div class='hd'><h2>02　天空守床 · 浮岛战局</h2><span class='id'>G1–G5</span></div>
+      <div class='stage vx'>
+        <svg viewBox='0 0 600 240' role='img' aria-label='守床悬浮岛全景'>
+          <defs><linearGradient id='s' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#0a1022'/><stop offset='.6' stop-color='#1d2d57'/><stop offset='1' stop-color='#2e4478'/></linearGradient></defs>
+          <rect width='600' height='240' fill='url(#s)'/>
+          <rect x='95' y='28' width='3' height='3' fill='#fff3bd'/><rect x='210' y='22' width='3' height='3' fill='#fff'/><rect x='392' y='26' width='3' height='3' fill='#fff'/><rect x='495' y='34' width='3' height='3' fill='#cce6ff'/>
+          <circle cx='66' cy='42' r='13' fill='#e5484d' opacity='.85'/><circle cx='66' cy='42' r='8' fill='#ffd35c'/>
+          <circle cx='534' cy='42' r='12' fill='#8cc8ff'/><circle cx='539' cy='39' r='10' fill='#152142'/>
+          <path fill='#263969' d='M0 105h28V95h54v10h34v9H0zm480 5h32v-9h53v-8h35v26H480zM58 186h98v-13h55v12h34v15H58zm288 10v-13h31v-10h67v9h56v15z'/>
+          <path fill='#819ad4' opacity='.6' d='M0 105h28v-9h30v3H31v9H0zm524-3h40v-9h36v3h-33v9h-43zM102 187h54v-14h46v3h-43v14h-57zm244-4h32v-10h29v3h-26v10h-35z'/>
+          <path d='M0 202h70v-12h88v12h94v-16h96v16h92v-10h86v10h74v38H0z' fill='#263a69'/>
+          <path d='M0 218h110v-10h120v12h140v-14h120v12h110v22H0z' fill='#38518a'/>
+          <path d='M18 202h52v4H18zm140-12h88v4h-88zm102-4h88v4h-88zm176 6h84v4h-84z' fill='#b8cdf7' opacity='.55'/>
+          <g>
+            <polygon points='142,84 188,84 176,102 154,102' fill='#27365c' stroke='#070b15' stroke-width='2'/>
+            <rect x='142' y='74' width='46' height='10' fill='#4e6394' stroke='#070b15' stroke-width='2'/>
+            <polygon points='165,56 173,66 165,75 157,66' fill='#4ce6ff' stroke='#070b15' stroke-width='2'/>
+            <text x='165' y='50' text-anchor='middle' fill='#8ff1ff' font-size='13' font-weight='bold'>北矿岛 · 钻石</text>
+          </g>
+          <g>
+            <polygon points='412,84 458,84 446,102 424,102' fill='#27365c' stroke='#070b15' stroke-width='2'/>
+            <rect x='412' y='74' width='46' height='10' fill='#4e6394' stroke='#070b15' stroke-width='2'/>
+            <polygon points='435,56 443,66 435,75 427,66' fill='#4ce6ff' stroke='#070b15' stroke-width='2'/>
+            <text x='435' y='50' text-anchor='middle' fill='#8ff1ff' font-size='13' font-weight='bold'>南矿岛 · 钻石</text>
+          </g>
+          <g>
+            <polygon points='242,130 358,130 336,162 264,162' fill='#253357' stroke='#070b15' stroke-width='2'/>
+            <rect x='242' y='118' width='116' height='12' fill='#6478a8' stroke='#070b15' stroke-width='2'/>
+            <rect x='268' y='92' width='64' height='26' fill='#efe5cc' stroke='#070b15' stroke-width='2'/>
+            <rect x='274' y='92' width='6' height='26' fill='#c93a3f'/><rect x='297' y='92' width='6' height='26' fill='#c93a3f'/><rect x='320' y='92' width='6' height='26' fill='#c93a3f'/>
+            <polygon points='254,94 346,94 334,82 266,82' fill='#f6c431' stroke='#070b15' stroke-width='2'/>
+            <polygon points='266,82 334,82 320,69 280,69' fill='#267d80' stroke='#070b15' stroke-width='2'/>
+            <rect x='295' y='57' width='10' height='12' fill='#26ebb0' stroke='#070b15' stroke-width='1.5'/>
+            <text x='300' y='51' text-anchor='middle' fill='#80ffc2' font-size='13' font-weight='bold'>天宫 · 绿宝石</text>
+          </g>
+          <path fill='#f9d64e' d='M254 87l17 4h58l17-4-3 8h-86zM269 74l10 4h42l10-4-3 8h-56z'/>
+          <path fill='#fa6a6a' d='M264 96h5v8h-5zm67 0h5v8h-5z'/>
+          <path fill='#324576' d='M254 132h17v10h-17zm20 0h12v14h-12zm31 14h14v13h-14zm23-14h16v8h-16z'/>
+          <g fill='#7a8ec0' stroke='#070b15' stroke-width='2'>
+            <rect x='164' y='132' width='16' height='9'/><rect x='182' y='132' width='16' height='9'/><rect x='204' y='145' width='10' height='9' fill='#4e608f'/><rect x='224' y='128' width='16' height='9'/>
+            <rect x='360' y='128' width='16' height='9'/><rect x='386' y='145' width='10' height='9' fill='#4e608f'/><rect x='402' y='132' width='16' height='9'/><rect x='420' y='132' width='16' height='9'/>
+          </g>
+          <g>
+            <polygon points='24,144 162,144 136,192 50,192' fill='#243154' stroke='#070b15' stroke-width='2'/>
+            <rect x='24' y='130' width='138' height='14' fill='#5b6fa0' stroke='#070b15' stroke-width='2'/>
+            <rect x='44' y='80' width='4' height='50' fill='#d7deef' stroke='#070b15' stroke-width='1.5'/>
+            <rect x='48' y='82' width='26' height='18' fill='#e5484d' stroke='#070b15' stroke-width='1.5'/>
+            <circle cx='61' cy='91' r='5' fill='#ffd35c'/>
+            <rect x='82' y='121' width='38' height='10' fill='#855029' stroke='#070b15' stroke-width='2'/>
+            <rect x='84' y='117' width='10' height='7' fill='#f3f6ff' stroke='#070b15' stroke-width='1.5'/>
+            <rect x='94' y='116' width='25' height='8' fill='#e5484d' stroke='#070b15' stroke-width='1.5'/>
+            <text x='93' y='168' text-anchor='middle' fill='#ffb4b8' font-size='13' font-weight='bold'>红日岛 · 红床</text>
+          </g>
+          <g>
+            <polygon points='438,144 576,144 550,192 464,192' fill='#243154' stroke='#070b15' stroke-width='2'/>
+            <rect x='438' y='130' width='138' height='14' fill='#5b6fa0' stroke='#070b15' stroke-width='2'/>
+            <rect x='552' y='80' width='4' height='50' fill='#d7deef' stroke='#070b15' stroke-width='1.5'/>
+            <rect x='526' y='82' width='26' height='18' fill='#3898ff' stroke='#070b15' stroke-width='1.5'/>
+            <circle cx='539' cy='91' r='5' fill='#e6f4ff'/><circle cx='541' cy='90' r='4' fill='#3898ff'/>
+            <rect x='480' y='121' width='38' height='10' fill='#855029' stroke='#070b15' stroke-width='2'/>
+            <rect x='506' y='117' width='10' height='7' fill='#f3f6ff' stroke='#070b15' stroke-width='1.5'/>
+            <rect x='481' y='116' width='25' height='8' fill='#3898ff' stroke='#070b15' stroke-width='1.5'/>
+            <text x='507' y='168' text-anchor='middle' fill='#a6d5ff' font-size='13' font-weight='bold'>蓝月岛 · 蓝床</text>
+          </g>
+          <path fill='#47cf9e' d='M25 131h136v4H25zm414 0h136v4H439zM243 119h114v3H243zM143 75h44v3h-44zm270 0h44v3h-44z'/>
+          <path fill='#344a7d' d='M30 147h13v10h-8zm20-1h17v9H50zm38 0h22v7H88zm48 0h18l-5 10h-13zm-81 32h23v13H55zm64 0h21l-7 12h-14zM445 146h19v12h-12zm26 0h16v9h-16zm47 0h14v8h-14zm34 0h19l-6 10h-13zm-86 32h20v12h-20zm54 0h28l-8 12h-20z'/>
+          <path fill='#f0686a' d='M165 133h14v5h-14zm18 0h14v5h-14zm22 13h8v5h-8zm20-17h14v5h-14z'/>
+          <path fill='#4aaaff' d='M361 129h14v5h-14zm26 17h8v5h-8zm16-13h14v5h-14zm18 0h14v5h-14z'/>
+        </svg>
+        <div class='hud-t'>
+          <span class='pill cr'>☀ 红日床 完好</span>
+          <span class='pill cy'>09:42</span>
+          <span class='pill cb'>☾ 蓝月床 受袭</span>
+        </div>
+        <div class='hud-b'>
+          <div class='hp'>生命 100 / 100<div class='bar'><div class='fill' style='width:100%;background:var(--rd)'></div></div></div>
+          <span class='pill'>铁 18　金 2　钻 3　绿 1</span>
+        </div>
+      </div>
+      <div class='note route'>两侧矿岛产钻石，中央天宫产绿宝石。开局没有桥，16 个云块够直达天宫。</div>
+      <div class='breakline'>
+          <span class='prog'><b>按住拆床　1.8 / 2.5 秒</b><span class='bar'><span class='fill' style='width:72%;background:var(--yl)'></span></span></span>
+          <span class='note'>对准 3 格内露出的敌床<br> 松手或受伤将中断</span>
+      </div>
+      <div class='row'>
+        <span class='chip cy'>还剩 18 秒 · 所有床即将消失</span>
+      </div>
+      <div class='row'>
+        <span class='chip cg'>阵亡时有床 · 5 秒后复活</span>
+        <span class='chip cr'>床毁 · 最后一命</span>
+      </div>
+      <div class='row'>
+        <span class='chip'>3 分钻石提速</span><span class='chip'>6 分绿宝石提速</span>
+        <span class='chip cy'>10 分消床</span>
+        <span class='chip cy'>12 分缩圈</span>
+        <span class='chip cy'>15 分结束</span>
+      </div>
+    </section>
+    <section class='card vx'>
+      <div class='hd'><h2>03　基地商店 · 手机竖屏</h2><span class='id'>S1–S3</span></div>
+      <div class='phone vx'>
+        <div class='row' style='justify-content:space-between'>
+          <div class='row'>
+            <svg width='42' height='42' viewBox='0 0 44 44' aria-label='自家肥鱼商人'>
+              <rect x='2' y='2' width='40' height='40' rx='6' fill='#21325b' stroke='#070b15' stroke-width='3'/>
+              <polygon points='33,22 40,15 40,29' fill='#e67e22' stroke='#070b15' stroke-width='2'/>
+              <rect x='7' y='13' width='27' height='20' rx='6' fill='#f6a623' stroke='#070b15' stroke-width='2'/>
+              <rect x='11' y='25' width='18' height='6' rx='2' fill='#ffe299'/>
+              <rect x='13' y='18' width='4' height='4' fill='#070b15'/>
+              <rect x='14' y='8' width='12' height='5' fill='#e5484d' stroke='#070b15' stroke-width='2'/>
+            </svg>
+            <div><b>红日 · 肥鱼商人</b><div class='note'>仅限本方 · 3 格内交易</div></div>
+          </div>
+          <span class='btn bs close'>返回</span>
+        </div>
+        <div class='bal'>
+          <div class='bitem'>铁 18</div>
+          <div class='bitem' style='color:#ffd65c'>金 2</div>
+          <div class='bitem' style='color:#69ebff'>钻 3</div>
+          <div class='bitem' style='color:#6df0a5'>绿 1</div>
+        </div>
+        <div class='note'>共 11 种商品　·　下滑查看更多</div>
+        <div class='shop-it'>
+          <div><b>云块 ×16</b><div class='note'>4 铁 · 铺桥</div></div>
+          <span class='chip cg'>已入包 +16</span>
+        </div>
+        <div class='shop-it'>
+          <div><b>云石 ×12</b><div class='note'>12 铁 · 包床</div></div>
+          <span class='chip cb'>购买中…</span>
+        </div>
+        <div class='shop-it' style='opacity:.82'>
+          <div><b>TNT ×1</b><div class='note'>4 金 · 炸桥破防</div></div>
+          <span class='chip cr'>还差 2 金</span>
+        </div>
+        <div class='shop-it kbd'>
+          <div><b>铁甲 · 阵亡保留</b><div class='note'>2 钻 · 减伤 20%</div></div>
+          <span class='btn by close'>购买</span>
+        </div>
+        <div class='row' style='justify-content:space-between'>
+          <span class='note'>白框为焦点 · 轻触购买</span>
+          <span class='note'>回车购买 · Esc 返回</span>
+        </div>
+      </div>
+      <div class='foot'>TNT 能炸开防守方块，拆床仍需亲自动手。商店打开时比赛照常进行。</div>
+      <div class='foot'>已离开商店范围 · 这次购买未扣款</div>
+      <div class='note'>四个商品分别示意成交、等待、余额不足和可购买。交易失败会显示原因，余额不变。</div>
+    </section>
+    <section class='card vx'>
+      <div class='hd'><h2>04　手机横屏 · 重连与结算</h2><span class='id'>U1 · D1–D4</span></div>
+      <div class='pad'>
+        <svg viewBox='0 0 500 210' preserveAspectRatio='xMidYMid slice' role='img' aria-label='第一人称长按拆除蓝月床'>
+          <rect width='500' height='210' fill='#263771'/>
+          <path fill='#395990' d='M0 60h49V48h25v-9h70v14h32v10h45v12H0zm336 10V54h45V42h46v11h57V41h16v37z'/>
+          <path fill='#799ed9' d='M0 84h36V70h45v8h61v20H0zm380-4h55V68h65v30H380z'/>
+          <path fill='#43538c' d='M75 85h350l113 125H-38z'/>
+          <path stroke='#172a56' stroke-width='2' d='M75 85h350M55 106h390M20 146h460M0 196h500M130 85L42 210M192 85l-47 125M250 85v125M308 85l47 125M370 85l88 125'/>
+          <path fill='#222f5c' stroke='#111b38' stroke-width='3' d='M84 50h48v49H84zm48 0l12 9v40h-12zM362 62h40v37h-40zm40 0 12 8v29h-12z'/>
+          <path fill='#b27a45' stroke='#15162f' stroke-width='3' d='M176 115h148v30h-13v-9H189v9h-13z'/>
+          <path fill='#2262af' stroke='#101a34' stroke-width='3' d='M176 100h148v21H176z'/>
+          <path fill='#4caaff' stroke='#101a34' stroke-width='3' d='M176 100l16-20h116l16 20z'/>
+          <path fill='#dedffc' stroke='#101a34' stroke-width='2' d='M286 100l-9-20h31l16 20v20h-38z'/>
+          <path fill='#fff' d='M287 99l-8-18h28l14 18z'/>
+          <rect x='305' y='31' width='4' height='48' fill='#acbfdb'/>
+          <rect x='309' y='31' width='46' height='25' fill='#277ce6'/>
+          <circle cx='330' cy='43' r='9' fill='#fff'/><circle cx='334' cy='41' r='8' fill='#277ce6'/>
+        </svg>
+        <div class='hud-t'><span class='pill cr'>☀ 红日床 完好</span><span class='pill cy'>09:42</span><span class='pill cb'>☾ 蓝月床 受袭</span></div>
+        <span class='cross xh'>＋</span><div class='aim'>拆床 · 1.8 / 2.5 秒<div class='bar'><div class='fill' style='width:72%;background:var(--yl)'></div></div></div>
+        <div class='stick'><div class='knob'></div></div>
+        <div class='acts'>
+          <div class='act'>放置</div><div class='act' style='background:#7a2630'>攻击</div>
+          <div class='act' style='grid-column:span 2;background:var(--yl);color:#271803'>按住拆床</div>
+        </div>
+        <span class='inventory'>♥ 100　铁 18　金 2　钻 3　绿 1</span>
+      </div>
+      <div class='warn'><span>蓝月床正被拆除！</span><span>赶快回防</span></div>
+      <div class='pause'>
+        <span>比赛暂停 · 每人累计 45 秒</span>
+        <span class='chip cy'>蓝月重连中 · 还剩 32 秒</span>
+      </div>
+      <div class='warn'>
+        <span>蓝月床已毁 · 最后一命！</span>
+        <span>阵亡即负</span>
+      </div>
+      <div class='res vx'>
+        <div class='row' style='justify-content:space-between'>
+          <div><b style='font-size:17px;color:#ffe27a'>红日胜 · 蓝月已淘汰</b><div class='note'>耗时 11:18 · 拆床 1 · 击杀 3</div></div>
+          <span class='chip cy'>原世界进度已保留</span>
+        </div>
+        <div class='row' style='justify-content:space-between'>
+          <div class='btn by'>换边再战 · 12 秒</div>
+          <div class='btn bs'>回原世界</div>
+        </div>
+      </div>
+      <div class='foot'>双方在 15 秒内同意就换边再战。比赛物品只在本局有效。</div>
+    </section>
+  </main>
+  <footer class='checks vx'>
+    <div><b>入场前　·　D1</b><div class='note'>等两人的原档都保存成功才开始倒数。</div></div>
+    <div><b>保存中断　·　D3</b><div class='note'>保存未完成，比赛暂停。正在重试…</div></div>
+    <div><b>服务重启　·　D3</b><div class='note'>45 秒内两人都回来就能续战，超时不计胜负。</div></div>
+  </footer>
+</div>
+<div class="w"><div class="ft"><span>云阙游乐场　·　四批联合静态视觉稿　/　示例昵称和战绩</span><a class="b2" href="#top">回到顶部 ↑</a></div></div></body>
+</html>

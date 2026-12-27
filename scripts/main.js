@@ -1,3 +1,4 @@
+import { CloudArcade } from './arcade/client.js';
 import { TeamView } from './teamView.js';
 import { SupplyView } from './supplyView.js';
 import './p4.css';
@@ -247,6 +248,7 @@ const quests = mpClient.quests = new QuestPanel({ scene,world,player,mpClient,da
 backpack.bindLayouts(quests.personal);
 quests.supplies=new SupplyView(backpack,forgeUI,quests);
 mpClient.team=new TeamView(mpClient,scene,saveManager,touchControls);
+const arcade=mpClient.arcade=new CloudArcade({mpClient,player,renderer,scene,saveManager,touchControls,hud,world});
 const getTerrainId = world.getTerrainBlockId.bind(world);
 const tnt = new TntController({ world, player, mpClient, toolEffects, dropManager, hud, saveManager });
 mpClient.tntController = tnt;
@@ -585,6 +587,7 @@ function updateFeiyuCompanions(dt) {
 function animate() {
   requestAnimationFrame(animate);
   if (mpClient.accountGame?.paused) return;
+  if (arcade.frame()) { previousTime = performance.now(); return; }
 
   const currentTime = performance.now();
   const frameMs = currentTime - previousTime;

@@ -1,0 +1,38 @@
+{
+  "map": {
+    "owner": "gpt",
+    "scope": "gpt-6.3-astra · xhigh，原生 GPT 执行，无备用模型。依赖 GPT 先给定接口及样例，四批可并行。仅新增下列 scripts 下的纯规则和 tests 下的对应测试，不碰账号、存档、网络、渲染，不提交。G1–G2、G4、G6、K1 地图。sky/board.js 与 skyBoard.test.js。输出对称五岛、四个安全出生格、两格床保护、虚空、缩圈、放置和可破坏集合。测镜像、13 格直桥、4 格常规与 6 格技能桥、TNT 不毁床。"
+  },
+  "rounds": {
+    "owner": "gpt",
+    "scope": "gpt-6.3-astra · xhigh，原生 GPT 执行，无备用模型。依赖 GPT 先给定接口及样例，四批可并行。仅新增下列 scripts 下的纯规则和 tests 下的对应测试，不碰账号、存档、网络、渲染，不提交。L2–L3、G2–G6、D2、D4。sky/round.js 与 skyRound.test.js。邀请、两队状态、复活、拆床、连断、再战与结算。测 2/4 席变动、同帧死亡、复活中破床、超时与换边。"
+  },
+  "shop": {
+    "owner": "gpt",
+    "scope": "gpt-6.3-astra · xhigh，原生 GPT 执行，无备用模型。依赖 GPT 先给定接口及样例，四批可并行。仅新增下列 scripts 下的纯规则和 tests 下的对应测试，不碰账号、存档、网络、渲染，不提交。S1–S3、G5、T1、I1。sky/economy.js 与 skyEconomy.test.js。11 基础商品、4 道具报价、6 队伍升级和矿机时钟。测同点同购、重复请求、上限、阵亡保留、付款者退出。"
+  },
+  "powers": {
+    "owner": "gpt",
+    "scope": "gpt-6.3-astra · xhigh，原生 GPT 执行，无备用模型。依赖 GPT 先给定接口及样例，四批可并行。仅新增下列 scripts 下的纯规则和 tests 下的对应测试，不碰账号、存档、网络、渲染，不提交。K1、I1、T1、G5、J1 的能力数值。sky/powers.js 与 skyPowers.test.js。技能冷却、减伤、治疗、反弹、显形、跳跃和珠子打断。接收场景合法性、队伍强化标记与库存状态作为输入，返回效果意图。测五角色、队友免伤、边界和经典禁用。"
+  },
+  "siege": {
+    "owner": "gpt",
+    "scope": "gpt-6.3-astra · xhigh，原生 GPT 执行，无备用模型。依赖 GPT 先给定接口及样例，四批可并行。仅新增下列 scripts 下的纯规则和 tests 下的对应测试，不碰账号、存档、网络、渲染，不提交。W1–W2、A1、F1、B1。arcade/defense.js 与 arcadeDefense.test.js。波次、敌人属性、首领、塔和陷阱、金币、修复与救援。测堵路反馈、32 怪上限、抢塔、飞行与陷阱、单人和八人、守完及同时失守。"
+  },
+  "island": {
+    "owner": "gpt",
+    "scope": "gpt-6.3-astra · xhigh，原生 GPT 执行，无备用模型。依赖 GPT 先给定接口及样例，四批可并行。仅新增下列 scripts 下的纯规则和 tests 下的对应测试，不碰账号、存档、网络、渲染，不提交。Y1–Y2。arcade/island.js 与 arcadeIsland.test.js。初始岛、成长、建造、生产循环、进度、救济及物品转移。测资源断供、跨岛拒绝、重复收回、多个成员的库存守恒和重开。"
+  },
+  "trials": {
+    "owner": "gpt",
+    "scope": "gpt-6.3-astra · xhigh，原生 GPT 执行，无备用模型。依赖 GPT 先给定接口及样例，四批可并行。仅新增下列 scripts 下的纯规则和 tests 下的对应测试，不碰账号、存档、网络、渲染，不提交。X1–X2、P1–P2。arcade/floors.js、arcade/races.js 与 arcadeTrials.test.js。三层地板、三赛道、机关、通过顺序与成绩。测 0.8 秒坍塌、补跳次数、同帧平局、漏旗、重赛和断线练习。"
+  },
+  "journey": {
+    "owner": "gpt",
+    "scope": "gpt-6.3-astra · xhigh，原生 GPT 执行，无备用模型。依赖 GPT 先给定接口及样例，四批可并行。仅新增下列 scripts 下的纯规则和 tests 下的对应测试，不碰账号、存档、网络、渲染，不提交。J1–J2。arcade/journey.js 与 arcadeJourney.test.js。七关首领阶段、关卡时钟、复活、共同进度和奖励条件。测全关机制、团灭、四人不同进度与重复领奖。"
+  },
+  "integration": {
+    "owner": "gpt",
+    "scope": "gpt-6.3-astra · xhigh，主控原生执行，无备用模型。负责全部 40 项，包括 L1–L3、G1–G6、S1–S3、D1–D4、U1、K1、I1、T1、R1、W1–W2、A1、F1、B1、Y1–Y2、X1–X2、P1–P2、J1–J2、C1–C6。先定接口和测试样例，同时建大厅、模式场景、游戏输入、碰撞寻路、权威战斗、持久化和排行榜。审查并接入其余八项后完成联机切换、换设备与写入故障、全量测试、构建、五档界面、多端实战、压力与回退演练，交 Gemini 验收同一候选版。全部通过后只向 GitHub lanmaohu/mc main 推送已核对版本并整版部署 mc.huyufei.cn。"
+  }
+}

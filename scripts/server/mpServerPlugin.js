@@ -16,6 +16,7 @@ import { readArrowCraftCount, reconcileArrowCraftMaterials } from '../bowFlight.
 import { BOW_SLOT } from '../rangedCombatRules.js';
 import { createRoomCombat, readCombatReceipt } from './roomCombat.js';
 import { createRoomArena, readRoomArena, visibleArenaBlock } from './roomArena.js';
+import { openArcade } from './roomArcade.js';
 import { roomQuests } from './roomQuests.js';
 import { createRoomSleds } from './roomSleds.js';
 import { naturalBlockId } from './combatTerrain.js';
@@ -784,8 +785,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       for (const { socket, batch, player } of room.blockAcks.splice(0)) {
         acknowledgeBlockBatch(room, socket, batch, player);
       }
-      if (room.players.size === 0 && room.key !== 'default' && !room.questRuntime?.game.run && !room.questRuntime?.game.escort.run && !room.questRuntime?.game.pending) {
+      if (room.players.size === 0 && room.key !== 'default' && !room.arcade?.active && !room.questRuntime?.game.run && !room.questRuntime?.game.escort.run && !room.questRuntime?.game.pending) {
         blockCache.discard(room);
+        room.arcade?.close();
         rooms.delete(room.key);
       }
     }
@@ -794,6 +796,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
   const flushAll = () => {
     for (const room of rooms.values()) {
+      room.arcade?.flush();
       if (room.dirty || room.saveTimer) {
         saveRoom(room);
       }
@@ -1006,6 +1009,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     process.removeListener('SIGINT', onSigInt);
     flushAll();
     for (const room of rooms.values()) {
+      room.arcade?.close();
       room.sleds?.close();
       blockCache.discard(room);
     }
@@ -1555,11 +1559,16 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       return false;
     };
 
-    const removePlayer = (id) => {
-      const player = room.players.get(id);
-      if (!player) return;
+    const removePlayer = (id, forMatch = false, connection) => {
+      const player = room.players.get(id) ?? connection;
+      if (!player || player.removed) return;
+      if (!forMatch) {
+        player.removed = true;
+        room.arcade?.remove(player);
+        access?.disconnect(player);
+        if (player.inGame) return;
+      }
       team.disconnect(player);
-      access?.disconnect(player);
       room.players.delete(id);
       sleds.remove(player);
       doors.remove(id);
@@ -1591,18 +1600,19 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
       console.log(`[MP-LEAVE] ${player.id} -> ${formatRoomSummary(room)}`);
 
-      if (room.players.size === 0) {
+      if (!forMatch && room.players.size === 0) {
         if (room.dirty || room.saveTimer) {
           saveRoom(room);
-        } else if (room.key !== 'default' && !room.questRuntime?.game.run && !room.questRuntime?.game.escort.run && !room.questRuntime?.game.pending) {
+        } else if (room.key !== 'default' && !room.arcade?.active && !room.questRuntime?.game.run && !room.questRuntime?.game.escort.run && !room.questRuntime?.game.pending) {
           blockCache.discard(room);
+          room.arcade?.close();
           rooms.delete(room.key);
         }
       }
     };
 
     const disconnectPlayer = (player, message) => {
-      removePlayer(player.id);
+      removePlayer(player.id, false, player);
       if (message) sendJson(player.socket, message);
       player.socket.end();
       setTimeout(() => player.socket.destroy(), 300).unref();
@@ -1660,8 +1670,20 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       return { session, token, resumed };
     };
 
+    const canPlay = p => {
+      const key = getActiveOwnerKey(room,p);
+      const game = room.questRuntime?.game;
+      return !!(key && p.arcId && p.isActive && !p.isDead && !p.isCrouching && p.hp > 0 &&
+        !p.sledSeat && !p.snowRide && !arena.inArena(p) && !team.duelPlayer(p) &&
+        !game?.members.has(key) && !game?.escort.run?.members.has(key) &&
+        !p.grant?.lease?.finish && !p.grant?.lease?.ending &&
+        !room.beds.beds.some(b=>b.sleeper?.actor===key) &&
+        !(room.profiles.get(key)?.potionEffects?.invisibilityPotion>Date.now()));
+    };
+
     const handleMessage = (player, msg) => {
-      if (!msg || typeof msg.type !== 'string' || room.players.get(player.id) !== player) return;
+      if (!msg || typeof msg.type !== 'string' || player.removed || player.arcReturning ||
+        (room.players.get(player.id) !== player && !room.arcade?.owns(player))) return;
       if (access) {
         const authorized = access.verify(player, msg);
         if (authorized === null) return;
@@ -1673,6 +1695,17 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             ['request_profile','save_progress','request_sync','reset_profile','weapon_upgrade','weapon_awaken'].includes(msg.type)) return;
       }
 
+      if (msg.type==='arcade' && player.joined) {
+        room.arcade?.handle(player,msg);
+        return;
+      }
+      if (player.inGame) {
+        if (msg.type==='save_progress' && msg.handover) {
+          access?.complete(player,msg,room.arcade?.handover(player));
+        }
+        return;
+      }
+      if (player.arcLock) return;
       if (!room.capabilities.manual && player.joined) {
         const manual = ['request_spawn_mob', 'animal_spawn_request', 'wildlife_spawn'].includes(msg.type);
         if (manual || (msg.type === 'time_sync' && !acceptHeartbeat(room, player, msg))) {
@@ -1713,8 +1746,30 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (access && !room.guides.has(owner)) {
             room.guides.set(owner, room.profiles.has(owner) ? 'skipped' : 'active');
           }
-          const claim = claimProfile(player, cleanName, msg.saveSession);
+          let match;
+          if (access && player.grant && (msg.arcadeV1 || room.arcade ||
+              fs.existsSync(path.join(saveDir,'.arcade','arcade.sqlite')))) {
+            try {
+              room.arcade ??= openArcade({room, saveDir, saveRoom, sendJson, allow:canPlay,
+                detach:c=>removePlayer(c.id,true)});
+              match = room.arcade.identify(player);
+              if (!msg.arcadeV1 || process.env.MC_ARCADE === 'off' && !match.resume) {
+                if (match.resume) {
+                  disconnectPlayer(player,{type:'account_end',message:'比赛进行中，请刷新到新版继续'});
+                  break;
+                }
+                player.arcId=null;
+              }
+            } catch {
+              if (fs.existsSync(path.join(saveDir,'.arcade','arcade.sqlite'))) {
+                disconnectPlayer(player,{type:'account_end',message:'比赛档正在恢复，请稍后再试'});
+                break;
+              }
+            }
+          }
+          const claim = claimProfile(player, cleanName, match?.restore ? undefined : msg.saveSession);
           if (!claim) break;
+          if (match?.restore && !match.resume) room.arcade.restored(player);
           player.atomicCastleGeneration = msg.atomicCastleGeneration === true;
           player.questsSupported = msg.questsSupported === true;
           player.questV3 = msg.questV3 === true;
@@ -1741,13 +1796,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           largeCastle.upgrade();
           const savedProfile = room.profiles.get(claim.session.profileKey) || null;
           combat.loadPlayer(player, savedProfile);
-          arena.ensure(player);
-          arena.updatePresence(player);
+          if (!match?.resume) { arena.ensure(player); arena.updatePresence(player); }
 
           if (pruneWildlifeDrops(room.wildlife)) publishWildlife();
 
           sendJson(player.socket, {
-            type: 'init', worldMode: room.worldMode, capabilities: room.capabilities, toggleSync: true,
+            type: 'init', arcadeV1:!!player.arcId, inArcade:!!match?.resume, restoredArcade:!!match?.restore, worldMode: room.worldMode, capabilities: room.capabilities, toggleSync: true,
             guideStatus: room.guides.get(owner),
             selfId: player.id,
             hostId: room.hostId,
@@ -1792,6 +1846,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             savedProfile
           });
 
+          if (match?.resume && room.arcade.attach(player)) break;
           broadcast({ type: 'player_join', player: serializePlayer(room, player) }, player.id);
           publishFeiyu(room);
           console.log(`[MP-JOIN] ${player.id} -> ${formatRoomSummary(room)}`);
@@ -2033,6 +2088,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           // Commit that import before making it visible, even on an autosave.
           const importsArmor = importing && Object.values(sanitized.armor).some(Boolean);
           const savedAt = msg.manual || importsArmor ? saveRoom(room) : undefined;
+          if (msg.arcadeEntry && msg.manual) room.arcade?.saved(player,msg.arcadeEntry,savedAt!==null);
           if (savedAt === null && (importsArmor || msg.handover)) {
             if (previousProfile) room.profiles.set(profileKey, previousProfile);
             else room.profiles.delete(profileKey);
@@ -3018,8 +3074,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       processBuffer();
     });
 
-    socket.on('close', () => removePlayer(id));
-    socket.on('error', () => removePlayer(id));
+    socket.on('close', () => removePlayer(id, false, player));
+    socket.on('error', () => removePlayer(id, false, player));
 
     if (rxBuffer.length > 0) {
       processBuffer();
@@ -3086,7 +3142,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         const profileKey = normalizeProfileKey(parsed.name);
         const room = getRoom(parsed.room, { existingOnly: true });
         const session = room?.profileSaveSessions.get(profileKey);
-        if (!session || saveSessionTokenHash(parsed.saveSession) !== session.tokenHash ||
+        if (room?.arcade?.blocks(profileKey) || !session || saveSessionTokenHash(parsed.saveSession) !== session.tokenHash ||
             !Number.isSafeInteger(parsed.saveSequence)) {
           res.writeHead(409);
           res.end('Save session replaced');

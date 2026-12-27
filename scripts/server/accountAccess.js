@@ -179,7 +179,7 @@ export function accountAccess(accounts, send, savedTime) {
       if (action === 'appearance') {
         const lease = leases.get(user.account);
         check(lease?.key === key && lease.ticket === digest(data.ticket) && lease.player?.joined &&
-          !lease.finish && !lease.ending, '游戏连接已改变，请重新登录', 409);
+          !lease.player.inGame && !lease.player.arcLock && !lease.finish && !lease.ending, '游戏连接已改变，请重新登录', 409);
         limit('appearance:' + user.account, 20);
         const chosen = accounts.choose(key, data);
         Object.assign(lease.player.grant.user, chosen);

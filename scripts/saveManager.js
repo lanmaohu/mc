@@ -102,6 +102,7 @@ export class SaveManager {
     if (this.account) {
       const account = this.account;
       const save = flags => {
+        if (mpClient.arcade?.active && flags.handover) return mpClient.sendArcadeHandover(flags.handover);
         if (!this.#profileHydrated || !mpClient.connected || mpClient.isBlockInventoryActionPending() ||
             mpClient.isWeaponUpgradePending() || mpClient.isDoorActionPending() || mpClient.guidePending) return false;
         mpClient.flushPendingBlockEdits();
@@ -111,7 +112,9 @@ export class SaveManager {
         });
       };
       account.save = flags => {
-        if (!save(flags)) hud?.showToast?.('正在同步操作，请稍后再试', 2200);
+        const sent=save(flags);
+        if (!sent) hud?.showToast?.('正在同步操作，请稍后再试', 2200);
+        return sent;
       };
       account.transfer = transferSave({
         send: handover => save({handover}),
@@ -838,6 +841,7 @@ export class SaveManager {
   }
 
   saveNow(manual = true) {
+    if (this.mpClient.arcade?.active) return false;
     if (this.mpClient.salvageController?.actionPending) {
       this.hud?.showToast?.('正在确认工作台操作，请稍候', 1800);
       return;
@@ -959,6 +963,7 @@ export class SaveManager {
   }
 
   #flushOnLeave() {
+    if (this.mpClient.arcade?.active) return;
     this.mpClient.flushPendingBlockEdits();
     if (!this.#profileHydrated || this.mpClient.isProfileSaveBlocked(this.player.playerName)) return;
     const payload = {
