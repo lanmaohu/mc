@@ -1,4 +1,5 @@
 import { count, received } from '../arcade/feedback.js';
+import { DUTIES } from './defense.js';
 const TEAMS = ['red', 'blue'];
 const LABEL = { red: '红日', blue: '蓝月' };
 const ROLES = ['steve', 'wukong', 'bajie', 'shaseng', 'tangseng'];
@@ -23,6 +24,7 @@ function seat(p) {
   // Never spread a world player into a round or rematch.
   return {
     id: p.id, name: p.name ?? p.id, team: p.team,
+    duty: typeof p.duty === 'string' && Object.hasOwn(DUTIES, p.duty) ? p.duty : '',
     role: ROLES.includes(p.role) ? p.role : 'steve',
   };
 }
@@ -108,6 +110,10 @@ export function lobbyAction(table, id, action, now) {
   } else if (type === 'role' && table.variant === 'magic' && ROLES.includes(action.role)) {
     if (p.role === action.role) return { ok: true };
     p.role = action.role;
+  } else if (type === 'duty' && typeof action.duty === 'string'
+      && (!action.duty || Object.hasOwn(DUTIES, action.duty))) {
+    if (p.duty === action.duty) return { ok: true };
+    p.duty = action.duty;
   } else return { ok: false, reason: '无法更改该选项' };
   table.version++;
   for (const q of table.players) q.ready = false;
@@ -235,15 +241,8 @@ export function digBed(m, p, team, visibleDistance = Infinity) {
 function die(m, p, kit) {
   p.deaths++;
   count(p, 'deaths');
-  // One recent hostile hit can earn a void kill. The record never carries
-  // into another life, even when both combatants die on the same tick.
-  const hit = p.lastHit;
-  if (hit && m.time - hit.at <= 10000) {
-    const killer = m.players.find(q => q.id === hit.id && q.team !== p.team);
-    if (killer) killer.kills++;
-  }
   interrupt(p);
-  p.lastHit = null;
+  p.lastHit = p.enemyDamage = p.loot = null;
   p.hp = p.protectedUntil = p.shieldUntil = p.doubleUntil = p.veilUntil = p.stormMs = 0;
   p.doubleUsed = p.extra = p.grounded = false;
   p.vx = p.vy = p.vz = p.kx = p.kz = p.auraMs = 0;
@@ -253,13 +252,37 @@ function die(m, p, kit) {
   else p.out = true;
 }
 
+// Freeze the whole tick before resetting anybody's bag or spawning a player.
+// A shove can still earn combat credit. Only a lethal hit or actual damage
+// followed by a fall transfers ore, and never to a different life.
+function deathSnapshot(m, p) {
+  const hit = p.lastHit;
+  const killer = hit && m.time >= hit.at && m.time - hit.at <= 10000
+    && m.players.find(q => q.id === hit.id && q.team !== p.team);
+  const source = p.enemyDamage;
+  const loot = killer && alive(killer) && killer.online !== false && source?.id === killer.id
+    && source.at === hit.at && source.life === killer.deaths
+    && (source.lethal || p.y < -8);
+  return {p, killer, iron:loot ? Math.min(16, Math.floor(p.bag.iron / 2)) : 0,
+    gold:loot ? Math.min(4, Math.floor(p.bag.gold / 2)) : 0};
+}
+
 // Resolve ALL deaths before testing victory. A locked respawn survives
 // destruction of its bed, and each respawn reserves its own landing cell.
 export function settle(m, safeSpawn, kit) {
   const events = [];
   if (m.paused || m.result) return { events, result: m.result };
-  for (const p of m.players) {
-    if (!participating(p) || p.respawnAt || (p.hp > 0 && p.y >= -8)) continue;
+  const deaths = m.players.filter(p => participating(p) && !p.respawnAt && !alive(p))
+    .map(p => deathSnapshot(m, p));
+  for (const {p, killer, iron, gold} of deaths) {
+    if (killer) killer.kills++;
+    if (iron || gold) {
+      killer.bag.iron += iron;
+      killer.bag.gold += gold;
+      if (killer.loot?.at !== m.time) killer.loot = {at:m.time, iron:0, gold:0};
+      killer.loot.iron += iron;
+      killer.loot.gold += gold;
+    }
     die(m, p, kit);
     events.push(p.name + (p.out ? ' 已淘汰' : ' 将在 5 秒后复活'));
   }

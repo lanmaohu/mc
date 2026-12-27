@@ -35,6 +35,8 @@ export function results(m, finish) {
       label:finish.abort ? '已中止' : p.left ? '已离开' : finish.draw ? '平局' : winner ? '获胜' : '战败'
     };
     if(m.mode==='bed'){
+      report.mapId=m.mapId||'palace';
+      report.duty=p.duty||'';
       const quit=m.players.some(q=>q.left);
       report.cause=finish.abort?'abort':quit?'leave':finish.reason?.startsWith('时间到')?'timeout':
         finish.draw?'draw':'elimination';
@@ -47,7 +49,8 @@ export function results(m, finish) {
       report.game=m.id+'/'+s.attempt;
       report.ms=Math.max(0,s.now-s.startedAt);
       report.chapter=s.stage;report.difficulty=m.difficulty;
-      report.stars=p.earnedStage?s.stars:0;
+      report.stars=p.earnedStage?(p.starResult?.stars??s.stars):0;
+      if(p.starResult)report.starResult=p.starResult;
       if(!finish.abort)report.label=p.earnedStage?'通关':s.phase==='cleared'?'本关未获进度':p.left?'已离开':'挑战失败';
     }
     if (finish.abort) return report;
@@ -107,6 +110,7 @@ export class ArcadeStore {
         room TEXT, id TEXT, difficulty TEXT, stage INTEGER, kind TEXT,
         PRIMARY KEY(room,id,difficulty,stage,kind)
       );
+      CREATE TABLE IF NOT EXISTS practice_intro(id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS daily(pool TEXT, day INTEGER, count INTEGER, PRIMARY KEY(pool,day));
     `);
   }
@@ -124,6 +128,10 @@ export class ArcadeStore {
     // Do not leak legacy time-trial data into a lobby, match or progress check.
     if (progress) delete progress.best;
     return {id:row.id, progress, restore:!!row.restore};
+  }
+
+  introPlayed(id){
+    return !!this.db.prepare('SELECT 1 FROM practice_intro WHERE id=?').get(id);
   }
 
   restored(id) {
@@ -188,6 +196,10 @@ export class ArcadeStore {
       if (enter) {
         const mark = this.db.prepare('UPDATE seats SET restore=1 WHERE room=? AND id=?');
         for (const p of active) mark.run(room,p.id);
+        if(m.mode==='bed'&&m.practice&&m.difficulty==='easy'){
+          const started=this.db.prepare('INSERT OR IGNORE INTO practice_intro(id) VALUES(?)');
+          for(const p of active)started.run(p.id);
+        }
       }
       if (m.mode === 'journey') {
         for (const p of active) if (p.progress) this.saveJourney(room,m,p);

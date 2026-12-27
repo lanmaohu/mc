@@ -1,6 +1,7 @@
 // A bot owns only its serializable controller. It sends ordinary movement
 // inputs and requests; damage, mining, purchases and building stay in the
 // same authoritative simulation as the human seats.
+import { mapFor } from './maps.js';
 import { BASES, ground, reserved, solid } from './board.js';
 import { coord, dist, eye, facing, lineOfSight } from '../arcade/motion.js';
 import { quote } from './economy.js';
@@ -20,7 +21,8 @@ const cardinals = [[1,0],[-1,0],[0,1],[0,-1]];
 // The board and its placed blocks are public. Search walkable ground, cheap
 // repairs, new bridges and breakable obstructions. Integer priorities keep
 // routes deterministic on ties and are bounded by the 69 × 49 board.
-function route(p,goal,lane,terrain,half) {
+function route(m,p,goal,lane,terrain,half) {
+  const {bounds}=mapFor(m);
   const start={x:round(p.x),z:round(p.z),cost:0};
   const cost=new Map(), key=(x,z)=>x*64+z;
   cost.set(key(start.x,start.z),0);
@@ -38,9 +40,9 @@ function route(p,goal,lane,terrain,half) {
       for(const [dx,dz] of cardinals){
         const x=prev.x+dx,z=prev.z+dz,k=key(x,z);
         if(half && half*x<Math.min(0,half*start.x))continue;
-        if(Math.abs(x)>34||Math.abs(z)>24||cost.get(k)<=prev.cost+2)continue;
+        if(Math.abs(x)>bounds.x||Math.abs(z)>bounds.z||cost.get(k)<=prev.cost+2)continue;
         const build=!terrain(x,0,z);
-        if(build&&(!p.bag.cloud||reserved({x,y:0,z})))continue;
+        if(build&&(!p.bag.cloud||reserved({x,y:0,z},m)))continue;
         const foot=terrain(x,1,z),head=terrain(x,2,z);
         if(foot==='bed')continue;
         const mine=head?2:foot?1:0;
@@ -72,7 +74,7 @@ function steer(p,command){
 
 function navigate(m,p,ai,goal,terrain,send,half){
   const idle=stationary(p);
-  const path=route(p,goal,ai.lane,terrain,half), first=path[0];
+  const path=route(m,p,goal,ai.lane,terrain,half), first=path[0];
   delete ai.blocked;
   if(!first){
     if(round(p.x)===goal.x && round(p.z)===goal.z)return advanceTo(p,goal);
@@ -148,7 +150,7 @@ function objective(m,p,ai,home,bed,send){
     ai.task=ai.upgraded?'raid':'diamonds';
   }
   if(ai.task==='diamonds'){
-    const vein={x:0,z:p.team==='blue'?-18:18};
+    const vein=mapFor(m).mines.find(site=>site.id===(p.team==='blue'?'north':'south'));
     if(!near(vein))return vein;
     const two=m.variant==='classic'&&m.size===1;
     ai.waitUntil??=m.time+22000;
@@ -179,7 +181,7 @@ function patrol(m,p,ai,since,go,send){
     ai.search={since,side:Math.sign(p.x)||Math.sign(BASES[p.team].x),step:0,until:m.time+10000};
   }
   const scan=ai.search;
-  const stops=[{x:0,z:ai.lane},{x:-26*scan.side,z:-1},{x:0,z:-ai.lane},{x:26*scan.side,z:1}];
+  const stops=[{x:0,z:ai.lane},{x:-BASES.blue.x*scan.side,z:-1},{x:0,z:-ai.lane},{x:BASES.blue.x*scan.side,z:1}];
   if(m.time>=scan.until || gap(p,stops[scan.step])<.6){
     scan.step=(scan.step+1)%stops.length;
     scan.until=m.time+10000;
@@ -215,7 +217,7 @@ function decide(m,p,ai,terrain,send){
     && (!duel || (p.x-q.x)*Math.sin(p.yaw)+(p.z-q.z)*Math.cos(p.yaw)>=-1e-6))
     .sort((a,b)=>dist(p,a)-dist(p,b));
   const target=foes[0], distance=target?dist(p,target):Infinity;
-  const here=ground(p.x,p.z);
+  const here=ground(p.x,p.z,m);
   const chase=q=>{
     const move=go({x:round(q.x),z:round(q.z)});
     if(move.to&&gap(move.to,q)<1.25){
@@ -233,25 +235,25 @@ function decide(m,p,ai,terrain,send){
   }
   if(hard&&target&&distance<12&&here){
     // Scout an occupied approach before committing to a flank.
-    ai.lane=target.z<0?3:-3;
-    if(here===p.team&&!ground(target.x,target.z)&&distance<6){
+    ai.lane=mapFor(m).id==='palace'?(target.z<0?3:-3):mapFor(m).lanes[+(target.z<0)];
+    if(here===p.team&&!ground(target.x,target.z,m)&&distance<6){
       for(const step of [2,1]){
         const x=round(p.x+step*(target.x-p.x)/distance);
         const z=round(p.z+step*(target.z-p.z)/distance);
-        if(ground(x,z)||!terrain(x,0,z))continue;
+        if(ground(x,z,m)||!terrain(x,0,z))continue;
         const cut=dig(m,p,ai,{x,y:0,z},terrain,send);
         if(cut)return cut;
       }
     }
   }
   if(!easy&&m.teams[p.team].bed) {
-    const intruder=foes.find(q=>ground(q.x,q.z)===p.team);
+    const intruder=foes.find(q=>ground(q.x,q.z,m)===p.team);
     const alarm=m.news?.team===p.team&&m.time-m.news.at<5000;
     if((intruder||alarm)&&(!ai.wing||gap(p,home)<16)){
       return intruder?chase(intruder):go({x:home.x,z:-1});
     }
   }
-  if(m.time>=720000)return go({x:0,z:0});
+  if(m.time>=720000)return go(mapFor(m).storm);
   if(searching){
     if(target){
       const move=chase(target);
@@ -269,7 +271,7 @@ function decide(m,p,ai,terrain,send){
     if(order==='diamond'&&ai.task==='raid')ai.task='diamonds';
     if(order==='attack'&&ai.task==='diamonds')ai.task='raid';
   }
-  if(distance<7&&here &&here===ground(target.x,target.z)){
+  if(distance<7&&here &&here===ground(target.x,target.z,m)){
     return chase(target);
   }
   if(!half&&m.teams[other].bed&&dist(p,bed)<2.95){
@@ -283,14 +285,14 @@ function decide(m,p,ai,terrain,send){
   }
   // Gather and build normally during the opening, then hold this side
   // of mid. Skipping the tutorial never changes the simulation clock.
-  const goal=objective(m,p,ai,home,half?{x:6*half,z:ai.lane}:approach,send);
+  const goal=objective(m,p,ai,home,half?{x:mapFor(m).midEdge*half,z:ai.lane}:approach,send);
   return goal?go(goal):idle;
 }
 
 function controller(m,p){
   const wing=m.players.filter(q=>q.team===p.team).indexOf(p)===1;
   const basic=m.difficulty==='easy'||wing||p.deaths>0;
-  return {deaths:p.deaths,wing,lane:wing?3:-2,next:0,task:'mine',
+  return {deaths:p.deaths,wing,lane:mapFor(m).lanes[+wing],next:0,task:'mine',
     wrapped:basic,upgraded:basic,stock:basic?32:48};
 }
 

@@ -1,9 +1,12 @@
+import { addRush } from './defense.js';
+export { blockTime as digTime } from './defense.js';
+
 // All operations act on one serializable match draft. Persist the draft and
 // its receipt together before publishing the transaction to the buyer.
 const STOCK = [
-  ['cloud', '阵营云块', 4, 'iron', 16, 128, '搭桥，基础镐 0.4 秒拆除'],
-  ['wood', '云木', 4, 'gold', 8, 128, '防御层，基础镐 1.2 秒拆除'],
-  ['stone', '云石', 12, 'iron', 12, 128, '防御层，基础镐 2 秒拆除'],
+  ['cloud', '阵营云块', 4, 'iron', 16, 128, '护床 1.5 秒 · 桥上 0.4 秒'],
+  ['wood', '云木', 4, 'gold', 8, 128, '护床 2.5 秒 · 桥上 1.2 秒'],
+  ['stone', '云石', 12, 'iron', 12, 128, '护床 4 秒 · 桥上 2 秒'],
   ['pick', '铁镐', 4, 'gold', 1, 1, '搭建块挖掘时间减半', 'pick', 1],
   ['sword', '强化近战', 7, 'gold', 1, 1, '近战提升至 30 点', 'sword', 1],
   ['ironArmor', '铁甲', 2, 'diamond', 1, 1, '战斗减伤 20%', 'armor', 1],
@@ -48,7 +51,8 @@ export function catalog(m) {
 export function kit(p) {
   p.bag = {
     iron: 0, gold: 0, diamond: 0, emerald: 0,
-    cloud: 16, wood: 0, stone: 0, tnt: 0, arrow: 0, heal: 0,
+    cloud: p.duty === 'builder' && !p.bag && !p.deaths ? 20 : 16,
+    wood: 0, stone: 0, tnt: 0, arrow: 0, heal: 0,
     fireball: 0, veil: 0, double: 0, pearl: 0,
   };
   p.slowUntil = p.weakUntil = p.blindUntil = 0;
@@ -122,14 +126,6 @@ export function buy(m, p, id, requestId, shop, matchId = m.id, groups = 1) {
   return result;
 }
 
-export function digTime(m, p, kind) {
-  if (kind === 'bed') return 2500;
-  if (!['wood', 'stone', 'cloud'].includes(kind)) return Infinity;
-  const base = { cloud: 400, wood: 1200, stone: 2000 }[kind];
-  const factor = (p.pick ? 2 : 1) * (m.teams[p.team].upgrades.haste ? 1.3 : 1);
-  return Math.ceil(base / factor / 50) * 50;
-}
-
 export function makeMines(sites) {
   return sites.map(site => ({
     ...site, count: 0, cap: ORES[site.kind].cap, nextAt: ORES[site.kind].interval,
@@ -183,6 +179,7 @@ export function mineTick(m) {
       mine.count++;
       mine.nextAt = mine.count >= mine.cap ? null : due + period(m, mine, due);
     }
+    if (mine.id === 'center' && mine.kind === 'emerald') addRush(m, mine);
     collect(m, mine, picked);
   }
   return picked;

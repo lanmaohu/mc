@@ -87,7 +87,7 @@ export function tickTactics(m) {
   // island or buying a trap with an enemy already inside cannot re-trigger.
   for (const p of m.players) {
     if (p.ping?.until <= m.time) delete p.ping;
-    const island = living(p) && ground(p.x, p.z);
+    const island = living(p) && ground(p.x, p.z, m);
     const base = island && island !== p.team && m.teams[island];
     const entered = base && p.intruding !== island;
     p.intruding = base ? island : null;

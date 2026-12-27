@@ -1,3 +1,4 @@
+import { pickMap } from '../sky/maps.js';
 import { leader,canGo } from '../arcade/campaign.js';
 import { lineOfSight, look } from '../arcade/motion.js';
 import { tacticView, clearTactics } from '../sky/tactics.js';
@@ -9,7 +10,7 @@ const terminal=m=>m.stage==='result';
 const findSeat=(m,id)=>m.players.find(p=>!p.bot&&p.id===id&&!p.left&&!p.returned);
 const keys=(obj,names)=>Object.fromEntries(names.map(k=>[k,obj[k]]));
 function publicSeat(p){
-  return keys(p,['id','bot','team','name','role','x','y','z','yaw','pitch','hp','reviveAt','out','left','online','remaining','respawnAt','eliminated','shieldUntil','swing','downUntil','relic','armor','crouch','protectedUntil','channel']);
+  return keys(p,['id','bot','team','name','role','duty','x','y','z','yaw','pitch','hp','reviveAt','out','left','online','remaining','respawnAt','eliminated','shieldUntil','swing','downUntil','relic','armor','crouch','protectedUntil','channel']);
 }
 
 export function visibleGame(m,me){
@@ -33,6 +34,10 @@ export function visibleGame(m,me){
   v.players=m.players.filter(visible).map(q=>q.team===me.team&&bed?
     {...publicSeat(q),sword:q.sword,bow:q.bow,pick:q.pick}:publicSeat(q));
   if(bed){
+    v.mapId=m.mapId||'palace';
+    v.mapChoice=m.mapChoice||v.mapId;
+    v.mapVersion=m.mapVersion||1;
+    v.rush=m.rush;
     v.tactics=tacticView(m,me);
     v.blind=!!(viewer?.blindUntil>m.time);
     if(spectator)v.shots=m.shots.filter(s=>s.team===me.team||visible(s));
@@ -44,8 +49,13 @@ export function visibleGame(m,me){
   }
   if(m.journey){
     v.journey={...m.journey,awards:m.journey.awards.filter(r=>r.id===me.id)};
+    if(me.starResult)v.journey.stars=me.starResult.stars;
     v.players=v.players.map(q=>{
       const member=m.players.find(r=>r.id===q.id);
+      if(member.starResult&&['cleared','failed'].includes(m.journey.phase)){
+        q.starResult={...member.starResult};
+        if(q.id!==me.id)delete q.starResult.best;
+      }
       return {...q,...keys(member,['maxHp','loadout','revives','barriers','tauntUntil'])};
     });
     // Only publish the reason, never the other players' campaign records.
@@ -60,7 +70,7 @@ export function visibleGame(m,me){
 }
 
 function changed(m){
-  return JSON.stringify([m.stage,m.result,m.shots.length,m.teams,m.blocks,m.journey?.phase,m.journey?.stage,
+  return JSON.stringify([m.stage,m.result,m.shots.length,m.teams,m.blocks,m.rush,m.journey?.phase,m.journey?.stage,
     m.players.map(p=>[p.hp,p.bag,p.respawnAt,p.out,p.eliminated,p.kills])]);
 }
 
@@ -164,9 +174,10 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
         for(const peer of clients.values())send(peer,'notice',{message:'席位或存档已变更，请回大厅重开'});
         publish(true);return;
       }
-      people.push({id:p.id,name:p.name,role:p.role,team:m.practice?'red':p.team==='red'?'blue':'red',progress:s.progress});
+      people.push({id:p.id,name:p.name,role:p.role,duty:p.duty||'',team:m.practice?'red':p.team==='red'?'blue':'red',progress:s.progress});
     }
-    const next=createGame({id:randomUUID(),mode:'bed',size:m.size,variant:m.variant,practice:m.practice,difficulty:m.difficulty,
+    const mapChoice=m.mapChoice||m.mapId||'palace';
+    const next=createGame({mapChoice,mapId:pickMap(mapChoice),mapVersion:1,id:randomUUID(),mode:'bed',size:m.size,variant:m.variant,practice:m.practice,difficulty:m.difficulty,
       seed:Math.floor(Math.random()*2147483647)},people);
     next.origin=m.origin;
     db.save(key,next,{enter:true,replace:m.id});

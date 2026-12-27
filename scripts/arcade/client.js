@@ -1,3 +1,4 @@
+import { wrapStrength } from '../sky/defense.js';
 import './campaign.css';
 import './market.css';
 import { marketClick, orderReceipt } from './market.js';
@@ -24,7 +25,7 @@ function trainingPreference(hidden){
   }catch{return !!hidden;}
 }
 const wrap=y=>Math.atan2(Math.sin(y),Math.cos(y));
-const initial=()=>({size:1,variant:'classic',chapter:0,practice:'',difficulty:'normal'});
+const initial=()=>({size:1,mapChoice:'random',variant:'classic',chapter:0,practice:'',difficulty:'normal'});
 const empty=()=>({players:[]});
 function replace(el,html){
   if(el.html===html)return;
@@ -290,7 +291,8 @@ export class CloudArcade{
     if(!plan.ok){
       this.toast((wall&&n?'缺 '+n+' 格 · ':'')+plan.reason);
     }else{
-      const text=wall?'补 '+n+' 格 · 消耗 '+n+' '+mat:'预览 '+n+' 格 · 长按搭桥';
+      const strength=wall&&wrapStrength(this.m,p,item);
+      const text=wall?'补 '+n+' 格 · '+n+' '+mat+' · 基础 '+strength.bedMs/1000+' 秒/格':'预览 '+n+' 格 · 长按搭桥';
       this.preview={...plan,type,item,text,yaw:p.yaw,taken:p.stats?.taken,epoch:p.buildEpoch};
       this.view.preview=plan.cells;
     }
@@ -396,7 +398,7 @@ export class CloudArcade{
         else if(this.selected.length<max-1)this.selected.push(v);
         else this.toast('本局名额已满');
       }else if(Object.hasOwn(this.opts,cmd)){
-        this.opts[cmd]=['variant','practice','difficulty'].includes(cmd)?v:Number(v);
+        this.opts[cmd]=['variant','practice','difficulty','mapChoice'].includes(cmd)?v:Number(v);
         if(cmd==='practice'){this.opts.size=v==='solo'?1:2;this.selected=[];}
         if(cmd==='difficulty')this.opts.chapter=0;
         if(cmd==='size')this.selected=[];

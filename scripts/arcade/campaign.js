@@ -1,3 +1,5 @@
+import { starResult } from './challenges.js';
+
 export const STAGES = [
   { name: '五行山', boss: '山石巨人', move: 'rock', title: '破山行者', tip: '避开三处落石，趁首领硬直 3 秒出击' },
   { name: '高老庄', boss: '野猪妖王', move: 'charge', title: '伏妖先锋', tip: '横移躲冲锋，引首领撞柱眩晕 3 秒' },
@@ -110,15 +112,17 @@ export function award(m){
   if(s.phase!=='cleared'||s.awarded)return;
   s.awarded=true;
   const n=s.stage, d=s.hard||m.difficulty==='hard'?'hard':'normal';
-  const elapsed=s.now-s.startedAt;
-  const clean=!s.deaths&&!m.players.some(p=>!p.left&&p.hp===0);
-  s.stars=1+Number(elapsed>=0&&elapsed<=240000)+Number(clean);
+  // Compatibility for old replays. Reports and rewards use the player's
+  // own three checks. A teammate's death cannot cost you a star.
+  s.stars=0;
   s.awards=[];
   for(const p of m.players){
-    if(!online(p)||!p.eligible)continue;
     const updated=progress(p.progress), route=track(updated,d);
-    if(!valid(n)||n>route.unlocked)continue;
-    route.stars[n]=Math.max(route.stars[n]||0,s.stars);
+    const clear=online(p)&&!!p.eligible&&valid(n)&&n<=route.unlocked;
+    p.starResult=starResult(s,p,clear,route.stars[n]);
+    if(!clear)continue;
+    s.stars=Math.max(s.stars,p.starResult.stars);
+    route.stars[n]=p.starResult.best;
     if(!route.cleared.includes(n)){
       route.cleared.push(n);
       s.awards.push({

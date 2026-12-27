@@ -1,4 +1,4 @@
-import {BASES, MINES} from './board.js';
+import {mapFor} from './maps.js';
 
 export const OPENING_MS = 60000;
 const enabled = (m, p) => m.mode === 'bed' && m.practice && m.difficulty === 'easy' && p && !p.bot;
@@ -30,18 +30,18 @@ export function trainingHint(m, p=m.me, yaw=p?.yaw) {
   };
   const state = p.training;
   if (state?.done) return hint('done','搭桥成功，注意对岸的动静');
-  const home = BASES[p.team];
+  const map = mapFor(m), home = map.bases[p.team];
   const shortage = Math.max(0,4-p.bag.iron);
   if (!state?.bought || !p.bag.cloud) {
     const mined = state?.mined ?? 0;
     if (mined < 4 || shortage) {
-      const mine = MINES.find(s=>s.team===p.team && s.kind==='iron');
+      const mine = map.mines.find(s=>s.team===p.team && s.kind==='iron');
       return hint('mine',mined<4 ? '① 铁矿采铁 '+mined+'/4' : '还差 '+shortage+' 铁，回矿点补齐',mine);
     }
     return hint('shop','② 找商人用 4 铁买 16 云块',home.shop);
   }
   // Avoid routing straight through the bed from the merchant.
-  const edge = {x:home.x-6*Math.sign(home.x),z:-3};
-  if (Math.abs(p.x)>21) return hint('bridge','③ 到桥头铺一段桥',edge);
-  return hint('bridge','③ 朝中岛点搭桥，再长按铺桥',{x:0,z:p.z});
+  const edge = {x:home.edge,z:map.id==='palace'?-3:map.lanes[0]};
+  if (Math.abs(p.x)>Math.abs(edge.x)+1) return hint('bridge','③ 到桥头铺一段桥',edge);
+  return hint('bridge',map.id==='rainbow'?'③ 朝接力岛长按搭桥':'③ 朝中岛点搭桥，再长按铺桥',{x:0,z:p.z});
 }

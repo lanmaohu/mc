@@ -5,6 +5,7 @@ import { buildAction } from '../sky/construction.js';
 import { tacticalAction, tickTactics } from '../sky/tactics.js';
 import { feedback, count, received } from '../arcade/feedback.js';
 import * as board from '../sky/board.js';
+import { matchMap } from '../sky/maps.js';
 import * as round from '../sky/round.js';
 import * as market from '../sky/economy.js';
 import * as magic from '../sky/powers.js';
@@ -28,14 +29,16 @@ export function createGame(settings,people){
   }
   const players=people.map((p,i)=>({
     id:p.id,team:p.team,name:p.name,role:p.role,progress:p.progress||{cleared:[],unlocked:1},relic:p.relic||'',
-    ...(p.bot?{bot:true}:{}),online:true,hp:100,x:0,y:.5,z:4+i,vy:0,pitch:0,yaw:p.team==='red'?-Math.PI/2:Math.PI/2,
+    ...(settings.mode==='bed'?{duty:p.duty}:{}),...(p.bot?{bot:true}:{}),online:true,hp:100,x:0,y:.5,z:4+i,vy:0,pitch:0,yaw:p.team==='red'?-Math.PI/2:Math.PI/2,
     remaining:45000,seq:0,receipts:[],stats:{}
   }));
   const m={...settings,players,version:1,time:0,shots:[],stage:'countdown',countdown:5000};
   switch(m.mode){
     case 'bed':{
       Object.assign(m,round.createRound({id:m.id,players,size:m.size,variant:m.variant}));
-      m.mines=market.makeMines(board.MINES);
+      const map=matchMap(m);
+      m.mapId=map.id;m.mapVersion=map.version;
+      m.mines=market.makeMines(map.mines);
       m.players.forEach((p,i)=>{Object.assign(p,{...players[i],...p});market.kit(p);Object.assign(p,board.safeSpawn(m,p));});
       break;
     }
@@ -129,7 +132,7 @@ function skill(m,p,solid) {
 
 function safePearl(m,p){
   const dest=board.safeSpawn(m,p);
-  return dest&&board.inZone(dest,m.time)?dest:null;
+  return dest&&board.inZone(dest,m.time,m)?dest:null;
 }
 function bedAction(m,p,a,solid){
   const {type,item}=a;
@@ -235,7 +238,10 @@ function excavate(m,p,u,solid) {
   }
   magic.active(p);
   const key=coord(target.hit);
-  if(p.mining?.key!==key)p.mining={key,start:m.time,duration:market.digTime(m,p,target.type)};
+  const duration=market.digTime(m,p,target.type,target.hit);
+  if(p.mining?.key!==key||p.mining.kind!==target.type||p.mining.duration!==duration){
+    p.mining={key,start:m.time,kind:target.type,duration};
+  }
   if(m.time-p.mining.start>=p.mining.duration){board.breakBlock(m,target.hit);p.mining=null;}
 }
 const restInput=p=>({yaw:p.yaw,pitch:p.pitch,forward:0,side:0});
@@ -272,8 +278,8 @@ export function advance(m,inputs){
   switch(m.mode){
     case 'bed':{
       updateShots(m,solid);
-      round.storm(m,board.inZone);
-      for(const team of magic.teamTick(m,board.ground)||[])notice(m,'敌人进入我方基地！',team);
+      round.storm(m,(pos,time)=>board.inZone(pos,time,m));
+      for(const team of magic.teamTick(m,(x,z)=>board.ground(x,z,m))||[])notice(m,'敌人进入我方基地！',team);
       for(const p of m.players)if(alive(p)){
         magic.itemTick(m,p,{grounded:p.grounded,spawn:safePearl(m,p)});
         excavate(m,p,inputs.get(p.id)||{},solid);
@@ -299,7 +305,7 @@ export function disconnectGame(m,p){
   if(m.mode==='journey')journey.disconnect(m,p);
 }
 export function ownData(m,p){
-  return {...p,receipts:undefined,feedbackId:undefined,
+  return {...p,receipts:undefined,feedbackId:undefined,enemyDamage:undefined,
     chargeMs:p.charge==null?0:clamp(m.time-p.charge,0,1000),
     feedback:(p.feedback||[]).filter(e=>m.time-e.at<1600)};
 }

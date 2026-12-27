@@ -1,3 +1,4 @@
+import { challengeGoal } from './challenges.js';
 import { STAGES, RELICS, drop, progress } from './campaign.js';
 
 const RECOMMEND = ['沙僧','猪八戒','唐僧','孙悟空','普通角色','孙悟空','沙僧'];
@@ -45,7 +46,7 @@ export function campaignMap(a,btn){
     (!open?'<small>普通七关全通后开启困难难度</small>':'')+
     '<div class="ca-route">'+levels+'</div>'+
     '<div class="ca-chapter"><strong>第 '+pick+' 关　'+stage.name+'</strong>　'+stage.boss+
-    '<div>'+stage.tip+'。'+hint+'</div><small>推荐'+RECOMMEND[pick-1]+'　·　'+reward+'</small></div>'+
+    '<div>★ '+challengeGoal(pick)+'</div><div>'+stage.tip+'。'+hint+'</div><small>推荐'+RECOMMEND[pick-1]+'　·　'+reward+'</small></div>'+
     '<div class="ca-row">'+btn('chapter/0','最高共同关'+(common?' · 第 '+common+' 关':''),a.opts.chapter?'':'chosen',!common)+
     '<span class="ca-roster">'+roster+'</span></div>'+
     (reason?'<div class="ca-line">'+esc(reason)+'</div>':'');

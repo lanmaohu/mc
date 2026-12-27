@@ -1,12 +1,13 @@
 import { chestPoint } from '../sky/tactics.js';
 import * as T from 'three';
 import { RemotePlayer } from '../multiplayer/remotePlayer.js';
-import { ISLANDS,BASES,zone } from '../sky/board.js';
+import { zone } from '../sky/board.js';
+import { mapFor } from '../sky/maps.js';
 import { cameraPose, readPerspective, savePerspective } from './journeyCamera.js';
 import { drawJourney } from './journeyView.js';
 import { eye,dist } from './motion.js';
 
-const colors={red:0xf5474e,blue:0x328eff,center:0x46b597,north:0x6cbdd6,south:0x6cbdd6,
+const colors={dawn:0xffcf68,dusk:0xcd97fa,ring:0x8579dc,spoke:0xeaba50,spur:0x76def1,red:0xf5474e,blue:0x328eff,center:0x46b597,north:0x6cbdd6,south:0x6cbdd6,
   cloud:0xc6ecff,wood:0xa05d36,stone:0x7d88a0,platform:0x80b7d4,crack:0xffcf36,warning:0xff7e28,
   iron:0xe8eff9,gold:0xffce27,diamond:0x34edff,emerald:0x00ec86};
 const ore={iron:'铁',gold:'金',diamond:'钻石',emerald:'绿宝石'};
@@ -114,17 +115,23 @@ export class SkyView{
     this.box(x,y+2.78,z,0xffd84b,.21,.2,.21);
   }
   bed(m){
-    for(const {x,z,r,id} of ISLANDS){
-      for(let a=-r;a<=r;a++)for(let b=-r;b<=r;b++){
-        const rim=Math.max(Math.abs(a),Math.abs(b))===r;
+    const {islands,bases,storm}=mapFor(m);
+    for(const {x,z,r,id,rx=r,rz=r,flat} of islands){
+      for(let a=-rx;a<=rx;a++)for(let b=-rz;b<=rz;b++){
+        const rim=Math.abs(a)===rx||Math.abs(b)===rz;
         this.box(x+a,0,z+b,rim?colors[id]:(a+b)%2?0xe1e6ed:0xf3ebd8);
       }
+      if(flat){
+        this.box(x,-.85,z,0x635687,rx*2+.54,.7,rz*2+.54);
+        if(id==='dawn'||id==='dusk')this.box(x,-1.65,z,colors[id],2.4,1.1,2.4);
+        continue;
+      }
       for(let k=1;k<r;k++)this.box(x,-k,z,k%2?0x777593:0x585b81,(r-k)*2+1,1,(r-k)*2+1);
-      if(!BASES[id]){
+      if(!bases[id]){
         this.flag(x-2,.5,z-2,colors[id]);continue;
       }
       this.flag(x,.5,5,colors[id]);
-      const {shop,beds}=BASES[id];
+      const {shop,beds}=bases[id];
       const a=shop.x;
       const c=chestPoint(id);
       this.box(c.x,.93,c.z,0x935326,.9,.86,.8);
@@ -158,10 +165,10 @@ export class SkyView{
       this.box(s.x,s.y,s.z,t?colors.red:0xff9d0e,n,n,n);
     }
     if(m.time>720000){
-      const r=zone(m.time);
+      const r=zone(m.time,m);
       for(const sign of [-1,1]){
-        this.box(sign*r.x,.7,0,colors.red,.13,.23,r.z*2);
-        this.box(0,.7,sign*r.z,colors.red,r.x*2,.23,.13);
+        this.box(storm.x+sign*r.x,.7,storm.z,colors.red,.13,.23,r.z*2);
+        this.box(storm.x,.7,storm.z+sign*r.z,colors.red,r.x*2,.23,.13);
       }
     }
   }

@@ -1,3 +1,5 @@
+import { MAP_IDS, pickMap } from '../sky/maps.js';
+import { DUTIES } from '../sky/defense.js';
 import {progress,commonStage} from '../arcade/campaign.js';
 import {randomUUID} from 'node:crypto';
 import {ArcadeStore} from './arcadeStore.js';
@@ -64,7 +66,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
         // Only the owner of this connection can see its progress and results.
         const book=progress(seat(c).progress);
         const wins=db.wins?.(key,c.arcId)??db.stats?.(key,c.arcId).wins??0;
-        send(c,'lobby',{id:c.arcId,players,progress:book,roomBusy:false,activeGames,wins,
+        send(c,'lobby',{id:c.arcId,players,progress:book,roomBusy:false,activeGames,wins,firstEasy:!db.introPlayed?.(c.arcId),
           table:t?{...t,deadline:Math.max(0,t.until-now())}:null});
       }catch(e){
         storageIssue(e);
@@ -114,7 +116,17 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       chapter=a.chapter===0||a.chapter===undefined?unlocked:a.chapter;
       if(!Number.isInteger(chapter)||chapter<1||chapter>unlocked)return response(c,'还有队员未解锁此关，请重新选关');
     }
-    const table={id:randomUUID(),mode:a.mode,size:a.mode==='bed'?a.size:1,
+    const bed={};
+    if(a.mode==='bed'){
+      if(a.mapChoice!==undefined&&a.mapChoice!=='random'&&!MAP_IDS.includes(a.mapChoice))
+        return response(c,'地图不可用，请重新选图');
+      bed.intro=!!practice&&difficulty==='easy'&&ids.some(id=>!db.introPlayed?.(id));
+      bed.mapChoice=bed.intro?'palace':a.mapChoice??'random';
+      // Lock the map once for the entire invitation, even on a late acceptance.
+      bed.mapId=pickMap(bed.mapChoice);
+      bed.mapVersion=1;
+    }
+    const table={...bed,id:randomUUID(),mode:a.mode,size:a.mode==='bed'?a.size:1,
       ...(practice?{practice,difficulty:a.difficulty}:{}),
       variant:a.mode==='bed'&&a.variant==='magic'?'magic':'classic',
       chapter,...(a.mode==='journey'?{difficulty}:{}),
@@ -147,6 +159,9 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
         [p.team,peer.team]=[peer.team,p.team];
         for(const q of t.players)q.ready=false;
       }
+    }else if(a.op==='duty'&&t.mode==='bed'&&t.phase==='ready'){
+      if(typeof a.target!=='string'||(a.target!==''&&!Object.hasOwn(DUTIES,a.target)))return response(c,'分工无效');
+      if(p.duty!==a.target){p.duty=a.target;p.ready=false;}
     }else if(a.op==='role'&&(t.variant==='magic'||t.mode==='journey')&&ROLES.some(r=>r.id===a.role)){
       p.role=a.role;
       for(const q of t.players)q.ready=false;
@@ -174,11 +189,12 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       const people=table.players.map(q=>{
         const peer=peers.get(q.id), current=seat(peer);
         if(current.id!==q.id||!room.profiles.has(peer.saveSession.profileKey))throw Error('状态已更改');
-        return {...describe(peer),team:q.team,role:q.role,progress:current.progress,relic:q.relic};
+        return {...describe(peer),team:q.team,role:q.role,duty:q.duty||'',progress:current.progress,relic:q.relic};
       });
       const {mode,size,variant,chapter,practice,difficulty}=table;
       if(mode==='journey'&&chapter>commonStage(people,difficulty))return cancel(entry,'队伍进度变化，请重新选择共同关');
-      game=createGame({mode,size,variant,chapter,practice,difficulty,id:randomUUID(),seed:Math.floor(Math.random()*2147483647)},people);
+      const bed=mode==='bed'?{mapId:table.mapId,mapChoice:table.mapChoice,mapVersion:table.mapVersion,intro:table.intro}:{};
+      game=createGame({...bed,mode,size,variant,chapter,practice,difficulty,id:randomUUID(),seed:Math.floor(Math.random()*2147483647)},people);
       if(saveRoom(room)===null)throw Error('原档保存失败');
       game.origin=Object.fromEntries(people.map(p=>{
         const file=room.profiles.get(peers.get(p.id).saveSession.profileKey);

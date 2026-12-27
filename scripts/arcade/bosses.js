@@ -1,3 +1,4 @@
+import { lockCast, resolveChallenge, supplyAir, hazardLoss } from './challenges.js';
 import { escapeRoute, threatened, walkable } from './journeySafety.js';
 export { threatened };
 
@@ -145,6 +146,7 @@ function warn(s,party,kind,secondary=false) {
       wave.refuges=missed.filter(p=>walkable(s,p)).map(p=>({x:p.x,z:p.z,radius:1}));
     }
     if(missed.every(p=>escapeRoute(future,p,start).state!=='blocked')){
+      lockCast(s,s.warnings[0],party);
       if(secondary)for(const w of s.warnings)w.secondary=true;
       else{
         s.casts++;
@@ -193,18 +195,21 @@ function resolve(m,party,ctx) {
     return;
   }
   s.safeAt=s.now+RECOVERY;
+  const struck=new Set();
   for(const p of party){
     if(!marks.some(area=>threatened(s,area,p)))continue;
+    struck.add(p.id);
     ctx.hurt(m,p,w.secondary?10:20,true,b);
     if(!living(p))continue;
     if(w.kind==='current')ctx.slide(m,p,w.endX-w.x,w.endZ-w.z,3);
     if(w.kind==='web'&&!(p.webImmuneUntil>s.now)&&!(p.webUntil>s.now)){
       p.webUntil=s.now+4000;
       s.webs.push({id:'web'+s.serial++,kind:'web',player:p.id,x:p.x,y:p.y,z:p.z,
-        hp:2,maxHp:2,until:p.webUntil});
+        hp:2,maxHp:2,createdAt:s.now,cast:w.cast,until:p.webUntil});
     }
     if(w.kind==='clone'&&s.hard)summon(s,'cage',p);
   }
+  resolveChallenge(s,w,party,struck);
   if(w.kind==='rock'||w.collision)b.stunUntil=s.now+3000;
   if(w.kind==='charge'||w.kind==='flame'){
     b.x=w.endX;b.z=w.endZ;
@@ -322,12 +327,13 @@ function hazards(m,p,ctx) {
   if(!living(p))return;
   if(s.stage===3){
     if(s.bubbles.some(a=>dist(p,a)<=a.radius)){
+      supplyAir(s,p);
       p.oxygen=p.maxOxygen;
       p.suffocating=0;
     }else if(p.oxygen>0)p.oxygen-=STEP;
     else if((p.suffocating+=STEP)>=1000){
       p.suffocating=0;
-      ctx.hurt(m,p,5,false);
+      if(ctx.hurt(m,p,5,false)>0)hazardLoss(s,p,'air');
     }
   }
   if(s.stage===5){
@@ -335,7 +341,7 @@ function hazards(m,p,ctx) {
     p.heat=hot?p.heat+STEP:0;
     if(p.heat>=1000){
       p.heat=0;
-      ctx.hurt(m,p,p.loadout?.includes('fire')||p.relic==='fire'?3:5,false);
+      if(ctx.hurt(m,p,p.loadout?.includes('fire')||p.relic==='fire'?3:5,false)>0)hazardLoss(s,p,'lava');
     }
   }
 }

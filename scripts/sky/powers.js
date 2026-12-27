@@ -1,3 +1,4 @@
+import { ground } from './board.js';
 import { received, restored } from '../arcade/feedback.js';
 export const SKILLS = {
   steve: { name: '建造大师', cooldown: 30000, description: '消耗 6 云块，向前架 6 格桥' },
@@ -50,6 +51,10 @@ export function damage(m, source, target, amount, kind = 'melee') {
   if (!environmental) {
     const armor = [1, 0.8, 0.6][target.armor] ?? 1;
     const protection = upgrades(m, target).protection ? 0.9 : 1;
+    const guarded = target.duty === 'guard' && source && source.team !== target.team
+      && (kind === 'melee' || kind === 'arrow') && m.teams[target.team].bed
+      && target.y >= .5 && ground(target.x, target.z, m) === target.team;
+    amount *= guarded ? .9 : 1;
     unshielded = Math.round(amount * armor * protection);
     const shield = target.shieldUntil > m.time ? 0.4 : 1;
     amount = Math.max(1, Math.round(amount * armor * protection * shield));
@@ -60,8 +65,10 @@ export function damage(m, source, target, amount, kind = 'melee') {
   target.lastHurtAt = m.time;
   target.dig = target.channel = null;
   target.veilUntil = 0;
-  if (source && source.team !== target.team) {
+  if (!environmental && source && source.team !== target.team) {
     target.lastHit = { id: source.id, at: m.time };
+    target.enemyDamage = alive(source)
+      ? {id:source.id, at:m.time, life:source.deaths, lethal:target.hp <= 0} : null;
     if(m.practice)m.lastClashAt=m.time;
     m.hostile = true;
   }
@@ -206,7 +213,7 @@ export function teamTick(m, ground, dt = 50) {
   const alarms = [];
   if (m.paused || m.result) return alarms;
   for (const p of m.players) {
-    const island = alive(p) ? ground(p.x, p.z) : null;
+    const island = alive(p) ? ground(p.x, p.z, m) : null;
     if (island === p.team && Math.abs(p.y - 0.5) < 0.01 && upgrades(m, p).aura) {
       p.auraMs = (p.auraMs ?? 0) + dt;
       restored(p, 2 * Math.floor(p.auraMs / 1000), m.time);

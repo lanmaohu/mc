@@ -71,7 +71,7 @@ function shells(beds) {
   }
   return layers;
 }
-const layers = {red:shells(BASES.red.beds), blue:shells(BASES.blue.beds)};
+export const layers = {red:shells(BASES.red.beds), blue:shells(BASES.blue.beds)};
 
 // Check for an actual exposed face. Flood from open sky through empty space;
 // a sealed hole inside a wall must not be patched through the outer layer.

@@ -391,7 +391,8 @@ for(const stage of [1,7])for(const difficulty of ['normal','hard']){
     assert.equal(m.players[1].remaining,44000);assert.ok(m.players[1].eligible);
     f.win();
     assert.deepEqual(m.journey.awards.map(x=>x.id),[a.arcId,c.arcId]);
-    assert.equal(f.db.stats('world',c.arcId).recent[0].stars,3);
+    // Synthetic completion before a special move cannot award the challenge star.
+    assert.equal(f.db.stats('world',c.arcId).recent[0].stars,2);
     assert.equal(f.db.stats('world',c.arcId).recent[0].group,'journey-2'+(difficulty==='hard'?'-hard':''));
     assert.equal(m.stage,'play');
     f.order(a,'retry',1);assert.equal(m.journey.attempt,2);
@@ -573,4 +574,153 @@ test('P0 | bed last elimination gives both clients their own report',t=>{
     const r=last(c,'state').data.report;
     assert.deepEqual([r.label,r.reason,r.cause],[label,reason,'elimination']);
   }
+});
+
+for(const mapId of ['palace','rainbow','ring'])for(const variant of ['classic','magic'])for(const size of [1,2]){
+  test('P1 | fixed map and personal duties survive launch and rematch '+[mapId,variant,size].join(' '),t=>{
+    const f=fixture(t),group=f.players.slice(0,size*2),[a,b]=group;
+    f.send(a,'create',{mode:'bed',mapChoice:mapId,variant,size,others:group.slice(1).map(c=>c.arcId)});
+    const table=last(a,'lobby').table,game=table.id;
+    for(const c of group.slice(1)){
+      assert.equal(last(c,'lobby').table.mapId,mapId);
+      f.send(c,'accept',{game});
+    }
+    f.send(a,'duty',{game,target:'guard'});
+    f.send(a,'ready',{game});
+    f.send(a,'duty',{game,target:'builder'});
+    assert.equal(last(a,'lobby').table.players[0].ready,false);
+    f.send(b,'duty',{game,target:'builder'});
+    f.send(b,'duty',{game,target:'__proto__'});
+    assert.match(last(b,'notice').message,/无效/);
+    for(const c of group)f.send(c,'ready',{game});
+    for(const c of group)f.server.saved(c,game,true);
+    const id=last(a,'state').data.id;
+    for(const c of group){
+      f.sync(c,id);
+      assert.equal(last(c,'state').data.mapId,mapId);
+      assert.equal(last(c,'state').data.mapVersion,1);
+    }
+    const m=f.match(a);
+    assert.equal(m.variant,variant);assert.equal(m.mapId,mapId);
+    assert.deepEqual(m.players.map(p=>p.bag.cloud),size===2?[20,20,16,16]:[20,20]);
+    f.ms(5100);
+    f.send(a,'duty',{target:'raider'});
+    assert.equal(m.players[0].duty,'builder');
+    m.time=899950;f.ms(50);
+    for(const c of group)f.send(c,'again');
+    const next=last(b,'state').data;
+    assert.notEqual(next.id,id);
+    assert.equal(next.mapId,mapId);
+    assert.equal(next.me.team,'red');
+    assert.equal(next.me.duty,'builder');
+    assert.equal(next.me.bag.cloud,20);
+  });
+}
+
+test('P1 | first easy practice stays on palace and does not advance on a cancelled invite',t=>{
+  const f=fixture(t),[a]=f.players;
+  const open=c=>{
+    f.send(c,'create',{mode:'bed',practice:'solo',size:1,difficulty:'easy',others:[],mapChoice:'ring'});
+    return last(c,'lobby').table;
+  };
+  const t1=open(a);
+  assert.equal(t1.mapId,'palace');f.send(a,'cancel',{game:t1.id});
+  const t2=open(a);assert.equal(t2.intro,true);f.launch(t2.id,a);
+  assert.equal(f.match(a).players[0].duty,'');
+  f.send(a,'exit');f.restart();
+  const back=f.join(0);
+  assert.equal(open(back).mapId,'ring');
+});
+
+test('P1 | simultaneous maps, placements and last rush persist without a reroll at reconnect or restart',t=>{
+  const f=fixture(t);
+  const host=(i,mapChoice)=>{
+    const [a,b]=f.players.slice(i,i+2);
+    f.send(a,'create',{mode:'bed',mapChoice,size:1,others:[b.arcId]});
+    const t=last(a,'lobby').table;
+    f.launch(t.id,a,b);
+    assert.equal(f.match(a).mapId,t.mapId);
+    return f.match(a);
+  };
+  const rows=[host(0,'rainbow'),host(2,'ring'),host(4,'random')];
+  f.ms(5300);
+  for(const [index,m] of rows.entries()){
+    m.time=89950;m.blocks['-19,0,'+index]='cloud';
+  }
+  f.ms(50);
+  const saved=rows.map(m=>JSON.parse(JSON.stringify([m.id,m.mapId,m.blocks,m.rush])));
+  assert.ok(rows.every(m=>m.rush));
+  const transfer=f.join(2);
+  assert.equal(last(transfer,'state').data.mapId,'ring');
+  assert.deepEqual(f.match(transfer).blocks,rows[1].blocks);
+  f.restart();
+  for(const i of [0,1,2]){
+    const c=f.join(i*2);f.join(i*2+1);
+    const m=f.match(c);
+    assert.deepEqual(JSON.parse(JSON.stringify([m.id,m.mapId,m.blocks,m.rush])),saved[i]);
+  }
+});
+
+test('P1 | only the server chooses a random map and rematch draws again',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  f.send(a,'create',{mode:'bed',size:1,mapChoice:'unknown',others:[b.arcId]});
+  assert.match(last(a,'notice').message,/地图/);
+  const roll=t.mock.method(Math,'random',()=>.34);
+  f.send(a,'create',{mode:'bed',size:1,mapId:'palace',others:[b.arcId]});
+  const table=last(a,'lobby').table;
+  assert.equal(table.mapId,'rainbow');
+  f.launch(table.id,a,b);f.ms(5200);
+  f.match(a).time=899950;f.ms(50);
+  roll.mock.mockImplementation(()=>.9999);
+  f.send(a,'again');f.send(b,'again');
+  assert.equal(last(a,'state').data.mapId,'ring');
+});
+
+test('P1 | each ally sees their own best and receives the correct persisted attempt',t=>{
+  const {f,a,b,m}=startCampaign(t);
+  m.players[0].stats.deaths=1;
+  f.win(); // boss dies before the first cast
+  for(const [i,c] of [a,b].entries()){
+    const expected=i+1;
+    const row=f.db.stats('world',c.arcId).recent[0];
+    assert.equal(row.stars,expected);
+    assert.equal(row.starResult.challenge,false);
+    assert.equal(row.starResult.clean,!!i);
+    f.sync(c,m.id);
+    const v=last(c,'state').data;
+    assert.equal(v.journey.stars,expected);
+    assert.equal(v.players[i].starResult.best,expected);
+    assert.equal(v.players[1-i].starResult.best,undefined);
+    assert.equal(v.players[1-i].starResult.stars,3-expected);
+    assert.equal(v.players[1-i].progress,undefined);
+    assert.equal(v.report.stars,expected);
+  }
+  f.order(a,'retry',1);
+  assert.equal(m.journey.attempt,2);
+  for(const p of m.players){
+    assert.ok(!p.starResult);
+    assert.equal(p.challenge.count,0);
+  }
+});
+
+test('P1 | ore rush is visible to both teams then frozen and only issued once after recovery',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  f.enter('bed',a,b);f.ms(5100);
+  const m=f.match(a),mine=m.mines.find(s=>s.kind==='emerald');
+  m.time=79950;mine.count=0;mine.nextAt=120000;
+  f.ms(50);
+  for(const p of [a,b]){
+    f.sync(p,m.id);
+    assert.deepEqual(last(p,'state').data.rush,{number:1,due:90000,issued:false,added:0});
+  }
+  f.drop(b);f.ms(8000);
+  assert.equal(m.time,80000);
+  const peer=f.join(1);f.ms(3000);f.ms(9950);
+  assert.equal(mine.count,0);
+  f.ms(50);
+  assert.equal(mine.count,2);assert.equal(m.rush.added,2);
+  f.sync(peer,m.id);assert.ok(last(peer,'state').data.rush.issued);
+  f.restart();
+  const c=f.join(0);f.join(1);f.ms(3300);
+  assert.equal(f.match(c).mines.find(s=>s.kind==='emerald').count,2);
 });

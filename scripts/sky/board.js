@@ -1,33 +1,7 @@
-// Integer block centres. A player's position is the centre of their feet.
-function base(side) {
-  const x = 26 * side;
-  return {
-    x, z: 0,
-    spawns: [-1, 1].map(z => ({ x: x + side * 3, y: 0.5, z })),
-    beds: [0, 1].map(z => ({ x: x - side * 3, y: 1, z })),
-    shop: { x, y: 0.5, z: -4 },
-  };
-}
+import { MAPS, mapFor } from './maps.js';
 
-export const BASES = { red: base(-1), blue: base(1) };
-
-export const ISLANDS = [
-  { id: 'red', x: -26, z: 0, r: 6 },
-  { id: 'blue', x: 26, z: 0, r: 6 },
-  { id: 'center', x: 0, z: 0, r: 6 },
-  { id: 'north', x: 0, z: -18, r: 4 },
-  { id: 'south', x: 0, z: 18, r: 4 },
-];
-
-export const MINES = [
-  ...Object.entries(BASES).flatMap(([team, { x }]) =>
-    ['iron', 'gold'].map((kind, i) => ({
-      id: team + '-' + kind, team, kind, x: x + Math.sign(x) * (2 * i - 1), y: 0.5, z: 4,
-    }))),
-  { id: 'north', team: null, kind: 'diamond', x: 0, y: 0.5, z: -18 },
-  { id: 'south', team: null, kind: 'diamond', x: 0, y: 0.5, z: 18 },
-  { id: 'center', team: null, kind: 'emerald', x: 0, y: 0.5, z: 0 },
-];
+// Compatibility names also define shared spawn and protection geometry.
+export const {bases:BASES, islands:ISLANDS, mines:MINES} = MAPS.palace;
 
 const TEAMS = ['red', 'blue'];
 const MATERIALS = ['cloud', 'wood', 'stone'];
@@ -37,9 +11,9 @@ export function key({ x, y, z }) {
   return [x, y, z].join(',');
 }
 
-export function ground(x, z) {
-  for (const i of ISLANDS) {
-    if (Math.abs(x - i.x) <= i.r + 0.5 && Math.abs(z - i.z) <= i.r + 0.5) return i.id;
+export function ground(x, z, m) {
+  for (const i of mapFor(m).islands) {
+    if (Math.abs(x - i.x) <= (i.rx ?? i.r) + 0.5 && Math.abs(z - i.z) <= (i.rz ?? i.r) + 0.5) return i.id;
   }
   return null;
 }
@@ -53,24 +27,26 @@ export function bedAt(m, { x, y, z }) {
 }
 
 export function solid(m, c) {
-  if (c.y === 0 && ground(c.x, c.z)) return 'island';
+  if (c.y === 0 && ground(c.x, c.z, m)) return 'island';
   if (bedAt(m, c)) return 'bed';
   return m.blocks[key(c)] ?? null;
 }
 
-export function zone(time) {
+export function zone(time, m) {
+  const {bounds,storm} = mapFor(m);
   const t = Math.max(0, Math.min(1, (time - 720000) / 120000));
-  return { x: 34 - t * 27.5, z: 24 - t * 17.5 };
+  return { x: bounds.x - t * (bounds.x - storm.final), z: bounds.z - t * (bounds.z - storm.final) };
 }
 
-export function inZone(pos, time) {
-  const bounds = zone(time);
-  return Math.abs(pos.x) <= bounds.x && Math.abs(pos.z) <= bounds.z;
+export function inZone(pos, time, m) {
+  const bounds = zone(time, m), {storm} = mapFor(m);
+  return Math.abs(pos.x - storm.x) <= bounds.x && Math.abs(pos.z - storm.z) <= bounds.z;
 }
 
 function legalCell(c) {
+  const {bounds} = MAPS.palace;
   return c && [c.x, c.y, c.z].every(Number.isInteger)
-    && Math.abs(c.x) <= 34 && Math.abs(c.z) <= 24 && c.y >= 0 && c.y <= 8;
+    && Math.abs(c.x) <= bounds.x && Math.abs(c.z) <= bounds.z && c.y >= 0 && c.y <= bounds.height;
 }
 
 function near(x, z, point) {
@@ -79,7 +55,7 @@ function near(x, z, point) {
 
 // Keep three-wide spawn/shop/forge lanes open to an island edge, and leave
 // a north/south approach to each neutral mine. The two bed cells stay reserved.
-export function reserved({ x, y, z }) {
+export function reserved({ x, y, z }, m) {
   for (const t of TEAMS) {
     const b = BASES[t];
     if (b.spawns.some(s => near(x, z, s))) return true;
@@ -90,6 +66,7 @@ export function reserved({ x, y, z }) {
       || (x === b.x + Math.sign(b.x) && z === 0))) return true;
     if (y === 1 && b.beds.some(c => c.x === x && c.z === z)) return true;
   }
+  if (mapFor(m).id==='ring' && Math.abs(x)<=1 && Math.abs(z)<=14) return true;
   return Math.abs(x) <= 1 && (Math.abs(z) <= 6 || (Math.abs(z) >= 14 && Math.abs(z) <= 22));
 }
 
@@ -156,7 +133,7 @@ export function place(m, p, cells, kind = 'cloud', { skill = false, preview = fa
     return { ok: false, reason: '起点须紧贴已有方块' };
   }
   for (const c of cells) {
-    if (reserved(c) || solid(m, c) || occupied(m, c)) {
+    if (reserved(c, m) || solid(m, c) || occupied(m, c)) {
       return { ok: false, reason: '不能覆盖方块、玩家或保护区' };
     }
   }
@@ -172,7 +149,9 @@ export function breakBlock(m, cell) {
   if (!legalCell(cell) || !MATERIALS.includes(solid(m, cell))) {
     return { ok: false, reason: '只能拆除搭建块' };
   }
-  delete m.blocks[key(cell)];
+  const removed = key(cell);
+  delete m.blocks[removed];
+  for (const p of m.players || []) if (p.mining?.key === removed) p.mining = null;
   return { ok: true };
 }
 

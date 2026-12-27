@@ -1,3 +1,4 @@
+import { beginChallenge } from '../scripts/arcade/challenges.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -20,12 +21,16 @@ function start(stage=1,difficulty='normal'){
 }
 function win(m,elapsed=150000,deaths=0){
   Object.assign(m.journey,{phase:'cleared',now:m.journey.startedAt+elapsed,deaths});
+  if(deaths)m.players[0].stats={deaths};
   award(m);
 }
 function replay(m){
   const s=m.journey;
   m.journey={stage:s.stage,hard:s.hard,phase:'fight',startedAt:s.now+15000,deaths:0,awards:[]};
-  for(const p of m.players)if(!p.left)Object.assign(p,{remaining:45000,eligible:true,earnedStage:0,hp:100});
+  for(const p of m.players)if(!p.left){
+    Object.assign(p,{remaining:45000,eligible:true,earnedStage:0,hp:100,stats:{}});
+    beginChallenge(m.journey,p);
+  }
 }
 
 test('C3 — old clear records grant only owned relics once, preserve skin and never infer unknown stars',()=>{
@@ -53,7 +58,9 @@ test('C3 — hard and normal keep separate best stars and combine only nine perm
   for(let n=1;n<=7;n++){
     m.journey.stage=n;
     assert.equal(commonStage(m.players,'hard'),n);
-    win(m,240000);
+    // Isolate progression from the combat tests that generate these events.
+    beginChallenge(m.journey,p).count=n===7?3:n===2?2:1;
+    win(m,249000);
     rewards.push(m.journey.awards[0].relic);
     assert.equal(p.progress.hard.stars[n],3);
     assert.deepEqual(p.progress.stars,{});
@@ -61,7 +68,9 @@ test('C3 — hard and normal keep separate best stars and combine only nine perm
     assert.equal(p.earnedStage,n);
     replay(m);
     win(m,240001,1);
-    assert.equal(m.journey.stars,1);
+    assert.equal(p.starResult.stars,1);
+    assert.equal(m.players[1].starResult.stars,2);
+    assert.equal(m.journey.stars,2);
     assert.equal(p.progress.hard.stars[n],3);
     assert.deepEqual(m.journey.awards,[]);
     assert.equal(canGo(m,p,'next').ok,n<7);
@@ -77,19 +86,22 @@ test('C3 — hard and normal keep separate best stars and combine only nine perm
   assert.deepEqual(mergeProgress(combined,{unlocked:1}),combined);
 });
 
-test('C3 — reaching zero before resurrection loses the clean-run star, faster replay can improve it',()=>{
+test('C3 — reaching zero before resurrection loses the clean-run star, only a personal challenge can improve it',()=>{
   const m=start(2);
   win(m,239999,1);
-  assert.equal(m.journey.stars,2);
+  assert.equal(m.players[0].starResult.stars,1);
+  assert.equal(m.players[1].starResult.stars,2);
   replay(m);
   win(m,240001,0);
   assert.equal(m.journey.stars,2);
   replay(m);
   m.players[1].hp=0;
   win(m,240000);
-  assert.equal(m.journey.stars,2);
+  assert.equal(m.players[0].starResult.stars,2);
+  assert.equal(m.players[1].starResult.stars,1);
   replay(m);
-  win(m,240000);
+  m.players[0].challenge.count=2;
+  win(m,299000);
   assert.equal(m.players[0].progress.stars[2],3);
   assert.deepEqual(m.journey.awards,[]);
 });

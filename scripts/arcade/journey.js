@@ -1,3 +1,4 @@
+import { beginChallenge, brokenWeb, splitHit, starResult } from './challenges.js';
 import { count, feedback } from './feedback.js';
 import { STAGES, RELICS, progress, commonStage, leader, handover, canGo, award } from './campaign.js';
 import { heroReset, gear, harm, gain, power, heroAct, heroTick, selfRescue } from './heroes.js';
@@ -59,6 +60,7 @@ export function create(m, { seed = 1, now = 0, stage = commonStage(m.players,m.d
     p.progress=progress(p.progress);
     Object.assign(p,{eligible:online(p),remaining:45000,revives:2,out:false,blocks:p.role==='steve'?12:0,
       stats:{},skillAt:0,attackAt:0,damage:0,earnedStage:0,rewards:[],feedback:[]});
+    beginChallenge(s,p);
     heroReset(m,p);
     reset(m,p);
     p.yaw=Math.atan2(p.x,p.z);p.pitch=0;
@@ -106,12 +108,14 @@ export function hit(m, p, targetId, weapon = 'sword', now = m.journey.now) {
   p.attackAt = now + (ranged ? 1000 : 600);
   if (e.kind === 'web') {
     if (--e.hp === 0) {
+      brokenWeb(s,p,e,now);
       if (e.player !== p.id) count(p,'rescues');
       freeWeb(m, e);
     }
     return success(e.hp ? '再击一次破网' : '已挣脱蛛网');
   }
   if (e.kind === 'clone') {
+    splitHit(s,p,false);
     harm(m,p,10,true,e);
     p.mistakeUntil=now+1500;
     return success('击中分身，遭到反击');
@@ -129,6 +133,7 @@ function strike(m,p,e,amount,summon=false){
   p.damage+=damage;
   count(p,'damage',damage);feedback(p,'hit',damage,s.now);
   if(!summon)gain(p,'hit',damage,s.now);
+  if(e===s.boss&&!summon)splitHit(s,p,true);
   if(e===s.boss)for(const clone of s.clones)clone.hp=e.hp;
   return damage;
 }
@@ -215,6 +220,10 @@ function finish(m, phase, reason) {
   Object.assign(s, { phase, reason, until: s.now, warnings: [] });
   bossCleanup(m);s.summons=[];
   if(phase==='cleared')award(m);
+  else for(const p of m.players){
+    const path=s.hard?p.progress?.hard:p.progress;
+    p.starResult=starResult(s,p,false,path?.stars?.[s.stage]);
+  }
 }
 
 export function disconnect(m,p){

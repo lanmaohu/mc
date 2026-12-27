@@ -134,7 +134,9 @@ function figure(view,m,e){
     const a=s.now/320;
     for(const sign of sides)part(Math.sin(a)*sign*1.53,1.45+rise,Math.cos(a)*sign*1.53,0xffb845,.28,.28,.28);
   }
-  const tag=stun?'硬直':b.armorUntil>s.now?'硬甲 · 清小石人':b.enraged?'狂暴':b.name;
+  const revealed=n===4&&e.shadow&&b.revealUntil>s.now;
+  if(revealed)view.circle({x:e.x,z:e.z,radius:1.24},gold,.57);
+  const tag=revealed?'✓ 真身':stun?'硬直':b.armorUntil>s.now?'硬甲 · 清小石人':b.enraged?'狂暴':b.name;
   view.label(e.x,e.y+(n===6?2.39:n===7?4.61:3.88),e.z,tag+' '+e.hp,.56);
 }
 
@@ -258,7 +260,11 @@ export function drawJourney(view,m) {
     view.label(o.x,1.7,o.z,'氧气 +',.45);
     for(let i=0;i<4;i++)view.box(o.x+Math.cos(i)*.7,.58+(i*.37+s.now/1450)%1.86,o.z+Math.sin(i)*.7,teal,.16,.16,.16);
   }
-  for(const o of s.platforms)view.circle(o,0x63ffc7,.61);
+  for(const o of s.platforms){
+    const safe=m.me.challenge?.platformUntil>s.now&&Math.hypot(o.x-m.me.x,o.z-m.me.z)<=o.radius;
+    view.circle(o,safe?0xffe57e:0x63ffc7,.61);
+    if(safe)view.circle({...o,radius:o.radius*.82},0x63ffc7,.62);
+  }
   for(const o of gate?.refuges||[])view.circle(o,0x63ffc7,.61);
   for(const o of s.lava)view.box(o.x,.54,o.z,0xff5026,o.width,.09,o.depth);
   for(const o of s.webs){
