@@ -12,6 +12,7 @@ export const DEFAULT_HOTBAR = Object.freeze([
 
 export const PLACEABLE_ITEM_KEYS = Object.freeze([
   ...DEFAULT_HOTBAR, 'grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock', 'bed', 'carpet', 'sign',
+  'peachLeaves', 'glowstone',
 ]);
 
 export const HOTBAR_KEYS = Object.freeze([...PLACEABLE_ITEM_KEYS, ...THROW_KEYS]);

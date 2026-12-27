@@ -110,7 +110,8 @@ const FALLBACK_COLORS = [0x10b981, 0xf59e0b, 0x8b5cf6, 0x06b6d4];
 const visibleBed = (block, player) => isBedBlock(block.blockId) && !player?.bedsSupported
   ? { ...block, blockId: 3 } : block;
 
-const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock', 'bed', 'carpet', 'sign', 'cactus', ...THROW_KEYS, ...POTION_KEYS];
+const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock', 'bed', 'carpet', 'sign', 'cactus',
+  'peachLeaves', 'glowstone', ...THROW_KEYS, ...POTION_KEYS];
 
 function pickColorForName(name, fallbackIndex = 0) {
   const upper = String(name ?? '').trim().toUpperCase();

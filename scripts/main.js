@@ -1,4 +1,5 @@
 import { CloudArcade } from './arcade/client.js';
+import { wildlandHint } from './wildland.js';
 import { TeamView } from './teamView.js';
 import { SupplyView } from './supplyView.js';
 import './p4.css';
@@ -416,9 +417,15 @@ function updatePlayHints() {
 
   const castle = castleGuidance.update({ castle: mpClient.castleGuidanceState,
     position: player.position, profileKey, ready });
-  const fist = playing && !canGreetFeiyu()
-    ? mpClient.fistBlocks.getAimHint(player.camera) : null;
-  hud.renderPlayHints({ guide, castle, fist, playing });
+  let aimHint = null;
+  if (playing && !canGreetFeiyu()) {
+    aimHint = mpClient.fistBlocks.getAimHint(player.camera);
+    if (!aimHint && player.activeSlot === 0 && player.selectedCoords) {
+      const { x, y, z } = player.selectedCoords;
+      aimHint = wildlandHint(world.getBlock(x, y, z));
+    }
+  }
+  hud.renderPlayHints({ guide, castle, aimHint, playing });
 
   if (!playing || !dayNight.isDuskWarning || dayNight.isNight) return;
   const key = 'mc-dusk:' + JSON.stringify([worldKey, profileKey]);

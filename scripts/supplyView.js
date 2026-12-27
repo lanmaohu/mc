@@ -3,6 +3,7 @@ import { RESOURCE_NAMES as names } from './blocks.js';
 import { supplyGoal } from './supplyGoal.js';
 
 const sources={tree:'挖树干取得原木',leaves:'挖树冠采集树叶',stone:'挖掘地表下方的石层',
+  peachLeaves:'采集粉色桃树的树冠，带果的还会掉仙桃',glowstone:'挖开青色晶簇下方的一层土，再采集萤石',
   sand:'在沙地挖沙子',grass:'在草地表面挖草方块',dirt:'挖开草地下面的泥土',
   snow:'在雪地挖雪块',monsterBlock:'用铁锹挖城堡地带的怪兽方块'};
 

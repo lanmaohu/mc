@@ -18,6 +18,8 @@ const textureFiles = {
   sand: 'sand.png',
   grass: 'grass_side.png',
   leaves: 'leaves.png',
+  peachLeaves: 'peach_leaves.svg',
+  glowstone: 'glowstone.svg',
   snow: 'snow_side.png',
   fist: 'fist.png',
   pollution: 'pollution.png',
@@ -81,6 +83,8 @@ export function renderHotbar(player) {
 }
 
 const ITEM_DESCRIPTIONS = {
+  peachLeaves: '粉色树冠可采集做装饰。挖带果的树叶还能获得仙桃，拾取回复 20 点生命。',
+  glowstone: '青色晶簇下方一格藏着萤石。可做夜间路标，只有石头本身发光，不会阻止刷怪。',
   ...Object.fromEntries(THROW_POTIONS.map(item => [item.key, `${THROW_HINT}。${item.effect}，无视护甲与抗性，无敌时免疫。`])),
   sign: '放置后点击写字，也可以右键或按 E 编辑。用铁镐挖下回收。',
   carpet: '铺在承重方块上，厚度为 1/5 格。站在上面每完整一秒恢复 1 点生命。',

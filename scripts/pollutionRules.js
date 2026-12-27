@@ -1,9 +1,10 @@
 import { MIN_BUILD_Y } from './worldBounds.js';
+import { PEACH_CANOPY } from './wildland.js';
 export const POLLUTION_BLOCK_ID = 21;
 export const POLLUTION_DELAY_MS = 1000;
 export const POLLUTION_CHANCES = Object.freeze([0.50, 0.25, 0.15, 0.10, 0.05, 0]);
 
-const ELIGIBLE_BLOCK_IDS = new Set([1, 2, 3, 6, 7, 8, 10, 11, 12, 14]);
+const ELIGIBLE_BLOCK_IDS = new Set([1, 2, 3, 6, 7, 8, 10, 11, 12, 14, ...PEACH_CANOPY]);
 const DIRECTIONS = [
   { x: -1, y: 0, z: 0 },
   { x: 1, y: 0, z: 0 },

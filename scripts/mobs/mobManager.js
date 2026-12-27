@@ -8,7 +8,7 @@ import { CASTLE_GUARD_ID_PREFIX } from '../castleState.js';
 import { isWithinCastleVolume } from '../castleBuilder.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
 import { blocks, isSolidBlockId } from '../blocks';
-import { canSpawnOnFloor, getSpawnBodyBounds, getSpawnFloorY } from '../spawnTerrain.js';
+import { canSpawnOnFloor, getSpawnBodyBounds, getSpawnFloorY, isSpawnFloorBlock } from '../spawnTerrain.js';
 import { directAttackDamage } from '../potions.js';
 import { BOW_TIERS, readBowTier, getWeaponStats } from '../weaponTiers.js';
 import { createIndoorSpawnSearch, canSpawnInNightTerrain, INDOOR_SPAWN_MAX_DISTANCE, INDOOR_SPAWN_MAX_HEIGHT_DIFF,
@@ -205,13 +205,7 @@ export class MobManager {
       const block = this.world.getBlock(bx, y, bz);
       if (!block) continue;
       const id = block.id;
-      const isGround =
-        isSolidBlockId(id) &&
-        id !== blocks.leaves.id &&
-        id !== blocks.jungleLeaves.id &&
-        id !== blocks.tnt.id;
-
-      if (isGround) {
+      if (isSpawnFloorBlock(id)) {
         const above1 = this.world.getBlock(bx, y + 1, bz);
         const above2 = this.world.getBlock(bx, y + 2, bz);
         if (above1 && !isSolidBlockId(above1.id) && above2 && !isSolidBlockId(above2.id)) {

@@ -1,3 +1,5 @@
+import { PEACH_CANOPY } from './wildland.js';
+
 const RAIN_PROFILES = {
   rain: { volume: 0.10, cutoff: 1600 },
   storm: { volume: 0.27, cutoff: 2300 }
@@ -9,7 +11,7 @@ const RAIN_FADE_OUT_MS = 150;
 const SOUND_SETTINGS_KEY = 'mc_sound_settings';
 const WOOD_BLOCK_IDS = new Set([6, 11, 17, 18, 15, 25, 26]);
 const SAND_SNOW_BLOCK_IDS = new Set([8, 10]);
-const DIRT_FOLIAGE_BLOCK_IDS = new Set([1, 2, 7, 12, 13, 14]);
+const DIRT_FOLIAGE_BLOCK_IDS = new Set([1, 2, 7, 12, 13, 14, ...PEACH_CANOPY]);
 
 function readSoundSettings() {
   if (typeof localStorage === 'undefined') return { muted: false, volume: 1 };

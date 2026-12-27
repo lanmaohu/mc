@@ -1,4 +1,5 @@
 import { BEDROCK_Y } from './worldBounds.js';
+import { PEACH_CANOPY } from './wildland.js';
 import { CASTLE_BLOCK, CASTLE_SPAWN } from './castleBuilder.js';
 import { FEIYU_LANDMARK_SITES } from './feiyuLandmarkLayout.js';
 import { bedParts } from './bedState.js';
@@ -22,7 +23,7 @@ const GATE_CENTER_Z = ARENA_DEPTH / 2;
 const WATER_TOP = 4;
 const MAX_GROUND_CHANGE = 3;
 const GROUND_IDS = new Set([1, 2, 3, 4, 5, 8, 10, 14]);
-const NATURAL_COVER_IDS = new Set([0, 6, 7, 9, 11, 12, 13]);
+const NATURAL_COVER_IDS = new Set([0, 6, 7, 9, 11, 12, 13, ...PEACH_CANOPY]);
 const WALKABLE_AIR = new Set([CASTLE_BLOCK.empty, 9]);
 const SEARCH_RINGS = [
   [24, 32], [28, 32], [32, 36], [32, 40], [32, 44], [40, 40]

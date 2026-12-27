@@ -1,4 +1,5 @@
 import { BEDROCK_Y } from './worldBounds.js';
+import { PEACH_CANOPY } from './wildland.js';
 import { blocks, isSolidBlockId } from './blocks.js';
 
 export function getSpawnFloorY(feetY) {
@@ -32,7 +33,7 @@ export function isSpawnSpaceClear(world, x, feetY, z, radius, height) {
 
 export function isSpawnFloorBlock(id) {
   return isSolidBlockId(id) && id !== blocks.leaves.id && id !== blocks.jungleLeaves.id &&
-    id !== blocks.tnt.id;
+    !PEACH_CANOPY.includes(id) && id !== blocks.tnt.id;
 }
 
 export function canSpawnOnFloor(world, x, feetY, z, radius, height) {

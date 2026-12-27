@@ -28,6 +28,13 @@ function loadTexture(path) {
   return texture;
 }
 
+const ripples = loadTexture('textures/river.svg');
+ripples.wrapS = ripples.wrapT = THREE.RepeatWrapping;
+ripples.repeat.set(4, 4);
+export const waterMaterial = new THREE.MeshLambertMaterial({
+  map: ripples, transparent: true, opacity: 0.66, side: THREE.DoubleSide
+});
+
 const textures = {
   cactusSide: loadTexture('textures/cactus_side.png'),
   cactusTop: loadTexture('textures/cactus_top.png'),
@@ -41,6 +48,9 @@ const textures = {
   jungleTreeTop: loadTexture('textures/jungle_tree_top.png'),
   jungleLeaves: loadTexture('textures/jungle_leaves.png'),
   leaves: loadTexture('textures/leaves.png'),
+  peachLeaves: loadTexture('textures/peach_leaves.svg'),
+  ripePeach: loadTexture('textures/ripe_peach.svg'),
+  glowstone: loadTexture('textures/glowstone.svg'),
   treeSide: loadTexture('textures/tree_side.png'),
   treeTop: loadTexture('textures/tree_top.png'),
   sand: loadTexture('textures/sand.png'),
@@ -229,6 +239,28 @@ export const blocks = {
     name: 'jungleLeaves',
     material: new THREE.MeshLambertMaterial({ map: textures.jungleLeaves })
   },
+  peachLeaves: {
+    ...terrainBlocks.peachLeaves,
+    name: 'peachLeaves',
+    material: new THREE.MeshLambertMaterial({
+      map: textures.peachLeaves, emissiveMap: textures.peachLeaves, emissive: 0xffffff, emissiveIntensity: 0.08
+    })
+  },
+  ripePeach: {
+    ...terrainBlocks.ripePeach,
+    name: 'ripePeach',
+    material: new THREE.MeshLambertMaterial({
+      map: textures.ripePeach, emissiveMap: textures.ripePeach, emissive: 0xffffff, emissiveIntensity: 0.08
+    })
+  },
+  glowstone: {
+    ...terrainBlocks.glowstone,
+    name: 'glowstone',
+    material: new THREE.MeshLambertMaterial({
+      map: textures.glowstone, emissiveMap: textures.glowstone,
+      emissive: 0xffffff, emissiveIntensity: 0.65
+    })
+  },
   cactus: {
     ...terrainBlocks.cactus,
     name: 'cactus',
@@ -397,6 +429,8 @@ export const RESOURCE_NAMES = {
   carpet: '地毯',
   grass: '草方块',
   leaves: '树叶',
+  peachLeaves: '桃花叶',
+  glowstone: '萤石',
   snow: '雪块',
   apple: '仙桃',
   castleKey: '城堡钥匙'
@@ -425,6 +459,9 @@ const BLOCK_DROP_MAP = {
   [blocks.jungleTree.id]: 'tree',
   [blocks.leaves.id]: 'leaves',
   [blocks.jungleLeaves.id]: 'leaves',
+  [blocks.peachLeaves.id]: 'peachLeaves',
+  [blocks.ripePeach.id]: 'peachLeaves',
+  [blocks.glowstone.id]: 'glowstone',
   [blocks.stone.id]: 'stone',
   [blocks.sand.id]: 'sand',
   [blocks.ladder.id]: 'ladder',
@@ -441,6 +478,7 @@ const BLOCK_DROP_MAP = {
 export function getBlockDrops(blockId, { natural = true } = {}) {
   const item = BLOCK_DROP_MAP[blockId];
   const drops = item ? [item] : [];
+  if (natural && blockId === blocks.ripePeach.id) drops.push('apple');
   if (natural && (item === 'leaves' || blockId === blocks.cactus.id)) {
     const peachChance = item === 'leaves' ? 0.25 : 0.35;
     if (Math.random() < peachChance) drops.push('apple');

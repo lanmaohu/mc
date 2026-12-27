@@ -1,4 +1,5 @@
 import { CASTLE_BLOCK, CASTLE_SPAWN } from './castleBuilder.js';
+import { PEACH_CANOPY } from './wildland.js';
 import { FEIYU_LANDMARK_SITES } from './feiyuLandmarkLayout.js';
 import { MONSTER_BLOCK_ID } from './monsterBlockItems.js';
 
@@ -15,7 +16,7 @@ const TOWER_TOP = 11;
 const CLEARANCE_TOP = 13;
 const WORLD_HEIGHT = 32;
 const GROUND_IDS = new Set([1, 2, 3, 4, 5, 8, 10, 14]);
-const NATURAL_COVER_IDS = new Set([0, 6, 7, 9, 11, 12, 13, MONSTER_BLOCK_ID]);
+const NATURAL_COVER_IDS = new Set([0, 6, 7, 9, 11, 12, 13, ...PEACH_CANOPY, MONSTER_BLOCK_ID]);
 const PASSABLE_IDS = new Set([0, 9, 15, 16, 18]);
 const TOWERS = [
   { x: -18, z: 18, direction: { x: 1, z: 0 } },

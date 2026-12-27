@@ -5,6 +5,8 @@ const LINE_ITEMS = new Set([
   "stone",
   "sand",
   "leaves",
+  "peachLeaves",
+  "glowstone",
   "snow",
 ]);
 const AXES = new Set(["x", "y", "z"]);

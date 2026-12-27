@@ -1,4 +1,5 @@
 import { BEDROCK_Y } from '../worldBounds.js';
+import { PEACH_CANOPY } from '../wildland.js';
 import { visibleTeammate, landingRisk, canConfirmLanding } from '../teleportSafety.js';
 import { arenaContains } from '../arenaRules.js';
 import { isSolidBlockId, terrainBlocks } from '../voxelTerrain.js';
@@ -6,7 +7,7 @@ import { CARPET_BLOCK_ID } from '../carpetRules.js';
 
 const HEIGHT = 1.75;
 const offsets = [[2,0],[-2,0],[0,2],[0,-2],[1,1],[1,-1],[-1,1],[-1,-1],[2,1],[-2,1],[1,2],[1,-2]];
-const dangers = new Set([19, CARPET_BLOCK_ID, terrainBlocks.leaves.id,terrainBlocks.jungleLeaves.id]);
+const dangers = new Set([19, CARPET_BLOCK_ID, terrainBlocks.leaves.id, terrainBlocks.jungleLeaves.id, ...PEACH_CANOPY]);
 
 // All candidates are centered so the full player cylinder fits in one column.
 export function rallySpot({room,read,source,target,blocked=()=>false},fixed=null) {

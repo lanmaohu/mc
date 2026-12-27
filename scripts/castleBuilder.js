@@ -13,6 +13,8 @@
  * 镐子挖掘路径同样先过该钩子，所以宝箱不会被误挖成铁矿石掉落。
  */
 
+import { PEACH_CANOPY } from './wildland.js';
+
 export const CASTLE_BLOCK = Object.freeze({
   empty: 0,
   stone: 3,
@@ -50,7 +52,7 @@ export function isCastleSite(site) {
 }
 
 // 地表判定：这些方块出现在柱子顶部说明是树冠/树干/仙人掌，换个地方
-const OBSTRUCT_IDS = new Set([7, 12, 6, 11, 13]); // leaves, jungleLeaves, tree, jungleTree, cactus
+const OBSTRUCT_IDS = new Set([7, 12, 6, 11, 13, ...PEACH_CANOPY]);
 // 可以作地基的地面方块
 const GROUND_IDS = new Set([1, 14, 2, 8, 10, 3, 4, 5]); // grass, jungleGrass, dirt, sand, snow, stone, coalOre, ironOre
 const CLOUD_ID = 9;

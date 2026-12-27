@@ -75,7 +75,7 @@ export class SurvivalHUD {
     this.objectiveText = document.getElementById('play-objective-text');
     this.skipGuide = document.getElementById('btn-skip-first-night');
     this.pauseSkipGuide = document.getElementById('btn-pause-skip-first-night');
-    this.fistHint = document.getElementById('fist-status-hint');
+    this.aimHint = document.getElementById('fist-status-hint');
 
     this.hpBarFill = document.getElementById('hp-bar-fill');
     this.hpText = document.getElementById('hp-text');
@@ -87,7 +87,7 @@ export class SurvivalHUD {
     this.respawnBtn = document.getElementById('respawn-btn');
   }
 
-  renderPlayHints({ guide, castle, fist, playing }) {
+  renderPlayHints({ guide, castle, aimHint, playing }) {
     const objective = playing ? castle?.text ?? guide?.text : null;
     if (this.objective) this.objective.hidden = !objective;
     if (objective && this.objectiveText && this.objectiveText.textContent !== objective) {
@@ -95,9 +95,9 @@ export class SurvivalHUD {
     }
     if (this.skipGuide) this.skipGuide.hidden = !playing || !guide || Boolean(castle);
     if (this.pauseSkipGuide) this.pauseSkipGuide.hidden = !guide;
-    if (this.fistHint) {
-      this.fistHint.hidden = !playing || !fist;
-      if (fist && this.fistHint.textContent !== fist) this.fistHint.textContent = fist;
+    if (this.aimHint) {
+      this.aimHint.hidden = !playing || !aimHint;
+      if (aimHint && this.aimHint.textContent !== aimHint) this.aimHint.textContent = aimHint;
     }
   }
 

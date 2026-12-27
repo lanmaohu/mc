@@ -1,5 +1,6 @@
 import { SimplexNoise } from 'three/examples/jsm/math/SimplexNoise.js';
-import { generateSnowPark } from './snow/layout.js';
+import { generateSnowPark, inPark } from './snow/layout.js';
+import { PEACH_LEAVES_ID, RIPE_PEACH_ID, GLOWSTONE_ID } from './wildland.js';
 import { RNG } from './rng.js';
 import { TORCH_BLOCK_ID } from './inventoryModel.js';
 
@@ -13,6 +14,9 @@ export const terrainBlocks = {
   diamondOre: { id: 35, rarity: 0.992 },
   tree: { id: 6 },
   leaves: { id: 7 },
+  peachLeaves: { id: PEACH_LEAVES_ID },
+  ripePeach: { id: RIPE_PEACH_ID },
+  glowstone: { id: GLOWSTONE_ID },
   sand: { id: 8 },
   cloud: { id: 9 },
   snow: { id: 10 },
@@ -25,7 +29,7 @@ export const terrainBlocks = {
   doorOpen: { id: 18 },
 };
 
-function getCoordinateHash(seed, x, y, z) {
+export function getCoordinateHash(seed, x, y, z) {
   let hash = seed >>> 0;
   hash = Math.imul(hash ^ (x | 0), 0x85ebca6b);
   hash = Math.imul(hash ^ (y | 0), 0xc2b2ae35);
@@ -34,6 +38,19 @@ function getCoordinateHash(seed, x, y, z) {
   hash = Math.imul(hash, 0x7feb352d);
   hash ^= hash >>> 15;
   return (hash >>> 0) / 4294967296;
+}
+
+// Use world coordinates and independent salts. Consuming the terrain RNG here
+// would move existing trees, clouds and other resources in old saves.
+function shallowDeposit(seed, x, z) {
+  if (inPark(x, z, 16) || (x - 32) ** 2 + (z - 32) ** 2 <= 36) return null;
+  const size = 20;
+  const u = Math.floor(x / size), v = Math.floor(z / size);
+  const dx = x - (u * size + 3 + Math.floor(14 * getCoordinateHash(seed, u, 101, v)));
+  const dz = z - (v * size + 3 + Math.floor(14 * getCoordinateHash(seed, u, 102, v)));
+  if (dx * dx + dz * dz > 0.65 + 3.75 * getCoordinateHash(seed, x, 103, z)) return null;
+  const kind = getCoordinateHash(seed, u, 104, v);
+  return kind < 0.36 ? terrainBlocks.coalOre.id : kind < 0.64 ? terrainBlocks.ironOre.id : GLOWSTONE_ID;
 }
 
 const NON_SOLID_IDS = new Set([
@@ -197,7 +214,7 @@ export class VoxelTerrain {
 
   /**
    * 按离地表的深度分层生成地下材质：
-   * - 浅表 1~3 格：泥土（沙漠或水下为沙子）
+   * - 浅表 1~3 格：泥土（沙漠或水下为沙子），陆地第一层偶有浅矿
    * - 4 格及以下：岩石层（石头为主，镶嵌煤矿、铁矿和深层钻石矿）
    * @param {SimplexNoise} simplex
    * @param {number} x
@@ -211,7 +228,10 @@ export class VoxelTerrain {
       const soilId = (biome === 'Desert' || y <= this.params.terrain.waterOffset)
         ? terrainBlocks.sand.id
         : terrainBlocks.dirt.id;
-      this.setBlockId(x, y, z, soilId);
+      const deposit = depthFromSurface === 1 && y >= this.params.terrain.waterOffset && y >= 1
+        ? shallowDeposit(this.params.seed, this.position.x + x, this.position.z + z)
+        : null;
+      this.setBlockId(x, y, z, deposit ?? soilId);
       return;
     }
 
@@ -288,6 +308,10 @@ export class VoxelTerrain {
     const minR = this.params.trees.canopy.minRadius;
     const maxR = this.params.trees.canopy.maxRadius;
     const r = Math.round(minR + (maxR - minR) * rng.random());
+    const wx = this.position.x + centerX, wz = this.position.z + centerZ;
+    const grove = getCoordinateHash(this.params.seed, Math.floor(wx / 28), 105, Math.floor(wz / 28));
+    const peach = !inPark(wx, wz, 20) &&
+      getCoordinateHash(this.params.seed, wx, 106, wz) < (grove < 0.32 ? 0.8 : 0.08);
 
     for (let x = -r; x <= r; x++) {
       for (let y = -r; y <= r; y++) {
@@ -301,7 +325,10 @@ export class VoxelTerrain {
           if (block && block.id !== terrainBlocks.empty.id) continue;
           // Fill in the tree canopy with leaves based on the density parameter
           if (n < this.params.trees.canopy.density) {
-            if (biome === 'Temperate') {
+            if (peach) {
+              const ripe = getCoordinateHash(this.params.seed, wx + x, centerY + y, wz + z) < 0.1;
+              this.setBlockId(centerX + x, centerY + y, centerZ + z, ripe ? RIPE_PEACH_ID : PEACH_LEAVES_ID);
+            } else if (biome === 'Temperate') {
               this.setBlockId(centerX + x, centerY + y, centerZ + z, terrainBlocks.leaves.id);
             } else if (biome === 'Jungle') {
               this.setBlockId(centerX + x, centerY + y, centerZ + z, terrainBlocks.jungleLeaves.id);

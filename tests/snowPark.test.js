@@ -96,7 +96,7 @@ test('chunk regeneration is deterministic, matching the server and leaving spawn
     }
   }
   const spawn = new VoxelTerrain(size, params, { ...CASTLE_SPAWN, y: 0 }).generate();
-  assert.equal(spawn.flat(2).some(cell => cell.id >= ICE), false);
+  assert.equal(spawn.flat(2).some(cell => cell.id >= ICE && cell.id <= POWDER), false);
 });
 
 test('all eight runs finish smoothly with clear headroom even at 10 fps', () => {

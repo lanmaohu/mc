@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { doorAxis, doorPose, isDoorBlock } from './doorRules.js';
 import { VoxelTerrain } from './voxelTerrain.js';
+import { addWildScenery } from './wildScenery.js';
 import { BEDROCK_Y, MIN_BUILD_Y, subsoilId } from './worldBounds.js';
-import { blocks, isSolidBlockId, isOpaqueBlockId } from './blocks';
+import { blocks, isSolidBlockId, isOpaqueBlockId, waterMaterial } from './blocks.js';
 
 const geometry = new THREE.BoxGeometry();
+const waterGeometry = new THREE.PlaneGeometry();
 const BLOCK_BY_ID = new Map(
   Object.values(blocks)
     .filter((b) => b.id !== blocks.empty.id)
@@ -28,6 +30,7 @@ export class WorldChunk extends THREE.Group {
   */
   data = [];
   #subsoil = [];
+  #scenery = null;
   onTorchChange = null;
   #torchKeys = new Set();
 
@@ -76,20 +79,10 @@ export class WorldChunk extends THREE.Group {
   }
 
   generateWater() {
-    const material = new THREE.MeshLambertMaterial({
-      color: 0x9090e0,
-      transparent: true,
-      opacity: 0.5,
-      side: THREE.DoubleSide
-    });
-
-    const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(), material);
+    const waterMesh = new THREE.Mesh(waterGeometry, waterMaterial);
     waterMesh.rotateX(-Math.PI / 2.0);
-    waterMesh.position.set(
-      this.size.width / 2,
-      this.params.terrain.waterOffset + 0.4,
-      this.size.width / 2
-    );
+    const center = (this.size.width - 1) / 2;
+    waterMesh.position.set(center, this.params.terrain.waterOffset + 0.4, center);
     waterMesh.scale.set(this.size.width, this.size.width, 1);
     waterMesh.layers.set(1);
 
@@ -229,6 +222,7 @@ export class WorldChunk extends THREE.Group {
       mesh.computeBoundingSphere();
       this.add(mesh);
     }
+    this.#scenery = addWildScenery(this);
   }
 
   #ensureMeshForBlock(blockId) {
@@ -416,7 +410,10 @@ export class WorldChunk extends THREE.Group {
     */
   setBlockId(x, y, z, id) {
     const cell = this.getBlock(x, y, z);
-    if (cell && y > BEDROCK_Y) cell.id = id;
+    if (cell && y > BEDROCK_Y) {
+      this.#scenery?.invalidate(x, y, z);
+      cell.id = id;
+    }
   }
 
 
@@ -478,6 +475,7 @@ export class WorldChunk extends THREE.Group {
   }
 
   disposeInstances() {
+    this.#scenery = null;
     if (this.loaded && this.onTorchChange) {
       for (const key of this.#torchKeys) {
         const [x, y, z] = key.split(',').map(Number);

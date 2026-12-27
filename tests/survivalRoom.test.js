@@ -10,6 +10,7 @@ import { attachMultiplayerWebSocket } from './roomFixture.js';
 import { CRAFTING_RECIPES } from '../scripts/craftingRules.js';
 import { HOTBAR_KEYS } from '../scripts/inventoryModel.js';
 import { TNT_BLOCK_ID } from '../scripts/tntState.js';
+import { GLOWSTONE_ID, PEACH_LEAVES_ID } from '../scripts/wildland.js';
 
 const wallId = 34;
 const carpet = { x: 8, y: 20, z: -12 };
@@ -88,6 +89,38 @@ async function fixture(t) {
     }
   };
 }
+
+test('peach leaves and glowstone sync between builders and survive restart and legacy inventory saves', async t => {
+  const room = await fixture(t);
+  const alice = await room.connect('Alice');
+  const bob = await room.connect('Bob');
+  const placed = [
+    { ...sentry, blockId: GLOWSTONE_ID },
+    { ...sentry, y: sentry.y + 1, blockId: PEACH_LEAVES_ID }
+  ];
+  for (const cell of placed) {
+    alice.send('block_change', cell);
+    await bob.next('block_change', matches(cell));
+  }
+  const save = async (client, saveSequence, data) => {
+    client.send('save_progress', {
+      name: 'Alice', saveSession: client.init.saveSession, saveSequence, manual: true,
+      health: 100, combatVersion: client.init.combat.version, ...data
+    });
+    assert.equal((await client.next('save_ack')).ok, true);
+  };
+  const hotbar = ['glowstone', 'peachLeaves', null, null, null, null, null, null];
+  await save(alice, 1, { hotbar, inventory: { ...alice.init.savedProfile.inventory, glowstone: 2, peachLeaves: 3 } });
+  await room.restart();
+  const returned = await room.connect('Alice', alice.init.saveSession, true);
+  assert.deepEqual(returned.init.savedProfile.hotbar, hotbar);
+  for (const cell of placed) assert.ok(returned.init.blocks.some(matches(cell)));
+  await save(returned, 2, { inventory: { tree: 2 } });
+  const restored = (await room.read()).profiles.ALICE;
+  assert.deepEqual(restored.hotbar, hotbar);
+  assert.equal(restored.inventory.glowstone, 2);
+  assert.equal(restored.inventory.peachLeaves, 3);
+});
 
 test('salvage survives write failure, concurrent stale inventory, replay and restart', async t => {
   const room = await fixture(t);
