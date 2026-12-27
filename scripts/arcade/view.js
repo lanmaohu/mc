@@ -2,7 +2,7 @@ import { chestPoint } from '../sky/tactics.js';
 import * as T from 'three';
 import { RemotePlayer } from '../multiplayer/remotePlayer.js';
 import { ISLANDS,BASES,zone } from '../sky/board.js';
-import { ground } from './journey.js';
+import { drawJourney } from './journeyView.js';
 import { eye,dist } from './motion.js';
 
 const colors={red:0xf5474e,blue:0x328eff,center:0x46b597,north:0x6cbdd6,south:0x6cbdd6,
@@ -143,38 +143,21 @@ export class SkyView{
     }
   }
   battle(m){
-    const s=m.journey;
-    const r=14;
-    for(let x=-r;x<=r;x++)for(let z=-r;z<=r;z++){
-      if(!ground(m,x,z))continue;
-      const floor=[0,0xab937b,0xb4a087,0x399699,0x726584,0x603746,0x505378,0xcc9044][s.stage];
-      this.box(x,0,z,(x+z)%2?floor:floor+0x080808);
-    }
-    for(const o of s.pillars)this.box(o.x,1.55,o.z,0x716584,1.9,2.1,1.9);
-    for(const o of s.bubbles){this.circle(o,0x51efff);this.label(o.x,1.5,o.z,'氧气 +');}
-    for(const o of s.platforms)this.circle(o,0x63ffc7);
-    for(const o of s.lava)this.box(o.x,.54,o.z,0xff5026,o.width,.09,o.depth);
-    for(const o of s.webs)this.box(o.x,1,o.z,0xfffdeb,1,.9,.97);
-    for(const w of s.warnings){
-      const c=w.kind==='current'?0x2eeeff:0xff192b;
-      if(Number.isFinite(w.endX)){
-        const dx=w.endX-w.x,dz=w.endZ-w.z;
-        this.box(w.x+dx/2,.61,w.z+dz/2,c,w.width||3,.075,Math.hypot(dx,dz),Math.atan2(dx,dz));
-      }else if(w.radius>0&&w.radius<18)this.circle(w,c,.66);
-      this.label(w.x,3.4,w.z,w.text+' '+secs(w.at-m.time));
-    }
-    for(const e of [s.boss,...s.clones]){
-      if(e.hp<=0)continue;
-      const {x,y,z}=e, k=1.55;
-      if(e.shadow)this.box(x,.526,z,0x281c38,1.82,.04,1.62);
-      this.box(x,y+.56*k,z,0x422947,.73*k,1.12*k,.65*k);
-      this.box(x,y+1.41*k,z,0xb54351,k,.79*k,k);
-      const a=Math.atan2(m.me.x-x,m.me.z-z);
-      for(const sign of [-1,1]){
-        this.box(x+k*(.5*Math.sin(a)+sign*.21*Math.cos(a)),y+1.45*k,z+k*(.5*Math.cos(a)-sign*.21*Math.sin(a)),0xffe944,.18*k,.12*k,.1*k,a);
-        this.box(x+sign*.65,y+2.78,z,0xffdb99,.28,.63,.3);
+    drawJourney(this,m);
+    for(const e of m.journey.summons||[]){
+      const {x,y,z}=e;
+      if(e.kind==='tower'){
+        for(const k of [-.24,.24])this.box(x+k,y+.7,z,0x724e38,.17,1.4,.17);
+        this.box(x,y+1.38,z,0xd28c48,.92,.21,.75);
+        this.box(x,y+1.76,z,0x256974,.62,.52,.53);
+        this.box(x,y+1.78,z,0xffda60,1.12,.09,.16,m.time/500);
+      }else{
+        this.box(x,y+.53,z,0xa43d24,.46,.73,.42);
+        this.box(x,y+1.1,z,0xf3ae5a,.57,.58,.57);
+        this.box(x,y+1.26,z,0xffe95b,.62,.09,.62);
+        this.box(x+.36,y+.8,z,0xe49834,.08,1.63,.08);
       }
-      this.label(x,y+2.32*k,z,s.boss.name+' '+e.hp,.52);
+      this.label(x,y+2.4,z,(e.kind==='tower'?'箭塔 ':'分身 ')+secs(e.until-m.time),.38);
     }
   }
   sync(m){
@@ -196,7 +179,7 @@ export class SkyView{
         actor=new RemotePlayer(data);this.scene.add(actor);this.actors.set(p.id,actor);
       }else actor.applyNetworkState(data,dist(p,actor.position)>4);
       this.box(p.x,p.y+2.2,p.z,color,.45,.16,.45);
-      if(p.relic==='gold')this.box(p.x,p.y+1.65,p.z,0xffce31,.71,.1,.71);
+      if(p.relic==='gold'||p.loadout?.includes('gold'))this.box(p.x,p.y+1.65,p.z,0xffce31,.71,.1,.71);
       if(p.channel?.id==='pearl')this.box(p.x,p.y+2,p.z,0x48eaff,.25,4,.25);
     }
     for(const c of this.preview||[])this.box(c.x,c.y+.53,c.z,0x57ffbd,.96,.055,.96);

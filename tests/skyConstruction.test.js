@@ -242,3 +242,20 @@ test('ice halves walk speed for exactly four seconds and preserves knockback', (
     assert.ok(Math.abs(p.x+29-.25-.275*scale)<1e-8);
   }
 });
+
+test('B2 — selectable lengths, actual obstruction message and inclusive three-block bed range',()=>{
+  for(const length of [1,2,3,4]){
+    const m=game(),[p]=m.players;edge(p);
+    const plan=bridgePlan(m,p,'cloud',length);
+    assert.ok(plan.ok,plan.reason);
+    assert.equal(plan.cells.length,length);confirm(m,p,plan);
+  }
+  const m=game(),[p]=m.players;
+  Object.assign(p,{x:-23,y:.5,z:-Math.sqrt(8.75)});
+  const layer=wrapPlan(m,p,'cloud');
+  assert.ok(layer.ok,layer.reason);
+  p.z-=.001;
+  assert.match(reject(m,p,request(layer)),/3 格/);
+  edge(p);m.blocks['-17,0,0']='wood';
+  assert.match(bridgePlan(m,p,'cloud',3).reason,/遇到障碍/);
+});

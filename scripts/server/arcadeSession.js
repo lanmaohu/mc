@@ -1,3 +1,4 @@
+import { leader,canGo } from '../arcade/campaign.js';
 import { lineOfSight, look } from '../arcade/motion.js';
 import { tacticView, clearTactics } from '../sky/tactics.js';
 import {randomUUID} from 'node:crypto';
@@ -13,7 +14,7 @@ function publicSeat(p){
 
 export function visibleGame(m,me){
   // No account/profile data, stored receipts, or enemy loadouts.
-  const v=keys(m,['id','mode','size','variant','practice','difficulty','time','countdown','stage','resume','result','returnAt','rematch','votes','shots','journey','paused']);
+  const v=keys(m,['id','mode','size','variant','leader','practice','difficulty','time','countdown','stage','resume','result','returnAt','rematch','votes','shots','journey','paused']);
   v.me=ownData(m,me);
   const bed=m.mode==='bed';
   const spectator=bed&&(me.out||me.eliminated);
@@ -40,6 +41,18 @@ export function visibleGame(m,me){
     v.blocks=m.blocks;
     v.tracks=spectator||v.blind?[]:m.players.filter(q=>q.veilUntil>m.time&&q.movedAt>m.time-500).map(q=>({x:Math.round(q.x),y:q.y,z:Math.round(q.z)}));
     v.threat=m.players.some(q=>q.team!==me.team&&q.dig);
+  }
+  if(m.journey){
+    v.journey={...m.journey,awards:m.journey.awards.filter(r=>r.id===me.id)};
+    v.players=v.players.map(q=>{
+      const member=m.players.find(r=>r.id===q.id);
+      return {...q,...keys(member,['maxHp','loadout','revives','barriers','tauntUntil'])};
+    });
+    // Only publish the reason, never the other players' campaign records.
+    if(['cleared','failed'].includes(m.journey.phase)){
+      v.next=canGo(m,me,'next');v.retry=canGo(m,me,'retry');
+      v.report=m.reports?.find(r=>r.player===me.id);
+    }
   }
   if(m.news&&(!m.news.team||m.news.team===me.team)&&m.news.at>=m.time-2400)v.news=m.news.text;
   if(m.result)v.report=m.reports.find(r=>r.player===me.id);
@@ -131,7 +144,8 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
     if(m.mode==='bed'&&!result.winner&&!result.abort)result.draw=true;
     m.result=result;
     if(m.mode==='bed')clearTactics(m);
-    m.reports=results(m,result);m.stage='result';
+    if(!m.journey||!m.reports?.length)m.reports=results(m,result);
+    m.stage='result';
     m.paused=false;m.votes=[];
     m.rematch=m.mode==='bed'&&!m.practice&&!m.players.some(p=>p.left||p.returned||!p.online)&&!result.abort;
     m.returnAt=now()+15000;
@@ -175,7 +189,9 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
         }
         if(m.paused&&participants(m).every(q=>q===p||clients.get(q.id)?.arcSynced))last=ts;
       }
-      c.arcSynced=true;unsynced.delete(p.id);state(c,true);return;
+      c.arcSynced=true;p.online=true;unsynced.delete(p.id);
+      if(m.journey)leader(m);
+      state(c,true);return;
     }
     if(terminal(m)){
       if(a.op==='again'&&m.rematch&&now()<m.returnAt){
@@ -209,7 +225,13 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
       return;
     }
     if(m.paused||m.stage!=='play'||!c.arcSynced)return;
+    if(m.journey&&a.op==='finish'&&m.leader===p.id&&['cleared','failed'].includes(m.journey.phase)){
+      if(participants(m).some(q=>!q.online))return send(c,'notice',{message:'请等待队友重连或保位结束'});
+      const winners=m.players.filter(q=>q.earnedStage&&!q.left).map(q=>q.id);
+      end({reason:m.journey.reason,winners});return;
+    }
     if(a.op==='input'){
+      if(['cleared','failed'].includes(m.journey?.phase))return;
       const u=readInput(a),prior=inputs.get(p.id);
       u.jump ||= !!prior?.jump;
       u.tap=!!(prior?.tap||u.attack&&!u.bow&&!prior?.attack);
@@ -222,7 +244,9 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
       send(c,'ack',{seq:a.seq,ok:false,message:'操作太快，请稍后再试'});return;
     }
     c.arcActionAt=now();
+    const attempt=m.journey?.attempt;
     const answer=action(m,p,{...a,type:a.action});
+    if(attempt!==m.journey?.attempt){inputs.clear();m.reports=[];}
     if(save()){state(c);send(c,'ack',{seq:a.seq,...answer});}
   }
   function attach(c){
@@ -234,7 +258,7 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
       inputs.delete(p.id);views.delete(p.id);
       old.arcReturning=true;old.socket.end();
     }
-    p.online=true;
+    p.online=!m.journey;
     moveIn(c);
     if(broken)send(c,'hold',{message:'等待存档恢复'});
     else state(c,true);
@@ -266,7 +290,7 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
     const missing=pending.filter(p=>!p.online||!clients.get(p.id)?.arcSynced);
     const expired=missing.filter(p=>!p.remaining);
     if(!expired.length)return false;
-    if(missing.length===pending.length){
+    if(missing.length===pending.length&&(!m.journey||expired.length===pending.length)){
       end({abort:true,reason:'全员离线，比赛中止'});return true;
     }
     for(const p of expired){
@@ -281,7 +305,7 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
     const ts=now();
     if(broken){
       if(ts>=retryAt){
-        for(const p of m.players)p.online=!!p.bot||clients.has(p.id);
+        for(const p of m.players)p.online=!!p.bot||(m.journey?!!clients.get(p.id)?.arcSynced:clients.has(p.id));
         if(save()){
           last=ts;broken=false;publish(true);
         }
@@ -301,7 +325,11 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
       if(!missing.length){recovery=0;m.resume=3000;}
       else {if(Math.floor(ts/500)!==Math.floor(last/500))publish();last=ts;return;}
     }
-    for(const p of missing)chargeAbsence(p,ts);
+    for(const p of missing){
+      chargeAbsence(p,ts);
+      if(m.journey&&p.online&&unsynced.get(p.id)<=ts)p.online=false;
+    }
+    if(m.journey)leader(m);
     if(missing.length&&expire()){last=ts;return;}
     if(missing.length&&(m.mode==='bed'||missing.length===pending.length)){
       m.paused=true;m.resume=3000;inputs.clear();
@@ -314,6 +342,13 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
       if(!m.resume)m.paused=false;
       if(!m.resume||Math.floor(ts/100)!==Math.floor((ts-elapsed)/100))publish();
       return;
+    }
+    if(m.journey&&['failed','cleared'].includes(m.journey.phase)){
+      if(Math.floor(ts/500)!==Math.floor(last/500)){
+        if(missing.length&&!save())return;
+        publish();
+      }
+      last=ts;return;
     }
     if(elapsed<50)return;
     // Do not fast-forward a whole suspension as gameplay.
@@ -328,6 +363,13 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
       }
       const answer=advance(m,inputs);
       if(answer){end(answer);return;}
+      const s=m.journey;
+      if(s&&['cleared','failed'].includes(s.phase)){
+        const winners=m.players.filter(p=>p.earnedStage&&!p.left).map(p=>p.id);
+        m.reports=results(m,{reason:s.reason,winners});
+        if(save())publish(true);
+        return;
+      }
     }
     if((before!==changed(m)||m.time-lastCheckpoint>=1000)&&!save())return;
     if(Math.floor((m.time-m.countdown)/100)!==Math.floor((m.time-m.countdown-steps*50)/100))publish();

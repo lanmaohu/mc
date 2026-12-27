@@ -1,3 +1,5 @@
+import { threatened } from './bosses.js';
+import { campaignMap, mapState } from './campaignPanel.js';
 import { ROLES } from '../roles.js';
 import { marketSheet } from './market.js';
 import { inZone } from '../sky/board.js';
@@ -41,7 +43,7 @@ function boardName(key){
   const [m,k,n]=key.split('-');
   if(m==='practice')return '练习 · '+training({practice:k,difficulty:n})+(key.endsWith('magic')?' · 神通':' · 经典');
   if(m==='bed')return title(m,{size:k,variant:n});
-  return modes[m][0]+(k?' · '+k+' 人':'');
+  return modes[m][0]+(key.endsWith('-hard')?' · 困难':' · 普通')+(k?' · '+k+' 人':'');
 }
 const sheet=(title,body,foot='')=>({title,body,foot});
 export function lobbySheet(a){
@@ -50,7 +52,7 @@ export function lobbySheet(a){
   if(l.table){
     const t=l.table, mine=t.players.find(p=>p.id===l.id);
     const invite=t.phase==='invite',ready=t.phase==='ready';
-    let h=rules(t.mode,t);
+    let h=(t.mode==='journey'&&t.chapter?line((t.difficulty==='hard'?'困难':'普通')+' · '+STAGES[t.chapter-1].name):'')+rules(t.mode,t);
     if(ready)h+=note('已准备 '+t.players.filter(p=>p.ready).length+' / '+t.players.length);
     h+=t.players.map(p=>line(who(p)+(t.mode==='bed'?'　'+team(p.team):'')+'　'+(p.ready?'✓ 已准备':!p.accepted?'等待接受':'已加入')+
       (ready&&t.mode==='bed'&&t.size===2&&p.team!==mine.team?btn('swap/'+p.id,'换边'):'')
@@ -58,6 +60,7 @@ export function lobbySheet(a){
     if(ready&&(t.variant==='magic'||t.mode==='journey')){
       h+=pills(ROLES.map(r=>[r.id,r.name]),'role',mine.role);
       h+=note(SKILLS[mine.role].name+' · '+SKILLS[mine.role].description);
+      if(t.mode==='journey')h+=line(talent[mine.role]);
     }
     const action=invite?mine.accepted?'等待好友…':btn('accept','接受邀请','gold'):ready?btn('ready',mine.ready?'取消准备':'准备','gold'):'正在保存原世界…';
     return sheet(title(t.mode,t),h,btn('cancel',invite&&!mine.accepted?'拒绝':'取消')+'<strong data-time></strong>'+action);
@@ -83,11 +86,8 @@ export function lobbySheet(a){
       }else body+=pills([[1,'1V1'],[2,'2V2']],'size',o.size);
       body+=pills([['classic','经典'],['magic','神通']],'variant',o.variant);
     }
-    if(mode==='journey'){
-      const p=l.progress;
-      body+=pills([[0,'最高共同关'],...STAGES.slice(0,p?.unlocked||1).map((s,i)=>[i+1,s.name])],'chapter',o.chapter);
-      if(p?.seals)body+=line(p.seals+' 枚印记 · '+p.titles.map(esc).join(' · ')+' '+esc(p.skin));
-    }
+    const locked=mode==='journey'&&!!mapState(a).reason;
+    if(mode==='journey')body+=campaignMap(a,btn);
     body+=rules(mode,o);
     if(max>1)body+='<h3>同房好友　'+(selected.length+1)+' / '+max+'</h3>';
     if(max>1)body+=row(l.players.map(p=>btn('pick/'+p.id,who(p),selected.includes(p.id)?'chosen':'')).join('')||
@@ -95,7 +95,7 @@ export function lobbySheet(a){
     const need=min-1-selected.length;
     if(max>1&&selected.length>=max-1)body+=note('本局名额已满，取消选择后可以换人。');
     if(a.requestError)body+=line('未能更新房间，请刷新后重新邀请。')+btn('refresh','刷新房间');
-    return sheet(modes[mode][0],body,back+btn('create',need>0?'缺 '+need+' 人':selected.length?'邀请好友':o.practice?'开始练习':'单人开始','gold',need>0||!l.id||a.requestError));
+    return sheet(modes[mode][0],body,back+btn('create',need>0?'缺 '+need+' 人':selected.length?'邀请好友':o.practice?'开始练习':'单人开始','gold',need>0||!l.id||a.requestError||locked));
   }
   const offline=!a.mpClient.accountGame;
   const pending=!l.id||!!a.requestError;
@@ -122,14 +122,15 @@ export function lobbySheet(a){
     '<div class="ca-grid">'+cards.join('')+'</div>'};
 }
 
-function report(r){
+function report(r,short=false){
   const items=r.mode==='bed'?
     [['击杀',r.kills],['死亡',r.deaths],['拆床',r.beds],['伤害',r.damage],['资源',r.resources]]:
     [['伤害',r.damage],['治疗',r.healing],['承伤',r.taken],['救援',r.rescues],['复活',r.revives]];
   const tally=[['用时',clock(r.ms)],...items].map(([name,value])=>
     '<span><b>'+esc(value??'—')+'</b>'+name+'</span>').join('');
   const reward=r.mode==='journey'?line('首通奖励　'+(r.rewards?.map(g=>[g.title,RELICS[g.relic],g.skin].filter(Boolean).map(esc).join(' · ')).join('，')||'本局未新增')):'';
-  return '<div class="ca-tally">'+tally+'</div>'+reward+
+  const level=!short&&r.chapter?line((r.difficulty==='hard'?'困难':'普通')+' · '+STAGES[r.chapter-1].name+'　'+'★'.repeat(r.stars||0)):'';
+  return level+'<div class="ca-tally">'+tally+'</div>'+reward+
     note(esc(r.reason)+(r.ignore?' · 未计入排行，'+esc(r.ignore):''));
 }
 
@@ -159,6 +160,21 @@ export function editorSheet(){
 
 const funds=p=>Object.entries(currency).map(([k,v])=>'<span class="ca-resource">'+v+' '+p.bag[k]+'</span>').join(' ');
 const owned=(bag,items,cmd,chosen)=>row(Object.keys(items).filter(k=>bag[k]).map(k=>btn(cmd+'/'+k,items[k]+' ×'+bag[k],k===chosen?'chosen':'')).join('')||'暂无物品');
+const talent={
+  steve:'每关 12 块材料，搭六格桥耗 4 块。大招放置 15 秒箭塔。',
+  bajie:'生命上限 130。大招嘲讽周围小怪并减伤 50%，持续 8 秒。',
+  shaseng:'常驻减伤 10%。大招为全队提供 40 点护盾，持续 12 秒。',
+  wukong:'近战伤害 +15%。大招召唤两个分身助战 10 秒。',
+  tangseng:'治疗量 +20%。大招半血复活一名队友。单人耗尽复活后可满能自救一次。'
+};
+const relicTips={gold:'金色头饰',shard:'近战 +15%',water:'氧气 16 秒',gourd:'每 10 秒回复 5',fire:'降低熔岩伤害',
+  fan:'主动推开小怪',needle:'击退距离 −60%',pill:'额外复活一次',lotus:'普通技能冷却 −15%'};
+function teamOptions(m,p){
+  const friends=m.players.filter(q=>!q.left&&q.id!==p.id);
+  return friends.length?'<h3>队伍</h3>'+friends.map(q=>line(esc(q.name)+'　'+(q.online?'♥ '+q.hp:'重连 '+sec(q.remaining))+
+    (q.id===m.leader?' · 队长':m.leader===p.id&&q.online?btn('handover/'+q.id,'移交队长'):''))).join(''):'';
+}
+const atSlot=(slot,k,label,style='',disabled=false)=>btn(k,label,style,disabled).replace('<button','<button data-slot="'+slot+'"');
 export function playSheet(a){
   const m=a.m,p=m.me,close=btn('close','继续游戏');
   if(a.page==='exit')return sheet('离开这场比赛？',note('离开后不能再加入本局，原世界进度会保留。'),close+btn('exit','退出并返回世界','danger'));
@@ -180,9 +196,29 @@ export function playSheet(a){
   }
   if(m.journey){
     const s=m.journey;
-    return sheet('第 '+s.stage+' 关 · '+STAGES[s.stage-1].name,note(STAGES[s.stage-1].tip)+line(p.progress.seals+' 枚印记 · '+p.progress.titles.map(esc).join(' · '))+
+    const heading=(s.hard?'困难':'普通')+' · 第 '+s.stage+' 关 '+STAGES[s.stage-1].name;
+    if(a.page==='chapter'){
+      const cleared=s.phase==='cleared', captain=p.id===m.leader;
+      const why=!captain?'等待队长选择，可自行退出':(!m.retry?.ok?m.retry?.message:
+        cleared&&s.stage<7&&!m.next?.ok?m.next?.message:'');
+      const foot=btn('leave','退出')+(captain?btn('do/retry','重打本关','',!m.retry?.ok)+
+        (cleared&&s.stage<7?btn('do/next','下一关','gold',!m.next?.ok):btn('finish','结算','gold',!m.retry?.ok)):'');
+      return sheet(heading,line((cleared?'通关　'+'★'.repeat(s.stars||0):esc(s.reason))+
+        (cleared&&!p.earnedStage?'　错过通关，可重打补关':''))+
+        (why?note(esc(why)):'')+(m.report?report(m.report,true):'')+teamOptions(m,p),foot);
+    }
+    if(a.page==='rescue'){
+      const fallen=m.players.filter(q=>q.online&&!q.left&&q.id!==p.id&&q.hp<=0&&(q.out||q.reviveAt));
+      return sheet('选择复活的队友',row(fallen.map(q=>btn('revive/'+q.id,esc(q.name)+' · 半血复活','gold')).join('')||'没有可复活的队友'),close);
+    }
+    const items=p.loadout||[];
+    return sheet(heading,note(STAGES[s.stage-1].tip)+line(role(p.role)+' · '+talent[p.role])+
       note(SKILLS[p.role].name+' · '+SKILLS[p.role].description)+
-      '<h3>备战时佩戴一件法宝</h3>'+pills([['','卸下'],...p.progress.relics.map(k=>[k,RELICS[k]])],'equip',p.relic),close);
+      '<h3>法宝 '+items.length+' / 2'+(s.phase==='prepare'?'　点选装备或卸下':'　开战后锁定')+'</h3>'+
+      '<div class="ca-relics">'+Object.entries(RELICS).map(([id,name])=>btn('equip/'+id,
+        (items.includes(id)?'✓ ':'')+name+'<small>'+relicTips[id]+(p.progress.relics.includes(id)?'':' · 未解锁')+'</small>',
+        items.includes(id)?'chosen':'',s.phase!=='prepare'||!p.progress.relics.includes(id)||!!a.pending)).join('')+'</div>'+
+      note([p.progress.seals+' 枚印记',...p.progress.titles.map(esc)].join(' · '))+teamOptions(m,p),close);
   }
 }
 const clampPercent=n=>Math.min(100,Math.max(0,n));
@@ -223,6 +259,17 @@ export function controls(a){
 
     if(p.webUntil>t)alert='被困，近战两击破网！';
     gear+=btn('gear','法宝');
+    if(j.phase==='fight'){
+      const solo=p.role==='tangseng'&&j.count===1;
+      gear+=atSlot('bag','ultimate',solo?(p.selfSaved?'已自救':'自救'):'大招',p.energy>=100?'gold':'',solo||p.energy<100);
+      if(p.loadout?.includes('fan'))gear+=atSlot('bridge','fan',p.fanAt>t?sec(p.fanAt-t):'扇风','',p.fanAt>t);
+      if(p.barriers?.length)info+='　盾 '+p.barriers.reduce((n,b)=>n+b.hp,0);
+      if(p.tauntUntil>t)info+='　嘲讽 '+sec(p.tauntUntil-t);
+      if(p.mistakeUntil>t)alert='击中分身！找有影子的真身';
+      if(j.boss.enraged)status+=' 狂暴';
+      if(j.boss.armorUntil>t)alert='击败小石人，破除硬甲';
+      if(j.mobs?.some(e=>e.kind==='cage'&&e.player===p.id))alert='攻击骨牢脱困';
+    }
     if(Number.isFinite(p.energy))info+='　能量 '+Math.floor(p.energy)+'/100';
   }
   if(j||m.variant==='magic'){
@@ -236,7 +283,12 @@ export function controls(a){
     gear+=btn('undo','取消');
     alert=a.preview.text;
   }
-  if(j?.warnings[0])alert='⚠ '+j.warnings[0].text;
+  if(j?.warnings[0]){
+    const w=j.warnings[0];
+    const seconds=Number.isFinite(w.at)?' '+(Math.max(0,w.at-t)/1000).toFixed(1)+'s':'';
+    const danger=w.kind&&w.kind!=='transition'&&j.warnings.some(mark=>threatened(j,mark,p));
+    alert=(danger?'快躲 · ':'⚠ ')+w.text+seconds;
+  }
   if(m.threat)alert='⚠ 有人在拆你的床！';
   const dead=p.out||p.eliminated;
   if(dead)alert=m.follow?'已淘汰 · 跟随队友观战':'已淘汰 · 等待结算';
@@ -246,11 +298,13 @@ export function controls(a){
   if(m.paused)alert=m.recovery?'等待重连 '+sec(m.recovery):m.players.some(q=>!q.online&&!q.left&&!q.out&&!q.eliminated)?
     '比赛暂停 · 等待重连 '+sec(Math.min(...m.players.filter(q=>!q.online&&!q.left&&!q.out&&!q.eliminated).map(q=>q.remaining))):'继续比赛 '+sec(m.resume);
   if(j&&['failed','cleared'].includes(j.phase)&&!m.paused){
-    gear=j.phase==='failed'?btn('do/retry','重试本关','gold'):btn('do/next','下一关','gold');
+    gear=btn('do/retry','重打本关','gold',m.retry?.ok===false);
+    if(j.phase==='cleared'&&j.stage<7)gear+=atSlot('bag','do/next','下一关','gold',m.next?.ok===false);
     const reward=j.awards.find(r=>r.id===p.id);
     alert=reward?'首通 · '+reward.title+(reward.relic?' · '+RELICS[reward.relic]:''):j.reason;
     actions='';
   }
+  if(a.page==='chapter'||a.page==='result'){gear=top=actions=alert='';}
   const charging=clampPercent((p.chargeMs||0)/10);
   const charge=a.bow?'<span style="width:'+charging+'%"></span><b>蓄力 '+(charging/100).toFixed(1)+' / 1 秒</b>':'';
   return {status,info,alert:esc(a.hold||alert),top,actions:dead?'':actions,gear:dead&&!j?'':gear,charge};

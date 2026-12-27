@@ -251,7 +251,7 @@ const quests = mpClient.quests = new QuestPanel({ scene,world,player,mpClient,da
 backpack.bindLayouts(quests.personal);
 quests.supplies=new SupplyView(backpack,forgeUI,quests);
 mpClient.team=new TeamView(mpClient,scene,saveManager,touchControls);
-const arcade=mpClient.arcade=new CloudArcade({mpClient,player,renderer,scene,saveManager,touchControls,hud,world});
+const arcade=mpClient.arcade=new CloudArcade({mpClient,player,sound,renderer,scene,saveManager,touchControls,hud,world});
 const getTerrainId = world.getTerrainBlockId.bind(world);
 const tnt = new TntController({ world, player, mpClient, toolEffects, dropManager, hud, saveManager });
 mpClient.tntController = tnt;

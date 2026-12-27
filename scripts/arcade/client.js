@@ -1,3 +1,4 @@
+import './campaign.css';
 import './market.css';
 import { marketClick } from './market.js';
 import { wrapPlan, bridgePlan } from '../sky/construction.js';
@@ -122,7 +123,8 @@ export class CloudArcade{
       this.player.setInteractionModalOpen(false);
       this.player.startPlaying(false);this.lobby=empty();
     }
-    this.setPage('');
+    const done=this.active&&!this.m.result&&['cleared','failed'].includes(this.m.journey?.phase);
+    this.setPage(done?'chapter':'');
   }
   setPage(page){
     this.resetInput();
@@ -183,7 +185,19 @@ export class CloudArcade{
           this.undo();this.toast('建造中断，请重新预览');
         }
         if(m.result&&this.page!=='result')this.setPage('result');
-        if(!m.result&&(m.me.hp<=0||m.paused||m.me.respawnAt)){
+        const chapter=['cleared','failed'].includes(m.journey?.phase);
+        if(chapter&&!m.result&&!m.paused&&this.page!=='chapter'&&this.page!=='exit')this.setPage('chapter');
+        if(!chapter&&this.page==='chapter'){this.bow=false;this.setPage('');}
+        if(m.journey&&this.attempt!==m.id+'-'+m.journey.attempt){
+          this.attempt=m.id+'-'+m.journey.attempt;
+          this.yaw=m.me.yaw;this.pitch=m.me.pitch;this.undo();this.bow=false;
+        }
+        const w=m.journey?.warnings[0];
+        if(w&&!m.paused&&this.lastWarning!==w.at){
+          this.lastWarning=w.at;
+          this.sound?.playFuseTick((m.journey.stage-1)/7);
+        }
+        if(!m.result&&(!chapter&&m.me.hp<=0||m.paused||m.me.respawnAt)){
           this.undo();this.resetInput();this.bow=false;
           if(this.page&&this.page!=='exit')this.setPage('');
         }
@@ -355,17 +369,23 @@ export class CloudArcade{
       if(cmd==='stats'){this.history=null;this.setPage('stats');return this.request('history');}
       if(cmd==='pick'){
         const max=this.opts.practice?(this.opts.practice==='duo'?2:1):this.mode==='bed'?2*this.opts.size:modes[this.mode][3];
+        this.opts.chapter=0;
         if(this.selected.includes(v))this.selected=this.selected.filter(i=>i!==v);
         else if(this.selected.length<max-1)this.selected.push(v);
         else this.toast('本局名额已满');
       }else if(Object.hasOwn(this.opts,cmd)){
         this.opts[cmd]=['variant','practice','difficulty'].includes(cmd)?v:Number(v);
         if(cmd==='practice'){this.opts.size=v==='solo'?1:2;this.selected=[];}
+        if(cmd==='difficulty')this.opts.chapter=0;
         if(cmd==='size')this.selected=[];
       }else if(cmd==='create')this.send(cmd,{mode:this.mode,...this.opts,others:this.selected});
       else this.send(cmd,{target:v,role:v});
       this.paint();return;
     }
+    if(cmd==='finish')return this.send('finish');
+    if(cmd==='handover')return this.action('handover',{target:v});
+    if(cmd==='ultimate'&&this.m.me.role==='tangseng')return this.setPage('rescue');
+    if(cmd==='revive'){this.action('ultimate',{target:v});return this.close();}
     if(cmd==='leave')return this.setPage('exit');
     if(cmd==='returnLobby'){this.returnLobby=true;return this.send('exit',{lobby:true});}
     if(cmd==='again'||cmd==='exit'){this.returnLobby=false;return this.send(cmd);}
@@ -470,7 +490,7 @@ export class CloudArcade{
   }
   input(){
     const m=this.m;
-    if(!this.active||this.hold||m.stage!=='play'||m.paused)return;
+    if(!this.active||this.hold||m.stage!=='play'||m.paused||['failed','cleared'].includes(m.journey?.phase))return;
     const held=(key,...names)=>this.keys.has(key)||[...this.pointers.values()].some(v=>names.includes(v.what));
     if(this.editor.settings.assist&&[...this.pointers.values()].some(v=>v.touch&&v.what==='attack')){
       const aim=touchAim(m,this.yaw,this.pitch);

@@ -1,3 +1,4 @@
+import {progress,commonStage} from '../arcade/campaign.js';
 import {randomUUID} from 'node:crypto';
 import {ArcadeStore} from './arcadeStore.js';
 import {createGame} from './arcadeGame.js';
@@ -55,11 +56,14 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       const t=invitation?.peers.get(c.arcId)===c?invitation.table:null;
       if((only&&only!==c)||(!c.lobbyWatch&&!t))continue;
       try{
-        const players=free.filter(q=>q!==c).map(describe);
+        const players=free.filter(q=>q!==c).map(q=>{
+          const book=progress(seat(q).progress);
+          return {...describe(q),unlocks:{normal:book.unlocked,hard:book.hard.unlocked}};
+        });
         // Only the owner of this connection can see its progress and results.
-        const {progress}=seat(c);
+        const book=progress(seat(c).progress);
         const wins=db.wins?.(key,c.arcId)??db.stats?.(key,c.arcId).wins??0;
-        send(c,'lobby',{id:c.arcId,players,progress,roomBusy:false,activeGames,wins,
+        send(c,'lobby',{id:c.arcId,players,progress:book,roomBusy:false,activeGames,wins,
           table:t?{...t,deadline:Math.max(0,t.until-now())}:null});
       }catch(e){
         storageIssue(e);
@@ -101,10 +105,18 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
     if(new Set(ids).size!==ids.length||peers.get(c.arcId)!==c||!ids.every(id=>available(peers.get(id)))){
       return response(c,'人数不符或好友正在忙，请重新选择');
     }
+    const difficulty=a.difficulty??'normal';
+    let chapter=0;
+    if(a.mode==='journey'){
+      if(!['normal','hard'].includes(difficulty))return response(c,'难度无效');
+      const unlocked=commonStage(ids.map(id=>({progress:seat(peers.get(id)).progress})),difficulty);
+      chapter=a.chapter===0||a.chapter===undefined?unlocked:a.chapter;
+      if(!Number.isInteger(chapter)||chapter<1||chapter>unlocked)return response(c,'还有队员未解锁此关，请重新选关');
+    }
     const table={id:randomUUID(),mode:a.mode,size:a.mode==='bed'?a.size:1,
       ...(practice?{practice,difficulty:a.difficulty}:{}),
       variant:a.mode==='bed'&&a.variant==='magic'?'magic':'classic',
-      chapter:Number.isInteger(a.chapter)&&a.chapter>0&&a.chapter<=7?a.chapter:0,
+      chapter,...(a.mode==='journey'?{difficulty}:{}),
       phase:ids.length===1?'ready':'invite',until:now()+(ids.length===1?30000:15000),
       players:ids.map((id,i)=>({...describe(peers.get(id)),hp:peers.get(id).hp,
         team:a.mode==='bed'&&!practice&&i%2?'blue':'red',accepted:i===0,ready:false}))};
@@ -164,6 +176,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
         return {...describe(peer),team:q.team,role:q.role,progress:current.progress,relic:q.relic};
       });
       const {mode,size,variant,chapter,practice,difficulty}=table;
+      if(mode==='journey'&&chapter>commonStage(people,difficulty))return cancel(entry,'队伍进度变化，请重新选择共同关');
       game=createGame({mode,size,variant,chapter,practice,difficulty,id:randomUUID(),seed:Math.floor(Math.random()*2147483647)},people);
       if(saveRoom(room)===null)throw Error('原档保存失败');
       game.origin=Object.fromEntries(people.map(p=>{

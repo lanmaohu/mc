@@ -1,3 +1,4 @@
+import {mergeProgress} from '../arcade/campaign.js';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -8,7 +9,7 @@ const digest = payload => createHash('sha256').update(payload).digest('hex');
 const day = now => Math.floor((now + 28800000) / 86400000);
 const supported = mode => mode === 'bed' || mode === 'journey';
 const ownsSeat = p => !p.bot && !p.left && !p.returned;
-const keyOf = m => m.practice ? ['practice',m.practice,m.difficulty,m.variant].join('-') : m.mode === 'bed' ? ['bed', m.size, m.variant].join('-') : 'journey-' + m.players.length;
+const keyOf = m => m.practice ? ['practice',m.practice,m.difficulty,m.variant].join('-') : m.mode === 'bed' ? ['bed', m.size, m.variant].join('-') : 'journey-' + (m.journey?.count||m.players.length) + (m.difficulty==='hard'?'-hard':'');
 const recentMode = "CASE WHEN json_valid(data) THEN json_extract(data,'$.mode') END IN ('bed','journey')";
 const rankedBeds = "('bed-1-classic','bed-1-magic','bed-2-classic','bed-2-magic')";
 
@@ -33,6 +34,14 @@ export function results(m, finish) {
       rewards:rewards(m,p), points:0, secondary:0, name:p.name, player:p.id, reason:finish.reason, winner,
       label:finish.abort ? '已中止' : p.left ? '已离开' : finish.draw ? '平局' : winner ? '获胜' : '战败'
     };
+    if(m.journey?.attempt){
+      const s=m.journey;
+      report.game=m.id+'/'+s.attempt;
+      report.ms=Math.max(0,s.now-s.startedAt);
+      report.chapter=s.stage;report.difficulty=m.difficulty;
+      report.stars=p.earnedStage?s.stars:0;
+      if(!finish.abort)report.label=p.earnedStage?'通关':s.phase==='cleared'?'本关未获进度':p.left?'已离开':'挑战失败';
+    }
     if (finish.abort) return report;
     if (m.mode === 'bed') {
       report.points = Number(winner);
@@ -42,7 +51,7 @@ export function results(m, finish) {
     } else {
       report.points = m.journey ? p.earnedStage || 0 : p.progress?.cleared?.length || 0;
       if (!report.points) report.ignore = '本次没有新增通关';
-      report.label = '已通 ' + (p.progress?.cleared?.length || 0) + ' 关';
+      if(!m.journey?.attempt)report.label = '已通 ' + (p.progress?.cleared?.length || 0) + ' 关';
     }
     return report;
   });
@@ -86,6 +95,10 @@ export class ArcadeStore {
       CREATE TABLE IF NOT EXISTS recent(id TEXT, game TEXT, data TEXT, PRIMARY KEY(id,game));
       CREATE TABLE IF NOT EXISTS board(room TEXT, kind TEXT, id TEXT, name TEXT, score INTEGER, extra INTEGER, stamp INTEGER, PRIMARY KEY(room,kind,id));
       CREATE TABLE IF NOT EXISTS final(game TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS first_awards(
+        room TEXT, id TEXT, difficulty TEXT, stage INTEGER, kind TEXT,
+        PRIMARY KEY(room,id,difficulty,stage,kind)
+      );
       CREATE TABLE IF NOT EXISTS daily(pool TEXT, day INTEGER, count INTEGER, PRIMARY KEY(pool,day));
     `);
   }
@@ -171,7 +184,14 @@ export class ArcadeStore {
       if (m.mode === 'journey') {
         for (const p of active) if (p.progress) this.saveJourney(room,m,p);
       }
-      if (finish) this.record(room,m);
+      // One row for each attempt, even if the party retries or ends a
+      // seven-stage session without ever playing another chapter.
+      if(m.journey?.attempt){
+        if(m.reports?.length){
+          const first=m.reports[0].game;
+          this.record(room,{...m,id:first,result:m.result||{abort:false}});
+        }
+      }else if (finish) this.record(room,m);
       const data = JSON.stringify(m);
       this.db.prepare(`INSERT INTO live(room,game,version,payload) VALUES(?,?,?,?)
         ON CONFLICT(room,game) DO UPDATE SET version=excluded.version,payload=excluded.payload`)
@@ -196,7 +216,16 @@ export class ArcadeStore {
     // progressing in a different match, so only current players reach this code.
     const old = this.db.prepare('SELECT progress FROM seats WHERE room=? AND id=?').get(room,p.id);
     const prior = JSON.parse(old?.progress ?? 'null');
-    const progress = {...prior,...p.progress};
+    const progress = {...prior,...(m.journey?.attempt?mergeProgress(prior,p.progress):p.progress)};
+    if(m.journey?.attempt&&m.journey.awards.some(r=>r.id===p.id)){
+      const claim=this.db.prepare('INSERT OR IGNORE INTO first_awards VALUES(?,?,?,?,?)');
+      for(const award of m.journey.awards){
+        if(award.id!==p.id)continue;
+        for(const kind of ['title','relic','skin','seal']){
+          if(kind==='seal'?m.difficulty!=='hard':!!award[kind])claim.run(room,p.id,m.difficulty,award.stage,kind);
+        }
+      }
+    }
     if (prior?.best) progress.best = prior.best;
     this.db.prepare('UPDATE seats SET progress=? WHERE room=? AND id=?')
       .run(JSON.stringify(progress),room,p.id);
@@ -242,7 +271,7 @@ export class ArcadeStore {
       ORDER BY rowid DESC LIMIT 10`).all(id,id,room).map(row => JSON.parse(row.data));
     const rows = this.db.prepare(`SELECT kind,id,name,score,extra,
       rank() OVER(PARTITION BY kind ORDER BY score DESC,extra DESC) pos FROM board
-      WHERE room=? AND (kind IN ${rankedBeds} OR kind GLOB 'practice-*-*-*' OR kind IN ('journey-1','journey-2','journey-3','journey-4'))
+      WHERE room=? AND (kind IN ${rankedBeds} OR kind GLOB 'practice-*-*-*' OR kind IN ('journey-1','journey-2','journey-3','journey-4','journey-1-hard','journey-2-hard','journey-3-hard','journey-4-hard'))
       ORDER BY kind,pos,stamp`).all(room);
     const boards = Object.create(null);
     for (const r of rows) {

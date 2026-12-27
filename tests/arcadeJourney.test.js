@@ -182,7 +182,7 @@ test('all five skills: bridge, dash, shove, shield, healing; death clears buffs 
   p.x = -9;
   p.z = 0;
   assert.ok(cast(p).ok);
-  assert.equal(p.blocks, 6);
+  assert.equal(p.blocks, 8);
   assert.ok(ground(m, -10, 0));
   assert.equal(s.gaps.filter(g => g.bridged).length, 6);
   assert.ok(!cast(p).ok);
@@ -202,7 +202,7 @@ test('all five skills: bridge, dash, shove, shield, healing; death clears buffs 
   heal.p.hp = 90;
   heal.q.hp = 10;
   assert.ok(act(heal.m, heal.p, { type: 'skill' }).ok);
-  assert.deepEqual([heal.p.hp, heal.q.hp], [100, 40]);
+  assert.deepEqual([heal.p.hp, heal.q.hp], [100, 46]);
 });
 
 test('four different progress records, guest replay, no skipped stages and no repeated award after reload', () => {
@@ -225,16 +225,16 @@ test('four different progress records, guest replay, no skipped stages and no re
   assert.equal(restored.journey.stage, 5);
 });
 
-test('only present players with uninterrupted participation advance; reconnect cannot leapfrog', () => {
+test('a brief absence does not disqualify a player who returns before the clear', () => {
   const { m, p, q, s } = battle(1, ['steve', 'bajie']);
   q.online = false;
   disconnect(m, q);
   step(m, 16000);
   q.online = true;
   finish(m);
-  assert.deepEqual(s.awards.map(a => a.id), [p.id]);
-  assert.ok(!act(m, p, { type: 'next' }).ok);
-  assert.equal(q.progress.unlocked, 1);
+  assert.deepEqual(s.awards.map(a => a.id), [p.id,q.id]);
+  assert.ok(act(m, p, { type: 'next' }).ok);
+  assert.equal(q.progress.unlocked, 2);
   assert.deepEqual(p.progress.relics, ['gold']);
 });
 

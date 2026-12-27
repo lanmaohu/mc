@@ -138,3 +138,7 @@ body.ca-playing> :not(canvas):not(#cloud-arcade):not(#account-screen):not(script
 #cloud-arcade .ca-note{color:var(--sun);background:#0b1e35;font-size:14px;line-height:1.35;padding:5px 12px}
 #cloud-arcade output{pointer-events:none}
 #cloud-arcade .ca-info .ca-resource{white-space:nowrap}
+
+#cloud-arcade .ca-relics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));gap:6px}
+#cloud-arcade .ca-relics small{display:block;font-size:12px;font-weight:500;margin-top:3px}
+#cloud-arcade .ca-dim[data-page="chapter"] .ca-line:first-child{color:#ffdb83;font-size:18px;font-weight:800}

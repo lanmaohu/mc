@@ -1,3 +1,4 @@
+import {leader} from '../arcade/campaign.js';
 import { botTick } from '../sky/bots.js';
 import { buildAction } from '../sky/construction.js';
 import { tacticalAction, tickTactics } from '../sky/tactics.js';
@@ -37,7 +38,7 @@ export function createGame(settings,people){
       m.players.forEach((p,i)=>{Object.assign(p,{...players[i],...p});market.kit(p);Object.assign(p,board.safeSpawn(m,p));});
       break;
     }
-    case 'journey':journey.create(m,{stage:m.chapter||undefined});break;
+    case 'journey':journey.create(m,{stage:m.chapter||undefined,seed:m.seed});break;
     default:throw Error('unknown arcade mode');
   }
   for(const p of m.players) {
@@ -164,8 +165,7 @@ function bedAction(m,p,a,solid){
 }
 
 function act(m,p,a,solid){
-  if(m.mode==='journey'&&['next','retry','equip'].includes(a.type)){
-    if(a.type!=='equip'&&m.players.find(q=>!q.left&&q.online)!==p)return fail('由队长选择下一关');
+  if(m.mode==='journey'&&['next','retry','equip','handover'].includes(a.type)){
     return journey.act(m,p,{type:a.type,target:a.target},m.time);
   }
   if(!alive(p))return fail('请等待复活');
@@ -200,7 +200,7 @@ function swing(m,p,u,solid) {
   if(charging)p.charge=m.time;
   if(m.mode!=='bed'){
     const game=journey;
-    const t=(!charging&&m.journey?.webs.find(q=>q.player===p.id)) || pick(p,game.targets(m),solid,charging?24:3.2);
+    const t=(!charging&&(m.journey?.webs.find(q=>q.player===p.id)||m.journey?.mobs.find(q=>q.kind==='cage'&&q.player===p.id))) || pick(p,game.targets(m),solid,charging?24:3.2);
     if(t)game.hit(m,p,t.id,charging?'bow':'sword',m.time);
     return;
   }
@@ -257,7 +257,7 @@ export function advance(m,inputs){
     if(m.time>inputs.get(p.id)?.validUntil)inputs.delete(p.id);
     const input=inputs.get(p.id)??restInput(p);
     if(input.side||input.forward)p.movedAt=m.time;
-    if(m.time<(p.webUntil||0)){swing(m,p,input,solid);continue;}
+    if(m.time<(p.webUntil||0)||m.journey?.mobs.some(e=>e.kind==='cage'&&e.player===p.id&&e.hp>0)){swing(m,p,input,solid);continue;}
     if(['failed','cleared'].includes(m.journey?.phase))continue;
     move(p,input,solid,m,()=>p.doubleUntil>m.time&&!p.extra);
     if(m.mode==='journey'){
@@ -282,14 +282,7 @@ export function advance(m,inputs){
       return settled.result;
     }
     case 'journey':{
-      const s=journey.step(m,m.time);
-      if(s.phase==='cleared'){
-        for(const reward of s.awards){
-          const p=m.players.find(q=>q.id===reward.id);
-          if(p)p.earnedStage=Math.max(p.earnedStage||0,reward.stage);
-        }
-      }
-      if(s.phase==='cleared'&&s.stage===7)return {reason:'七关通关',winners:m.players.filter(p=>!p.left&&p.online&&p.eligible).map(p=>p.id)};
+      journey.step(m,m.time);
     }
   }
   return null;
@@ -306,6 +299,7 @@ export function ownData(m,p){
 }
 export function verdict(m,p){
   p.left=true;p.out=true;p.online=false;p.hp=0;p.respawnAt=null;
+  if(m.mode==='journey'){p.eligible=false;leader(m);}
   const remaining=participants(m);
   if(!remaining.length&&m.mode==='journey'&&m.players.some(q=>q.earnedStage))return {reason:'已保存通关进度'};
   if(!remaining.length)return {abort:true,reason:'本局已中止'};

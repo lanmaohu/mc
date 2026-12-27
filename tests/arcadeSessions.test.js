@@ -359,3 +359,121 @@ test('B3 — shop receipt survives five identical packets and a cold restart',t=
   f.send(c,'action',{...buy,n:1});
   assert.equal(last(c,'ack').ok,false);
 });
+
+function startCampaign(t,stage=1,difficulty='normal'){
+  const f=fixture(t),[a,b]=f.players;
+  const prefix=n=>Array.from({length:n},(_,i)=>i+1);
+  for(const p of [a,b]){
+    const book={cleared:prefix(difficulty==='hard'?7:stage-1),hard:{cleared:prefix(stage-1)}};
+    f.db.db.prepare('UPDATE seats SET progress=? WHERE id=?').run(JSON.stringify(book),p.arcId);
+  }
+  f.send(a,'create',{mode:'journey',others:[b.arcId],difficulty,chapter:0});
+  const table=last(a,'lobby').table;assert.equal(table.chapter,stage);
+  f.launch(table.id,a,b);
+  f.ms(20000);
+  const m=f.match(a);
+  assert.equal(m.journey.phase,'fight');
+  f.win=()=>{
+    // Only the final tick is synthetic. Whole boss runs use movement and weapons in CoopPlay.
+    m.journey.boss.hp=0;m.journey.boss.phase=3;
+    f.ms(50);assert.equal(m.journey.phase,'cleared');
+    f.ms(100);
+  };
+  f.order=(c,action,seq,target)=>{f.send(c,'action',{seq,action,target});return last(c,'ack');};
+  return {f,a,b,m};
+}
+
+for(const stage of [1,7])for(const difficulty of ['normal','hard']){
+  test('C4 — reconnect before victory preserves the grant at '+difficulty+' '+stage,t=>{
+    const {f,a,b,m}=startCampaign(t,stage,difficulty);
+    f.drop(b);f.ms(1000);
+    const c=f.join(1);
+    assert.equal(m.players[1].remaining,44000);assert.ok(m.players[1].eligible);
+    f.win();
+    assert.deepEqual(m.journey.awards.map(x=>x.id),[a.arcId,c.arcId]);
+    assert.equal(f.db.stats('world',c.arcId).recent[0].stars,3);
+    assert.equal(f.db.stats('world',c.arcId).recent[0].group,'journey-2'+(difficulty==='hard'?'-hard':''));
+    assert.equal(m.stage,'play');
+    f.order(a,'retry',1);assert.equal(m.journey.attempt,2);
+    f.order(c,'retry',1);assert.equal(m.journey.attempt,2);
+    assert.equal(m.players[1].remaining,45000);
+  });
+
+  test('C4 — missed '+difficulty+' '+stage+' can be repeated by the party, reports kept per attempt',t=>{
+    const {f,a,b,m}=startCampaign(t,stage,difficulty);
+    f.drop(b);f.ms(1000);f.win();
+    assert.deepEqual(m.journey.awards.map(x=>x.id),[a.arcId]);
+    assert.equal(f.order(a,'retry',1).ok,false);
+    const c=f.join(1);f.ms(200);
+    const reply=f.order(a,'next',2);assert.equal(reply.ok,false);
+    if(stage===1)assert.match(reply.message,/玩家1.*未解锁/);
+    f.ms(100);
+    assert.equal(f.order(a,'retry',3).ok,true);
+    assert.equal(f.order(a,'retry',3).ok,true);
+    assert.equal(m.journey.attempt,2);
+    f.ms(15000);f.win();
+    assert.deepEqual(m.journey.awards.map(x=>x.id),[c.arcId]);
+    assert.equal(m.journey.stage,stage);
+    const count=()=>f.db.db.prepare('SELECT count(*) n FROM first_awards').get().n;
+    const n=count();assert.ok(n>=2);
+    f.server.flush();f.server.flush();
+    assert.equal(count(),n);
+    for(const p of [a,c]){
+      const rows=f.db.stats('world',p.arcId).recent;
+      assert.equal(rows.length,2);
+      assert.equal(rows.filter(r=>r.rewards.length===1).length,1);
+    }
+    f.send(a,'finish');
+    assert.equal(m.stage,'result');
+    assert.equal(f.db.stats('world',c.arcId).recent.length,2);
+  });
+}
+
+test('C4 — leader handover, cumulative disconnect budget, all missing freeze and expiry wins the tie',t=>{
+  const {f,a,b,m}=startCampaign(t);
+  assert.ok(f.order(a,'handover',1,b.arcId).ok);
+  assert.equal(m.leader,b.arcId);
+  f.drop(b);assert.equal(m.leader,a.arcId);
+  f.ms(1000);f.drop(a);const clock=m.time;
+  f.ms(5000);assert.equal(m.time,clock);
+  const c=f.join(0),d=f.join(1);
+  f.ms(3000);assert.equal(m.time,clock);
+  assert.equal(m.players[1].remaining,39000);
+  assert.equal(m.leader,c.arcId);
+  f.drop(d);f.ms(500);const e=f.join(1);
+  assert.equal(m.players[1].remaining,38500);
+  f.drop(e);
+  // Simultaneous expiry and last hit. Advance the wall clock without
+  // simulating the final combat step until the exact grace deadline.
+  f.clock+=38500;m.journey.boss.hp=0;
+  f.server.tick();assert.ok(m.players[1].left);
+  assert.equal(m.players[1].remaining,0);
+  f.ms(100);assert.deepEqual(m.journey.awards.map(q=>q.id),[c.arcId]);
+  assert.equal(f.db.seat('world',owner(1)).progress.cleared.length,0);
+});
+
+test('C4 — a locked friend blocks hard mode and the roster is checked again after saves',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  const update=(c,cleared)=>f.db.db.prepare('UPDATE seats SET progress=? WHERE id=?').run(JSON.stringify({cleared}),c.arcId);
+  update(a,[1,2,3,4,5,6,7]);
+  const choose={mode:'journey',others:[b.arcId],difficulty:'hard'};
+  f.send(a,'create',choose);assert.match(last(a,'notice').message,/未解锁/);
+  update(b,[1,2,3,4,5,6,7]);f.send(a,'create',choose);
+  const tId=last(a,'lobby').table.id;
+  f.ready(tId,a,b);
+  update(b,[]);f.server.saved(a,tId,true);f.server.saved(b,tId,true);
+  assert.equal(f.server.match,null);
+  assert.match(last(a,'cancel').message,/进度变化/);
+});
+
+test('C4 — separate absence budgets survive an all-offline freeze',t=>{
+  const {f,a,b,m}=startCampaign(t);
+  f.drop(b);f.ms(5000);f.drop(a);
+  const clock=m.time;
+  f.ms(40000);
+  assert.equal(m.players[1].left,true);
+  assert.equal(m.players[0].remaining,5000);
+  assert.equal(m.time,clock);
+  const again=f.join(0);assert.equal(f.match(again).id,m.id);
+  f.ms(3100);assert.ok(m.time>clock);
+});
