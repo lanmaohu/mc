@@ -420,3 +420,62 @@ test('wild discoveries share terrain, verify real positions, save independently 
   await back.next('quest_state',m=>m.state.finds?.beetle==='金甲徽章');
   assert.deepEqual(back.init.wildPreserve,a.init.wildPreserve);
 });
+
+test('both peers can approach all eight discoveries, share weather, host time, ore and grotto edits', async t=>{
+  const {WeatherSchedule}=await import('../scripts/weatherSchedule.js');
+  const {drawScene}=await import('../scripts/wonders/models.js');
+  const {clockSeconds}=await import('../scripts/wonders/rules.js');
+  const {naturalWonders}=await import('../scripts/server/combatTerrain.js');
+  // Drive a room through rain and thunder without a two-minute sleep.
+  const advance=WeatherSchedule.prototype.advance;
+  const fast=new WeatherSchedule({random:()=>.2});
+  t.mock.method(WeatherSchedule.prototype,'advance',function(dt,spot){
+    if(!fast.rainbowMs) {
+      for(let i=0;i<106;i++) advance.call(fast,1000,spot);
+      Object.defineProperty(this,'rainbowMs',{get:()=>fast.rainbowMs});
+      this.snapshot=()=>fast.snapshot();
+      return {changed:true};
+    }
+    return advance.call(fast,dt,spot);
+  });
+  const room=await fixture(t);
+  const args={questsSupported:true};
+  const a=await room.connect('Alice',undefined,false,args), b=await room.connect('Bob',undefined,false,args);
+  const peers=[a,b];
+  for(const c of peers) c.pose({x:27,z:-14,y:13.25});
+  const sky=await Promise.all(peers.map(c=>c.next('weather_sync',m=>m.weather.rainbowMs>0)));
+  assert.deepEqual(sky[0].weather,sky[1].weather);
+  const clock={dayCount:1,timeOfDay:.71,action:'heartbeat'};
+  a.send('time_sync',clock);
+  const second=await b.next('time_sync',m=>m.timeOfDay===clock.timeOfDay);
+  const frames=[clock,second].map(c=>{
+    const boxes=[];
+    drawScene((...args)=>boxes.push(args),{kind:'fox'},clockSeconds(c),c,false);
+    return boxes;
+  });
+  assert.ok(frames[0].length>10);
+  assert.deepEqual(frames[0],frames[1]);
+  for(const [x,y,z] of [[-16,11,80],[-16,10,80],[-46,11,-17]]) {
+    const edit={x,y,z,blockId:0};
+    a.send('block_change',edit);
+    await b.next('block_change',matches(edit));
+  }
+  for(const [kind,x,z] of [['falls',-48,-12],['grotto',-48,-18],['geode',-16,80],['fox',27,-14],
+    ['meteor',56,44],['bow',-80,60],['beetle',-29,-22],['bloom',19,78]]) {
+    const p=naturalWonders(x,z).find(v=>v.kind===kind);
+    for(const c of peers) {
+      c.pose({x,y:p.y+2.25,z});
+      c.send('quest_action',{action:'wild',request:kind,kind,x,z});
+      assert.equal((await c.next('quest_ack',v=>v.request===kind)).error,'',kind);
+      await c.next('quest_state',v=>!!v.state.finds?.[kind]);
+    }
+  }
+  await room.restart();
+  for(const name of ['Alice','Bob']){
+    const back=await room.connect(name,undefined,false,args);
+    const result=await back.next('quest_state',m=>m.state.finds?.bow);
+    assert.equal(Object.keys(result.state.finds).length,8);
+    assert.equal(result.state.finds.bow,'七彩宝匣');
+    assert.ok(back.init.blocks.some(matches({x:-16,y:11,z:80},0)));
+  }
+});
