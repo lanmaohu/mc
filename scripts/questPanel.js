@@ -106,6 +106,8 @@ export class QuestPanel {
   reset() {
     this.nature.reset();
     this.wild?.reset();
+    this.player.dragonRide=false;
+    this.player.deerUntil=0;
     this.personal.reset();
     this.resyncing = false;
     this.shortcut.clear();
@@ -186,7 +188,7 @@ export class QuestPanel {
       if (old) for (const [id,entry] of Object.entries(book)) {
         if (!old.finds?.[id] && next.finds?.[id]) {
           const title=id==='wings' && next.finds[id]==='金蝶书签'?'金蝶书签':id==='bow' && next.finds[id]==='七彩宝匣'?'七彩宝匣':entry[3];
-          this.hud.showToast('发现'+entry[0]+' · 收藏 '+title,2800);
+          this.hud.showToast(id==='deer'?'白鹿祝福 · 15 秒内移速提高 20%':'发现'+entry[0]+' · 收藏 '+title,2800);
         }
       }
       const deleted = t=>t?.kind==='place' && !this.state.personal?.places.some(p=>p.id===t.id);
@@ -224,6 +226,17 @@ export class QuestPanel {
   action(action) {
     if (action === 'close') return this.close();
     if (action === 'craft') { this.close(); this.forgeUI.previewArrows(); return; }
+    if (action.startsWith('dragon-')) {
+      const op=action.slice(7);
+      const p=this.player.position;
+      const dir=this.player.camera.getWorldDirection(new THREE.Vector3());
+      dir.y=0;
+      dir.normalize();
+      const x=Math.round(p.x+dir.x*2), z=Math.round(p.z+dir.z*2);
+      const y=Math.round(p.y-this.player.height+.5);
+      this.submit('dragon',{op,point:{x,y,z}});
+      return;
+    }
     if (action.startsWith('wild-')) {
       this.wildPage=Number(action.slice(5));
       this.body.scrollTop=0;

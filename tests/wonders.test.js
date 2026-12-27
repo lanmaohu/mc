@@ -131,3 +131,96 @@ test('aurora is animated only on selected nights, a rare gold butterfly upgrades
     assert.equal(q.record('A').finds.wings,title);
   }
 });
+
+import { pages } from '../scripts/wonders/view.js';
+import { chapters } from '../scripts/wonders/rules.js';
+test('every rarity chapter gives clues only before and after finding all sites, with no navigation or coordinates',()=>{
+  const finds=Object.fromEntries(Object.entries(book).map(([k,v])=>[k,v[3]]));
+  for(const [i,chapter] of chapters.entries()) for(const done of [false,true]){
+    const markup=pages({wildPage:i+1,state:{finds:done?finds:{}},wild:{visible:new Set()}},
+      (k,label)=>'<button data-q="'+k+'">'+label+'</button>','');
+    assert.ok(markup.includes(chapter));
+    const text=markup.replace(/<[^>]*>/g,' ');
+    assert.doesNotMatch(text,/坐标|经度|纬度|指路|传送|[xyz]|-?\d+\s*[,，、]\s*-?\d+/i);
+    assert.doesNotMatch(markup,/data-q="(nature-|gate|mark|place-|pin-)/);
+    for(const [name,rarity,hint] of Object.values(book).slice(i*8,i*8+8)){
+      assert.ok([1,2,3].includes(rarity) && text.includes(name) && text.includes(hint));
+    }
+  }
+});
+
+import { struckWood } from '../scripts/wonders/storm.js';
+import { dragonAction, stage, advanceDragons, dragonState } from '../scripts/wonders/dragon.js';
+test('only exposed natural timber changes on an eligible strike, ore and letters match both maps',()=>{
+  const spot={x:20,z:43};
+  const strike=(read,allowed,r)=>struckWood(spot,read,()=>allowed,()=>r);
+  assert.deepEqual(strike(naturalBlockId,true,.64),{...spot,y:14,blockId:52});
+  assert.equal(strike(naturalBlockId,false,.1),null);
+  assert.equal(strike(naturalBlockId,true,.65),null);
+  assert.equal(strike((x,y,z)=>y===26?3:naturalBlockId(x,y,z),true,.3),null);
+  assert.equal(naturalBlockId(44,10,-70),51);
+  for(const [x,z] of [[44,-70],[-27,-11],[47,13],[-61,-15],[68,-11],[5,73]]){
+    assert.deepEqual(build(x,z).wonders,at(x,z));
+  }
+  assert.ok(!intact(at(44,-70).find(p=>p.kind==='luck'),naturalBlockId));
+});
+test('airborne supplies cannot be taken early, moon rabbits and stag do not appear by day',()=>{
+  const q=new QuestWorld({clock:{dayCount:1,timeOfDay:.19},persist:()=>true,read:naturalBlockId});
+  const msg={kind:'air',x:47,z:13};
+  q.sites=at;
+  q.actors=new Map([['A',{x:47,y:15.25,z:13,alive:true}]]);
+  const frame=(kind,t,phase)=>{
+    const parts=[];
+    drawScene((...v)=>parts.push(v),{kind},t,{timeOfDay:phase});
+    return parts;
+  };
+  const falling=frame('air',2,.19),landed=frame('air',2,.28);
+  assert.ok(falling.length>landed.length && falling[0][1]>landed[0][1]+10);
+  assert.equal(collect(q,'A',msg),'not_ready');
+  q.clock.timeOfDay=.23;
+  assert.equal(collect(q,'A',msg),'');
+  assert.equal(q.record('A').finds.air,'云邮包');
+  for(const kind of ['deer','moon']){
+    assert.notDeepEqual(frame(kind,0,.71),frame(kind,.5,.71));
+    for(const dayCount of [1,2,3,6]) for(const timeOfDay of [.2,.6,.92]){
+      assert.equal(available({kind},{dayCount,timeOfDay}),timeOfDay>=.6 && (kind==='deer'||dayCount%3===0));
+    }
+  }
+});
+test('one egg per owner, safe reversible nest, timed growth, hiding, dismount on death and reload',()=>{
+  let saved;
+  const q=new QuestWorld({clock:{},persist:data=>saved=data,read:naturalBlockId});
+  const a={alive:true,x:27,y:13.25,z:-12,id:'a'};
+  q.actors=new Map([['A',a],['B',{...a,id:'b'}]]);
+  const point={x:27,y:12,z:-14};
+  const set={op:'set',point};
+  assert.equal(dragonAction(q,'A',set,1000),'not_ready');
+  for(const k of ['A','B']) q.edit(k,{finds:{egg:'金斑龙蛋'}});
+  assert.ok(dragonAction(q,'A',{op:'set',point:{...point,x:100}},1000));
+  assert.ok(dragonAction(q,'A',{op:'set',point:{...point,y:11}},1000));
+  assert.equal(dragonAction(q,'A',set,1000),'');
+  assert.ok(dragonAction(q,'B',set,1000));
+  assert.equal(dragonAction(q,'A',{op:'take'},2000),'');
+  assert.equal(stage(q.record('A'),3000),'carry');
+  assert.equal(dragonAction(q,'A',set,3000),'');
+  q.read=()=>3;
+  advanceDragons(q,4999);
+  assert.equal(stage(q.record('A'),5000),'carry');
+  q.read=naturalBlockId;
+  assert.equal(dragonAction(q,'A',set,5000),'');
+  assert.equal(stage(q.record('A'),34999),'nest');
+  advanceDragons(q,35000);
+  assert.equal(stage(q.record('A'),35000),'young');
+  assert.equal(q.record('A').finds.dragon,'幼龙伙伴');
+  assert.equal(dragonAction(q,'A',{op:'ride'},94999),'not_ready');
+  assert.equal(dragonAction(q,'A',{op:'ride'},95000),'');
+  assert.deepEqual(dragonState(q,'B',95000).creatures,[{id:'a',large:true,ride:true}]);
+  a.hidden=true;
+  assert.equal(dragonState(q,'B',95000).creatures,undefined);
+  a.alive=false;
+  advanceDragons(q,96000);
+  assert.equal(dragonState(q,'A',96000).companion.ride,false);
+  const fresh=new QuestWorld({clock:{},data:saved});
+  assert.equal(dragonState(fresh,'A',97000).companion.state,'adult');
+  assert.equal(dragonState(fresh,'B',97000).companion.state,'carry');
+});

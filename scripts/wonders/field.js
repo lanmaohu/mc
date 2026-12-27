@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { available, atSpring, canFind, book, clockSeconds, intact, reachable } from './rules.js';
-import { drawScene } from './models.js';
+import { drawScene, eggModel, hatchling } from './models.js';
 
 function batch(scene,water) {
   const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial({
@@ -17,6 +17,7 @@ function batch(scene,water) {
 // Two reusable batches instead of hundreds of objects per grotto or animal.
 export class WonderField {
   visible=new Set();
+  followers=new Map();
   remaining=0;
   retry=0;
   constructor(panel) {
@@ -28,7 +29,7 @@ export class WonderField {
       const mesh=water?this.glass:this.solid;
       if (mesh.count>=mesh.instanceMatrix.count) return;
       pose.position.set(this.x+x,this.y+y,this.z+z);
-      pose.rotation.z=roll;
+      pose.rotation.set(0,this.yaw??0,roll);
       pose.scale.set(w,h,d);
       pose.updateMatrix();
       mesh.setMatrixAt(mesh.count,pose.matrix);
@@ -37,14 +38,51 @@ export class WonderField {
   }
 
   reset() {
-    this.remaining=this.retry=0;
+    this.remaining=this.retry=this.deerReady=this.spring=0;
+    this.followers.clear();
     this.glass.count=this.solid.count=0;
     this.visible.clear();
+  }
+
+  drawDragon(key,x,y,z,yaw,big,ride,t) {
+    // Unmounted companions glide after the player in world space. Looking
+    // around should not spin the pet with the first-person camera.
+    if(!ride) {
+      let p=this.followers.get(key);
+      if(!p || Math.hypot(p.x-x,p.z-z)>9) {
+        const side=big?2.7:1.55;
+        p={x:x+Math.sin(yaw)*2.7-Math.cos(yaw)*side,z:z+Math.cos(yaw)*2.7+Math.sin(yaw)*side};
+        this.followers.set(key,p);
+      }
+      const gap=Math.hypot(x-p.x,z-p.z);
+      if(gap>3.8 || gap<1.8) {
+        const step=(gap>3.8 ? .28 : -.18);
+        p.x+=(x-p.x)*step;
+        p.z+=(z-p.z)*step;
+        if(gap<.3) p.x+=1.8;
+      }
+      yaw=Math.atan2(x-p.x,z-p.z);
+      x=p.x; z=p.z;
+      const occupied=h=>this.panel.world.getBlock(Math.round(x),Math.round(h),Math.round(z))?.id;
+      const floor=y;
+      while(y-floor<3 && (occupied(y+.4)||occupied(y+1.4))) y++;
+      if(y-floor>=3) return;
+    } else {
+      this.followers.delete(key);
+      if(key==='self') y-=.48;
+    }
+    this.x=x; this.y=y; this.z=z;
+    this.yaw=yaw;
+    const s=Math.sin(yaw),c=Math.cos(yaw);
+    hatchling((u,h,v,...rest)=>this.box(c*u+s*v,h,c*v-s*u,...rest),t,big,ride);
+    this.yaw=0;
   }
 
   update(dt,playing,sky) {
     const q=this.panel, {world,player,dayNight:clock,state}=q;
     this.sky=sky;
+    player.dragonRide=!!(state?.companion?.ride && playing && !player.bedRest && !player.snowRide && !player.isDead);
+    if(player.isDead) player.deerUntil=0;
     if(q.local && playing && player.onGround && !player.bedRest && !player.isDead &&
       player.health<player.maxHealth && atSpring(q.local.sites?.(Math.round(player.position.x),Math.round(player.position.z)),player.position,q.local.read)){
       this.spring=(this.spring??0)+dt;
@@ -75,6 +113,37 @@ export class WonderField {
       }
     }
     const active=playing && !player.isDead && !player.bedRest && !player.interactionModalOpen;
+    const put=(x,y,z)=>{this.x=x;this.y=y;this.z=z;};
+    const pet=state.companion;
+    if(pet && ['young','adult'].includes(pet.state) && !player.isDead && !player.bedRest) {
+      const dir=player.camera.getWorldDirection(this.direction??=new THREE.Vector3());
+      this.drawDragon('self',pos.x,pos.y-player.height,pos.z,Math.atan2(dir.x,dir.z),
+        pet.state==='adult',player.dragonRide,t);
+    }
+    for(const id of this.followers.keys()) {
+      if(id!=='self' && !state.creatures?.some(c=>c.id===id)) this.followers.delete(id);
+    }
+    for(const c of state.creatures??[]) {
+      if(c.id) {
+        const rp=q.mpClient.remotePlayersMap.get(c.id);
+        if(!rp?.isLocatable || rp.isDead) continue;
+        this.drawDragon(c.id,rp.position.x,rp.position.y,rp.position.z,rp.rotation.y,c.large,c.ride,t);
+      } else if(Math.hypot(pos.x-c.x,pos.z-c.z)<48) {
+        put(c.x,c.y-.5,c.z);
+        eggModel(this.box,t);
+      }
+    }
+    if(active && !state.finds?.thunder && !q.pending && this.retry<=0) {
+      const y=Math.round(pos.y-1.25);
+      search: for(let i=-2;i<=2;i++) for(let j=-2;j<=2;j++){
+        const x=Math.round(pos.x)+i,z=Math.round(pos.z)+j;
+        if(world.getBlock(x,y,z)?.id===52 && Math.hypot(x-pos.x,z-pos.z)<=2.4){
+          this.retry=1;
+          q.submit('wild',{kind:'thunder',x,y,z});
+          break search;
+        }
+      }
+    }
     let rainbows=0, meteors=0, curtains=0;
     for(const {p,d} of near.sort((a,b)=>a.d-b.d)) {
       const {kind,x,y,z}=p;
@@ -84,6 +153,12 @@ export class WonderField {
       this.x=x; this.y=y+.5; this.z=z;
       const found=state.finds?.[kind];
       if (d<34 || ['falls','bow','meteor'].includes(kind)) drawScene(this.box,p,t,clock,found);
+      if(active && kind==='deer' && reachable(p,pos) && !(performance.now()<this.deerReady)) {
+        player.deerUntil=performance.now()+15000;
+        this.deerReady=performance.now()+60000;
+        q.hud.showToast('白鹿祝福 · 15 秒内移速提高 20%',2600);
+      }
+      if(kind==='air' && clock.timeOfDay<.23) continue;
       if(canFind(p,found) && book[kind] && active && !q.pending && this.retry<=0 && reachable(p,pos) &&
         (kind!=='meteor'||clock.timeOfDay>=.64)) {
         this.retry=1;

@@ -516,3 +516,75 @@ test('two explorers share sky bridges, fossil excavation and spring healing but 
     assert.ok(c.init.blocks.some(matches({x:-80,y:25,z:54},3)));
   }
 });
+
+test('moonlit discoveries sync strikes and dragon growth across two explorers and a restart',async t=>{
+  const {WeatherSchedule}=await import('../scripts/weatherSchedule.js');
+  const room=await fixture(t);
+  const args={questsSupported:true,crouchSupported:true};
+  const a=await room.connect('Alice',undefined,false,args), b=await room.connect('Bob',undefined,false,args);
+  const realNow=Date.now;
+  let elapsed=0;
+  t.mock.method(Date,'now',()=>realNow()+elapsed);
+  a.send('time_sync',{action:'heartbeat',dayCount:1,timeOfDay:.29});
+  await b.next('time_sync',v=>v.timeOfDay===.29);
+  for(const y of [11,10]){
+    const edit={x:44,y,z:-70,blockId:0};
+    a.send('block_change',edit);
+    await b.next('block_change',matches(edit));
+  }
+  a.pose({x:20,y:15.25,z:45});
+  const tree={x:20,y:14,z:43,blockId:52};
+  let issued=false;
+  const weather=t.mock.method(WeatherSchedule.prototype,'advance',function(){
+    if(issued) return {changed:false};
+    issued=true;
+    return {changed:true,impact:{id:10,x:20,z:43}};
+  });
+  const rng=t.mock.method(Math,'random',()=>.1);
+  await Promise.all([a,b].map(c=>c.next('block_change',matches(tree))));
+  rng.mock.restore();
+  weather.mock.restore();
+  for(const [kind,x,y,z] of [['air',47,13,13],['bottle',-27,3,-11],['luck',44,10,-70],
+    ['thunder',20,14,43],['egg',-61,9,-15],['deer',68,9,-11],['moon',5,14,73]]){
+    if(kind==='deer'){
+      a.send('time_sync',{action:'heartbeat',dayCount:3,timeOfDay:.72});
+      await b.next('time_sync',v=>v.dayCount===3);
+    }
+    for(const c of [a,b]){
+      c.pose(kind==='thunder'?{x,y:y+1.25,z:z+2}:{x,y:y+2.25,z});
+      c.send('quest_action',{action:'wild',request:kind,kind,x,z,y});
+      assert.equal((await c.next('quest_ack',v=>v.request===kind)).error,'',kind);
+      await c.next('quest_state',v=>!!v.state.finds?.[kind]);
+    }
+  }
+  const point={x:27,y:12,z:-14};
+  const pos={x:27,y:13.25,z:-12};
+  a.pose(pos);
+  a.send('quest_action',{action:'dragon',request:'lay',op:'set',point});
+  assert.equal((await a.next('quest_ack',v=>v.request==='lay')).error,'');
+  const sees=predicate=>b.next('quest_state',v=>v.state.creatures?.some(predicate));
+  await sees(c=>c.x===27 && c.y===12 && c.z===-14);
+  elapsed=31000;
+  await a.next('quest_state',v=>v.state.companion?.state==='young');
+  await sees(c=>c.id===a.init.selfId && !c.large);
+  elapsed=91000;
+  await a.next('quest_state',v=>v.state.companion?.state==='adult');
+  a.send('quest_action',{action:'dragon',request:'ride',op:'ride'});
+  assert.equal((await a.next('quest_ack',v=>v.request==='ride')).error,'');
+  await sees(c=>c.id===a.init.selfId && c.large && c.ride);
+  b.msgs.length=0;
+  a.pose(pos,{isCrouching:true});
+  await b.next('quest_state',v=>!v.state.creatures);
+  a.pose(pos);
+  await sees(c=>c.id===a.init.selfId && c.ride);
+  await room.restart();
+  for(const name of ['Alice','Bob']){
+    const c=await room.connect(name,undefined,false,args);
+    const state=(await c.next('quest_state',v=>!!v.state.finds?.moon)).state;
+    assert.equal(Object.keys(state.finds).length,name==='Alice'?8:7);
+    assert.equal(state.companion.state,name==='Alice'?'adult':'carry');
+    assert.equal(state.companion.ride,false);
+    assert.ok(c.init.blocks.some(matches(tree)));
+    assert.ok(c.init.blocks.some(matches({x:44,y:10,z:-70},0)));
+  }
+});

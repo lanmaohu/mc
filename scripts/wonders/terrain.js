@@ -136,5 +136,18 @@ export function shapeWilds(t, hash) {
     if(ore) set(x,y+1,z,5);
     site('turtle',x,y,z,{ore});
   },60);
+  if(roll(12)<.19) randomSpot(800,land,(x,y,z)=>site('air',x,y,z));
+  if(roll(13)<.53) randomSpot(900,(x,y,z)=>y===water-1 && id(x,y,z)===8,
+    (x,y,z)=>site('bottle',x,y,z,{note:Math.floor(roll(24)*3)}),72);
+  if(roll(14)<.028) randomSpot(1100,land,(x,y,z)=>site('egg',x,y,z));
+  if(roll(15)<.24) randomSpot(1200,(x,y,z)=>land(x,y,z) && id(x,y,z)!==8 &&
+    [1,-1,2,-2,3,-3].some(i=>[6,11].includes(id(x+i,y+1,z))||[6,11].includes(id(x,y+1,z+i))),
+    (x,y,z)=>site('deer',x,y,z),72);
+  if(roll(16)<.30) randomSpot(1400,land,(x,y,z)=>site('moon',x,y,z));
+  if(large && roll(17)<.15) randomSpot(1500,(x,y,z)=>land(x,y,z) &&
+    y>water+1 && [4,5,46].includes(id(x,y-1,z)),(x,y,z)=>{
+      set(x,y-1,z,51);
+      site('luck',x,y-1,z);
+    },220);
   return sites;
 }

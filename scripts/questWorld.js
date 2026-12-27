@@ -1,3 +1,4 @@
+import { dragonAction,dragonState,advanceDragons } from './wonders/dragon.js';
 import { collect } from './wonders/rules.js';
 import { readPersonal } from './personalData.js';
 import { creditReason } from './questProgress.js';
@@ -85,6 +86,8 @@ export function readQuestSave(raw) {
 // One instance per world, independent of the host connection. Only durable
 // outcomes enter the world save. A restart never replays an interrupted wave.
 export class QuestWorld {
+  riders=new Set();
+  growth=new Map();
   context = {};
   inspectAt = 0;
   members = new Map();
@@ -124,6 +127,7 @@ export class QuestWorld {
     this.context = context;
     this.site = site;
     this.actors = actors;
+    advanceDragons(this);
     if (this.now()>=this.inspectAt) {
       this.inspectAt = this.now()+500;
       retractUnsafe(this);
@@ -139,6 +143,7 @@ export class QuestWorld {
     if (!this.actors.has(key)) return 'not_ready';
     if (msg.action === 'retry') return this.retry() ? '' : 'save_failed';
     if (this.pending) return 'save_failed';
+    if (msg.action==='dragon') return dragonAction(this,key,msg);
     if (msg.action==='wild') return collect(this,key,msg);
     if (msg.round !== this.round()) return 'stale';
     if (['escortStart','escortJoin','escortExit'].includes(msg.action))
@@ -333,7 +338,7 @@ export class QuestWorld {
     const progress = stats ? { kills: stats.kills, assists: stats.assists ?? 0,
       seconds: Math.floor(escort?.joined ? stats.seconds : stats.guardMs / 1000) } : undefined;
     return {
-      finds:record.finds, personal:record.personal,
+      ...dragonState(this,key),finds:record.finds, personal:record.personal,
       death:record.death, bed:boundBed(this.context.beds,key,this.read),
       duel:record.duel, unlocks:unlocks(record), title:!!record.title,
       display:record.display ?? {}, exhibits:exhibits(this.data), trip:record.trip,

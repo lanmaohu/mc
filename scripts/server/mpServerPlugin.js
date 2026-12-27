@@ -20,6 +20,7 @@ import { openArcade } from './roomArcade.js';
 import { roomQuests } from './roomQuests.js';
 import { createRoomSleds } from './roomSleds.js';
 import { preserveChunks } from '../wonders/terrain.js';
+import { struckWood } from '../wonders/storm.js';
 import { atSpring } from '../wonders/rules.js';
 import { naturalBlockId, naturalWonders } from './combatTerrain.js';
 import { NOTICE_MAX_LENGTH, readNoticeState } from '../noticeRules.js';
@@ -113,7 +114,7 @@ const visibleBed = (block, player) => isBedBlock(block.blockId) && !player?.beds
   ? { ...block, blockId: 3 } : block;
 
 const NEW_INVENTORY_KEYS = ['grass', 'leaves', 'snow', 'fist', 'pollution', 'monsterBlock', 'bed', 'carpet', 'sign', 'cactus',
-  'peachLeaves', 'glowstone', ...THROW_KEYS, ...POTION_KEYS];
+  'peachLeaves', 'glowstone', 'thunderwood', ...THROW_KEYS, ...POTION_KEYS];
 
 function pickColorForName(name, fallbackIndex = 0) {
   const upper = String(name ?? '').trim().toUpperCase();
@@ -1002,9 +1003,16 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
 
       if (!changed && !impact) continue;
+      const tree=impact && struckWood(impact,(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId,
+        (x,y,z)=>!room.blockChanges.has(blockEditKey({x,y,z})) && !arenaProtects(room.arena?.site,x,y,z));
+      if(tree){
+        room.blockChanges.set(blockEditKey(tree),tree);
+        scheduleRoomSave(room);
+      }
       const update = { type: 'weather_sync', weather: weatherSnapshot(weather) };
       for (const player of room.players.values()) {
         if (!player.joined) continue;
+        if(tree) sendJson(player.socket,{type:'block_change',...tree});
         if (impact) sendJson(player.socket, { type: 'weather_impact', impact });
         sendJson(player.socket, update);
       }

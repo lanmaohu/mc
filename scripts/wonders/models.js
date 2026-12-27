@@ -82,6 +82,30 @@ function meteor(b,t,phase) {
 }
 export function drawScene(b,p,t,clock,found) {
   switch(p.kind) {
+  case 'air': return airdrop(b,t,clock.timeOfDay,found);
+  case 'egg': if(!found) eggModel(b,t); break;
+  case 'deer': return stag(b,t);
+  case 'moon': {
+    const h=.52+.45*Math.max(0,Math.sin(t*3));
+    b(0,h,0,.46,.45,.62,0xcab2ff);
+    b(0,h+.25,.3,.47,.44,.39,0xfffbff);
+    for(const s of [-1,1]){
+      b(s*.12,h+.67,.26,.12,.49,.11,0xfcdaff,s*.13);
+      b(s*.12,h+.26,.5,.067,.067,.045,dark);
+    }
+    if(!found) b(.55,.35,.48,.24,.51,.31,light,.65);
+    break;
+  }
+  case 'bottle': {
+    const h=1.21+.07*Math.sin(t*2);
+    if(!found){
+      b(0,h,0,.34,.44,.34,0x45c7ca,-.25,true);
+      b(0,h,0,.18,.31,.22,light,-.25);
+      b(.09,h+.27,0,.19,.2,.19,0x45c7ca,-.25);
+      b(.12,h+.41,0,.16,.11,.16,0xc37536,-.25);
+    }
+    break;
+  }
   case 'oasis':
     for(let j=-3;j<=3;j++) {
       const half=Math.floor(Math.sqrt(19-1.45*j*j));
@@ -173,4 +197,64 @@ export function drawScene(b,p,t,clock,found) {
     for(let i=0;i<6;i++) b(.65*Math.cos(i*5+t),y+Math.sin(t+i*4)*.58,.55*Math.sin(i*5+t),.06,.09,.06,light);
   }
   }
+}
+
+export function hatchling(b,t,big=false,ride=false) {
+  // Body, articulated tail, horns, saddle, legs and flapping paired wings.
+  const scale=ride ? .93 : big?1.14:.57;
+  const teal=0x21b9aa, ink=0x115570, crest=0xffcf5c;
+  const bob=ride ? .08*Math.sin(t*5):.28+.16*Math.sin(t*3);
+  const part=(x,y,z,w,h,d,c,r=0)=>b(x*scale,(y+bob)*scale,z*scale,w*scale,h*scale,d*scale,c,r);
+  part(0,.65,0,.77,.66,1.5,teal);
+  part(0,.53,.1,.6,.52,1.46,0xffd698);
+  part(0,1.04,.64,.55,.94,.6,teal);
+  part(0,1.42,1.01,.82,.58,.84,teal);
+  part(0,1.25,1.57,.65,.34,.51,0x90e2ad);
+  if(ride)part(0,1,0,.85,.14,.7,0x783540);
+  for(let i=0;i<5;i++) part(.15*Math.sin(i+t*2),.65+.04*i,-.8-i*.235,.51-i*.08,.41-i*.064,.38,i===4?crest:teal);
+  for(const s of [-1,1]){
+    part(s*.26,1.47,1.45,.095,.14,.055,0x102140);
+    part(s*.28,1.85,.86,.12,.38,.13,crest,-s*.25);
+    for(const z of [-.49,.49])part(s*.34,.27,z,.2,.46,.23,ink);
+    for(let i=0;i<5;i++){
+      const flap=Math.sin(t*4)*.14*i;
+      part(s*(.54+i*.23),1.05+i*.13+flap,-.01,.26,.13,1.2-.14*i,i===4?crest:ink);
+      part(s*(.54+i*.23),1.05+i*.13+flap,-.1,.27,.14,.84-.13*i,0x75efc3);
+    }
+  }
+}
+export function eggModel(b,t) {
+  b(0,.51,0,.74,.85,.74,0x49bcb9);
+  b(0,1.01,0,.52,.38,.52,0x88f6cd);
+  b(0,.39,0,.77,.15,.77,gold);
+  for(const s of [-1,1]){
+    b(.38*s,.75,.04,.04,.22,.25,light);
+    b(.04,.75,.38*s,.25,.22,.04,light);
+  }
+  for(let i=0;i<6;i++) b(Math.sin(i+t)*.57,.5+(t*.4+i*.36)%1,Math.cos(i+t)*.6,.058,.08,.058,gold);
+}
+function stag(b,t) {
+  const h=1.58+.055*Math.sin(t*1.7);
+  b(0,.96,0,.59,.62,1.37,0xd3fff9);
+  b(0,1.32,.52,.41,.85,.4,0xf2ffff);
+  b(0,h+.12,.77,.54,.41,.71,0xffffff);
+  b(0,h+.06,1.16,.22,.12,.12,dark);
+  for(const s of [-1,1]){
+    for(const z of [-.47,.47]) b(s*.21,.39,z,.12,.8,.16,0xb6ddff);
+    b(.19*s,h+.19,1.12,.06,.08,.06,0x183447);
+    b(.39*s,h+.26,.57,.31,.155,.15,0x9cceff,s*.22);
+    b(.34*s,h+.66,.53,.092,.96,.095,light,-s*.44);
+    for(let j=0;j<3;j++) b((.36+j*.145)*s,h+.62+j*.21,.54,.36,.075,.08,gold,s*.85);
+  }
+  for(let i=0;i<14;i++)b(Math.sin(i*7+t)*.91,(i*.3+t*.4)%2.9,Math.cos(i*3+t),.051,.07,.051,0x70f5ff);
+}
+function airdrop(b,t,phase,found) {
+  const y=Math.max(0,(.23-phase)*285);
+  const sway=y>0 ? .52*Math.sin(t):0;
+  chest((x,h,z,...extra)=>b(x+sway,y+h,z,...extra),found);
+  if(y<=0) return;
+  for(let i=-4;i<=4;i++){
+    b(sway+.42*i,y+3.72-.052*i*i,0,.43,.23,2.1-.07*i*i,i%2?0xff6147:light);
+  }
+  for(const i of [-1,1]) for(const k of [-1,1]) b(sway+i,y+1.8,k*.42,.05,2.77,.045,0xf7f2ce,-i*.53);
 }

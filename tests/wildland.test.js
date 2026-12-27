@@ -165,3 +165,17 @@ test('lily and mineral destinations disappear with their supports, even at negat
     chunk.disposeInstances();
   }
 });
+
+test('natural lucky blocks yield one material, thunderwood can be mined and put back',t=>{
+  for(const [i,key] of ['glowstone','iron','coal','peachLeaves'].entries()){
+    const rng=t.mock.method(Math,'random',()=>(i+.5)/4);
+    assert.deepEqual(getBlockDrops(blocks.lucky.id),[key]);
+    rng.mock.restore();
+  }
+  assert.deepEqual(getBlockDrops(blocks.lucky.id,{natural:false}),[]);
+  assert.match(wildlandHint(blocks.lucky),/随机/);
+  assert.match(wildlandHint(blocks.thunderwood),/雷击木/);
+  assert.equal(PLACEABLE_ITEMS.thunderwood.blockId,52);
+  assert.equal(normalizeHotbar(assignHotbarItem(DEFAULT_HOTBAR,2,'thunderwood'))[1],'thunderwood');
+  for(const natural of [true,false]) assert.deepEqual(getBlockDrops(52,{natural}),['thunderwood']);
+});

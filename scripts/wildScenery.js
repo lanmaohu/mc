@@ -7,6 +7,7 @@ const geometry = new THREE.BoxGeometry();
 const material = new THREE.MeshLambertMaterial();
 const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
 const deposits = new Map([
+  [51, {hint:'下挖 1 格 · 幸运方块',body:0xfbbf18,tip:0xffed51}],
   [blocks.coalOre.id, { hint: '下挖 1 格 · 煤矿', body: 0x253042, tip: 0x788397 }],
   [blocks.ironOre.id, { hint: '下挖 1 格 · 铁矿', body: 0xb26547, tip: 0xffc688 }],
   [blocks.glowstone.id, { hint: '下挖 1 格 · 萤石', body: 0x18b6ac, tip: 0x98ffed }]

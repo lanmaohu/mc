@@ -1,6 +1,6 @@
 // Relics live in the expedition book. Award at most one of each type per
 // profile, through the same acknowledged save as siege and escort trophies.
-export const chapters = ['山野初遇','山海秘境'];
+export const chapters = ['山野初遇','山海秘境','月夜奇遇'];
 export const book = {
   falls: ['山泉飞瀑',1,'找南面冒出白雾的石崖，走进水潭。','水雾珠'],
   grotto: ['水帘洞',3,'有的瀑布后面透着青光，穿过水帘再走几步。','石座仙印'],
@@ -17,7 +17,15 @@ export const book = {
   fossil: ['巨兽遗骸',3,'寻沙海白骨，在中间肋骨东南一格下挖三格。','琥珀化石'],
   isle: ['云间浮岛',3,'仰望云际的倒锥形山石，搭路上去。','云上宝匣'],
   wings: ['七彩蝴蝶',1,'晴日花海里观察蝶群，偶尔能遇到金蝶。','蝶翼书签'],
-  turtle: ['千年神龟',2,'沿浅水寻龟，背上的红褐晶块能挖到铁。','玄龟甲片']
+  turtle: ['千年神龟',2,'沿浅水寻龟，背上的红褐晶块能挖到铁。','玄龟甲片'],
+  air: ['神秘空投',2,'白天抬头看降落伞，等箱子落地再靠近。','云邮包'],
+  bottle: ['河畔漂流瓶',1,'浅水里找带木塞的小瓶，靠近读信。','瓶中信'],
+  luck: ['幸运方块',3,'金光碎片下有黄金矿块，挖开试试手气。','好运金币'],
+  thunder: ['雷击木',3,'雷雨后找有蓝色电纹的树干，走近后可以采伐。','雷纹印'],
+  moon: ['满月之夜',2,'每第三夜月亮变大，在月兔脚边拾月华石。','月华石'],
+  deer: ['夜光白鹿',2,'夜间林中靠近发光鹿角，移速提升 20%，持续 15 秒。','鹿角符'],
+  egg: ['神秘巨蛋',3,'野地寻找金斑蛋。带回家，在本页安放。','金斑龙蛋'],
+  dragon: ['幼龙伙伴',3,'放置 30 秒后孵化，再过 60 秒就能骑乘。','幼龙伙伴']
 };
 
 export function clockSeconds({dayCount,timeOfDay:t}) {
@@ -26,6 +34,9 @@ export function clockSeconds({dayCount,timeOfDay:t}) {
 export function available(p, clock, sky) {
   const t=clock.timeOfDay;
   switch(p.kind) {
+    case 'air': return t>=.16 && t<.53;
+    case 'moon': return t>=.6 && clock.dayCount%3===0;
+    case 'deer': return t>=.6;
     case 'aurora': return t>=.6 && clock.dayCount%2===0;
     case 'wings': return t<.6 && (!sky?.phase || sky.phase==='clear');
     case 'meteor': return clock.dayCount%2===1 && t>=.6;
@@ -35,6 +46,8 @@ export function available(p, clock, sky) {
 }
 export function intact(p, read) {
   const {x,y,z}=p;
+  if (p.kind==='luck') return read(x,y,z)===0 && !read(x,y+1,z);
+  if (p.kind==='thunder') return read(x,y,z)===52;
   const above=read(x,y+1,z);
   return read(x,y,z)===p.base && (!above || p.kind==='turtle'&&p.ore&&above===5) && !read(x,y+2,z);
 }
@@ -47,16 +60,19 @@ export function atSpring(sites,actor,read) {
 export function canFind(p,previous) {
   return !previous || (p.gold && previous!=='金蝶书签') || (p.prize && previous!=='七彩宝匣');
 }
+export const letters=['水帘后有仙桃，寻青光而入。','最老的树把宝藏藏在年轮上方。','沙海巨骨，数到中间肋骨往东南挖。'];
 export function collect(world,key,msg) {
   const actor=world.actors.get(key);
   const {kind,x,z}=msg;
   if (!actor?.alive || actor.active===false || !Object.hasOwn(book,kind) ||
     !Number.isSafeInteger(x)||!Number.isSafeInteger(z)||Math.hypot(x-actor.x,z-actor.z)>2.4) return 'not_ready';
   const finds=world.record(key).finds ?? {};
-  const p=world.sites?.(x,z)?.find(s=>s.kind===kind && s.x===x && s.z===z);
+  const p=kind==='thunder' && Number.isSafeInteger(msg.y) && msg.y>=1 && msg.y<=30 ?
+    {kind,x,y:msg.y,z} : world.sites?.(x,z)?.find(s=>s.kind===kind && s.x===x && s.z===z);
   if (!p || !reachable(p,actor) || !intact(p,world.read) || !available(p,world.clock,world.sky?.()) ||
+    (kind==='air' && world.clock.timeOfDay<.23) ||
     (kind==='meteor' && world.clock.timeOfDay<.64)) return 'not_ready';
   if(!canFind(p,finds[kind])) return '';
-  const prize=kind==='wings' && p.gold ? '金蝶书签' : kind==='bow' && p.prize ? '七彩宝匣' : book[kind][3];
+  const prize=kind==='bottle'?letters[p.note] : kind==='wings' && p.gold ? '金蝶书签' : kind==='bow' && p.prize ? '七彩宝匣' : book[kind][3];
   return world.edit(key,{finds:{...finds,[kind]:prize}});
 }

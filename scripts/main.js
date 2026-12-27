@@ -1,5 +1,7 @@
 import { CloudArcade } from './arcade/client.js';
 import { wildlandHint } from './wildland.js';
+import { struckWood } from './wonders/storm.js';
+import { hasWorldEdit } from './offlineWorld.js';
 import { WonderField } from './wonders/field.js';
 import { NatureEffects } from './natureEffects.js';
 import { TeamView } from './teamView.js';
@@ -678,7 +680,14 @@ function animate() {
   const sheltered = weatherState.exposure === 'sheltered';
   const run = snowPark.ride;
   sound.setRain(weatherState.phase, sheltered, weatherActive, run && !run.finished ? run : null);
-  if (weatherState.impact) sound.playThunder(sheltered);
+  if (weatherState.impact) {
+    sound.playThunder(sheltered);
+    if(mpClient.canUseOfflineTnt() && !weatherTest) {
+      const wood=struckWood(weatherState.impact,getTerrainId,(x,y,z)=>
+        world.canEditTerrain(x,y,z) && !hasWorldEdit(world,{x,y,z}));
+      if(wood) world.addBlock(wood.x,wood.y,wood.z,wood.blockId);
+    }
+  }
 
   if (advanceSurvival) {
     mpClient.tryNightVanguard();
