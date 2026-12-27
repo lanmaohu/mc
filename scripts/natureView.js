@@ -1,3 +1,4 @@
+import { pages } from './wonders/view.js';
 import { scenery, scenicDistance } from './natureJournal.js';
 import { heightHint } from './placeView.js';
 import { targetGuide } from './rallyView.js';
@@ -72,7 +73,7 @@ export function natureView(panel, button) {
       '<footer><b>'+distance+'</b>'+button(tracked?'clear':'nature-'+id,
         tracked?'取消指路':'指路', tracked?'q-on':'',!tracked && (!site || guide.arrived))+'</footer></section>';
   });
-  return '<section class="q-actions"><h3>寻景手记　'+nature.seen.size+' / 4</h3><span>'+
+  return pages(panel,button,'<section class="q-actions"><h3>寻景手记　'+nature.seen.size+' / 4</h3><span>'+
     (nature.temporary?'仅本次有效':'本机记录')+'</span>跟随罗盘，走进 3 格内自动记录。</section>'+
-    '<div class="nature-grid">'+cards.join('')+'</div>';
+    '<div class="nature-grid">'+cards.join('')+'</div>');
 }

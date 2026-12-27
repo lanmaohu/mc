@@ -1,3 +1,4 @@
+import { shapeWilds } from './wonders/terrain.js';
 import { SimplexNoise } from 'three/examples/jsm/math/SimplexNoise.js';
 import { generateSnowPark, inPark } from './snow/layout.js';
 import { PEACH_LEAVES_ID, RIPE_PEACH_ID, GLOWSTONE_ID } from './wildland.js';
@@ -116,6 +117,7 @@ export class VoxelTerrain {
     this.generateTerrain(rng);
     this.generateClouds(rng);
     generateSnowPark(this);
+    this.wonders = shapeWilds(this, getCoordinateHash);
     return this.data;
   }
 

@@ -1,3 +1,4 @@
+import { collect } from './wonders/rules.js';
 import { readPersonal } from './personalData.js';
 import { creditReason } from './questProgress.js';
 import { Escort } from './escortEvent.js';
@@ -138,6 +139,7 @@ export class QuestWorld {
     if (!this.actors.has(key)) return 'not_ready';
     if (msg.action === 'retry') return this.retry() ? '' : 'save_failed';
     if (this.pending) return 'save_failed';
+    if (msg.action==='wild') return collect(this,key,msg);
     if (msg.round !== this.round()) return 'stale';
     if (['escortStart','escortJoin','escortExit'].includes(msg.action))
       return this.escort.command(key,msg.action,msg.trip ?? '');
@@ -331,7 +333,7 @@ export class QuestWorld {
     const progress = stats ? { kills: stats.kills, assists: stats.assists ?? 0,
       seconds: Math.floor(escort?.joined ? stats.seconds : stats.guardMs / 1000) } : undefined;
     return {
-      personal:record.personal,
+      finds:record.finds, personal:record.personal,
       death:record.death, bed:boundBed(this.context.beds,key,this.read),
       duel:record.duel, unlocks:unlocks(record), title:!!record.title,
       display:record.display ?? {}, exhibits:exhibits(this.data), trip:record.trip,

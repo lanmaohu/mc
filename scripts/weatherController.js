@@ -12,6 +12,8 @@ function distanceSquared(position, strike) {
 
 export class WeatherController {
   phase = 'clear';
+  rainbowMs = 0;
+  get rainbow() { return this.phase==='clear' && (this.#room?this.rainbowMs:this.#schedule.rainbowMs)>0; }
   #schedule;
   #room = false;
   #running = true;
@@ -62,6 +64,7 @@ export class WeatherController {
 
     if (!active) this.resetNotice();
     if (this.#room && this.#running) {
+      this.rainbowMs=Math.max(0,this.rainbowMs-dtMs);
       this.#warningTimeMs = Math.max(0, this.#warningDeadline - performance.now());
     } else if (!this.#room && active) {
       this.#warningTimeMs = Math.max(0, this.#warningTimeMs - dtMs);
@@ -111,6 +114,7 @@ export class WeatherController {
   }
 
   #applySnapshot(snapshot) {
+    this.rainbowMs=snapshot?.rainbowMs ?? 0;
     this.phase = snapshot?.phase ?? 'clear';
     this.#running = snapshot?.running ?? true;
     const warning = snapshot?.warning ?? null;

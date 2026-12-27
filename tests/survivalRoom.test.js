@@ -398,3 +398,25 @@ test('failed batch rolls back sequence and stock, stale snapshots reconcile with
   assert.deepEqual([inventory.arrow, inventory.tree, inventory.stone, inventory.torch, inventory.ironHelmet, inventory.iron],
     [12, 0, 0, 8, 2, 0]);
 });
+
+test('wild discoveries share terrain, verify real positions, save independently and survive server restart', async t=>{
+  const room=await fixture(t);
+  const args={questsSupported:true};
+  const a=await room.connect('Alice',undefined,false,args);
+  const b=await room.connect('Bob',undefined,false,args);
+  assert.deepEqual(a.init.wildPreserve,['0,-32']);
+  assert.deepEqual(a.init.wildPreserve,b.init.wildPreserve);
+  const cell={x:-29,z:-22,y:8.25};
+  const request=(client,id)=>client.send('quest_action',{action:'wild',request:id,kind:'beetle',x:cell.x,z:cell.z});
+  a.pose(cell); b.pose({...cell,x:24});
+  request(a,'claim'); request(b,'distant');
+  assert.equal((await a.next('quest_ack')).error,'');
+  assert.equal((await b.next('quest_ack')).error,'not_ready');
+  await a.next('quest_state',m=>m.state.finds?.beetle==='金甲徽章');
+  b.pose(cell); request(b,'near');
+  assert.equal((await b.next('quest_ack')).error,'');
+  await room.restart();
+  const back=await room.connect('Alice',undefined,false,args);
+  await back.next('quest_state',m=>m.state.finds?.beetle==='金甲徽章');
+  assert.deepEqual(back.init.wildPreserve,a.init.wildPreserve);
+});

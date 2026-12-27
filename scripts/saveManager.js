@@ -525,6 +525,7 @@ export class SaveManager {
       const profileName = msg.profileName || msg.savedProfile?.name;
       if (profileName && !belongsToProfile(profileName, this.player.playerName)) return;
       this.world.dataStore.clear();
+      if (Array.isArray(msg.wildPreserve)) this.world.params.wildPreserve=msg.wildPreserve;
       const chunkW = this.world.chunkSize.width;
       for (const b of msg.blocks || []) {
         const coords = this.world.worldToChunkCoords(b.x, b.y, b.z);

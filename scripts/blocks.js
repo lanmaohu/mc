@@ -125,6 +125,7 @@ const doorUV = doorGeometry.getAttribute('uv');
 for (let i = 20; i < 24; i++) doorUV.setX(i, 1 - doorUV.getX(i));
 
 export const blocks = {
+  amethyst: {id:47, name:'紫水晶', material:iceMaterial(0x9041e4,0xf4c3ff,0x692cd8)},
   bedrock: { id: BEDROCK_ID, name: '基岩', material: bedrockMaterial() },
   lakeIce: { id: ICE, name: '湖冰', material: iceMaterial(0x7bc9f6, 0x9fddff, 0x8cd5ff) },
   glacier: { id: GLACIER, name: '冰砖', material: iceMaterial(0x57c6ec, 0xb1f5ff, 0x83dffe) },
@@ -478,6 +479,7 @@ const BLOCK_DROP_MAP = {
 export function getBlockDrops(blockId, { natural = true } = {}) {
   const item = BLOCK_DROP_MAP[blockId];
   const drops = item ? [item] : [];
+  if (blockId === blocks.amethyst.id) drops.push('glowstone');
   if (natural && blockId === blocks.ripePeach.id) drops.push('apple');
   if (natural && (item === 'leaves' || blockId === blocks.cactus.id)) {
     const peachChance = item === 'leaves' ? 0.25 : 0.35;

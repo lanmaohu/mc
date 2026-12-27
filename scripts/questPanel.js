@@ -17,6 +17,7 @@ import { sweepImpact } from './rangedCombatRules.js';
 import { isSolidBlockId } from './voxelTerrain.js';
 import { labels, tabs, journey, JourneyModels } from './journeyView.js';
 import { followTarget, selectTarget } from './returnTarget.js';
+import { book } from './wonders/rules.js';
 import { NatureJournal, scenery, scenicDistance } from './natureJournal.js';
 import './quests.css';
 
@@ -104,6 +105,7 @@ export class QuestPanel {
 
   reset() {
     this.nature.reset();
+    this.wild?.reset();
     this.personal.reset();
     this.resyncing = false;
     this.shortcut.clear();
@@ -181,6 +183,12 @@ export class QuestPanel {
       }
       this.resyncing = false;
       this.state = next;
+      if (old) for (const [id,entry] of Object.entries(book)) {
+        if (!old.finds?.[id] && next.finds?.[id]) {
+          const title=id==='bow' && next.finds[id]==='七彩宝匣'?'七彩宝匣':entry[3];
+          this.hud.showToast('发现'+entry[0]+' · 收藏 '+title,2800);
+        }
+      }
       const deleted = t=>t?.kind==='place' && !this.state.personal?.places.some(p=>p.id===t.id);
       if (deleted(this.selected)) this.mark('clear');
       if (deleted(this.returnPoint?.selected)) this.returnPoint = null;
@@ -216,6 +224,11 @@ export class QuestPanel {
   action(action) {
     if (action === 'close') return this.close();
     if (action === 'craft') { this.close(); this.forgeUI.previewArrows(); return; }
+    if (action.startsWith('wild-')) {
+      this.wildPage=Number(action.slice(5));
+      this.body.scrollTop=0;
+      return this.render();
+    }
     if (action.startsWith('page-')) {
       this.editPlace = null;
       this.page = action.slice(5);
@@ -403,6 +416,8 @@ export class QuestPanel {
             return false;
           }});
       }
+      this.local.sites=(x,z)=>world.getChunk(Math.floor(x/32),Math.floor(z/32))?.wonders;
+      this.local.sky=()=>this.wild?.sky;
       if (playing) this.elapsed += dt * 1000;
       const bedChanged = this.local.context.beds !== world.offlineBeds;
       this.local.updateContext(mp.questSite,new Map([[key,{...player.position, name:player.playerName,alive:!player.isDead}]]),

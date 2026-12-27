@@ -56,6 +56,7 @@ export class WorldChunk extends THREE.Group {
   generateTerrainData() {
     const terrain = new VoxelTerrain(this.size, this.params, this.position);
     this.data = terrain.generate();
+    this.wonders = terrain.wonders;
   }
 
   /**

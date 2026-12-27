@@ -1,5 +1,6 @@
 import { CloudArcade } from './arcade/client.js';
 import { wildlandHint } from './wildland.js';
+import { WonderField } from './wonders/field.js';
 import { NatureEffects } from './natureEffects.js';
 import { TeamView } from './teamView.js';
 import { SupplyView } from './supplyView.js';
@@ -248,6 +249,7 @@ player.onCrouchChanged = (active) => {
 let carpetMs = 0;
 let wasOnOfflineCarpet = false;
 const quests = mpClient.quests = new QuestPanel({ scene,world,player,mpClient,dayNight,forgeUI,hud,saveManager });
+quests.wild = new WonderField(quests);
 backpack.bindLayouts(quests.personal);
 quests.supplies=new SupplyView(backpack,forgeUI,quests);
 mpClient.team=new TeamView(mpClient,scene,saveManager,touchControls);
@@ -719,6 +721,7 @@ function animate() {
   quests.teamHint=mpClient.team.tick(compassYaw,playing);
   quests.update(dt,compassYaw,playing);
   natureEffects.update(dt, dayNight.timeOfDay, quests.nature.nearby);
+  quests.wild.update(dt,playing,weather);
   hud.updateCompass(computeCompassMarkers(player.position, compassYaw, [...mpClient.compassTargets, snowPark.compass]), playing);
   hud.update(player, dayNight, mobManager);
   hud.updateWeather(weatherState);

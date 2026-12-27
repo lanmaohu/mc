@@ -1,3 +1,4 @@
+import { naturalWonders } from './combatTerrain.js';
 import { encodePersonal } from '../personalSync.js';
 import { personalAction, finishTandem } from '../personalData.js';
 import { combatJournal } from './combatJournal.js';
@@ -14,6 +15,8 @@ export function roomQuests({room, activeOwner, ownsProfileWrite, readProfileForS
       return false;
     }
   });
+  game.sites=(x,z)=>naturalWonders(x,z,room.blockChanges?.wildPreserve);
+  game.sky=()=>({rainbow:room.weather?.schedule?.rainbowMs>0});
   const clients = new Map();
 
   function refresh() {

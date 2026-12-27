@@ -5,6 +5,7 @@ export const GLOWSTONE_ID = 46;
 export const PEACH_CANOPY = Object.freeze([PEACH_LEAVES_ID, RIPE_PEACH_ID]);
 
 export function wildlandHint(cell) {
+  if (cell?.id===47) return '紫水晶 · 可采集萤石';
   if (cell?.id === RIPE_PEACH_ID) return '采下仙桃 · 拾取回复 20 生命';
   if (cell?.id === PEACH_LEAVES_ID) return '桃花叶 · 可采集装饰';
   if (cell?.id === GLOWSTONE_ID) return '萤石 · 夜间自发光';
