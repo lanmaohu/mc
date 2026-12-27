@@ -1,5 +1,12 @@
 import { targetGuide } from './rallyView.js';
 
+// Keep the exact key used by pre-sync browsers. Solo and each room/owner
+// must stay separate even when the display name is identical.
+export function journalScope(game,solo,name) {
+  return 'mc:quest-tab:' + JSON.stringify([game?.room ?? (solo ? 'solo' : 'default'),
+    game?.owner, name?.trim().toUpperCase()]);
+}
+
 export const scenery = {
   peach: { name: '落英桃林', clue: '找粉色树冠，挖下带果的树叶可获得仙桃。' },
   pond: { name: '流萤水岸', clue: '沿芦苇寻找睡莲，黄昏后水面会亮起萤火。' },

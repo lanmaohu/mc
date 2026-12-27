@@ -638,3 +638,38 @@ test('racing block batches grant the first real lucky removal once, including af
   }
   assert.equal(winners.length,1);
 });
+
+test('on one device, only legacy visits matching the room AND owner reach the server, solo stays separate',async t=>{
+  const {NatureJournal,journalScope}=await import('../scripts/natureJournal.js');
+  const store=new Map(),original=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)
+  }});
+  t.after(()=>original?Object.defineProperty(globalThis,'localStorage',original):delete globalThis.localStorage);
+  const solo='mc:nature:0:mc:quest-tab:["solo",null,"ALICE"]';
+  const mine='mc:nature:0:mc:quest-tab:["survival","ALICE","ALICE"]';
+  store.set(solo,'["peach"]');
+  store.set(mine,'["pine"]');
+  store.set('mc:nature:0:mc:quest-tab:["other","ALICE","ALICE"]','["vein"]');
+  store.set('mc:nature:0:mc:quest-tab:["survival","BOB","ALICE"]','["vein"]');
+  const book=new NatureJournal();
+  const load=game=>book.scan({params:{seed:0},children:[]},{x:0,y:0,z:0},journalScope(game,!game,'Alice'),false);
+  load(null);
+  assert.deepEqual([...book.seen],['peach']);
+  const r=await fixture(t),args={questsSupported:true};
+  const a=await r.connect('Alice',undefined,false,args);
+  a.send('quest_action',{request:'cloud',action:'nature',ids:['pond']});
+  const cloud=await a.next('quest_state',m=>m.state.scenery?.includes('pond'));
+  load({room:'survival',owner:'ALICE'});
+  assert.equal(book.key,mine);
+  const ids=book.merge(cloud.state.scenery);
+  assert.deepEqual(ids,['pine']);
+  a.send('quest_action',{request:'merge',action:'nature',ids});
+  await a.next('quest_ack',m=>m.request==='merge' && !m.error);
+  await r.restart();
+  const other=await r.connect('Alice',undefined,false,args);
+  assert.deepEqual((await other.next('quest_state',m=>!!m.state.scenery)).state.scenery,['pond','pine']);
+  load(null);
+  assert.deepEqual([...book.seen],['peach']);
+  assert.deepEqual(JSON.parse(store.get(mine)),['pine','pond']);
+});

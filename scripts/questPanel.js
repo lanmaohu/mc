@@ -18,7 +18,7 @@ import { isSolidBlockId } from './voxelTerrain.js';
 import { labels, tabs, journey, JourneyModels } from './journeyView.js';
 import { followTarget, selectTarget } from './returnTarget.js';
 import { book } from './wonders/rules.js';
-import { NatureJournal, scenery, scenicDistance } from './natureJournal.js';
+import { NatureJournal, scenery, scenicDistance, journalScope } from './natureJournal.js';
 import './quests.css';
 
 const errors = { no_site:'大石城堡还没有生成，请稍后查看。', not_ready:'等待角色同步，请稍后重试。',
@@ -141,9 +141,7 @@ export class QuestPanel {
   }
 
   get pageKey() {
-    const game = this.mpClient.accountGame;
-    return 'mc:quest-tab:' + JSON.stringify([game?.room ?? (this.mpClient.solo ? 'solo' : 'default'),
-      game?.owner, this.player.playerName?.trim().toUpperCase()]);
+    return journalScope(this.mpClient.accountGame,this.mpClient.solo,this.player.playerName);
   }
 
   open(notice) {
