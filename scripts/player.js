@@ -1459,16 +1459,16 @@ export class Player {
 
   onKeyDown(event) {
     if (this.interactionModalOpen || event.key === '!') return;
-    // Home also moves the caret in editors. Never let it start a paused game.
-    if (event.code === 'Home') {
-      if (!this.isActive || event.defaultPrevented || event.isComposing || event.ctrlKey ||
-          event.altKey || event.metaKey || event.shiftKey ||
-          event.target?.closest?.('input, textarea, select, [contenteditable], dialog')) return;
+    // Leave Enter to text input, IME confirmation and focused controls.
+    if (event.code === 'Enter' || event.code === 'NumpadEnter') {
+      if (!this.isActive || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+          event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+          event.target?.closest?.('input, textarea, select, [contenteditable], dialog, button, a[href], summary, [role="button"]')) return;
       event.preventDefault();
       if (!event.repeat) this.onReturnToSpawn?.();
       return;
     }
-    const nonLockKeys = ['KeyU', 'KeyC', 'KeyF', 'KeyH', 'KeyI', 'F10', 'F1', 'F2', 'F5', 'KeyN', 'KeyG', 'KeyB', 'KeyM', 'KeyX', 'Escape', 'Tab'];
+    const nonLockKeys = ['KeyU', 'KeyC', 'KeyF', 'KeyH', 'KeyI', 'F10', 'F1', 'F2', 'F5', 'KeyN', 'KeyG', 'KeyB', 'KeyM', 'KeyX', 'Escape', 'Tab', 'Home'];
     if (!this.isActive && !this.isDead && !nonLockKeys.includes(event.code)) {
       this.startPlaying(true);
     }
