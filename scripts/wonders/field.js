@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { available, atSpring, canFind, book, clockSeconds, intact, reachable, unobstructed } from './rules.js';
 import { drawScene, eggModel, hatchling } from './models.js';
 
+import { flight } from './flight.js';
+import { isSolidBlockId } from '../voxelTerrain.js';
+import { animalKinds, stepAnimal } from './behavior.js';
 import { landscape } from './landscape.js';
 import { setMeadowTime } from '../wildScenery.js';
 
@@ -34,10 +37,14 @@ function translucent(scene,name,geometry,count,glow=false) {
 export class WonderField {
   visible=new Set();
   followers=new Map();
+  seated=new Set();
+  animals=new Map();
+  elapsed=0;
   remaining=0;
   retry=0;
   constructor(panel) {
     this.panel=panel;
+    this.solidAt=(x,y,z)=>isSolidBlockId(panel.world.getBlock(x,y,z)?.id);
     this.solid=batch(panel.scene,'wonderModels',new THREE.BoxGeometry(),new THREE.MeshBasicMaterial(),3200);
     this.land=batch(panel.scene,'wonderLand',new THREE.BoxGeometry(),new THREE.MeshLambertMaterial(),1800);
     this.glass=translucent(panel.scene,'wonderWater',new THREE.BoxGeometry(),2200);
@@ -74,43 +81,40 @@ export class WonderField {
 
   reset() {
     this.remaining=this.retry=this.deerReady=this.spring=0;
+    this.clearSeats();
     this.followers.clear();
+    this.animals.clear();
+    this.observer=null;
+    this.elapsed=0;
     for(const mesh of this.batches) mesh.count=0;
     this.visible.clear();
   }
 
   drawDragon(key,x,y,z,yaw,big,ride,t) {
-    // Unmounted companions glide after the player in world space. Looking
-    // around should not spin the pet with the first-person camera.
-    if(!ride) {
-      let p=this.followers.get(key);
-      if(!p || Math.hypot(p.x-x,p.z-z)>9) {
-        const side=big?2.7:1.55;
-        p={x:x+Math.sin(yaw)*2.7-Math.cos(yaw)*side,z:z+Math.cos(yaw)*2.7+Math.sin(yaw)*side};
-        this.followers.set(key,p);
-      }
-      const gap=Math.hypot(x-p.x,z-p.z);
-      if(gap>3.8 || gap<1.8) {
-        const step=(gap>3.8 ? .28 : -.18);
-        p.x+=(x-p.x)*step;
-        p.z+=(z-p.z)*step;
-        if(gap<.3) p.x+=1.8;
-      }
-      yaw=Math.atan2(x-p.x,z-p.z);
-      x=p.x; z=p.z;
-      const occupied=h=>this.panel.world.getBlock(Math.round(x),Math.round(h),Math.round(z))?.id;
-      const floor=y;
-      while(y-floor<3 && (occupied(y+.4)||occupied(y+1.4))) y++;
-      if(y-floor>=3) return;
-    } else {
-      this.followers.delete(key);
-      if(key==='self') y-=.48;
-    }
-    this.x=x; this.y=y; this.z=z;
-    this.yaw=yaw;
-    const s=Math.sin(yaw),c=Math.cos(yaw);
-    hatchling((u,h,v,...rest)=>this.box(c*u+s*v,h,c*v-s*u,...rest),t,big,ride);
+    const self=key==='self';
+    const ground=self?this.panel.player.onGround:this.solidAt(Math.round(x),Math.round(y-.51),Math.round(z));
+    const m=flight(this.followers.get(key),{x,y,z,yaw,big,ride,ground},this.step,t,this.solidAt);
+    if(!m) {this.followers.delete(key);return;}
+    this.followers.set(key,m);
+    this.x=m.x; this.y=m.y; this.z=m.z;
+    this.yaw=m.yaw;
+    const s=Math.sin(m.yaw),c=Math.cos(m.yaw);
+    const bank=m.bank??0,pitch=m.pitch??0;
+    const occupied=(dx,h,dz)=>this.solidAt(Math.round(m.x+dx),Math.round(m.y+h),Math.round(m.z+dz));
+    hatchling((u,h,v,w,height,d,color,roll)=>{
+      h+=u*bank+v*pitch;
+      const dx=c*u+s*v,dz=c*v-s*u;
+      // Retract protruding tips near a wall instead of showing them through it.
+      if(occupied(dx,h,dz) || occupied(dx*1.14,h+height*.4,dz*1.14)) return;
+      this.box(dx,h,dz,w,height,d,color,roll+bank);
+    },t,big,ride,m,self);
     this.yaw=0;
+    return m;
+  }
+
+  clearSeats() {
+    for(const peer of this.seated) peer.dragonPose=null;
+    this.seated.clear();
   }
 
   update(dt,playing,sky) {
@@ -124,15 +128,28 @@ export class WonderField {
       this.spring=(this.spring??0)+dt;
       if(this.spring>=1){ player.heal(3); this.spring-=1; }
     } else this.spring=0;
+    this.elapsed+=dt;
     this.remaining-=dt;
     this.retry-=dt;
     if (this.remaining>0) return;
     this.remaining=.064;
+    this.step=Math.min(.2,this.elapsed);
+    this.elapsed=0;
     for(const mesh of this.batches) mesh.count=0;
     this.visible.clear();
-    if (!state || player.snowRide || q.mpClient.arcade?.active) return;
+    this.clearSeats();
+    if (!state || player.snowRide || q.mpClient.arcade?.active) {
+      this.followers.clear();
+      this.animals.clear();
+      this.observer=null;
+      return;
+    }
     const pos=player.position, near=[];
     const t=clockSeconds(clock);
+    const last=this.observer;
+    const observer=this.observer={x:pos.x,y:pos.y,z:pos.z,phase:clock.timeOfDay,
+      hidden:!playing||player.isDead||player.bedRest||player.isInvisible,crouching:player.isCrouching};
+    const activeSites=new Set();
     for(const chunk of world.children) {
       if(!chunk.loaded) continue;
       for(const p of chunk.wonders??[]) {
@@ -145,11 +162,20 @@ export class WonderField {
         if (p.kind==='fox' && Array.from({length:7},(_,i)=>p.x-i-1).some(x=>
             !read(x,p.y,p.z)||read(x,p.y+1,p.z))) continue;
         if(p.kind==='falls' && read(p.x,p.y+8,p.z-2)!==3) continue;
-        if (p.kind==='turtle' && p.ore && read(p.x,p.y+1,p.z)===5) {
-          near.push({p:{...p,showOre:true},d});
-        } else near.push({p,d});
+        const site=p.kind==='turtle' && p.ore && read(p.x,p.y+1,p.z)===5?{...p,showOre:true}:p;
+        let motion;
+        if(d<34 && animalKinds.has(p.kind)) {
+          activeSites.add(p);
+          const approach=last?Math.hypot(last.x-p.x,last.z-p.z)-d:0;
+          observer.closing=approach>3?0:approach/Math.max(.01,this.step);
+          motion=stepAnimal(this.animals.get(p)??{},site,t,this.step,observer,
+            (i,j,k)=>read(p.x+i,p.y+j,p.z+k),chunk.meadowFlowers);
+          this.animals.set(p,motion);
+        }
+        near.push({p:site,d,motion});
       }
     }
+    for(const p of this.animals.keys()) if(!activeSites.has(p)) this.animals.delete(p);
     const active=playing && !player.isDead && !player.bedRest && !player.interactionModalOpen;
     const put=(x,y,z)=>{this.x=x;this.y=y;this.z=z;};
     const pet=state.companion;
@@ -157,15 +183,23 @@ export class WonderField {
       const dir=player.camera.getWorldDirection(this.direction??=new THREE.Vector3());
       this.drawDragon('self',pos.x,pos.y-player.height,pos.z,Math.atan2(dir.x,dir.z),
         pet.state==='adult',player.dragonRide,t);
-    }
+    } else this.followers.delete('self');
     for(const id of this.followers.keys()) {
       if(id!=='self' && !state.creatures?.some(c=>c.id===id)) this.followers.delete(id);
     }
     for(const c of state.creatures??[]) {
       if(c.id) {
         const rp=q.mpClient.remotePlayersMap.get(c.id);
-        if(!rp?.isLocatable || rp.isDead) continue;
-        this.drawDragon(c.id,rp.position.x,rp.position.y,rp.position.z,rp.rotation.y,c.large,c.ride,t);
+        if(!rp?.isLocatable || rp.isDead || rp.snowRide || rp.isSleepingOnBed ||
+            Math.hypot(pos.x-rp.position.x,pos.z-rp.position.z)>42) {
+          this.followers.delete(c.id);
+          continue;
+        }
+        const m=this.drawDragon(c.id,rp.position.x,rp.position.y,rp.position.z,rp.rotation.y,c.large,c.ride,t);
+        if(m?.ride) {
+          rp.dragonPose=m;
+          this.seated.add(rp);
+        }
       } else if(Math.hypot(pos.x-c.x,pos.z-c.z)<48) {
         put(c.x,c.y-.5,c.z);
         eggModel(this.box,t);
@@ -183,7 +217,7 @@ export class WonderField {
       }
     }
     let rainbows=0, meteors=0, curtains=0;
-    for(const {p,d} of near.sort((a,b)=>a.d-b.d)) {
+    for(const {p,d,motion} of near.sort((a,b)=>a.d-b.d)) {
       const {kind,x,y,z}=p;
       if(kind==='aurora' && (d>30 || ++curtains>1)) continue;
       if(kind==='bow' && ++rainbows>2 || kind==='meteor' && ++meteors>3) continue;
@@ -198,7 +232,7 @@ export class WonderField {
       const previous=state.finds?.[kind];
       const eligible=canFind(p,previous,state.finds);
       const found=eligible ? undefined : previous;
-      if (d<34 || ['falls','bow','meteor'].includes(kind)) drawScene(this.box,p,t,clock,found,this);
+      if (d<34 || ['falls','bow','meteor'].includes(kind)) drawScene(this.box,p,t,clock,found,this,motion);
       if(active && kind==='deer' && reachable(p,pos) && !(performance.now()<this.deerReady)) {
         player.deerUntil=performance.now()+15000;
         this.deerReady=performance.now()+60000;
