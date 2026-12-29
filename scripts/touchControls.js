@@ -370,7 +370,7 @@ export class TouchControls {
         const button = e.target.closest('button');
         // The team toggle handles native clicks. Keep it visible for the server reply.
         if (!button || button.disabled || button.hasAttribute('data-team-damage')) return;
-        if (button === returnSpawn && event === 'touchstart') return;
+        if ((button === returnSpawn || button.id === 'btn-touch-home') && event === 'touchstart') return;
         queueMicrotask(() => toggle(false));
       }, true);
       document.addEventListener(event, e => {

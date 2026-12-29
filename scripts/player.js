@@ -1672,6 +1672,7 @@ export class Player {
     }
 
     if (doors && isBedBlock(block.id)) {
+      if (this.world.homeCanEdit?.(hx,hz,this.position)===false) return true;
       if (hit.distance <= BED_ACTION_REACH) this.onBedAction?.('sleep', { x: hx, y: hy, z: hz });
       return true;
     }
@@ -1682,6 +1683,7 @@ export class Player {
     }
 
     if (tnt && block.id === blocks.tnt.id) {
+      if (this.world.homeCanEdit?.(hx,hz,this.position)===false) return true;
       return Boolean(this.toolEffects?.igniteTNT(hx, hy, hz));
     }
 
@@ -1722,7 +1724,7 @@ export class Player {
           if (this.weaponTier >= 2) this.addCameraShake(0.08);
         } else {
           const bed = this.lookupBedTarget(Math.min(getWeaponStats(this.weaponTier).reach, BED_ACTION_REACH));
-          if (bed) this.onBedAction?.('claim', bed);
+          if (bed && this.world.homeCanEdit?.(bed.x,bed.z,this.position)!==false) this.onBedAction?.('claim', bed);
           else this.interactTargetBlock({ doors: false, tnt: true });
         }
       }
@@ -1814,8 +1816,8 @@ export class Player {
           const minedId=targetBlock.id;
           const natural=!hasWorldEdit(this.world, this.selectedCoords);
           const drops = getBlockDrops(targetBlock.id, { natural });
-          for (const dropType of drops) {
-            this.dropManager?.spawnDrop(this.selectedCoords, dropType);
+          if (!this.world.holdHomeEdit?.({x,y,z},{drops})) {
+            for (const dropType of drops) this.dropManager?.spawnDrop(this.selectedCoords, dropType);
           }
 
           this.toolEffects?.spawnBlockBreakParticles?.(
@@ -1828,7 +1830,7 @@ export class Player {
               this.world.canEditTerrain(x, y + 1, z, this.position)) {
             const carpet = { x, y: y + 1, z };
             this.world.removeBlock(carpet.x, carpet.y, carpet.z);
-            this.dropManager?.spawnDrop(carpet, 'carpet');
+            if (!this.world.holdHomeEdit?.(carpet,{drops:['carpet']})) this.dropManager?.spawnDrop(carpet, 'carpet');
           }
           this.world.removeBlock(x, y, z);
           if (natural && minedId===blocks.lucky.id && this.world.getTerrainBlockId(x,y,z)===0)
@@ -1909,6 +1911,7 @@ export class Player {
       return;
     }
 
+    this.world.holdHomeEdit?.({x,y,z},{placed:slotDef.key});
     this.world.addBlock(x, y, z, slotDef.blockId);
 
     this.inventory[slotDef.key] -= 1;

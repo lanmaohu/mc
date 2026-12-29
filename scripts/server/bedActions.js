@@ -34,11 +34,16 @@ function aimsAtBed(player, bed, getBlock) {
 }
 
 export function createBedActions({ room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave,
-  canEdit = () => true }) {
+  isProtected = () => false, canEdit = () => true }) {
   const checks = new Map();
   const responses = new Map();
   let pendingDawn = null;
   const confirmations = new WeakMap();
+  function editable(player,bed,round) {
+    const parts=bedParts(bed);
+    // Breaking an outside support must never shatter the protected half of a bed.
+    return parts.every(cell=>isProtected(cell)===isProtected(parts[0]) && canEdit(player,cell,round));
+  }
 
   const apply = (state, edits = [], profileWrite = null, clock = null) => {
     const previous = room.beds;
@@ -96,7 +101,7 @@ export function createBedActions({ room, sendJson, broadcast, saveRoom, ownsProf
     const placing = action === 'place';
     const bed = placing ? expected : findBed(state, target);
     if (!bed || (!placing && bed.id !== expected.id)) return reply(player, message, 'missing');
-    if (!bedParts(bed).every(cell => canEdit(player, cell, message.arenaRound))) {
+    if (!editable(player, bed, message.arenaRound)) {
       return reply(player, message, 'blocked');
     }
     const samples = new Map(sampleCells(bed).map((cell, index) => [bedKey(cell), values[index]]));
@@ -206,7 +211,7 @@ export function createBedActions({ room, sendJson, broadcast, saveRoom, ownsProf
     const state = readBedState(room.beds);
     const bed = state.beds.find(entry => entry.id === record.bed.id);
     const { mob } = record;
-    if (!bed || bed.owner || bed.sleeper || !night(room) || state.beds.some(entry => entry.sleeper?.actor === mob.id)) return;
+    if (!bed || bedParts(bed).some(isProtected) || bed.owner || bed.sleeper || !night(room) || state.beds.some(entry => entry.sleeper?.actor === mob.id)) return;
     const samples = new Map(sampleCells(bed).map((cell, index) => [bedKey(cell), values[index]]));
     const terrain = bedTerrain(bed, (x, y, z) =>
       room.blockChanges.get(bedKey({ x, y, z }))?.blockId ?? samples.get(bedKey({ x, y, z })));
@@ -246,7 +251,7 @@ export function createBedActions({ room, sendJson, broadcast, saveRoom, ownsProf
           bedParts(bed).some(cell => !validBedPosition(cell))) {
         return reply(player, message, 'missing');
       }
-      if (!bedParts(bed).every(cell => canEdit(player, cell, message.arenaRound))) {
+      if (!editable(player, bed, message.arenaRound)) {
         return reply(player, message, 'blocked');
       }
       const pose = { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch,
@@ -274,7 +279,7 @@ export function createBedActions({ room, sendJson, broadcast, saveRoom, ownsProf
         delete bed.sleeper;
         return apply(state);
       }
-      if (message.action !== 'sleep' || bed.owner || bed.sleeper || !night(room) || checks.has(player.id) ||
+      if (message.action !== 'sleep' || bedParts(bed).some(isProtected) || bed.owner || bed.sleeper || !night(room) || checks.has(player.id) ||
           !mob || typeof mob.id !== 'string' || !BED_ID.test(mob.id) || !canMobUseBed(mob.typeKey) ||
           !Number.isFinite(mob.hp) || mob.hp <= 0 || !bedParts(bed).some(cell => useDistance(mob, cell) < 1.9)) return;
       scheduleCheck(player, null, bed, { mob });

@@ -4,6 +4,7 @@ import { struckWood } from './wonders/storm.js';
 import { hasWorldEdit } from './offlineWorld.js';
 import { WonderField } from './wonders/field.js';
 import { NatureEffects } from './natureEffects.js';
+import { CommunityView } from './communityView.js';
 import { TeamView } from './teamView.js';
 import { SupplyView } from './supplyView.js';
 import './p4.css';
@@ -256,6 +257,7 @@ quests.wild = new WonderField(quests);
 backpack.bindLayouts(quests.personal);
 player.onLuckyMined=()=>quests.local?.minedLucky(quests.key,true);
 quests.supplies=new SupplyView(backpack,forgeUI,quests);
+mpClient.community=new CommunityView({mp:mpClient,scene,player,world,hud,touch:touchControls,forge:forgeUI,saveManager});
 mpClient.team=new TeamView(mpClient,scene,saveManager,touchControls);
 const arcade=mpClient.arcade=new CloudArcade({mpClient,player,sound,renderer,scene,saveManager,touchControls,hud,world});
 
@@ -720,6 +722,7 @@ function animate() {
 
   if (!advanceSurvival) mpClient.updateFistBlocks(0);
   mpClient.update(dt);
+  mpClient.community.update();
   const onOfflineCarpet = playing && !player.isDead && !player.bedRest && !document.hidden &&
     player.onGround && mpClient.canUseOfflineTnt() && isStandingOnCarpet(getTerrainId, player.position, player.height);
   const carpet = carpetHealing(carpetMs, wasOnOfflineCarpet ? frameMs : 0, onOfflineCarpet);

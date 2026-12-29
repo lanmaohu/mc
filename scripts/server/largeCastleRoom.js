@@ -80,6 +80,9 @@ export function createRoomLargeCastle({ room, sendJson, saveRoom, now }) {
     const edits = [...room.blockChanges.values()];
     const protectedSites = [...room.players.values()].filter(member => member.joined)
       .map(member => ({ x: member.x, z: member.z, radius: 1 }));
+    for (const home of room.homes?.plots ?? []) {
+      protectedSites.push({ x:home.x, z:home.z, radius:16 }, { x:home.x, z:home.z-35, radius:30 });
+    }
     const site = findLargeCastleSite({
       seed: 0,
       getTerrainBlockId: createLargeCastleTerrainReader(),

@@ -103,6 +103,10 @@ export class BlockEditOutbox {
     return stored;
   }
 
+  batch(id) {
+    return this.#batches.get(blockBatchKey(id));
+  }
+
   batches() {
     return this.#batches.values();
   }

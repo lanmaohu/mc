@@ -119,6 +119,7 @@ export class Signs {
   }
 
   open(cell) {
+    if (this.world.homeCanEdit?.(cell.x,cell.z,this.player.position)===false) return;
     const key = blockEditKey(cell);
     this.editing = { key, ...cell, ...this.entries.get(key) };
     this.input.value = this.editing.text ?? '';

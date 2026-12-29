@@ -391,7 +391,7 @@ export class MultiplayerClient {
       wildlifeHealing: this.player.wildlifeHealing ?? 0,
       maxHp: this.player.maxHealth,
       isDead: this.player.isDead,
-      isCrouching: this.player.isCrouching === true,
+      isCrouching: this.player.isCrouching === true || !!this.community?.sneak,
       snowRide: this.player.snowRide ?? null,
       sled: this.sharedSled?.input(),
       arenaRound: this.arenaController.round,
@@ -1616,7 +1616,7 @@ export class MultiplayerClient {
   }
 
   isBlockInventoryActionPending() {
-    return Boolean(this.team?.line.pending || this.pollutionController?.actionPending || this.monsterBlockController?.actionPending ||
+    return Boolean(this.community?.pending || this.team?.line.pending || this.pollutionController?.actionPending || this.monsterBlockController?.actionPending ||
       this.bedController?.actionPending || this.bowCombat?.actionPending || this.salvageController?.actionPending ||
       this.armorController?.actionPending);
   }
@@ -1752,7 +1752,7 @@ export class MultiplayerClient {
       this.onConnectionChange?.(true);
       const { yaw, pitch } = this.#getCameraLookAngles();
       this.#send({
-        type: 'join', worldModesSupported: true, arcadeV1:true, arcadeV2:true,
+        type: 'join', community:true, worldModesSupported: true, arcadeV1:true, arcadeV2:true,
         ticket: this.accountGame?.ticket,
         name: this.player.playerName,
         profileSaveSessions: true,
@@ -1817,6 +1817,7 @@ export class MultiplayerClient {
       this.tntController?.onDisconnect();
       this.bowCombat?.disconnect();
       this.team?.reset();
+      this.community?.disconnect();
       this.salvageController?.disconnect();
       this.armorController?.disconnect();
       this.player.setCrouching?.(false);
@@ -1898,6 +1899,7 @@ export class MultiplayerClient {
     for (const batch of this.#blockEdits.batches()) {
       const key = blockBatchKey(batch);
       if (this.#sentBlockBatches.has(key)) continue;
+      this.community?.bindBatch(batch);
       const { writerId, sequence, edits } = batch;
       this.#send({ type: 'block_changes', writerId, sequence, edits });
       this.#sentBlockBatches.add(key);
@@ -1995,6 +1997,7 @@ export class MultiplayerClient {
       return { rp, isNew: true };
     }
     rp.applyNetworkState(state, false);
+    if(!rp.isLocatable || rp.isDead) this.community?.visual.drop(state.id);
     this.#updateStatusBadge();
     return { rp, isNew: false };
   }
@@ -2072,6 +2075,7 @@ export class MultiplayerClient {
       case 'account_end':
         this.sharedSled?.disconnect();
         if (this.accountGame) {
+          this.community?.clear();
           this.accountGame.ended = true;
           this.accountGame.transfer?.stop();
           this.accountGame.paused = true;
@@ -2105,6 +2109,7 @@ export class MultiplayerClient {
         this.meeting.clear();
         this.quests?.reset();
         this.noticeBoard?.useRoom(this.#gameplayRoomKey, msg.arenaNotice);
+        this.community?.init(msg.homes,this.#gameplayRoomKey);
         this.#replaceRoomWorld(msg.blocks || [],msg.wildPreserve);
         this.#replaceRoomFists(msg.blocks ?? []);
         this.#largeCastleJoined = Object.hasOwn(msg, 'largeCastleSite');
@@ -2184,6 +2189,7 @@ export class MultiplayerClient {
       case 'kicked_duplicate': {
         this.bowCombat?.disconnect();
         this.team?.reset();
+        this.community?.disconnect();
         this.salvageController?.disconnect();
         this.armorController?.disconnect();
         this.player.setCrouching?.(false);
@@ -2273,6 +2279,7 @@ export class MultiplayerClient {
         this.onGameplaySnapshot?.();
         this.arenaController.receiveRoom(msg.arena);
         this.noticeBoard?.useRoom(this.#gameplayRoomKey, msg.arenaNotice);
+        this.community?.init(msg.homes,this.#gameplayRoomKey);
         this.#replaceRoomFists(msg.blocks ?? []);
         const edits = [...(msg.blocks || []), ...this.#pendingBlockEdits().values()];
         this.#replaceBlockMetadata(edits);
@@ -2320,6 +2327,10 @@ export class MultiplayerClient {
       case 'salvage_result': this.salvageController?.receive(msg); break;
       case 'armor_result': this.armorController?.receive(msg); break;
 
+      case 'home_state': case 'home_result': case 'home_invite': case 'home_note':
+      case 'chat_result': case 'room_chat':
+        this.community?.receive(msg);
+        break;
       case 'team_place': case 'line_result': case 'team_state': case 'team_error':
         this.team?.receive(msg); break;
       case 'rally_result': this.meeting.receive(msg); break;
@@ -2407,6 +2418,7 @@ export class MultiplayerClient {
           this.scene.remove(rp);
           rp.dispose();
           this.remotePlayersMap.delete(msg.id);
+          this.community?.visual.drop(msg.id);
           this.#removeMarker(msg.id);
           this.#syncRemoteArray();
           this.hud.showBanner(`👋 ${msg.name} 离开了房间`, '', 'info', 2200);
@@ -2467,7 +2479,9 @@ export class MultiplayerClient {
       }
 
       case 'block_changes_ack': {
+        const saved=this.#blockEdits.batch(msg);
         if (!this.#blockEdits.acknowledge(msg)) break;
+        this.community?.settleBatch(saved,msg);
         this.#sentBlockBatches.delete(blockBatchKey(msg));
         const pending = this.#pendingBlockEdits();
         for (const edit of msg.edits || []) {

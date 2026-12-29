@@ -15,6 +15,8 @@ import { createArmorActions, readArmorReceipt } from './armorActions.js';
 import { readArrowCraftCount, reconcileArrowCraftMaterials } from '../bowFlight.js';
 import { BOW_SLOT } from '../rangedCombatRules.js';
 import { createRoomCombat, readCombatReceipt } from './roomCombat.js';
+import { createCommunity, readHomes, landAt, reservedForHome } from './community.js';
+import { canBuild } from '../landRules.js';
 import { createRoomArena, readRoomArena, visibleArenaBlock } from './roomArena.js';
 import { openArcade } from './roomArcade.js';
 import { roomQuests } from './roomQuests.js';
@@ -269,6 +271,7 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
   let quests;
   let largeCastle = null;
   let arena = null;
+  let homes = readHomes();
   let notice = readNoticeState();
   let tnt = readTntState();
   let beds = readBedState();
@@ -283,7 +286,7 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
       return {
         worldMode: resolveWorldMode({ exists: false, override }),
         blockChanges, blockEditSequences, profileSaveSessions, guides, profiles, originals, dayNight, sharedScore, wildlife, castle,
-        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops, pollution, largeCastle, beds, arena, notice, quests
+        personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops, pollution, largeCastle, beds, arena, notice, homes, quests
       };
     }
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
@@ -295,6 +298,7 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
     quests = raw.quests;
     largeCastle = readLargeCastle(raw?.largeCastle);
     arena = readRoomArena(raw?.arena);
+    homes = readHomes(raw?.homes);
     notice = readNoticeState(raw?.notice);
     castleGuardDirty = castle.generated && !Array.isArray(raw?.castle?.guardHealth);
     tnt = readTntState(raw?.tnt);
@@ -474,7 +478,7 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
   }
   return {
     worldMode, blockChanges, blockEditSequences, profileSaveSessions, guides, profiles, originals, dayNight, sharedScore, wildlife, castle,
-    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops, pollution, largeCastle, beds, arena, notice, quests
+    personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, feiyuLandmarksVersion, castleGuardDirty, tnt, doorDrops, pollution, largeCastle, beds, arena, notice, homes, quests
   };
 }
 
@@ -520,7 +524,7 @@ function persistRoomNow(saveDir, room, scores = room) {
       castle: room.castle,
       largeCastle: room.largeCastle,
       arena: room.arena,
-      notice: room.notice,
+      notice: room.notice, homes: room.homes,
       quests: room.quests,
       tnt: room.tnt,
       beds: room.beds,
@@ -611,13 +615,13 @@ function authoritativeEdit(room, cell) {
   };
 }
 
-function acknowledgeBlockBatch(room, socket, { writerId, sequence, edits }, player) {
+function acknowledgeBlockBatch(room, socket, { writerId, sequence, edits, denied }, player) {
   const corrected = [];
   for (const edit of edits) {
     const accepted = visibleEditedBlock(authoritativeEdit(room, edit), player);
     if (accepted.blockId !== edit.blockId || accepted.blockId === SIGN_BLOCK_ID) corrected.push(accepted);
   }
-  sendJson(socket, { type: 'block_changes_ack', writerId, sequence, edits: corrected });
+  sendJson(socket, { type: 'block_changes_ack', writerId, sequence, ...(denied?.length ? { denied } : {}), edits: corrected });
 }
 
 function weatherSnapshot(weather) {
@@ -1006,7 +1010,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
       if (!changed && !impact) continue;
       const tree=impact && struckWood(impact,(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId,
-        (x,y,z)=>!room.blockChanges.has(blockEditKey({x,y,z})) && !arenaProtects(room.arena?.site,x,y,z));
+        (x,y,z)=>!reservedForHome(room,x,z) && !room.blockChanges.has(blockEditKey({x,y,z})) && !arenaProtects(room.arena?.site,x,y,z));
       if(tree){
         tree.struck=true;
         room.blockChanges.set(blockEditKey(tree),tree);
@@ -1079,7 +1083,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         castle: loaded.castle,
         largeCastle: loaded.largeCastle,
         arena: loaded.arena,
-        notice: loaded.notice,
+        notice: loaded.notice, homes: loaded.homes,
         quests: loaded.quests,
         largeCastleNextSearch: 0,
         castleGuardDirty: loaded.castleGuardDirty,
@@ -1142,7 +1146,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
     };
 
-    const arena = room.arenaRuntime ??= createRoomArena({ room, sendJson, broadcast, saveRoom, naturalBlockId:(x,y,z)=>naturalBlockId(x,y,z,room.blockChanges.wildPreserve) });
+    const arena = room.arenaRuntime ??= createRoomArena({ room, isReserved:(x,y,z)=>reservedForHome(room,x,z), sendJson, broadcast, saveRoom, naturalBlockId:(x,y,z)=>naturalBlockId(x,y,z,room.blockChanges.wildPreserve) });
     const inventoryContext = {
       room, sendJson, saveRoom: () => saveRoom(room),
       activeOwner: (player) => getActiveOwnerKey(room, player),
@@ -1169,10 +1173,17 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     });
     const team=room.team??=roomTeam({...inventoryContext,arena,now:options.teamNow,
       read:(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId});
-    const canEdit = (player, { x, y, z }, round) => y > BEDROCK_Y && team.canEdit(player,{x,y,z}) && !protectedSnowCell(x, y, z) && arena.canEdit(player, x, y, z, round);
-    const canAffect = (cell, origin) => cell.y > BEDROCK_Y && !protectedSnowCell(cell.x, cell.y, cell.z) && arenaCanAffect(room.arena?.site, origin, cell);
+    const community = room.community ??= createCommunity({
+      ...inventoryContext,
+      read:(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId,
+      blocked:(p,key)=>p.isDead || p.sledSeat || p.snowRide || arena.inArena(p) || team.duelPlayer(p) ||
+        room.beds.beds.some(b=>b.sleeper?.actor===key) || p.grant?.lease?.ending || p.grant?.lease?.finish
+    });
+    const canEdit = (player, { x, y, z }, round) => y > BEDROCK_Y &&
+      canBuild(landAt(room,{x,z}),inventoryContext.activeOwner(player)) && team.canEdit(player,{x,y,z}) && !protectedSnowCell(x, y, z) && arena.canEdit(player, x, y, z, round);
+    const canAffect = (cell, origin) => cell.y > BEDROCK_Y && !landAt(room,cell) && !protectedSnowCell(cell.x, cell.y, cell.z) && arenaCanAffect(room.arena?.site, origin, cell);
     const beds = room.bedRuntime ??= createBedActions({ room, sendJson, broadcast, saveRoom, ownsProfileWrite,
-      readProfileForSave, canEdit });
+      readProfileForSave, canEdit, isProtected:cell=>!!landAt(room,cell) });
     const doors = createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile, ownsProfileWrite, canEdit });
     const pollution = createRoomPollution({ room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave,
       canEdit, canSpread: canAffect });
@@ -1600,6 +1611,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         access?.disconnect(player);
         if (player.inGame) return;
       }
+      community.disconnect(player);
       team.disconnect(player);
       room.players.delete(id);
       sleds.remove(player);
@@ -1818,6 +1830,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.largeCastleSupported = msg.largeCastleSupported === true;
           player.monsterBlocksSupported = msg.monsterBlocksSupported === true;
           player.bedsSupported = msg.bedsSupported === true;
+          player.community = msg.community === true && !!player.grant && player.p4;
           player.roomDoorActions = msg.roomDoorActions === true;
           player.durableDoorDrops = player.usesSaveSessions && msg.durableDoorDrops === true;
           if (Number.isFinite(msg.x)) player.x = msg.x;
@@ -1849,6 +1862,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             combat: combatSnapshot(player),
             arena: player.arenaSupported ? arena.snapshot(player) : undefined,
             arenaNotice: notice.snapshot(player),
+            homes: community.snapshot(player),
             salvageSupported: player.salvageSupported,
             batchCraftSupported: player.batchCraftSupported,
             ...(player.p4?{p4:true,lineReceipt:claim.session.lineReceipt}:{}),
@@ -1890,6 +1904,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           break;
         }
 
+        case 'home_action': community.request(player,msg); break;
+        case 'chat_send': community.chat(player,msg); break;
         case 'team_ping':
         case 'duel_action':
           team.action(player,msg);break;
@@ -2190,6 +2206,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             profileName: cleanName,
             arena: player.arenaSupported ? arena.snapshot(player) : undefined,
             arenaNotice: notice.snapshot(player),
+            homes: community.snapshot(player),
             beds: player.bedsSupported ? beds.snapshot() : undefined,
             pollution: pollutionSnapshot(),
             doorDrops: player.durableDoorDrops ? doors.snapshot(player) : undefined,
@@ -2342,6 +2359,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             room.blockEditSequences.set(writerId, sequence);
             room.dirty = true;
             for (const [index, edit] of edits.entries()) {
+              if (!canBuild(landAt(room,edit), inventoryContext.activeOwner(player))) {
+                (batch.denied ??= []).push(index);
+                continue;
+              }
               applyBlockChange(edit, player, true, msg.edits[index].arenaRound ?? msg.arenaRound);
             }
           } else if (room.blockAcks.length === 0) {
@@ -2664,7 +2685,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const edits = layout.blocks.map(({ id, ...edit }) => ({ ...edit, blockId: id }));
           if (edits.some((edit) => {
             const site = room.arena?.site;
-            if (arenaProtects(site, edit.x, edit.y, edit.z) || arenaCanEdit(site, edit.x, edit.y, edit.z)) return true;
+            if (reservedForHome(room,edit.x,edit.z) || arenaProtects(site, edit.x, edit.y, edit.z) || arenaCanEdit(site, edit.x, edit.y, edit.z)) return true;
             const previous = room.blockChanges.get(blockEditKey(edit));
             return previous && (player.atomicCastleGeneration || previous.blockId !== edit.blockId);
           })) break;

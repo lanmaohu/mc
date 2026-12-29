@@ -1,0 +1,5 @@
+{
+  "land-rules":{"owner":"deepseek","scope":"领地判定 · DeepSeek deepseek-flash · high。无前置，独立负责 scripts/landRules.js、tests/landRules.test.js。只实现纯规则，包括 21×21 边界、通道、禁区、角色权限、材料与容量校验。node --test tests/landRules.test.js 覆盖 AC-01 至 04 的边界、跨格、越权、余额不足与超限。无备用，受阻即报告。"},
+  "chat-rules":{"owner":"deepseek","scope":"聊天判定 · DeepSeek deepseek-flash · high。无前置，独立负责 scripts/chatRules.js、tests/chatRules.test.js。只实现文字与表情校验、时间窗口、气泡资格规则。node --test tests/chatRules.test.js 覆盖 AC-05 至 07 的 Unicode、60/61、限速、16/17 格、遮挡、下蹲与药效切换。无备用，受阻即报告。"},
+  "integration":{"owner":"gpt","scope":"产品、联机与集成主控 · GPT gpt-6.3-astra · high。负责两模块接口、其他全部客户端与服务端实现、领地防拆及存档交易、聊天隔离、输入与视觉、多端回归。主线可并行，最终集成依赖 land-rules 与 chat-rules 均交付并审查。按 AC-01 至 08 做三客户端隔离联机、桌面与手机触屏模拟、旧档与失败回滚，运行专项、node --test、npm run build、git diff --check 和代码评审。交 gemini-4-neon-high 独立验收，全部通过后按项目流程发布并核验 GitHub 与正式服。无备用，受阻即报告。"}
+}

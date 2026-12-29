@@ -17,6 +17,7 @@ export class World extends THREE.Group {
 
   canEditTerrain(x, y, z, position) {
     if (y <= BEDROCK_Y || y >= this.chunkSize.height) return false;
+    if (this.homeCanEdit?.(x,z,position)===false) return false;
     if (position && this.teamCanEdit?.(x,y,z)===false) return false;
     if (protectedSnowCell(x, y, z) || arenaProtects(this.arenaSite, x, y, z)) return false;
     if (!arenaCanEdit(this.arenaSite, x, y, z) || !position) return true;
