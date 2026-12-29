@@ -8,7 +8,7 @@ export const POTIONS = [
   { key: 'jumpPotion', name: '跳跃提升药水', icon: '🪶', ingredient: 'tree', effect: '跳跃高度 +20%' },
   { key: 'speedPotion', name: '速度药水', icon: '⚡', ingredient: 'sand', effect: '移动速度 +30%' },
   { key: 'doubleJumpPotion', name: '二段跳药水', icon: '🪽', ingredient: 'dirt', effect: '起跳后可再跳一次' },
-  { key: 'invisibilityPotion', name: '隐身药水', icon: '👻', ingredient: 'door', effect: '隐身并摆脱怪物追击，攻击不显形' },
+  { key: 'invisibilityPotion', name: '隐身药水', icon: '👻', ingredient: 'door', effect: '身体、铁镐和剑隐身，盔甲和其他手持物可见；摆脱怪物追击，攻击不显形' },
   { key: 'attackPotion', name: '攻击药水', icon: '⚔️', ingredient: 'torch', effect: '近战和弓箭直接伤害 +20%' },
   { key: 'resistancePotion', name: '抗性药水', icon: '🛡️', ingredient: 'iron', effect: '护甲结算后再减伤 40%，穿齐钻石套装时无敌' }
 ];
@@ -52,7 +52,7 @@ export class PotionController {
   canJumpAgain = false;
 
   start(key, player, now = Date.now()) {
-    if (this.drinking || player.bedRest || player.isDead || !POTION_KEYS.includes(key) ||
+    if (player.arenaRestricted || this.drinking || player.bedRest || player.isDead || !POTION_KEYS.includes(key) ||
         !(player.inventory[key] > 0)) return false;
     this.drinking = { key, endsAt: now + DRINK_MS, name: player.playerName };
     return true;
@@ -71,7 +71,7 @@ export class PotionController {
   update(player, now = Date.now()) {
     const drink = this.drinking;
     if (!drink) return;
-    if (player.isDead || player.bedRest || player.playerName !== drink.name) {
+    if (player.arenaRestricted || player.isDead || player.bedRest || player.playerName !== drink.name) {
       this.drinking = null;
       return;
     }

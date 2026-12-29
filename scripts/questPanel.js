@@ -147,6 +147,7 @@ export class QuestPanel {
   }
 
   open(notice) {
+    if (this.player.arenaRestricted) return;
     if (this.player.isDead || this.player.interactionModalOpen || this.dialog.open) return;
     let remembered;
     try { remembered = localStorage.getItem(this.pageKey); } catch {}

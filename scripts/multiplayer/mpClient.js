@@ -201,6 +201,7 @@ export class MultiplayerClient {
     this.#blockEdits = new BlockEditOutbox(localStorage, scope, writerId);
     if (this.accountGame) this.#blockEdits.markSharedWorld();
     this.arenaController = new ArenaController(world, player, this, hud);
+    player.arenaController = this.arenaController;
     player.onArenaCoverBreak = cell => this.arenaController.tryBreakCover(cell);
     if (document.getElementById('sign-dialog')) world.signs = new Signs(scene, world, player, this);
     this.noticeBoard = document.getElementById('notice-dialog') ? new NoticeBoard(scene, world, player, this) : null;
@@ -226,6 +227,10 @@ export class MultiplayerClient {
   }
 
   canManual(action, explain = false) {
+    if (this.player?.arenaRestricted) {
+      if (explain) this.hud?.showToast?.('竞技场内不可手动操作', 1700);
+      return false;
+    }
     const allowed = canManual({ solo: this.solo, ready: this.connected && this.modeReady, mode: this.worldMode }, action);
     if (!allowed && explain) this.hud?.showToast?.(this.modeReady ? '生存模式下不可手动操作' : '正在确认世界规则', 1700);
     return allowed;
@@ -236,7 +241,8 @@ export class MultiplayerClient {
     this.worldMode = legacy ? 'freeplay' : msg?.worldMode;
     this.modeReady = Boolean(msg && (legacy || (this.worldMode === 'freeplay' && msg.capabilities?.manual === true) ||
       (this.worldMode === 'survival' && msg.capabilities?.manual === false)));
-    const manual = this.canManual('debug');
+    // World-mode controls must recover on exit even when reconnecting inside the arena.
+    const manual = canManual({ solo: this.solo, ready: this.connected && this.modeReady, mode: this.worldMode }, 'debug');
     if (!manual) Object.assign(this.dayNight, { paused:false, dayDuration:120, nightDuration:30 });
     const text = this.solo ? '单机 · 可手动操作' : !this.modeReady ? '正在确认世界规则，暂不可手动操作' :
       manual ? (legacy ? '旧版服务器 · 沿用自由试玩规则' : '自由试玩 · 可手动切换昼夜、刷怪和刷动物') :
@@ -385,6 +391,7 @@ export class MultiplayerClient {
       yaw: Number(yaw.toFixed(3)),
       pitch: Number(pitch.toFixed(3)),
       slot: this.player.activeSlot,
+      entryHotbar: this.arenaController.entryHotbar,
       heldItemKey: this.player.getHeldPlacementKey?.(),
       hp: this.player.health,
       combatVersion: this.bowCombat?.version,
@@ -1194,6 +1201,7 @@ export class MultiplayerClient {
   }
 
   summonFeiyu({ automatic = false } = {}) {
+    if (this.player.arenaRestricted) return false;
     const finish = (result) => automatic ? result : this.#showFeiyuResult({ action: 'summon', ...result });
     if (!this.feiyu || !this.player.isActive) return finish({ ok: false, reason: 'not_ready' });
     if (this.connected && this.#feiyuJoined) {
@@ -1217,6 +1225,7 @@ export class MultiplayerClient {
   }
 
   purchaseFeiyu(mode) {
+    if (this.player.arenaRestricted) return { ok: false, reason: 'not_ready' };
     const finish = (result) => this.#showFeiyuResult({ action: 'purchase', ...result });
     if (this.connected && this.#feiyuJoined) {
       if (this.#pendingFeiyuPurchase) return { ok: true, pending: true };
@@ -1481,6 +1490,7 @@ export class MultiplayerClient {
   }
 
   requestWeaponUpgrade(targetTier, bow = false) {
+    if (this.player.arenaRestricted) return Promise.resolve({ ok: false, reason: 'not_ready' });
     const name = this.player.playerName;
     const profileKey = normalizeProfileKey(name);
     if (!this.connected || this.#readyProfileKey !== profileKey ||

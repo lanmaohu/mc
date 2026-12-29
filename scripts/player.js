@@ -1,6 +1,7 @@
+import { BASE_HEALTH, readMaxHealth } from './healthRules.js';
 import { BEDROCK_Y } from './worldBounds.js';
 import { armorAppearance } from './armorAppearance.js';
-import { attachAvatarArmor } from './avatarArmor.js';
+import { attachAvatarArmor, showHeldItem } from './avatarArmor.js';
 import { ARMOR_ITEM_KEYS, armorDamage, normalizeArmor } from './armorRules.js';
 import { CROUCH_SPEED_MULTIPLIER } from './crouchRules.js';
 import { CARPET_BLOCK_ID, CARPET_TOP, isCarpetSupport } from './carpetRules.js';
@@ -74,8 +75,8 @@ export class Player {
   holdingJump = false;
   onGround = false;
 
-  maxHealth = 100;
-  health = 100;
+  maxHealth = BASE_HEALTH;
+  health = BASE_HEALTH;
   isDead = false;
   hurtCooldown = 0;
   attackCooldown = 0;
@@ -302,6 +303,10 @@ export class Player {
     }
 
     this.updateToolbarCounts();
+  }
+
+  get arenaRestricted() {
+    return Boolean(this.arenaController?.restricted || this.teamView?.inRound?.());
   }
 
   get isActive() {
@@ -901,6 +906,7 @@ export class Player {
   }
 
   assignHotbar(slot, key) {
+    if (this.arenaRestricted) return false;
     const next = assignHotbarItem(this.hotbar, slot, key);
     if (next.every((item, index) => item === this.hotbar[index])) return false;
 
@@ -1031,6 +1037,7 @@ export class Player {
   }
 
   craftTool(recipeKey) {
+    if (this.arenaRestricted) return false;
     if (ARMOR_ITEM_KEYS.includes(recipeKey)) {
       this.armorController?.request('craft', recipeKey);
       return false;
@@ -1163,6 +1170,13 @@ export class Player {
   }
 
   #updateThirdPersonView(dt) {
+    const invisible = this.potions.active('invisibilityPotion');
+    const showItem = showHeldItem(invisible, this.activeSlot, getSkin(this.currentSkinType));
+    const tool = this.tool.container.children[0];
+    if (tool) tool.visible = showItem;
+    this.avatarArmor?.setInvisible(invisible);
+    const held = this.avatarJoints?.handMount?.children[0];
+    if (held) held.visible = showItem;
     if (!this.avatarGroup) return;
     if (this.bedRest) {
       const { x, y, z, direction } = this.bedRest;
@@ -1872,7 +1886,8 @@ export class Player {
       const now = performance.now();
       if (now - this.#lastEmptyHintTime > 900) {
         this.#lastEmptyHintTime = now;
-        const msg = slotDef.crafted
+        const msg = this.arenaRestricted ? slotDef.name + '不足，请切换物品或离场补给'
+          : slotDef.crafted
           ? `🛠️ ${slotDef.name}不足，按 C 打开制作工作台合成！`
           : `🧱 ${slotDef.name}不足，按 0 用铁镐挖掘收集！`;
         this.hud?.showToast?.(msg, 1800);
@@ -2077,6 +2092,7 @@ export class Player {
       bowTier: this.bowTier,
       potionEffects: readPotionEffects(this.potions.effects),
       isWeaponAwakened: this.isWeaponAwakened,
+      maxHealth: this.maxHealth,
       health: Math.max(1, Math.min(this.maxHealth, Math.round(this.health))),
       activeSlot: this.activeSlot,
       position: {
@@ -2149,6 +2165,8 @@ export class Player {
     this.weaponTier = readWeaponTier(data);
     this.bowTier = readBowTier(data);
     this.potions.reset(data.potionEffects);
+    this.maxHealth = readMaxHealth(data.maxHealth);
+    this.health = this.maxHealth;
     if (Number.isFinite(Number(data.health)) && Number(data.health) > 0) {
       this.health = Math.min(this.maxHealth, Math.max(1, Number(data.health)));
       this.isDead = false;
@@ -2196,6 +2214,7 @@ export class Player {
     this.salvageLedger = {};
     this.armor = normalizeArmor();
     this.setCrouching(false);
+    this.maxHealth = BASE_HEALTH;
     this.health = this.maxHealth;
     this.isDead = false;
     this.velocity.set(0, 0, 0);

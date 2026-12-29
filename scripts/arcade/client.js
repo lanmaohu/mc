@@ -99,6 +99,7 @@ export class CloudArcade{
     document.getElementById('overlay').style.visibility='hidden';
   }
   open(){
+    if(this.player.arenaRestricted)return;
     if(this.active||this.player.isDead||this.mpClient.accountGame?.paused)return;
     this.enter();this.setPage('lobby');
     if(this.available)this.request('lobby');

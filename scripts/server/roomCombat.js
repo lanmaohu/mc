@@ -10,6 +10,7 @@ import {
   PLAYER_COMBAT_HEIGHT, PLAYER_COMBAT_RADIUS, MOB_COMBAT_HEIGHT, MOB_COMBAT_RADIUS,
   advanceArrowFlight, aimDirection, combatTarget, craftArrowInventory, createArrowFlight, translate
 } from '../bowFlight.js';
+import { readMaxHealth } from '../healthRules.js';
 import { ARENA_DEPTH, ARENA_PRESENCE_TOP, ARENA_WIDTH, arenaContains } from '../arenaRules.js';
 import { MOB_TYPES } from '../mobs/mobRegistry.js';
 import { BOW_TIERS, readBowTier, getWeaponStats, readWeaponTier } from '../weaponTiers.js';
@@ -52,7 +53,7 @@ export function createRoomCombat({
   const sendState = (player, fields = {}) => sendJson(player.socket, {
     type: 'combat_state', version: player.combatVersion, enabled: Boolean(player.teamDamage),
     arenaInside: Boolean(arena?.inArena(player)),
-    hp: player.hp, dead: Boolean(player.isDead), ...fields
+    hp: player.hp, maxHp: player.maxHp, dead: Boolean(player.isDead), ...fields
   });
 
   function arenaSpace({ x, y, z }) {
@@ -94,6 +95,7 @@ export function createRoomCombat({
     player.lastMeleeSwing = player.swingSeq;
     player.pvpDead = Boolean(profile?.pvpDeath);
     player.isDead = player.pvpDead;
+    player.maxHp = readMaxHealth(profile?.maxHealth);
     player.hp = player.pvpDead ? 0 : profile?.health ?? player.maxHp;
   }
 
@@ -247,6 +249,16 @@ export function createRoomCombat({
     return true;
   }
 
+  // Only advance the combat version after the diamond and new cap have been saved.
+  function upgradeHealth(player, { health, maxHealth }) {
+    const previousHp = player.hp;
+    player.maxHp = maxHealth;
+    player.hp = health;
+    player.combatVersion++;
+    sendState(player, { healing: true, previousHp });
+    publishPlayer(player);
+  }
+
   function healPlayer(player, amount) {
     if (!eligible(player) || !Number.isFinite(amount) || amount <= 0 || player.hp >= player.maxHp) return false;
     const previousHp = player.hp;
@@ -304,6 +316,9 @@ export function createRoomCombat({
     if (saveSequence <= session.savedSequence || previousReceipt?.id === id) {
       respond({ ok: false, reason: 'stale' });
       return;
+    }
+    if (action === 'craft' && arena?.inArena(player)) {
+      return respond({ ok: false, reason: 'not_ready' });
     }
     if (action === 'fire' && (!eligible(player) || player.slot !== BOW_SLOT)) {
       respond({ ok: false, reason: 'not_ready' });
@@ -547,5 +562,5 @@ export function createRoomCombat({
     burns.delete(player);poisons.delete(player);
     for(const [id,shot] of projectiles) if (shot.player===player) projectiles.delete(id);
   }
-  return { handle, tick, loadPlayer, clearDraw, clearRound, updateMobs, healPlayer, teamDamageEnabled };
+  return { handle, tick, loadPlayer, clearDraw, clearRound, updateMobs, healPlayer, upgradeHealth, teamDamageEnabled };
 }

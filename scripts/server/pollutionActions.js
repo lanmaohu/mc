@@ -101,7 +101,8 @@ export function createRoomPollution({ room, sendJson, broadcast, saveRoom, ownsP
         respond(player, message, true);
         return;
       }
-      if (!player.isActive || player.isDead || !inReach(player, position) ||
+      if ((action === 'place' && player.arenaHotbar && !player.arenaHotbar.includes('pollution')) ||
+          !player.isActive || player.isDead || !inReach(player, position) ||
           !canEdit(player, position, message.arenaRound) || session.savedSequence >= saveSequence) {
         respond(player, message, false);
         return;

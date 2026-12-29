@@ -29,6 +29,7 @@ export function createSalvageActions({ room, activeOwner, ownsProfileWrite, read
     if (saveSequence <= session.savedSequence || oldReceipt?.id === id) {
       return respond({ ok: false, reason: 'stale', ...snapshot(previous) });
     }
+    if (player.arenaInside) return respond({ ok: false, reason: 'not_ready' });
     const profile = readProfileForSave(owner, msg, player.name);
     const result = craft ? planCraft(profile, key, quantity) : getSalvageChange(profile.inventory, key, quantity);
     if (!result.ok) return respond({ ...result, ...snapshot(previous) });

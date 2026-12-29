@@ -129,6 +129,10 @@ export class BedController {
   }
 
   act(action, target, ticket) {
+    if (action === 'sleep' && this.player.arenaRestricted) {
+      this.hud?.showToast?.('竞技场内无法睡觉', 1700);
+      return true;
+    }
     const { player, mpClient } = this;
     if (this.dismissSleep || this.#pending || !player.isActive || player.isDead || player.bedRest || !this.saveManager.profileHydrated ||
         !validBedPosition(target) || !this.state) return false;

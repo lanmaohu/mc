@@ -59,6 +59,7 @@ export function rallyRequest(ctx,source,message,now=Date.now()) {
   if (!key || !other || source===target || !source.joined || !target.joined ||
       source.isDead || source.snowRide || source.bedRest || !visibleTeammate(target) ||
       room.profiles.get(other)?.potionEffects?.invisibilityPotion>now) return fail('hidden');
+  if (arenaContains(room.arena?.site, source.x, source.y, source.z)) return fail('arena');
   if (ctx.excluded?.(source,target)) return fail('busy');
   if (message.confirm && (!before || before.request!==message.request || before.target!==target.id ||
       before.other!==other || before.identity!==source.saveSession)) return fail('expired');

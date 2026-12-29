@@ -2,7 +2,7 @@ import { dragonSeat } from '../wonders/flight.js';
 import { makeGear, resetPose, ridingPose } from '../snow/rider.js';
 import { SEAT_OFFSET, sledSeat } from '../snow/rides.js';
 import { PARK } from '../snow/layout.js';
-import { attachAvatarArmor } from '../avatarArmor.js';
+import { attachAvatarArmor, showHeldItem } from '../avatarArmor.js';
 import { BOW_SLOT } from '../rangedCombatRules.js';
 import { createBowModel } from '../bowModel.js';
 import { createThrowBottle } from '../throwBottle.js';
@@ -240,7 +240,7 @@ export class RemotePlayer extends THREE.Group {
   }
 
   #redrawNameplate() {
-    const key = `${this.guardian}|${this.displayName ?? this.name}|${Math.ceil(this.hp)}|${this.isDead}|${this.armorColor}|${this.teamDamage}`;
+    const key = `${this.guardian}|${this.displayName ?? this.name}|${Math.ceil(this.hp)}|${this.maxHp}|${this.isDead}|${this.armorColor}|${this.teamDamage}`;
     if (key === this.#lastPlateKey) return;
     this.#lastPlateKey = key;
 
@@ -326,7 +326,6 @@ export class RemotePlayer extends THREE.Group {
     if (snap || this.isDead || Object.hasOwn(state, 'isInvisible')) {
       this.isInvisible = !this.isDead && state.isInvisible === true;
     }
-    this.visible = !this.isInvisible;
     this.#nameSprite.visible = this.isLocatable;
     this.#updateBeaconVisibility();
 
@@ -383,6 +382,10 @@ export class RemotePlayer extends THREE.Group {
       }
     }
     this.bodyGroup.visible = !this.isDead;
+    this.avatarArmor.setInvisible(this.isInvisible);
+    const held = this.handMount?.children[0];
+    if (held) held.visible = showHeldItem(this.isInvisible, this.slot, getSkin(this.skinType));
+    if (this.snowGear) this.snowGear.visible = !this.isInvisible && !this.isDead;
     this.#redrawNameplate();
   }
 
@@ -441,7 +444,7 @@ export class RemotePlayer extends THREE.Group {
       this.bodyGroup.position.y = ridingPose(this, this.snowRide);
       this.bodyGroup.rotation.x = -this.targetPitch;
       if (this.snowGear) {
-        this.snowGear.visible = true;
+        this.snowGear.visible = !this.isInvisible && !this.isDead;
         this.snowGear.rotation.x = -this.targetPitch;
         if (this.sledSeat === 'front') {
           this.snowGear.position.set(0, 0, -SEAT_OFFSET).applyQuaternion(this.snowGear.quaternion);

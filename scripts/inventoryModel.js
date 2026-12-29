@@ -3,6 +3,7 @@ import { THROW_KEYS } from './throwPotions.js';
 import { POTION_KEYS } from './potions.js';
 
 export const SIGN_BLOCK_ID = 36;
+export const THUNDERWOOD_ID = 52;
 export const TORCH_BLOCK_ID = 16;
 export const FIST_BLOCK_ID = 20;
 

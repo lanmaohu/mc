@@ -1,4 +1,5 @@
 import { LayoutView } from './layoutView.js';
+import { HEALTH_STEP, MAX_HEALTH, readMaxHealth } from './healthRules.js';
 import { ARMOR_ITEMS, ARMOR_ITEM_KEYS, armorReduction, normalizeArmor } from './armorRules.js';
 import {
   armorPanelHasContent,
@@ -121,6 +122,11 @@ export class BackpackUI {
       if (!this.isOpen()) this.player.setInteractionModalOpen(false);
     });
 
+    this.healthButton = document.getElementById('health-upgrade');
+    this.healthLimit = document.getElementById('health-limit');
+    this.healthCost = document.getElementById('health-cost');
+    this.healthResult = document.getElementById('health-result');
+    this.healthButton?.addEventListener('click', () => void this.#changeArmor('health', { key: 'diamond' }));
     this.#armorGrid = document.getElementById('backpack-armor-grid');
     this.#armorToggle = document.getElementById('backpack-armor-toggle');
     this.armorTotal = document.getElementById('backpack-armor-total');
@@ -238,8 +244,9 @@ export class BackpackUI {
   }
 
   open() {
-    if (this.isOpen() || this.player.isDead || this.player.interactionModalOpen) return false;
+    if (this.isOpen() || this.player.arenaRestricted || this.player.isDead || this.player.interactionModalOpen) return false;
     this.#selection = undefined;
+    if (this.healthResult) writeText(this.healthResult, '');
     writeText(this.result, '');
     this.#armorPanelState = resetArmorPanelState(this.#armorHasContent());
     this.#render();
@@ -289,6 +296,15 @@ export class BackpackUI {
   }
 
   #renderArmor() {
+    if (this.healthButton) {
+      const limit = readMaxHealth(this.player.maxHealth);
+      const full = limit >= MAX_HEALTH;
+      const diamonds = this.player.inventory.diamond ?? 0;
+      writeText(this.healthLimit, '永久生命上限 ' + limit + (full ? ' · 已满' : ' → ' + (limit + HEALTH_STEP)));
+      writeText(this.healthCost, full ? '已永久强化至上限' : '消耗 1 钻石（持有 ' + diamonds + '）· 回血 ' + HEALTH_STEP);
+      writeText(this.healthButton, full ? '已满级' : '强化生命');
+      this.healthButton.disabled = full || diamonds < 1 || this.#armorPending;
+    }
     const armor = normalizeArmor(this.player.armor);
     if (this.armorTotal) writeText(this.armorTotal, `总减伤 ${armorReduction(armor)}%`);
     this.#armorPanelState = syncArmorPanelState(
@@ -335,6 +351,8 @@ export class BackpackUI {
     this.#armorPending = true;
     this.#renderArmor();
     writeText(this.result, '');
+    const upgrading = action === 'health';
+    if (upgrading) writeText(this.healthResult, '');
     let result;
     try {
       result = await this.player.armorController?.request(action, item.key);
@@ -343,7 +361,10 @@ export class BackpackUI {
     } finally {
       this.#armorPending = false;
     }
-    if (result?.ok) {
+    if (upgrading) {
+      if (result?.ok) this.player.sound?.playUiClick?.();
+      writeText(this.healthResult, result?.ok ? '强化成功，生命上限已升至 ' + this.player.maxHealth : '强化未完成，请检查钻石和存档状态。');
+    } else if (result?.ok) {
       this.player.sound?.playUiClick?.();
       writeText(this.result, `已${action === 'unequip' ? '脱下' : '穿上'}${item.name}。`);
     } else {

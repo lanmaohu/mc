@@ -1,3 +1,4 @@
+import { healthUpgrade } from './healthRules.js';
 import { terrainBlocks } from './voxelTerrain.js';
 import { ARMOR_ITEM_KEYS, getArmorChange, normalizeArmor } from './armorRules.js';
 import { readSalvageLedger, reconcileSalvageInventory } from './salvageLedger.js';
@@ -42,7 +43,7 @@ export class ArmorController {
 
   request(action, key, cell) {
     const { player, mpClient: mp, saveManager } = this;
-    if (player.isDead || this.actionPending || mp.isBlockInventoryActionPending() ||
+    if ((action !== 'mine' && player.arenaRestricted) || player.isDead || this.actionPending || mp.isBlockInventoryActionPending() ||
         mp.isDoorActionPending() || mp.isWeaponUpgradePending()) return { ok: false, reason: 'not_ready' };
     const mining = action === 'mine';
     if (mining && (key !== 'diamond' || !cell || player.activeSlot !== 0 ||
@@ -52,7 +53,9 @@ export class ArmorController {
     }
     const change = mining
       ? { ok: true, delta: { diamond: 1 }, armor: player.armor }
-      : getArmorChange(player.inventory, player.armor, action, key);
+      : action === 'health' && key === 'diamond'
+        ? healthUpgrade(player.inventory, player.armor, player.health, player.maxHealth)
+        : getArmorChange(player.inventory, player.armor, action, key);
     if (!change.ok) return change;
     if (!mp.connected && !mp.hasSharedWorld && mp.canUseOfflineTnt()) {
       const patch = Object.fromEntries(Object.entries(change.delta).map(([item, delta]) =>
@@ -60,7 +63,7 @@ export class ArmorController {
       if (mining && !mp.saveLocalCastleWorld([{ ...cell, blockId: 0 }])) {
         return { ok: false, reason: 'save_failed' };
       }
-      if (!saveManager.commitOfflineArmorInventory(patch, change.armor)) {
+      if (!saveManager.commitOfflineArmorInventory(patch, change.armor, change.vitality)) {
         // World edits have only been staged on disk. Re-save the unchanged live world.
         if (mining) mp.saveLocalCastleWorld();
         return { ok: false, reason: 'save_failed' };

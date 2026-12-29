@@ -8,6 +8,7 @@ import { TeamView } from './teamView.js';
 import { SupplyView } from './supplyView.js';
 import './p4.css';
 import { SnowPark } from './snow/park.js';
+import { bindArenaControls } from './arenaControls.js';
 import { returnToSpawn } from './spawnReturn.js';
 import { ArmorController } from './armorController.js';
 import { carpetHealing, isStandingOnCarpet } from './carpetRules.js';
@@ -358,6 +359,7 @@ feiyuSummonButton.addEventListener('mousedown', (event) => event.stopPropagation
 feiyuSummonButton.addEventListener('click', summonFeiyu);
 
 function canGreetFeiyu() {
+  if (player.arenaRestricted) return false;
   return player.isActive && !player.interactionModalOpen && feiyu.canGreetFrom(player.position);
 }
 
@@ -720,6 +722,7 @@ function animate() {
 
   if (!advanceSurvival) mpClient.updateFistBlocks(0);
   mpClient.update(dt);
+  updateArenaControls();
   const onOfflineCarpet = playing && !player.isDead && !player.bedRest && !document.hidden &&
     player.onGround && mpClient.canUseOfflineTnt() && isStandingOnCarpet(getTerrainId, player.position, player.height);
   const carpet = carpetHealing(carpetMs, wasOnOfflineCarpet ? frameMs : 0, onOfflineCarpet);
@@ -776,6 +779,7 @@ window.addEventListener('resize', () => {
 const uiHandle = setupUI(world, player, physics, scene, dayNight, mobManager, sound, touchControls, (visible) => {
   stats.dom.style.display = visible ? 'block' : 'none';
 });
+const updateArenaControls = bindArenaControls({player, mpClient, hud, backpack, forgeUI, quests, uiHandle});
 mpClient.onManualChange = uiHandle.setManualEnabled;
 uiHandle.setManualEnabled(mpClient.canManual('debug'));
 toggleDebugButton?.addEventListener('click', (event) => {

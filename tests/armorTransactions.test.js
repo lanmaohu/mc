@@ -40,7 +40,7 @@ async function makeRoom(t, profile = { inventory: { iron: 24 } }) {
   });
   await start();
 
-  async function connect({ saveSession, legacy = false, name = 'Alice' } = {}) {
+  async function connect({ saveSession, legacy = false, arena = false, name = 'Alice' } = {}) {
     const socket = new WebSocket(`ws://127.0.0.1:${server.address().port}/mp-ws?room=armor_test`);
     sockets.add(socket);
     const messages = [];
@@ -61,6 +61,7 @@ async function makeRoom(t, profile = { inventory: { iron: 24 } }) {
       assert.fail(`Missing ${type}: ${JSON.stringify(messages.slice(-5)).slice(0, 800)}`);
     }
     send('join', { name, saveSession, profileSaveSessions: true, retrySafeSaveSessions: true,
+      arenaSupported: arena, arenaLayoutSupported: arena, worldModesSupported: arena, batchCraftSupported: arena,
       combatSupported: true, salvageSupported: true, ...(legacy ? {} : { armorSupported: true }) });
     const init = await next('init');
     return { init, send, next };
@@ -341,4 +342,93 @@ test('first iron import is broadcast only after a successful save', async t => {
   assert.equal((await save()).ok, true);
   assert.deepEqual((await observer.next('player_state')).player.armorAppearance,
     { head: 'iron', chest: null, legs: null, feet: null });
+});
+
+test('offline health upgrades reject missing stock, a failed save, death and a full cap', () => {
+  const { player, controller, failSave } = makeController();
+  const upgrade = () => controller.request('health', 'diamond');
+  Object.assign(player, { health: 87, maxHealth: 100 });
+  assert.equal(upgrade().reason, 'materials');
+  player.inventory.diamond = 1;
+  player.isDead = true;
+  assert.equal(upgrade().reason, 'not_ready');
+  player.isDead = false;
+  player.maxHealth = 200;
+  assert.equal(upgrade().reason, 'limit');
+  player.maxHealth = 100;
+  failSave();
+  assert.equal(upgrade().reason, 'save_failed');
+  assert.deepEqual([player.health, player.maxHealth, player.inventory.diamond], [87, 100, 1]);
+});
+
+test('diamond health raises both values once per saved stone, respects 200 and survives restart', async t => {
+  const room = await makeRoom(t, { health: 36, inventory: { diamond: 6 } });
+  const { init, send, next } = await room.connect();
+  const base = { name: 'Alice', saveSession: init.saveSession, maxHealth: 200, inventory: { diamond: 99 } };
+  let version = init.combat.version;
+  assert.equal(init.combat.maxHp, 100);
+  const upgrade = (n, combatVersion = version) => {
+    send('armor_action', { ...base, action: 'health', key: 'diamond', id: 'life-' + n, saveSequence: n, combatVersion });
+    return next('armor_result');
+  };
+  assert.equal((await room.failWrites(() => upgrade(1))).reason, 'save_failed');
+  assert.equal((await upgrade(1, version - 1)).reason, 'not_ready');
+  for (let n = 1; n <= 5; ++n) {
+    assert.equal((await upgrade(n)).armorStock.diamond, 6 - n);
+    const state = await next('combat_state');
+    assert.deepEqual([state.hp, state.maxHp, state.version], [36 + 20 * n, 100 + 20 * n, version + 1]);
+    assert.equal((await upgrade(n, version)).armorStock.diamond, 6 - n);
+    version = state.version;
+  }
+  assert.equal((await upgrade(6)).reason, 'limit');
+  send('save_progress', { ...base, maxHealth: 100, health: 136, manual: true, saveSequence: 7, combatVersion: version });
+  assert.equal((await next('save_ack')).ok, true);
+  await room.restart();
+  const { init: restored } = await room.connect({ saveSession: base.saveSession });
+  assert.deepEqual([restored.combat.maxHp, restored.combat.hp, restored.savedProfile.inventory.diamond], [200, 136, 1]);
+});
+
+test('arena locks the entry hotbar, accepts equipped bottles and restores crafting and upgrades on exit', async t => {
+  const inventory = { diamond: 1, iron: 5, harmPotion: 1, poisonPotion: 1, tree: 1, stone: 1 };
+  const room = await makeRoom(t, { inventory });
+  const { init, send, next } = await room.connect({ arena: true });
+  const { site, round: arenaRound } = init.arena;
+  const base = { name: 'Alice', saveSession: init.saveSession, arenaRound,
+    combatVersion: init.combat.version, inventory, health: 100 };
+  const pos = { x: site.x + 4, y: site.y + 2.25, z: site.z + 9, isActive: true, arenaRound };
+  const enter = { ...pos, entryHotbar: ['poisonPotion', 'stone'], slot: 1, heldItemKey: 'poisonPotion' };
+  send('player_update', enter);
+  await next('arena_presence', m => m.inside);
+  const cell = { x: pos.x, y: site.y + 5, z: pos.z, arenaRound };
+  send('block_change', { ...cell, blockId: 3 });
+  assert.equal((await next('block_change', m => m.y === cell.y)).blockId, 3);
+  send('block_change', { ...cell, blockId: 2 });
+  assert.equal((await next('block_change', m => m.y === cell.y)).blockId, 3);
+  const life = { ...base, key: 'diamond', action: 'health', id: 'health', saveSequence: 1 };
+  send('armor_action', life);
+  assert.equal((await next('armor_result')).reason, 'not_ready');
+  send('craft_batch', { ...base, id: 'helmet', saveSequence: 2, key: 'ironHelmet', quantity: 1 });
+  assert.equal((await next('craft_result')).reason, 'not_ready');
+  send('bow_craft', { ...base, id: 'arrows', saveSequence: 3 });
+  assert.equal((await next('bow_result')).reason, 'not_ready');
+  send('feiyu_summon', { requestId: 'summon' });
+  assert.equal((await next('feiyu_result')).ok, false);
+  send('animal_spawn_request', { requestId: 'animal' });
+  assert.equal((await next('animal_spawn_result')).ok, false);
+  send('player_update', { ...enter, heldItemKey: 'harmPotion', entryHotbar: ['harmPotion'] });
+  send('combat_throw', { ...base, item: 'harmPotion', hotbar: ['harmPotion'], id: 'bad', saveSequence: 4 });
+  assert.equal((await next('bow_result')).ok, false);
+  send('player_update', enter);
+  send('combat_throw', { ...base, item: 'poisonPotion', hotbar: enter.entryHotbar, id: 'good', saveSequence: 5 });
+  const thrown = await next('bow_result');
+  assert.deepEqual([thrown.ok, thrown.count], [true, 0]);
+  send('player_update', { ...pos, x: site.x - 2 });
+  await next('arena_presence', m => !m.inside);
+  send('armor_action', { ...life, inventory: { ...inventory, poisonPotion: 0 }, saveSequence: 6 });
+  assert.equal((await next('armor_result')).ok, true);
+  const upgrade = await next('combat_state');
+  assert.equal(upgrade.maxHp, 120);
+  send('bow_craft', { ...base, inventory: { ...inventory, poisonPotion: 0 }, combatVersion: upgrade.version,
+    health: 120, saveSequence: 7, id: 'arrows2' });
+  assert.equal((await next('bow_result')).ok, true);
 });

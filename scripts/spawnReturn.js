@@ -33,6 +33,7 @@ export function returnToSpawn({ player, touchControls, mpClient, saveManager, sn
   if (player.interactionModalOpen || mpClient.arcade?.active || mpClient.arcade?.page) return '请先回到主世界';
   if (!player.isActive && !fromMenu) return '请先进入游戏';
   if (player.teamView?.inRound()) return '约战期间无法返回出生点';
+  if (player.arenaRestricted) return '竞技场内无法返回出生点';
   if (player.snowRide && !snowPark.ride?.finished) return '请先退出滑行项目';
   const account = mpClient.accountGame;
   if (!saveManager.profileHydrated || account?.paused || account?.transferring || account?.ended ||

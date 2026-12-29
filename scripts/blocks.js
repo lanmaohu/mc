@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { createToolMaterials } from './toolTextures.js';
 import { THROW_POTIONS } from './throwPotions.js';
 import { POTIONS } from './potions.js';
-import { FIST_BLOCK_ID, SIGN_BLOCK_ID, PLACEABLE_ITEM_KEYS } from './inventoryModel.js';
+import { FIST_BLOCK_ID, SIGN_BLOCK_ID, THUNDERWOOD_ID, PLACEABLE_ITEM_KEYS } from './inventoryModel.js';
 import { POLLUTION_BLOCK_ID } from './pollutionRules.js';
 import { LARGE_CASTLE_SPAWNER_ID } from './largeCastleLayout.js';
 import { MONSTER_BLOCK_ID } from './monsterBlockItems.js';
@@ -129,7 +129,7 @@ export const blocks = {
   ivory:{id:49,name:'古兽骨',material:iceMaterial(0xe2caaa,0xffedc7,0xb8a288)},
   mushroomCap:{id:50,name:'荧光菌伞',material:new THREE.MeshLambertMaterial({color:0xfc4a68,emissive:0x9c174b})},
   lucky:{id:51,name:'幸运方块',material:iceMaterial(0xebae13,0xffed78,0xc57b1f)},
-  thunderwood:{id:52,name:'雷击木',material:new THREE.MeshLambertMaterial({
+  thunderwood:{id:THUNDERWOOD_ID,name:'雷击木',material:new THREE.MeshLambertMaterial({
     map:loadTexture('textures/thunderwood.svg'),emissive:0x262046
   })},
   amethyst: {id:47, name:'紫水晶', material:iceMaterial(0x9041e4,0xf4c3ff,0x692cd8)},

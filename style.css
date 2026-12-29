@@ -2420,6 +2420,44 @@ body.touch-mode #btn-team-damage {
   opacity: 0.5;
 }
 
+[data-arena-locked] { opacity: .42 !important; filter: grayscale(1); }
+.in-arena [data-world-mode], .in-arena #feiyu-greet-hint { display: none; }
+.in-arena .room-hints::after { content: "竞技场内仅可使用主物品栏"; }
+
+.backpack-health {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+  align-items: center;
+  margin-top: 10px;
+  padding: 10px;
+  background: rgba(33, 161, 164, .12);
+  border: 1px solid rgba(93, 214, 212, .4);
+  border-radius: 10px;
+}
+#health-cost, #health-result { font-size: .85rem; line-height: 1.5; }
+#health-result { grid-column: 1 / -1; }
+#health-result:empty { display: none; }
+#health-upgrade {
+  padding: 0 12px;
+  border: 1px solid #67e8dd;
+  border-radius: 8px;
+  color: #042f36;
+  background: #72e6db;
+  font: inherit;
+  font-weight: bold;
+  cursor: pointer;
+}
+#health-upgrade:not(:disabled):hover { background: #a0f6ed; }
+#health-upgrade:disabled {
+  background: #244058;
+  border-color: #50758d;
+  color: #adc0d5;
+  cursor: default;
+}
+#health-cost { color: #cbd5e1; }
+#health-result { color: #a0f6ed; }
+
 .backpack-armor {
   margin: 0.85rem 0;
 }
