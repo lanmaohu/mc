@@ -27,6 +27,9 @@ function row(...nodes) {
 }
 
 export class CommunityView {
+  // A physical key can still be repeating after the dialog has cleared movement.
+  down=new Set();
+  waitForRelease=new Set();
   predictions=new Map();
   log=[];
   muted=new Map();
@@ -80,10 +83,12 @@ export class CommunityView {
     };
     window.addEventListener('keydown',e=>this.keyboard(e),true);
     window.addEventListener('keyup',e=>{
+      this.down.delete(e.code);
+      this.waitForRelease.delete(e.code);
       if(e.code==='KeyX') this.sneak=false;
       if(this.page) e.stopImmediatePropagation();
     },true);
-    window.addEventListener('blur',()=>{this.sneak=false;});
+    window.addEventListener('blur',()=>{this.sneak=false;this.down.clear();});
     const resize=()=>{
       const v=window.visualViewport;
       this.dialog.style.setProperty('--cm-height',(v?.height??innerHeight)+'px');
@@ -165,6 +170,15 @@ export class CommunityView {
     else this.close(false);
   }
   keyboard(e) {
+    if(!e.repeat) {
+      this.down.add(e.code);
+      this.waitForRelease.delete(e.code);
+    }
+    if(!this.page && e.repeat && this.waitForRelease.has(e.code)) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      return;
+    }
     if(this.page) {
       e.stopImmediatePropagation();
       if(e.isComposing || this.composing || e.keyCode===229) return;
@@ -212,6 +226,7 @@ export class CommunityView {
   close(resume=true) {
     if(!this.page) return;
     const p=this.player;
+    this.waitForRelease=new Set(this.down);
     const chat=this.page==='chat';
     this.page=this.input=this.box=null;
     if(chat) this.messages();

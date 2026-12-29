@@ -170,3 +170,63 @@ test('AC05/06 chat ignores spoofed sender, hidden bubbles, replays, arcade peers
   assert.deepEqual(c.socket,[]);
   assert.equal(JSON.stringify(room.homes).includes('你'),false);
 });
+
+test('AC01 full reserved footprints, edited building, four sides and title limits',()=>{
+  const {room,players:[a],request,advance}=setup();
+  room.arena={site:{x:200,y:7,z:200}};
+  room.castle={generated:true,x:310,z:200};
+  room.largeCastle={site:{x:450,z:200}};
+  for(const [x,z] of [[67,32],[-3,32],[32,67],[32,-3],[32,-216],[32,-78],[210,213],[310,200],[450,200],[450,259],[101,32]]) {
+    a.x=x;a.z=z;advance(200);
+    assert.match(request(a,'preview').error,/公共/,x+','+z);
+  }
+  a.x=600;a.z=200;
+  for(const author of [a.owner,'other']) {
+    room.blockChanges.set('test',{x:609,y:22,z:190,blockId:3,author});
+    assert.match(request(a,'claim').error,/建筑/);
+  }
+  room.blockChanges.clear();
+  for(const title of [' ','地'.repeat(13)]) assert.ok(request(a,'claim',{title}).error);
+  assert.equal(request(a,'claim',{title:'地'.repeat(12)}).error,'');
+  assert.equal(request(a,'rename',{title:'家'}).error,'');
+  assert.equal(room.homes.plots[0].name,'家');
+  for(const axis of ['x','z']) for(const sign of [-1,1]) {
+    assert.ok(landAt(room,{...a,[axis]:a[axis]+sign*10}));
+    assert.equal(landAt(room,{...a,[axis]:a[axis]+sign*11}),null);
+  }
+});
+
+test('AC03/04 six materials, move and dissolve preserve buildings, membership and balance',()=>{
+  const {room,players:[a,b],request,invite,bag}=setup();
+  assert.equal(request(a,'claim').error,'');
+  assert.equal(request(b,'accept',invite(b)).error,'');
+  for(const action of ['rename','move','remove','invite','style','dissolve','return','box','transfer'])
+    assert.ok(request(b,action,{target:a.id,title:'改名'}).error,action);
+  for(const style of ['flower','off','wood']) {
+    assert.equal(request(a,'style',{style}).error,'');
+    assert.equal(room.homes.plots[0].style,style);
+  }
+  const materials=['iron','stone','dirt','tree','sand','coal'];
+  for(const key of materials) {
+    bag(a)[key]=11;
+    for(const amount of [10,1]) assert.equal(request(a,'transfer',{key,amount}).error,'');
+    assert.equal(bag(a)[key],0);
+  }
+  const build={x:201,y:12,z:202,blockId:3};
+  room.blockChanges.set('original',build);
+  a.x=280;
+  assert.equal(request(a,'move').error,'');
+  assert.equal(landAt(room,build),null);
+  assert.equal(room.blockChanges.get('original'),build);
+  assert.equal(canBuild(landAt(room,a),b.owner),true);
+  const newBuild={...build,x:281};
+  room.blockChanges.set('new',newBuild);
+  for(const key of materials) {
+    for(const amount of [-1,-10]) assert.equal(request(a,'transfer',{key,amount}).error,'');
+    assert.equal(bag(a)[key],11);
+  }
+  assert.equal(request(a,'dissolve').error,'');
+  assert.equal(landAt(room,newBuild),null);
+  assert.equal(room.blockChanges.get('new'),newBuild);
+  assert.equal(bag(a).tree,11);
+});
