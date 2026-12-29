@@ -115,7 +115,7 @@ function assertRemoteVisibility(remote, expected) {
   assert.ok(nameplate, 'the simulated remote should have a nameplate Sprite');
   assert.ok(beacon, 'the simulated remote should have a beacon mesh');
 
-  assert.equal(visible.has(body), expected.model, 'body group through parent visibility');
+  assert.equal(visible.has(body), expected.model || expected.armor || expected.weapon, 'body group through parent visibility');
   for (const piece of armor) {
     assert.equal(visible.has(piece), expected.armor, `${piece.name} through parent visibility`);
   }
@@ -148,7 +148,7 @@ function assertNameAndHealthDrawing(remote, displayName) {
 
 const standing = { model: true, armor: true, weapon: true, nameplate: true, beacon: true };
 const crouched = { ...standing, nameplate: false, beacon: false };
-const hidden = { model: false, armor: false, weapon: false, nameplate: false, beacon: false };
+const hidden = { model: false, armor: true, weapon: false, nameplate: false, beacon: false };
 const fullArmor = {
   head: 'diamond',
   chest: 'diamond',
@@ -254,7 +254,7 @@ test('remote crouching keeps the model and equipment visible while hiding only t
   }
 });
 
-test('invisibility completely hides both stances and resumes the latest pose when it ends', () => {
+test('invisibility keeps armor and bow visible in both stances and resumes the latest pose when it ends', () => {
   const remote = new RemotePlayer({
     id: 'guest', name: 'guest', x: 0, y: 7.25, z: 0,
     armorAppearance: fullArmor, slot: 9
@@ -271,14 +271,14 @@ test('invisibility completely hides both stances and resumes the latest pose whe
 
     remote.applyNetworkState({ slot: 10, swingSeq: 1, armorAppearance: { ...fullArmor, chest: 'iron' } });
     remote.update(0.1, far);
-    assertRemoteVisibility(remote, hidden);
+    assertRemoteVisibility(remote, { ...hidden, weapon: true });
     remote.applyNetworkState({ isInvisible: false });
     remote.update(0.1, far);
     assertRemoteVisibility(remote, crouched);
 
     remote.applyNetworkState({ isInvisible: true, isCrouching: true });
     remote.update(0.1, far);
-    assertRemoteVisibility(remote, hidden);
+    assertRemoteVisibility(remote, { ...hidden, weapon: true });
     remote.applyNetworkState({ isInvisible: false, isCrouching: false });
     remote.update(0.1, far);
     assertRemoteVisibility(remote, standing);
@@ -299,7 +299,15 @@ for (const role of ['steve', 'wukong', 'bajie', 'shaseng', 'tangseng']) {
         remote.applyNetworkState({ isCrouching: false });
         assertRemoteVisibility(remote, standing);
         remote.applyNetworkState({ isCrouching: true, isInvisible: true });
+        assertRemoteVisibility(remote, { ...hidden, weapon: role !== 'steve' });
+        remote.applyNetworkState({ slot: 0 });
         assertRemoteVisibility(remote, hidden);
+        remote.applyNetworkState({ slot: 1, heldItemKey: 'stone' });
+        assertRemoteVisibility(remote, { ...hidden, weapon: true });
+        remote.applyNetworkState({ slot: 3, heldItemKey: 'poisonPotion' });
+        assertRemoteVisibility(remote, { ...hidden, weapon: true });
+        remote.applyNetworkState({ armorAppearance: {}, slot: 0 });
+        assert.equal([...visibleObjects(remote)].filter(obj => obj.isMesh || obj.isSprite).length, 0);
         remote.applyNetworkState({ ...pose, armorAppearance }, true);
         assertRemoteVisibility(remote, standing);
       }

@@ -71,7 +71,7 @@ export class LineBuild {
 
   available() {
     const p=this.p;
-    return p.isActive && !p.teamView?.frozen() && !p.interactionModalOpen && !p.isDead && !p.bedRest && !p.snowRide && !this.pending;
+    return p.isActive && !p.arenaRestricted && !p.teamView?.frozen() && !p.interactionModalOpen && !p.isDead && !p.bedRest && !p.snowRide && !this.pending;
   }
 
   toast(text) {this.mp.hud.showToast(text,2400);}

@@ -311,7 +311,7 @@ export class ForgeUI {
   }
 
   open() {
-    if (!this.modal || this.player.isDead || this.player.interactionModalOpen) return;
+    if (!this.modal || this.player.arenaRestricted || this.player.isDead || this.player.interactionModalOpen) return;
 
     this.#returnFocus = document.activeElement;
     const restore=this.restoreSupply;

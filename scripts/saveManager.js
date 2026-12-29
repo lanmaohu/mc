@@ -763,12 +763,13 @@ export class SaveManager {
     return true;
   }
 
-  commitOfflineArmorInventory(change, armor) {
+  commitOfflineArmorInventory(change, armor, vitality) {
     const name = this.player.playerName;
     if (!this.#profileHydrated || this.mpClient.isProfileSaveBlocked(name)) return false;
-    const profile = { ...this.player.serializeProgress(), name, armor, updatedAt: Date.now() };
+    const profile = { ...this.player.serializeProgress(), name, armor, ...vitality, updatedAt: Date.now() };
     Object.assign(profile.inventory, change);
     if (!this.#writeLocalProfile(name, profile)) return false;
+    if (vitality) Object.assign(this.player, vitality);
     this.player.applyArmorInventory(change, armor);
     return true;
   }

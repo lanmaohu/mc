@@ -77,7 +77,7 @@ export function roomTeam({room,activeOwner,sendJson,saveRoom,read,arena,now=Date
   function movePair(mode) {
     match.keys.forEach((key,i)=>{
       const p=peer(key);
-      const hp=mode==='fight'?100:match.health[i];
+      const hp=mode==='fight'?(p?.maxHp ?? 100):match.health[i];
       const position=duelGate(site(),i===0?match.west:!match.west,mode==='fight');
       match.pose[i]={position,hp};
       const profile=room.profiles.get(key);

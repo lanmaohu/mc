@@ -1,6 +1,6 @@
 import { visibleTeammate } from '../teleportSafety.js';
 
-const errors={hidden:'暂无可汇合的队友',unsafe:'没有安全落点，已留在原地',expired:'落点或风险发生变化，请重新汇合',
+const errors={arena:'竞技场内无法传送',hidden:'暂无可汇合的队友',unsafe:'没有安全落点，已留在原地',expired:'落点或风险发生变化，请重新汇合',
   busy:'约战期间无法传送',timeout:'汇合未确认，请重新尝试'};
 
 export class Meeting {
@@ -11,7 +11,7 @@ export class Meeting {
 
   start(target) {
     const {mp}=this,p=mp.player;
-    if (this.pending || p.isDead || p.bedRest || p.interactionModalOpen || p.snowRide) return false;
+    if (p.arenaRestricted || this.pending || p.isDead || p.bedRest || p.interactionModalOpen || p.snowRide) return false;
     const id=target ?? [...mp.remotePlayersMap].find(([,other])=>visibleTeammate(other))?.[0];
     if (!mp.connected || !visibleTeammate(mp.remotePlayersMap.get(id))) return this.clear('hidden');
     this.pending={target:id,request:crypto.randomUUID?.() ?? 'r'+Date.now()};
@@ -44,6 +44,7 @@ export class Meeting {
   }
 
   receive(m) {
+    if (this.mp.player.arenaRestricted) return this.clear();
     if (!this.pending || this.pending.request!==m.request) return;
     const {mp}=this,p=mp.player,other=mp.remotePlayersMap.get(this.pending.target);
     if (m.error) return this.clear(m.error);

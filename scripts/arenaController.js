@@ -23,6 +23,9 @@ export class ArenaController {
     this.#status = globalThis.document?.getElementById('arena-status');
   }
 
+  // Apply restrictions at the local boundary even before the server confirms entry.
+  get entryHotbar() { return !this.#inside && this.#positionInside() ? this.player.hotbar : undefined; }
+  get restricted() { return this.#inside || this.#positionInside(); }
   get round() { return this.world.arenaRound; }
   get version() { return this.world.arenaVersion; }
 

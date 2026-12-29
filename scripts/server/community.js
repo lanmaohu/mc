@@ -142,6 +142,7 @@ export function createCommunity({room,activeOwner,sendJson,saveRoom,ownsProfileW
     if(prior || action==='query') {
       return reply(prior?'':'操作未确认，请检查家园状态',{homes:snapshot(p),ledger:room.profiles.get(key)?.salvageLedger});
     }
+    if(p.arenaInside) return fail('竞技场内无法使用家园');
     const pos=anchor(p);
     if(action==='preview') {
       if(p.nextPreview>now()) return;

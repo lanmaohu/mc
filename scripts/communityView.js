@@ -202,6 +202,7 @@ export class CommunityView {
   }
   open(page) {
     const p=this.player;
+    if(page!=='chat' && p.arenaRestricted) return this.toast('竞技场内无法使用家园');
     if(!page || !this.data || p.isDead || (!this.page && p.interactionModalOpen)) return;
     if(this.pending) return this.info('正在核对家园操作，请稍候');
     if(!this.page) {
@@ -424,7 +425,7 @@ export class CommunityView {
       this.checked=null;
       return this.info(m.error);
     }
-    if(m.spot && !this.player.isDead && !this.player.bedRest && !this.player.snowRide && !this.player.teamView?.inRound()) {
+    if(m.spot && !this.player.arenaRestricted && !this.player.isDead && !this.player.bedRest && !this.player.snowRide && !this.player.teamView?.inRound()) {
       this.close();
       moveToLanding(this.player,this.touch,m.spot,{x:m.spot.x,z:m.spot.z-1});
       this.mp.syncPlayerState();
@@ -497,14 +498,13 @@ export class CommunityView {
     const {mp,player:p}=this;
     if(mp.accountGame?.ended || mp.solo) return this.clear();
     const enabled=!mp.arcade?.active && !mp.arcade?.page && !p.isDead;
-    if(!enabled && this.page) this.close(false);
-    for(const n of [this.home,this.mobile,this.core]) n.hidden=!enabled;
+    const homeEnabled=enabled && !p.arenaRestricted;
+    if(this.page && (!enabled || (!homeEnabled && this.page!=='chat'))) this.close(false);
+    if(!homeEnabled) this.walking=this.showBoundary=null;
+    for(const n of [this.home,this.mobile,this.core]) n.hidden=!homeEnabled;
     const play=enabled && p.isActive && !p.interactionModalOpen;
     this.feed.hidden=this.talk.hidden=!play;
-    if(!enabled) {
-      this.walking=null;
-      this.visual.clearBubbles();
-    }
+    if(!enabled) this.visual.clearBubbles();
     const now=Date.now();
     for(const [k,v] of this.invites) {
       if(v.timer) v.timer.textContent=Math.ceil((v.end-now)/1000)+' 秒';
@@ -513,7 +513,7 @@ export class CommunityView {
         if(this.page==='home') this.panel();
       }
     }
-    this.inviteButton.hidden=!play || !this.invites.size;
+    this.inviteButton.hidden=!homeEnabled || !play || !this.invites.size;
     this.preview.hidden=!play || !this.walking;
     if(this.walking || ['claim','move'].includes(this.page)) this.checkSite();
     else if(this.showBoundary && now<this.boundaryUntil) this.visual.outline(this.showBoundary);

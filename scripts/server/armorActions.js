@@ -1,11 +1,12 @@
+import { healthUpgrade } from '../healthRules.js';
 import { blockEditKey } from '../multiplayer/blockEdits.js';
 import { ARMOR_ITEM_KEYS, getArmorChange, normalizeArmor } from '../armorRules.js';
 import { appendSalvageLedger } from '../salvageLedger.js';
 
-const ARMOR_ACTIONS = ['craft', 'equip', 'unequip', 'upgrade', 'mine'];
+const ARMOR_ACTIONS = ['craft', 'equip', 'unequip', 'upgrade', 'mine', 'health'];
 
 function validKey(action, key) {
-  return action === 'mine' ? key === 'diamond' : ARMOR_ITEM_KEYS.includes(key);
+  return action === 'mine' || action === 'health' ? key === 'diamond' : ARMOR_ITEM_KEYS.includes(key);
 }
 
 function isArmorRequestId(id) {
@@ -25,7 +26,7 @@ function snapshot(profile) {
   return { armor: normalizeArmor(profile?.armor), salvageLedger: profile?.salvageLedger ?? {}, armorStock };
 }
 
-export function createArmorActions({ room, activeOwner, ownsProfileWrite, readProfileForSave, saveRoom, sendJson, canMine, publishMine, publishArmor }) {
+export function createArmorActions({ room, activeOwner, ownsProfileWrite, readProfileForSave, saveRoom, sendJson, canMine, publishMine, publishArmor, publishHealth, inArena }) {
   return (player, msg) => {
     const { id, action, key, saveSequence } = msg;
     if (!isArmorRequestId(id)) return;
@@ -52,7 +53,10 @@ export function createArmorActions({ room, activeOwner, ownsProfileWrite, readPr
     }
 
     const profile = readProfileForSave(owner, msg, player.name);
-    if (action === 'upgrade' && player.isDead) {
+    if ((action !== 'mine' && inArena?.(player)) ||
+        (action === 'upgrade' && player.isDead) ||
+        (action === 'health' && (!player.combatSupported || player.isDead || player.pvpDead ||
+          msg.combatVersion !== player.combatVersion))) {
       return respond({ ok: false, reason: 'not_ready', ...snapshot(previous) });
     }
     let edit;
@@ -68,11 +72,14 @@ export function createArmorActions({ room, activeOwner, ownsProfileWrite, readPr
       edit = { ...cell, blockId: 0 };
     }
     const change = edit ? { ok: true, armor: profile.armor, delta: { diamond: 1 } }
-      : getArmorChange(profile.inventory, profile.armor, action, key);
+      : action === 'health'
+        ? healthUpgrade(profile.inventory, profile.armor, player.hp, previous?.maxHealth)
+        : getArmorChange(profile.inventory, profile.armor, action, key);
     if (!change.ok) return respond({ ...change, ...snapshot(previous) });
     const ledger = appendSalvageLedger(profile.salvageLedger, change.delta);
     if (!ledger) return respond({ ok: false, reason: 'invalid', ...snapshot(previous) });
     for (const [item, delta] of Object.entries(change.delta)) profile.inventory[item] += delta;
+    if (change.vitality) Object.assign(profile, change.vitality);
     profile.armor = change.armor;
     profile.salvageLedger = ledger;
 
@@ -90,6 +97,7 @@ export function createArmorActions({ room, activeOwner, ownsProfileWrite, readPr
       return respond({ ok: false, reason: 'save_failed', ...snapshot(previous) });
     }
 
+    if (change.vitality) publishHealth(player, change.vitality);
     if (edit) publishMine(edit);
     if (['equip', 'unequip', 'upgrade'].includes(action)) publishArmor(player);
     respond({ ok: true, ...snapshot(profile) });

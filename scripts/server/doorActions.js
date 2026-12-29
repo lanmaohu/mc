@@ -189,7 +189,8 @@ export function createDoorActions({ room, sendJson, saveRoom, readProfileForSave
         result(player, requestId, { ok: true, ...session.doorReceipt, savedAt: room.savedAt });
         return;
       }
-      if (session.savedSequence >= saveSequence || player.isDead ||
+      if ((action === 'place' && player.arenaHotbar && !player.arenaHotbar.includes('door')) ||
+          session.savedSequence >= saveSequence || player.isDead ||
           Math.hypot(player.x - position.x, player.y - position.y, player.z - position.z) > 6.5) {
         result(player, requestId, { ok: false, reason: 'blocked' });
         return;

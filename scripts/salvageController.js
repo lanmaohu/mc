@@ -59,7 +59,7 @@ export class SalvageController {
 
   craft(key, quantity) {
     const { player, mpClient: mp } = this;
-    if (player.isDead || this.#checking || mp.isBlockInventoryActionPending() ||
+    if (player.arenaRestricted || player.isDead || this.#checking || mp.isBlockInventoryActionPending() ||
         mp.isDoorActionPending() || mp.isWeaponUpgradePending()) return { ok: false, reason: 'not_ready' };
     const batch = planCraft(player, key, quantity);
     if (!batch.ok) return batch;
@@ -84,6 +84,7 @@ export class SalvageController {
   }
 
   request(key, quantity) {
+    if (this.player.arenaRestricted) return { ok: false, reason: 'not_ready' };
     const result = getSalvageChange(this.player.inventory, key, quantity);
     if (!result.ok) return result;
     const mp = this.mpClient;

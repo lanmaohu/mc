@@ -1,3 +1,4 @@
+import { normalizeHotbar } from '../inventoryModel.js';
 import { RoomBlocks } from './roomBlocks.js';
 import {
   ARENA_LAYOUT_VERSION, ARENA_LEAF_ID, arenaBlockId, arenaCanEdit, arenaContains, arenaCoverEdits,
@@ -135,11 +136,14 @@ export function createRoomArena({
     return true;
   }
 
-  function updatePresence(player) {
+  function updatePresence(player, entryHotbar) {
     if (!player) return false;
     const inside = inArena(player);
     if (inside !== Boolean(player.arenaInside)) {
       player.arenaInside = inside;
+      // A layout edited immediately before entry may not have reached autosave yet.
+      const saved = room.profiles?.get(player.saveSession?.profileKey);
+      player.arenaHotbar = inside ? normalizeHotbar(entryHotbar ?? saved?.hotbar) : undefined;
       player.arenaGeneration = (player.arenaGeneration ?? 0) + 1;
       if (player.joined && player.arenaSupported) {
         sendJson(player.socket, { type: 'arena_presence', ...snapshot(player), inside });

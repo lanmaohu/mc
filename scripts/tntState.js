@@ -1,3 +1,4 @@
+import { readMaxHealth } from './healthRules.js';
 import { BEDROCK_Y, MIN_DROP_Y } from './worldBounds.js';
 import { INVENTORY_KEYS } from './inventoryModel.js';
 
@@ -145,7 +146,7 @@ export function reconcileTntCollected(profile, collected) {
   for (const [type, count] of Object.entries(collected)) {
     const delta = count - (observed[type] ?? 0);
     if (delta <= 0) continue;
-    if (type === 'apple') profile.health = Math.min(100, profile.health + delta * 20);
+    if (type === 'apple') profile.health = Math.min(readMaxHealth(profile.maxHealth), profile.health + delta * 20);
     else profile.inventory[type] += delta;
   }
   profile.tntCollected = collected;

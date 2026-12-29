@@ -288,7 +288,7 @@ test('one same-room reconnect resets carpet healing with both players inside the
   const covered = { x: site.x + 8, y: site.y + 1, z: site.z + 8, blockId: CARPET_BLOCK_ID };
   const feetPose = { x: covered.x, y: covered.y + CARPET_TOP + 1.75, z: covered.z };
   bob.pose({ ...feetPose, z: covered.z + 2 }, { arenaRound: round });
-  alice.pose(feetPose, { hp: 80, arenaRound: round });
+  alice.pose(feetPose, { hp: 80, arenaRound: round, entryHotbar: ['carpet'], slot: 1, heldItemKey: 'carpet' });
   assert.equal((await bob.next('arena_presence')).inside, true);
   assert.equal((await alice.next('arena_presence')).inside, true);
   alice.send('block_change', { ...covered, arenaRound: round });

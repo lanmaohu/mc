@@ -32,6 +32,19 @@ function setup() {
   return {room,players,request,invite,service,advance:n=>clock+=n,bag:p=>room.profiles.get(p.owner).inventory};
 }
 
+test('arena blocks homestead actions until exit and keeps room chat available',()=>{
+  const {service,request,players:[a,b]}=setup();
+  assert.equal(request(a,'claim').error,'');
+  a.arenaInside=true;
+  for(const action of ['return','box','move','invite']) {
+    assert.match(request(a,action).error,/竞技场/);
+  }
+  service.chat(a,{id:'chat1',text:'准备好了'});
+  assert.equal(b.socket.at(-1).author,a.name);
+  a.arenaInside=false;
+  assert.equal(request(a,'return').error,'');
+});
+
 test('AC01 public zones, old saved air, column cache invalidation, shortage and competing claims',()=>{
   const {room,players:[a,b],request,bag,advance}=setup();
   a.x=a.z=32;

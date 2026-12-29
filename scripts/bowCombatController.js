@@ -212,6 +212,7 @@ export class BowCombatController {
   }
 
   craft() {
+    if (this.player.arenaRestricted) return false;
     const change = craftArrowInventory(this.player.inventory);
     if (!change) return this.#warn('materials');
     if (this.mpClient.connected) {
@@ -269,6 +270,7 @@ export class BowCombatController {
   receiveState(msg, initial = false) {
     if (!Number.isSafeInteger(msg.version) || (!initial && msg.version <= this.version)) return;
     this.version = msg.version;
+    if (Number.isFinite(msg.maxHp)) this.player.maxHealth = msg.maxHp;
     if (typeof msg.arenaInside === 'boolean') this.setArenaInside(msg.arenaInside);
     if (msg.healing === true && !initial) {
       if (!this.#toggle) this.receiveToggle(msg.enabled);

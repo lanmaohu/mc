@@ -52,6 +52,7 @@ export function roomQuests({room, activeOwner, ownsProfileWrite, readProfileForS
   }
 
   function applyLayout(player,key,msg,hotbar) {
+    if (player.arenaInside) return 'not_ready';
     const session = player.saveSession;
     const previousProfile = room.profiles.get(key);
     if (!ownsProfileWrite(player,key,msg) || !Number.isSafeInteger(msg.saveSequence) ||

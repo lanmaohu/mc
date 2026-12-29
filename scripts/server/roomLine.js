@@ -15,6 +15,7 @@ export function lineAction(ctx,p,m) {
   if (old?.id===id) return {id,ledger:room.profiles.get(owner)?.salvageLedger,ok:true};
   if (m.type==='line_query') return fail('未提交，请重新预览');
   const editable=c=>canEdit(p,c,arenaRound);
+  if (p.arenaInside) return fail('竞技场内无法连续建造');
   if (!p.isActive || p.isDead || p.heldItemKey!==key || p.snowRide || !lineCells(start,'x',1,1).length ||
       arenaRound!==(room.arena?.round??0)) return fail('物品或回合已变化');
   if (m.type==='line_begin') {

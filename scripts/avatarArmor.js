@@ -93,7 +93,23 @@ function armorGeometry(part, wide, metal) {
   return geometry;
 }
 
+export function showHeldItem(invisible, slot, skin) {
+  return !invisible || (slot !== 0 && (slot !== 9 || Boolean(skin.weapon)));
+}
+
 export function attachAvatarArmor(body, joints, skin) {
+  // Capture only the original skin. Equipment uses the same joints but is added later.
+  const skinMeshes = [];
+  body.traverse(node => { if (node.isMesh) skinMeshes.push(node); });
+  let invisible = false;
+  function setInvisible(value) {
+    if (invisible === value) return;
+    invisible = value;
+    for (const mesh of skinMeshes) mesh.visible = !invisible;
+    for (const [slot, originals] of Object.entries(joints.coveredByArmor ?? {})) {
+      for (const original of originals) original.visible = !invisible && !current[slot];
+    }
+  }
   const mount = (part, parent) => ({ part, parent, mesh: null });
   const slots = Object.entries({
     head: [mount('helmet', joints.headGroup)],
@@ -110,7 +126,7 @@ export function attachAvatarArmor(body, joints, skin) {
       const metal = value === 'iron' || value === 'diamond' ? value : null;
       if ((current[slot] ?? null) === metal) continue;
       current[slot] = metal;
-      for (const original of joints.coveredByArmor?.[slot] ?? []) original.visible = !metal;
+      for (const original of joints.coveredByArmor?.[slot] ?? []) original.visible = !invisible && !metal;
       for (const piece of mounts) {
         const { part, parent } = piece;
         if (!metal) {
@@ -131,5 +147,5 @@ export function attachAvatarArmor(body, joints, skin) {
       }
     }
   }
-  return { update, dispose: () => material.dispose() };
+  return { update, setInvisible, dispose: () => material.dispose() };
 }

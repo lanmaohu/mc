@@ -240,7 +240,8 @@ export function createBedActions({ room, sendJson, broadcast, saveRoom, ownsProf
       const previous = responses.get(player.id);
       if (previous?.id === message.id) return sendJson(player.socket, previous);
       if (checks.get(player.id)?.message?.id === message.id) return;
-      if (!canAct(player, message) || useDistance(player, message.target) > BED_ACTION_REACH + 0.8) {
+      if ((message.action === 'place' && player.arenaHotbar && !player.arenaHotbar.includes('bed')) ||
+          !canAct(player, message) || useDistance(player, message.target) > BED_ACTION_REACH + 0.8) {
         return reply(player, message, 'blocked');
       }
       const placing = message.action === 'place';

@@ -1,3 +1,4 @@
+import { BASE_HEALTH, readMaxHealth } from '../healthRules.js';
 import { BEDROCK_Y, BEDROCK_ID } from '../worldBounds.js';
 import { roomTeam } from './roomTeam.js';
 import { lineAction } from './roomLine.js';
@@ -60,7 +61,7 @@ import { WeatherSchedule, pickLightningSpot } from '../weatherSchedule.js';
 import { FIST_RANGE, isFistOwner } from '../fistRules.js';
 import { POTION_KEYS, readPotionEffects, directAttackDamage, hasAttackPotion } from '../potions.js';
 import { THROW_KEYS } from '../throwPotions.js';
-import { SIGN_BLOCK_ID, FIST_BLOCK_ID, INVENTORY_KEYS, normalizeHotbar, HOTBAR_KEYS } from '../inventoryModel.js';
+import { SIGN_BLOCK_ID, FIST_BLOCK_ID, THUNDERWOOD_ID, INVENTORY_KEYS, normalizeHotbar, HOTBAR_KEYS } from '../inventoryModel.js';
 import {
   igniteTntState, isTntCoordinate, prepareTntDetonation, readTntCollected,
   readTntState, readTntDamage, reconcileTntCollected, TNT_BLOCK_ID, TNT_DROP_LIFETIME_MS, TNT_DROP_REACH
@@ -187,8 +188,9 @@ function sanitizeProfileData(raw, fallbackName = '') {
     inventory[key] = Number.isFinite(val) && val >= 0 ? Math.floor(val) : 0;
   }
 
+  const maxHealth = readMaxHealth(raw?.maxHealth);
   const rawHp = Number(raw?.health);
-  const health = Number.isFinite(rawHp) && rawHp > 0 ? Math.min(100, Math.round(rawHp)) : 100;
+  const health = Number.isFinite(rawHp) && rawHp > 0 ? Math.max(1, Math.min(maxHealth, Math.round(rawHp))) : maxHealth;
   const rawSlot = Number(raw?.activeSlot);
   const activeSlot = Number.isInteger(rawSlot) && rawSlot >= 0 && rawSlot <= BOW_SLOT ? rawSlot : 0;
 
@@ -235,7 +237,7 @@ function sanitizeProfileData(raw, fallbackName = '') {
     potionEffects: readPotionEffects(raw?.potionEffects),
     isWeaponAwakened: weaponTier > 0,
     hotbar: normalizeHotbar(raw?.hotbar),
-    health,
+    health, maxHealth,
     pvpDeath: typeof raw?.pvpDeath === 'string' ? raw.pvpDeath.slice(0, 16) : null,
     activeSlot,
     position,
@@ -689,7 +691,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       ? Math.max(readWeaponTier(previous), Number(legacyAwakened))
       : readWeaponTier(payload);
     const progress = sanitizeProfileData({
-      ...payload, name, inventory, weaponTier, bowTier: readBowTier(previous),
+      ...payload, name, inventory, maxHealth: previous?.maxHealth, weaponTier, bowTier: readBowTier(previous),
       potionEffects: payload.potionEffects ?? previous?.potionEffects,
       hotbar: payload.hotbar ?? previous?.hotbar
     }, name);
@@ -716,12 +718,16 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     progress.pvpDeath = previous?.pvpDeath ?? null;
     if (progress.pvpDeath) progress.potionEffects = {};
     const combatOwner = [...room.players.values()].find(p => p.combatSupported && ownsProfile(room, p, profileKey));
+    if (combatOwner?.arenaHotbar) {
+      progress.hotbar = combatOwner.arenaHotbar;
+      progress.potionEffects = readPotionEffects(previous?.potionEffects);
+    }
     if (combatOwner && (combatOwner.pvpDead || payload.combatVersion !== combatOwner.combatVersion)) {
       progress.health = previous?.health ?? combatOwner.maxHp;
     }
     const healing = previous?.wildlifeHealing ?? 0;
     if (Object.hasOwn(payload, 'wildlifeHealing')) {
-      progress.health = Math.min(100, progress.health + Math.max(0, healing - progress.wildlifeHealing));
+      progress.health = Math.min(progress.maxHealth, progress.health + Math.max(0, healing - progress.wildlifeHealing));
     }
     progress.wildlifeHealing = healing;
     const doors = previous?.doorCollected ?? 0;
@@ -1163,6 +1169,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const sleds = room.sleds ??= createRoomSleds({ sendJson, publishPlayer, height: PLAYER_HEIGHT, tandem:quests.tandem });
     const armorAction = createArmorActions({
       publishArmor: publishPlayer,
+      inArena: player => arena.inArena(player) || team.duelPlayer(player),
+      publishHealth: (player, vitality) => combat.upgradeHealth(player, vitality),
       ...inventoryContext,
       canMine: (player, cell, round) => canEdit(player, cell, round) &&
         authoritativeEdit(room, cell).blockId === terrainBlocks.diamondOre.id,
@@ -1198,7 +1206,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       publishPlayer
     });
     const combatSnapshot = (player) => player.combatSupported ? {
-      version: player.combatVersion, hp: player.hp, dead: player.pvpDead,
+      version: player.combatVersion, hp: player.hp, maxHp: player.maxHp, dead: player.pvpDead,
       enabled: Boolean(player.teamDamage), arenaInside: arena.inArena(player),
       source: room.profiles.get(player.saveSession?.profileKey)?.pvpDeath,
       receipt: player.saveSession?.combatReceipt
@@ -1249,12 +1257,18 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
     };
 
+    // Block edits may be batched after a slot switch. Check the whole entry
+    // layout, not the latest selected slot. Special blocks use their own actions.
+    const extraBlocks = { sign: SIGN_BLOCK_ID, tnt: TNT_BLOCK_ID, carpet: CARPET_BLOCK_ID,
+      fist: FIST_BLOCK_ID, thunderwood: THUNDERWOOD_ID };
     const applyBlockChange = (block, player, excludeSource, arenaRound) => {
       const key = blockEditKey(block);
       const previous = room.blockChanges.get(key);
       const placingCarpet = block.blockId === CARPET_BLOCK_ID;
       const editingCarpet = placingCarpet || previous?.blockId === CARPET_BLOCK_ID;
-      if (block.blockId === BEDROCK_ID || block.blockId === terrainBlocks.diamondOre.id || block.blockId === ARENA_LEAF_ID || !canEdit(player, block, arenaRound) ||
+      const offBar = player.arenaHotbar && block.blockId !== 0 &&
+        !player.arenaHotbar.some(item => (terrainBlocks[item]?.id ?? extraBlocks[item]) === block.blockId);
+      if (offBar || block.blockId === BEDROCK_ID || block.blockId === terrainBlocks.diamondOre.id || block.blockId === ARENA_LEAF_ID || !canEdit(player, block, arenaRound) ||
           (editingCarpet && !player.carpetSupported) ||
           (placingCarpet && !isCarpetSupport(authoritativeEdit(room, { ...block, y: block.y - 1 }).blockId, isSolidBlockId))) {
         if (!excludeSource) sendJson(player.socket, {
@@ -1739,6 +1753,31 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             ['request_profile','save_progress','request_sync','reset_profile','weapon_upgrade','weapon_awaken'].includes(msg.type)) return;
       }
 
+      const restricted = player.joined && (arena.inArena(player) || team.duelPlayer(player));
+      if (restricted) {
+        switch (msg.type) {
+          case 'team_ping':
+          case 'weapon_awakened':
+          case 'request_spawn_mob':
+          case 'wildlife_spawn':
+          case 'reset_profile':
+            return;
+          case 'time_sync':
+            if (msg.action !== 'heartbeat') return;
+            break;
+          case 'feiyu_summon':
+          case 'animal_spawn_request':
+            return sendPlacementResult(player, { kind: msg.type === 'feiyu_summon' ? msg.type : 'animal_spawn',
+              requestId: msg.requestId }, { ok: false, reason: 'not_ready' });
+          case 'feiyu_purchase':
+            return sendJson(player.socket, { type: 'feiyu_result', action: 'purchase',
+              requestId: msg.requestId, ok: false, reason: 'not_ready' });
+          case 'bed_action':
+            if (msg.action === 'sleep') return sendJson(player.socket, { type: 'bed_result',
+              id: msg.id, action: 'sleep', ok: false, reason: 'not_ready' });
+            break;
+        }
+      }
       if (msg.type==='arcade' && player.joined) {
         if (!player.arcId && player.grant) {
           sendJson(player.socket,{ type:'arcade', what:'notice', message:'请刷新至新版后进入小游戏' });
@@ -1972,7 +2011,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           sleds.update(player, msg);
           if (player.arenaSupported) {
             arena.ensure(player);
-            arena.updatePresence(player);
+            arena.updatePresence(player, msg.entryHotbar);
+            if (player.arenaHotbar && player.heldItemKey !== player.arenaHotbar[player.slot - 1]) {
+              player.heldItemKey = null;
+            }
           }
           if (team.fighting(player) && (player.isDead || player.hp<=0)) {
             player.hp=oldHp;player.isDead=false;
@@ -2058,7 +2100,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             type: 'weapon_upgrade_result', requestId, profileName: player.name, ...result
           });
           const session = player.saveSession;
-          if (!ownsProfile(room, player, profileKey) || profileKey !== normalizeProfileKey(msg.name) ||
+          if (restricted || !ownsProfile(room, player, profileKey) || profileKey !== normalizeProfileKey(msg.name) ||
               !saveSession || saveSession !== player.saveSessionToken || !Number.isSafeInteger(saveSequence)) {
             respond({ ok: false, reason: 'not_ready' });
             break;
@@ -2251,6 +2293,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             : saveRoom(room);
           if (savedAt !== null) {
             room.originals.delete(profileKey);
+            player.maxHp = BASE_HEALTH;
+            player.hp = BASE_HEALTH;
             publishPlayer(player);
           } else if (previous) room.profiles.set(profileKey, previous);
           sendJson(player.socket, {
@@ -2634,7 +2678,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const progress = withProfile
             ? readProfileForSave(room, profileKey, msg, player.name)
             : sanitizeProfileData(previous, player.name);
-          progress.health = Math.max(1, Math.min(100, Math.round(nextHp)));
+          progress.health = Math.max(1, Math.min(progress.maxHealth, Math.round(nextHp)));
           progress.wildlifeHealing = (previous?.wildlifeHealing ?? 0) + gained;
           const previousSequence = session.savedSequence;
           if (withProfile) session.savedSequence = msg.saveSequence;
@@ -3032,8 +3076,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       yaw: 0,
       pitch: 0,
       slot: 0,
-      hp: 100,
-      maxHp: 100,
+      hp: BASE_HEALTH,
+      maxHp: BASE_HEALTH,
       isDead: false,
       isActive: false,
       weatherActive: false,

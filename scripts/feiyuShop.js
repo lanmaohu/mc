@@ -54,7 +54,7 @@ export class FeiyuShop {
   }
 
   open() {
-    if (this.isOpen() || !this.companions.own?.hp) return false;
+    if (this.player.arenaRestricted || this.isOpen() || !this.companions.own?.hp) return false;
     this.dialog.showModal();
     this.player.setInteractionModalOpen(true);
     if (!this.#confirmBy) writeText(this.result, '');
@@ -83,7 +83,7 @@ export class FeiyuShop {
     }
 
     if (!this.isOpen()) return;
-    if (this.player.isDead || !own?.hp) {
+    if (this.player.arenaRestricted || this.player.isDead || !own?.hp) {
       this.dialog.close();
       return;
     }

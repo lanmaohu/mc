@@ -35,7 +35,7 @@ export class PersonalClient {
 
   async send(op,fields={}) {
     const q = this.panel, p = q.player;
-    if (!q.state || p.isDead || q.mpClient.isProfileSaveBlocked(p.playerName)) return {error:'not_ready'};
+    if ((op === 'apply' && p.arenaRestricted) || !q.state || p.isDead || q.mpClient.isProfileSaveBlocked(p.playerName)) return {error:'not_ready'};
     const request = crypto.randomUUID?.() ?? Date.now()+'-'+Math.random();
     const msg = {...fields,op,action:'personal',version:this.data?.version ?? 0,request};
     if (q.local) {

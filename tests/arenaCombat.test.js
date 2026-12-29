@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { PotionController } from '../scripts/potions.js';
 import { roomQuests } from '../scripts/server/roomQuests.js';
 import { arenaContains } from '../scripts/arenaRules.js';
 import { CARPET_HEIGHT } from '../scripts/carpetRules.js';
@@ -140,6 +141,36 @@ function createCombatFixture(random) {
   return { combat, events, fire, player, room, swing, tick, failSave: value => { failSave = value; } };
 }
 
+test('arena entry cancels drinking without spending a bottle or clearing previous effects', () => {
+  const potions = new PotionController();
+  const actor = { inventory: { healthPotion: 1 }, playerName: 'Alice', arenaRestricted: false };
+  potions.effects.speedPotion = 5000;
+  assert.equal(potions.start('healthPotion', actor, 0), true);
+  actor.arenaRestricted = true;
+  potions.update(actor, 3000);
+  assert.equal(potions.drinking, null);
+  assert.equal(potions.active('speedPotion', 3000), true);
+  assert.equal(potions.start('healthPotion', actor, 3000), false);
+  assert.equal(actor.inventory.healthPotion, 1);
+  actor.arenaRestricted = false;
+  assert.equal(potions.start('healthPotion', actor, 3001), true);
+});
+
+test('combat death, reconnect and respawn keep the permanent health cap', () => {
+  const { combat, player, room, swing } = createCombatFixture();
+  const attacker = player('Attacker');
+  const target = player('Victim', { x: 7 });
+  const profile = room.profiles.get(target.id);
+  Object.assign(profile, { maxHealth: 180, health: 20 });
+  combat.loadPlayer(target, profile);
+  swing(attacker);
+  assert.equal(target.hp, 0);
+  combat.loadPlayer(target, room.profiles.get(target.id));
+  assert.equal(target.pvpDead, true);
+  combat.handle(target, { type: 'combat_respawn' });
+  assert.deepEqual([target.hp, target.maxHp, room.profiles.get(target.id).health], [180, 180, 180]);
+});
+
 test('arena forces melee without changing the personal toggle and rolls back incomplete deaths', () => {
   const { combat, events, player, room, swing, failSave } = createCombatFixture();
   const attacker = player('Attacker');
@@ -170,7 +201,7 @@ test('arena forces melee without changing the personal toggle and rolls back inc
   assert.equal(events.filter(event => event.type === 'arena_reset').length, 1);
   assert.deepEqual(events.find(event => event.type === 'combat_state'), {
     id: victim.id, type: 'combat_state', version: 2, enabled: false, arenaInside: true,
-    hp: 0, dead: true, source: attacker.name, points: -10, hit: { kind: 'melee', direction: 'back', amount: 20 }
+    hp: 0, maxHp: 100, dead: true, source: attacker.name, points: -10, hit: { kind: 'melee', direction: 'back', amount: 20 }
   });
   attacker.x = -1;
   assert.equal(combat.teamDamageEnabled(attacker), false);

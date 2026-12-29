@@ -118,5 +118,9 @@ export function setupUI(world, player, physics, scene, dayNight, mobManager, sou
     }
   });
 
-  return { gui, toggleDebug, setManualEnabled };
+  const hideDebug = () => {
+    gui.hide();
+    onToggleDebug?.(false);
+  };
+  return { gui, toggleDebug, hideDebug, setManualEnabled };
 }
