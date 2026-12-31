@@ -38,7 +38,7 @@ test('A4 bonus deltas are individual, bounded, private and stable across ultimat
   c.energy=99.98;a.energy=96.45;
   comboHit(m,c,'sword',m.time);
   comboHit(m,b,'bow',m.time);
-  assert.match(hint(c),/不足 0\.1/);assert.match(hint(a),/\+3\.5/);
+  assert.match(hint(c),/不足 0\.1/);assert.match(hint(a),/\+3\.6/);
   assert.equal(m.journey.teamCombo.count,2);
 });
 

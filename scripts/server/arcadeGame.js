@@ -1,3 +1,5 @@
+import * as cache from '../sky/cache.js';
+import {startSeries} from '../sky/series.js';
 import { trainingEvent } from '../sky/training.js';
 import {leader} from '../arcade/campaign.js';
 import { botTick } from '../sky/bots.js';
@@ -16,7 +18,7 @@ import { add,cell,coord,dist,eye,facing,look,obstructed,pick,position,lineOfSigh
 const ok={ok:true};
 const fail=reason=>({ok:false,reason});
 const alive=p=>p.online&&!p.left&&!p.out&&!p.eliminated&&!p.respawnAt&&p.hp>0;
-export const participants=m=>m.players.filter(p=>!p.bot&&!p.left&&(!p.out||m.mode==='journey')&&!p.eliminated);
+export const participants=m=>m.players.filter(p=>!p.bot&&!p.left&&(m.series||(!p.out||m.mode==='journey')&&!p.eliminated));
 const notice=(m,text,team)=>{if(text)m.news={at:m.time,text,team};};
 export function createGame(settings,people){
   if(settings.practice){
@@ -40,6 +42,7 @@ export function createGame(settings,people){
       const map=matchMap(m);
       m.mapId=map.id;m.mapVersion=map.version;
       m.mines=market.makeMines(map.mines);
+      cache.initCache(m);
       m.players.forEach((p,i)=>{Object.assign(p,{...players[i],...p});market.kit(p);Object.assign(p,board.safeSpawn(m,p));});
       break;
     }
@@ -50,6 +53,7 @@ export function createGame(settings,people){
     if(m.mode==='journey')p.yaw=Math.atan2(p.x,p.z);
     p.grounded=true;
   }
+  startSeries(m);
   return m;
 }
 
@@ -68,11 +72,13 @@ function push(q,from,force) {
 }
 function shoot(m,p,type){
   const fire=type==='fireball';
-  if((fire?m.variant!=='magic':!p.bow)||!p.bag[type])return fail(fire?'没有火焰弹':'需要弓和箭');
+  const blast=type==='arrow'&&cache.hasBlast(m,p);
+  if(!blast&&((fire?m.variant!=='magic':!p.bow)||!p.bag[type]))return fail(fire?'没有火焰弹':'需要弓和箭');
   if((p.shotAt||0)>m.time)return fail('准备中');
-  p.bag[type]--;p.shotAt=m.time+400;
+  if(blast)cache.consumeBlast(m,p);else p.bag[type]--;
+  p.shotAt=m.time+400;
   magic.active(p);
-  m.shots.push({...eye(p),type,kind:type,owner:p.id,team:p.team,aim:look(p.yaw,p.pitch),range:fire?20:24});
+  m.shots.push({...eye(p),type,kind:type,...(blast?{blast:true}:{}),owner:p.id,team:p.team,aim:look(p.yaw,p.pitch),range:fire?20:24});
   return ok;
 }
 function updateShots(m,solid){
@@ -90,15 +96,19 @@ function updateShots(m,solid){
     for(let i=0;i<(s.type==='arrow'?8:4);i++){
       Object.assign(s,add(s,s.aim,.15));s.range-=.15;
       const c=cell(s);
-      const target=m.players.find(q=>alive(q)&&q.team!==s.team&&Math.abs(q.y+.85-s.y)<.95&&Math.hypot(q.x-s.x,q.z-s.z)<.46);
+      const target=m.players.find(q=>alive(q)&&q.team!==s.team&&(!s.blast||!(q.veilUntil>m.time))&&Math.abs(q.y+.85-s.y)<.95&&Math.hypot(q.x-s.x,q.z-s.z)<.46);
       const wall=solid(c.x,c.y,c.z);
       if(!target&&!wall&&s.range>0)continue;
+      if(s.blast){
+        if(wall||target)cache.detonateCache(m,source,s,solid);
+        return false;
+      }
       if(s.type==='arrow'){
-        if(!wall&&target&&magic.damage(m,source,target,20,'arrow'))push(target,s,1);
+        if(!wall&&target&&magic.combatHit(m,source,target,20,'arrow'))push(target,s,1);
       }else{
         board.blast(m,s,'fireball');
         for(const q of m.players){
-          if(alive(q)&&q.team!==s.team&&dist({...position(q),y:q.y+.8},s)<=2&&magic.damage(m,source,q,15,'fireball'))push(q,s,2);
+          if(alive(q)&&q.team!==s.team&&dist({...position(q),y:q.y+.8},s)<=2&&magic.combatHit(m,source,q,15,'fireball'))push(q,s,2);
         }
       }
       return false;
@@ -170,7 +180,7 @@ function bedAction(m,p,a,solid){
 }
 
 function act(m,p,a,solid){
-  if(m.mode==='journey'&&['next','retry','equip','handover','prepareNow','blessing','mirror','vote','leaveMirror','endlessPick','endlessNext'].includes(a.type)){
+  if(m.mode==='journey'&&['next','retry','equip','handover','prepareNow','blessing','mirror','vote','leaveMirror','endlessPick','endlessBoon','endlessNext'].includes(a.type)){
     return journey.act(m,p,{type:a.type,target:a.target},m.time);
   }
   if(!alive(p))return fail('请等待复活');
@@ -267,7 +277,7 @@ export function advance(m,inputs){
     const input=inputs.get(p.id)??restInput(p);
     if(input.side||input.forward)p.movedAt=m.time;
     if(m.time<(p.webUntil||0)||m.journey?.mobs.some(e=>e.kind==='cage'&&e.player===p.id&&e.hp>0)){swing(m,p,input,solid);continue;}
-    if(['failed','cleared'].includes(m.journey?.phase))continue;
+    if(m.endless?.boonUntil||['failed','cleared'].includes(m.journey?.phase))continue;
     move(p,input,solid,m,()=>p.doubleUntil>m.time&&!p.extra);
     if(m.mode==='journey'){
       const bound=14;
@@ -293,7 +303,7 @@ export function advance(m,inputs){
       const settled=round.settle(m,board.safeSpawn,market.kit);
       if(settled.events.length)invalidateOrders(m);
       for(const e of settled.events)notice(m,e);
-      if(!settled.result)tickBeacon(m);
+      if(!settled.result){tickBeacon(m);cache.tickCache(m);}
       return settled.result;
     }
     case 'journey':{
@@ -307,7 +317,7 @@ export function disconnectGame(m,p){
   p.buildEpoch=(p.buildEpoch||0)+1;
   p.online=false;p.dig=p.channel=p.mining=p.charge=null;
   if(m.mode==='journey')journey.disconnect(m,p);
-  else if(m.mode==='bed')invalidateOrders(m);
+  else if(m.mode==='bed'){invalidateOrders(m);cache.interruptCache(m,p);}
 }
 export function ownData(m,p){
   return {...p,receipts:undefined,feedbackId:undefined,enemyDamage:undefined,

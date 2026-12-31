@@ -234,8 +234,13 @@ for (const [mode, size] of [['bed', 4], ['journey', 4]]) {
 test('A3 — two independent live games and a builder with isolated saves', { timeout:45000 }, async t => {
   const { login } = await fixture(t);
   const members = [];
+  const enterWithChat=async name=>{
+    const account=await login(name);
+    return account.connect(await account.enter(),{community:true,p4:true,crouchSupported:true,
+      roomDoorActions:true,bedsSupported:true,signsSupported:true});
+  };
   for (const name of ['bedone','bedtwo','westone','westtwo','builder']) {
-    members.push(await (await login(name)).join());
+    members.push(await enterWithChat(name));
   }
   const [a,b,c,d,builder] = members;
   const [bed,west] = await Promise.all([ready(a,b),ready(c,d,'journey')]);
@@ -255,9 +260,17 @@ test('A3 — two independent live games and a builder with isolated saves', { ti
   await until(()=>d.state.time>=start+500&&builder.latest('save_ack')?.ok,'builder and journey continue');
   assert.equal(b.state.time,freeze);
   assert.ok(!d.state.paused&&!c.arc('return')&&!builder.state);
-  const replacement=await (await login('westthree')).join();
+  const replacement=await enterWithChat('westthree');
   replacement.arcade('lobby');
   await until(()=>replacement.arc('lobby')?.activeGames===2,'two games advertised');
   assert.equal(replacement.arc('lobby').roomBusy,false);
   assert.ok(!replacement.arc('lobby').players.some(p=>[a.id,b.id,c.id,d.id].includes(p.id)));
+  // World chat must reach the other builder but neither match. Players
+  // inside a match cannot send messages to an unrelated world either.
+  c.send({type:'chat_send',id:'isolated',text:'副本输入'});
+  builder.send({type:'chat_send',id:'outside',text:'同房建造'});
+  const chat=await until(()=>replacement.latest('room_chat'),'world chat outside both games');
+  assert.ok(JSON.stringify(chat).includes('同房建造'));
+  assert.ok([b,c,d].every(q=>!q.latest('room_chat')));
+  assert.ok(!replacement.messages.some(msg=>JSON.stringify(msg).includes('副本输入')));
 });

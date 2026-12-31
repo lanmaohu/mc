@@ -2,6 +2,7 @@ import { drawMirror } from './mirrorView.js';
 import { lamps, LAMP_TIME } from './endless.js';
 import { eyeVisible } from './journeyCamera.js';
 import { threatened, escapeRoute } from './journeySafety.js';
+import { blastRoute, drawBlast, drawElite } from './eliteView.js';
 
 // One shared cube batch for the scenery, warning lines, silhouettes and adds.
 // Each local rig turns as a unit. The true body and its two decoys share a rig.
@@ -194,6 +195,7 @@ function scenery(view,s){
 }
 
 function telegraph(view,s,w){
+  if(w.kind==='blast')return drawBlast(view,w,s.now);
   const color=w.kind==='current'?teal:w.kind==='poison'?0xdf6bff:0xff4b44;
   // Keep the countdown in the HUD. A second floating caption can fill the
   // camera when the target and the third-person boom overlap.
@@ -215,7 +217,7 @@ function telegraph(view,s,w){
 }
 
 function minion(view,m,e){
-  const p=body(view,e,m.me);
+  const p=body(view,e,m.me,e.splitChild ? .8 : 1);
   if(e.kind==='cage'){
     for(const a of sides)for(const b of sides)p(a*.54,.86,b*.54,bone,.16,1.72,.16);
     p(0,1.87,0,bone,1.36,.15,1.36);
@@ -239,11 +241,14 @@ function minion(view,m,e){
     }
     if(e.kind==='boar')p(0,.92,.53,0xffa388,.57,.28,.25);
   }
-  view.label(e.x,e.y+(e.kind==='cage'?2.2:1.76),e.z,(e.guarded?'封印 · ':'')+e.name+' '+e.hp,.37);
+  if(e.elite)return drawElite(view,e,p);
+  const height=e.kind==='cage'?2.2:e.splitChild?1.5:1.76;
+  view.label(e.x,e.y+height,e.z,(e.guarded?'封印 · ':'')+e.name+' '+(e.splitChild?Math.ceil(e.hp):e.hp),.37);
 }
 
 function safeArrow(view,m){
-  const route=escapeRoute(m.journey,m.me,m.time,view.yaw??m.me.yaw);
+  const yaw=view.yaw??m.me.yaw;
+  const route=m.journey.warnings[0]?.kind==='blast'?blastRoute(m,yaw):escapeRoute(m.journey,m.me,m.time,yaw);
   if(route.state!=='move')return;
   const {x,z,dx,dz}=route;
   const angle=Math.atan2(dx,dz);

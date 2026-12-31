@@ -1,9 +1,11 @@
+import {blastReady} from './cacheView.js';
 import { wrapStrength } from '../sky/defense.js';
 import './campaign.css';
 import './market.css';
 import { marketClick, orderReceipt } from './market.js';
 import { wrapPlan, bridgePlan } from '../sky/construction.js';
 import './cloud.css';
+import './boons.css';
 import './season.css';
 import './battleStrip.css';
 import { updateStrip } from './battleStrip.js';
@@ -28,7 +30,7 @@ function trainingPreference(hidden){
   }catch{return !!hidden;}
 }
 const wrap=y=>Math.atan2(Math.sin(y),Math.cos(y));
-const initial=()=>({size:1,mapChoice:'random',variant:'classic',chapter:0,practice:'',difficulty:'normal'});
+const initial=()=>({size:1,bestOf:1,mapChoice:'random',variant:'classic',chapter:0,practice:'',difficulty:'normal'});
 const empty=()=>({players:[]});
 function replace(el,html){
   if(el.html===html)return;
@@ -139,7 +141,7 @@ export class CloudArcade{
       this.player.setInteractionModalOpen(false);
       this.player.startPlaying(false);this.lobby=empty();
     }
-    const done=this.active&&!this.m.result&&['cleared','failed'].includes(this.m.journey?.phase);
+    const done=this.active&&!this.m.result&&(this.m.stage==='interval'||this.m.endless?.boonUntil||['cleared','failed'].includes(this.m.journey?.phase));
     this.setPage(done?'chapter':'');
   }
   setPage(page){
@@ -180,6 +182,7 @@ export class CloudArcade{
       case 'state':{
         const first=msg.data.id&&this.m?.id!==msg.data.id;
         if(!first&&!msg.full&&msg.data.time<this.m?.time)return;
+        const usedBlast=!first&&this.bow&&this.m&&blastReady(this.m);
         this.m=Object.assign(msg.full?{}:this.m,msg.data);
         for(const k of msg.removed||[])delete this.m[k];
         const m=this.m;
@@ -190,7 +193,7 @@ export class CloudArcade{
           this.active=true;this.near.hidden=true;this.ui.hidden=false;
           this.hold=this.pending=this.preview=null;this.bow=false;
           this.skipTraining=trainingPreference();
-          this.waypoint=null;
+          this.waypoint=null;this.boonFocus='';
           this.n=0;this.item='cloud';this.seq=m.me.seq;
           this.yaw=m.me.yaw;this.pitch=m.me.pitch||-.12;
           document.body.classList.add('ca-playing');
@@ -200,13 +203,21 @@ export class CloudArcade{
           this.synced=m.id;this.send('sync');
           if(this.pending)this.send('action',this.pending);
         }
+        // A one-off projectile must not roll over into another paid shot
+        // or a sword swing while the player is still holding the same press.
+        if(usedBlast&&!blastReady(m)){
+          this.keys.delete('KeyX');
+          for(const pt of this.pointers.values())if(pt.what==='attack'||pt.what==='strike')pt.what='look';
+          this.input();
+        }
+        if(m.mode==='bed'&&this.bow&&!m.me.bow&&!blastReady(m))this.bow=false;
         this.ui.classList.toggle('ca-blind',!!m.blind);
         if(this.preview?.token&&(this.preview.taken!==m.me.stats?.taken||this.preview.epoch!==m.me.buildEpoch)){
           this.undo();this.toast('建造中断，请重新预览');
         }
         if(m.result&&this.page!=='result')this.setPage('result');
-        const chapter=['cleared','failed'].includes(m.journey?.phase);
-        if(chapter&&!m.result&&!m.paused&&this.page!=='chapter'&&this.page!=='exit')this.setPage('chapter');
+        const chapter=m.stage==='interval'||m.stage==='play'&&!!m.endless?.boonUntil||['cleared','failed'].includes(m.journey?.phase);
+        if(chapter&&!m.result&&(!m.paused||m.stage==='interval')&&this.page!=='chapter'&&this.page!=='exit')this.setPage('chapter');
         if(!chapter&&this.page==='chapter'){this.bow=false;this.setPage('');}
         if(!!this.inMirror!==(m.journey?.phase==='mirror'))this.feedback.labels.clear();
         if(m.journey?.phase==='mirror'&&!this.inMirror){
@@ -222,7 +233,7 @@ export class CloudArcade{
           this.lastWarning=w.at;
           this.sound?.playFuseTick((m.journey.stage-1)/7);
         }
-        if(!m.result&&(!chapter&&m.me.hp<=0||m.paused||m.me.respawnAt)){
+        if(!m.result&&m.stage!=='interval'&&(!chapter&&m.me.hp<=0||m.paused||m.me.respawnAt)){
           this.undo();this.resetInput();this.bow=false;
           if(this.page&&this.page!=='exit')this.setPage('');
         }
@@ -421,12 +432,14 @@ export class CloudArcade{
         if(this.selected.includes(v))this.selected=this.selected.filter(i=>i!==v);
         else if(this.selected.length<max-1)this.selected.push(v);
         else this.toast('本局名额已满');
+      }else if(cmd==='challenge'){
+        this.opts.strategy=v==='strategy';this.opts.endlessStart=1;
       }else if(cmd==='endlessStart'){
         this.opts.endlessStart=Number(v);this.opts.chapter=0;this.opts.difficulty='normal';
       }else if(Object.hasOwn(this.opts,cmd)){
         this.opts[cmd]=['variant','practice','difficulty','mapChoice'].includes(cmd)?v:Number(v);
         if(cmd==='practice'){this.opts.size=v==='solo'?1:2;this.selected=[];}
-        if(cmd==='difficulty'){this.opts.chapter=0;delete this.opts.endlessStart;}
+        if(cmd==='difficulty'){this.opts.chapter=0;delete this.opts.endlessStart;delete this.opts.strategy;}
         if(cmd==='size')this.selected=[];
       }else if(cmd==='create')this.send(cmd,{mode:this.mode,...this.opts,others:this.selected});
       else this.send(cmd,{target:v,role:v});
@@ -443,9 +456,12 @@ export class CloudArcade{
       return this.close();
     }
     if(cmd==='dojo'||cmd==='dojoReturn')return this.send(cmd,{move:v});
+    if(cmd==='seriesReady')return this.send('seriesReady');
     if(cmd==='retryPractice')return this.send('retryPractice');
     if(cmd==='finish')return this.send('finish');
     if(['mirror','vote','blessing'].includes(cmd))return this.action(cmd,{target:v});
+    if(cmd==='boonFocus'){this.boonFocus=v;this.paint();return;}
+    if(cmd==='endlessBoon')return this.action(cmd,{target:v});
     if(cmd==='endlessPick')return this.action(cmd,{target:v});
     if(cmd==='handover')return this.action('handover',{target:v});
     if(cmd==='ultimate'&&this.m.me.role==='tangseng')return this.setPage('rescue');
@@ -456,7 +472,7 @@ export class CloudArcade{
     if(cmd==='gear')return this.setPage(this.m.mode==='bed'?'shop':'gear');
     if(['shop','bag','help'].includes(cmd))return this.setPage(cmd);
     if(cmd==='select'){this.item=v;this.undo();this.close();return;}
-    if(cmd==='switch'){this.bow=!this.bow;this.paint();return;}
+    if(cmd==='switch'){if(this.m.mode==='bed'&&!this.m.me.bow&&!blastReady(this.m))return;this.bow=!this.bow;this.paint();return;}
     if(cmd==='wrap'){this.close();return this.plan('wrap',v);}
     if(cmd==='bridge')return this.preview?.type==='wrap'?this.startBridge():this.plan('bridge');
     if(cmd==='skill')return this.aim(cmd);

@@ -17,6 +17,9 @@ export function migrateJourney(db){
     CREATE TABLE IF NOT EXISTS endless_board(
       room TEXT, id TEXT, size INTEGER, name TEXT, floor INTEGER, elapsed INTEGER,
       PRIMARY KEY(room,id,size));
+    CREATE TABLE IF NOT EXISTS strategy_board(
+      room TEXT, id TEXT, size INTEGER, name TEXT, floor INTEGER, elapsed INTEGER,
+      PRIMARY KEY(room,id,size));
     CREATE TABLE IF NOT EXISTS endless_checkpoint(
       room TEXT, game TEXT, version INTEGER, payload TEXT, PRIMARY KEY(room,game),
       FOREIGN KEY(room,game) REFERENCES live ON DELETE CASCADE);
@@ -49,6 +52,8 @@ export function growth(store,room,id){
   for(const row of paid)b.claimed[row.difficulty]?.push(row.stage);
   const best=db.prepare('SELECT size,floor,elapsed FROM endless_board WHERE room=? AND id=?').all(room,id);
   b.endlessBest=Object.fromEntries(best.map(({size,floor,elapsed})=>[size,{floor,elapsed}]));
+  const strategy=db.prepare('SELECT size,floor,elapsed FROM strategy_board WHERE room=? AND id=?').all(room,id);
+  b.strategyBest=Object.fromEntries(strategy.map(({size,floor,elapsed})=>[size,{floor,elapsed}]));
   return b;
 }
 export function improve(store,room,id,a){
@@ -104,9 +109,11 @@ export function paySand(db,room,m,p,day){
   p.growth=b;
 }
 
-export function unlockedFloor(db,room,id,record){
+// Only these two literal names ever reach SQL. The old table is untouched.
+const floorBoard=strategy=>strategy===true?'strategy_board':'endless_board';
+export function unlockedFloor(db,room,id,record,strategy=false){
   if(!progress(record).hard.unlocked)return 0;
-  const {best}=db.prepare('SELECT max(floor) best FROM endless_board WHERE room=? AND id=?').get(room,id);
+  const {best}=db.prepare(`SELECT max(floor) best FROM ${floorBoard(strategy)} WHERE room=? AND id=?`).get(room,id);
   return best>=10?11:best>=5?6:1;
 }
 export function saveFloor(db,room,m,version,payload){
@@ -116,14 +123,15 @@ export function saveFloor(db,room,m,version,payload){
   // vote list. Never reconstruct a second shield from a partial record.
   db.prepare('INSERT OR REPLACE INTO endless_checkpoint VALUES(?,?,?,?)').run(room,m.id,version,payload);
   if(e.practice||e.start!==1)return;
-  const best=db.prepare(`INSERT INTO endless_board VALUES(?,?,?,?,?,?)
+  const table=floorBoard(e.strategy);
+  const best=db.prepare(`INSERT INTO ${table} VALUES(?,?,?,?,?,?)
     ON CONFLICT(room,id,size) DO UPDATE SET name=excluded.name,floor=excluded.floor,elapsed=excluded.elapsed
-    WHERE excluded.floor>endless_board.floor OR (excluded.floor=endless_board.floor AND excluded.elapsed<endless_board.elapsed)`);
+    WHERE excluded.floor>${table}.floor OR (excluded.floor=${table}.floor AND excluded.elapsed<${table}.elapsed)`);
   for(const p of m.players)best.run(room,p.id,m.players.length,p.name,e.completed,e.elapsed);
 }
-export function endlessBoards(db,room,id){
+export function endlessBoards(db,room,id,strategy=false){
   const places=db.prepare(`SELECT id,name,size,floor,elapsed,rank() OVER(PARTITION BY size ORDER BY floor DESC,elapsed) pos
-    FROM endless_board WHERE room=? ORDER BY size,pos,rowid`).all(room);
+    FROM ${floorBoard(strategy)} WHERE room=? ORDER BY size,pos,rowid`).all(room);
   const groups={};
   for(const r of places){
     const rows=groups[r.size]??=[];

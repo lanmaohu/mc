@@ -47,7 +47,7 @@ export function damage(m, source, target, amount, kind = 'melee') {
   if (source && source.team === target.team
     && !(source.id === target.id && kind === 'tnt')) return 0;
   if (source?.weakUntil > m.time && (kind === 'melee' || kind === 'arrow')) amount *= 0.7;
-  let unshielded = amount;
+  let unshielded = amount, absorbed = 0;
   if (!environmental) {
     const armor = [1, 0.8, 0.6][target.armor] ?? 1;
     const protection = upgrades(m, target).protection ? 0.9 : 1;
@@ -58,21 +58,38 @@ export function damage(m, source, target, amount, kind = 'melee') {
     unshielded = Math.round(amount * armor * protection);
     const shield = target.shieldUntil > m.time ? 0.4 : 1;
     amount = Math.max(1, Math.round(amount * armor * protection * shield));
+    if (target.cacheShieldUntil > m.time && target.cacheShield > 0) {
+      absorbed = Math.min(target.cacheShield, amount);
+      amount -= absorbed;
+      target.cacheShield -= absorbed;
+      if (!target.cacheShield) {
+        delete target.cacheShield;
+        delete target.cacheShieldUntil;
+      }
+    }
   }
   const dealt = Math.min(target.hp, amount);
-  received(target, dealt, m.time, source, Math.max(0, Math.min(target.hp, unshielded) - dealt));
+  const prevented = Math.max(0, Math.min(target.hp, unshielded) - Math.min(target.hp, amount + absorbed));
+  received(target, dealt, m.time, source, prevented + absorbed);
   target.hp -= dealt;
   target.lastHurtAt = m.time;
   target.dig = target.channel = null;
   target.veilUntil = 0;
   if (!environmental && source && source.team !== target.team) {
     target.lastHit = { id: source.id, at: m.time };
-    target.enemyDamage = alive(source)
+    target.enemyDamage = dealt > 0 && alive(source)
       ? {id:source.id, at:m.time, life:source.deaths, lethal:target.hp <= 0} : null;
     if(m.practice)m.lastClashAt=m.time;
     m.hostile = true;
   }
   return dealt;
+}
+
+// A fully absorbed strike still applies knockback and consumes the attack
+// cooldown. Damage statistics and death loot only count actual HP loss.
+export function combatHit(m, source, target, amount, kind) {
+  const before = target.cacheShield ?? 0;
+  return damage(m, source, target, amount, kind) > 0 || before > (target.cacheShield ?? 0);
 }
 
 export function melee(m, p, q, visible = true) {
@@ -82,10 +99,10 @@ export function melee(m, p, q, visible = true) {
   if (p.nextHit > m.time) return fail('攻击冷却中');
   active(p);
   const base = p.sword ? 30 : 20;
-  const dealt = damage(m, p, q, upgrades(m, p).sharp ? base * 1.2 : base);
-  if (!dealt) return fail('对方处于复活保护');
+  const before = q.hp;
+  if (!combatHit(m, p, q, upgrades(m, p).sharp ? base * 1.2 : base, 'melee')) return fail('对方处于复活保护');
   p.nextHit = m.time + 600;
-  return { ok: true, damage: dealt, pushes: [{ id: q.id, distance: 1 }] };
+  return { ok: true, damage: before - q.hp, pushes: [{ id: q.id, distance: 1 }] };
 }
 
 // ctx.dash is the last free point from a swept collision check. ctx.bridge

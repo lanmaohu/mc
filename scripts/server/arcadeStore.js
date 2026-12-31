@@ -1,3 +1,4 @@
+import {friendlyReport} from '../sky/series.js';
 import {migrateJourney, growth, improve, paySand, unlockedFloor, saveFloor, endlessBoards} from './arcadeJourneyRecords.js';
 import {beijingDay, initializeSeasons, settleSeason, seasonStats} from './arcadeSeason.js';
 import {mergeProgress} from '../arcade/campaign.js';
@@ -24,7 +25,7 @@ function rewards(m, p) {
 
 export function results(m, finish) {
   if (!supported(m.mode)) throw new RangeError('玩法已下线');
-  if(m.dojo)return [];
+  if(m.dojo||m.series)return [];
   return m.players.filter(p => !p.bot).map(p => {
     const winner = !p.left && !finish.abort && !finish.draw && (finish.winner
       ? p.team === finish.winner : !!finish.winners?.includes(p.id));
@@ -113,6 +114,7 @@ export class ArcadeStore {
       );
       CREATE INDEX IF NOT EXISTS match_seats ON live_seats(room,game);
       CREATE TABLE IF NOT EXISTS quarantine(room TEXT, version INTEGER, payload TEXT);
+      CREATE TABLE IF NOT EXISTS friendly(room TEXT,id TEXT,series TEXT,data TEXT,PRIMARY KEY(room,id,series));
       CREATE TABLE IF NOT EXISTS recent(id TEXT, game TEXT, data TEXT, PRIMARY KEY(id,game));
       CREATE TABLE IF NOT EXISTS board(room TEXT, kind TEXT, id TEXT, name TEXT, score INTEGER, extra INTEGER, stamp INTEGER, PRIMARY KEY(room,kind,id));
       CREATE TABLE IF NOT EXISTS final(game TEXT PRIMARY KEY);
@@ -142,7 +144,7 @@ export class ArcadeStore {
 
   growth(room,id){return growth(this,room,id);}
   improve(room,id,a){return improve(this,room,id,a);}
-  unlockedFloor(room,id,record){return unlockedFloor(this.db,room,id,record);}
+  unlockedFloor(room,id,record,strategy){return unlockedFloor(this.db,room,id,record,strategy);}
 
   introPlayed(id){
     return !!this.db.prepare('SELECT 1 FROM practice_intro WHERE id=?').get(id);
@@ -278,6 +280,15 @@ export class ArcadeStore {
 
   record(room,m) {
     if (!supported(m.mode)) throw new RangeError('玩法已下线');
+    if(m.series){
+      const insert=this.db.prepare('INSERT OR IGNORE INTO friendly VALUES(?,?,?,?)');
+      const trim=this.db.prepare('DELETE FROM friendly WHERE room=? AND id=? AND rowid NOT IN (SELECT rowid FROM friendly WHERE room=? AND id=? ORDER BY rowid DESC LIMIT 10)');
+      for(const p of m.players){
+        insert.run(room,p.id,m.series.id,JSON.stringify(friendlyReport(m,p)));
+        trim.run(room,p.id,room,p.id);
+      }
+      return;
+    }
     if (!this.db.prepare('INSERT OR IGNORE INTO final VALUES(?)').run(m.id).changes) return;
     const now = this.clock(), today = beijingDay(now);
     const limited = m.mode === 'bed';
@@ -326,7 +337,9 @@ export class ArcadeStore {
       const list = boards[r.kind] ??= [];
       if (list.length < 10 || r.id === id) list.push({name:r.name,score:r.score,extra:r.extra,pos:r.pos,self:r.id===id});
     }
-    return {recent,boards,endless:endlessBoards(this.db,room,id),wins:this.wins(room,id),season:seasonStats(this,room,id)};
+    const friendly=this.db.prepare('SELECT data FROM friendly WHERE room=? AND id=? ORDER BY rowid DESC LIMIT 10')
+      .all(room,id).map(r=>JSON.parse(r.data));
+    return {recent,boards,...(friendly.length?{friendly}:{}),endless:endlessBoards(this.db,room,id),strategy:endlessBoards(this.db,room,id,true),wins:this.wins(room,id),season:seasonStats(this,room,id)};
   }
 }
 

@@ -1,3 +1,6 @@
+import {cacheBuff,blastReady,cacheGuide} from './cacheView.js';
+import {boonSummary} from './boonPanel.js';
+import {eliteHint,blastHint,elitePreview} from './eliteView.js';
 import { endlessGear, endlessStatus, endlessTip, floorPanel, lampHint } from './endlessPanel.js';
 import { seasonPanel, seasonResult } from './seasonPanel.js';
 import { MAP_IDS, MAPS } from '../sky/maps.js';
@@ -11,6 +14,7 @@ import { relicLevel, relicText } from './relics.js';
 import { relicSheet, resultEvents } from './relicPanel.js';
 import { campaignMap, mapState } from './campaignPanel.js';
 import { ROLES } from '../roles.js';
+import { seriesRules, seriesPanel, seriesHud, friendlyHistory } from './seriesPanel.js';
 import { reportReason } from './battleStrip.js';
 import { marketSheet } from './market.js';
 import { bedGuide } from './tacticalMap.js';
@@ -53,7 +57,7 @@ const levels={easy:'简单',normal:'普通',hard:'困难'};
 const training=o=>practiceModes[o.practice]+' · '+levels[o.difficulty];
 function rules(mode,o){
   if(o.dojo)return line('练习 · '+dojoName(o.dojo)+' · 30 秒')+note('这次只练一招，不扣正式复活次数，不改变进度或奖励。');
-  if(o.endlessStart)return note('无尽挑战 · '+(o.endlessStart===1?'正式计榜':'练习不计榜')+' · 从第 '+o.endlessStart+' 层出发。每人有 2 次基础复活，任一队员退出即全队结算。');
+  if(o.endlessStart)return note((o.strategy?'奇策无尽 · ':'无尽挑战 · ')+(o.endlessStart===1?'正式计榜':'练习不计榜')+' · 从第 '+o.endlessStart+' 层出发。每人有 2 次基础复活，任一队员退出即全队结算。');
   return (o.practice?line('练习 · '+training(o)+'　'+(o.practice==='ally'?'一人一电脑':o.practice==='duo'?'两位好友':'一人')+' 对 '+o.size+' 台电脑。胜场单独计算。'):'')+note(modes[mode][4]+(mode==='bed'?(o.variant==='magic'?' 启用角色神通、特殊道具和团队强化。':' 角色只换外观。')+(o.size===2?' 双人同队共享一张床和强化。':''):''))
     +(mode==='bed'&&o.variant==='magic'?note('云旗争夺 · 45 秒首开，随后每 90 秒南北钻岛轮换。独占旗圈 5 秒，离旗心最近的队员得到 2 钻石。'):'')
     +line('◆ '+modes[mode][1]+'　开局前保存原世界，比赛物品和积分独立');
@@ -79,6 +83,7 @@ export function lobbySheet(a){
     let h=(!t.endlessStart&&t.mode==='journey'&&t.chapter?line((t.difficulty==='hard'?'困难':'普通')+' · '+STAGES[t.chapter-1].name):'')+(t.mode==='bed'&&t.mapId?'':rules(t.mode,t));
     if(t.mode==='bed'&&t.mapId){
       h+=line((t.intro?'首次简单练习 · ':t.mapChoice==='random'?'随机抽中 · ':'指定地图 · ')+MAPS[t.mapId].name+(t.practice?' · '+training(t):''));
+      if(t.bestOf===3)h+=line('好友三局两胜 · 逐局换边')+note(seriesRules);
       if(ready)h+='<h3>选择分工 · 可与队友相同</h3>'+
         pills([['','不选'],...Object.entries(DUTIES)],'duty',mine.duty||'')+
         note(dutyNote[mine.duty]||'建筑师多带云块，突击手拆桥更快，守卫在家减伤。');
@@ -104,9 +109,9 @@ export function lobbySheet(a){
       '<h3>'+boardName(key)+'</h3>'+items.map(q=>line((q.self?'★ ':'')+'第 '+q.pos+' 名　'+esc(q.name)+'　'+
         (!key.startsWith('journey')?q.score+' 胜 · 拆床 '+q.extra:q.score+' 关'))).join('')).join('');
     const recent=data.recent.filter(r=>Object.hasOwn(modes,r.mode)).slice(0,10);
-    const floors=Object.entries(data.endless||{}).map(([size,rows])=>'<h3>无尽挑战 · '+size+' 人</h3>'+
+    const floorsFor=(all,name)=>Object.entries(all||{}).map(([size,rows])=>'<h3>'+name+' · '+size+' 人</h3>'+
       rows.map(q=>line((q.self?'★ ':'')+'第 '+q.pos+' 名　'+esc(q.name)+'　通过 '+q.floor+' 层 · '+clock(q.elapsed))).join('')).join('');
-    return sheet('同房战绩 · 前十与我',seasonPanel(data.season,a.seasonTab,btn)+floors+
+    return sheet('同房战绩 · 前十与我',seasonPanel(data.season,a.seasonTab,btn)+friendlyHistory(data.friendly)+floorsFor(data.endless,'无尽挑战')+floorsFor(data.strategy,'奇策无尽')+
       (data.season?'<h3>历史战绩</h3>':'')+(h||note('还没有上榜成绩'))+
       '<h3>最近战报</h3>'+(recent.map(r=>'<h4>'+(r.group?.startsWith('practice-')?boardName(r.group):modes[r.mode][0])+' · '+resultLabel(r)+'</h4>'+report(r)).join('')||note('尚无战报')),back);
   }
@@ -118,7 +123,11 @@ export function lobbySheet(a){
       if(o.practice){
         body+=pills(Object.entries(practiceModes),'practice',o.practice)+pills(Object.entries(levels),'difficulty',o.difficulty);
         body+=note({easy:'采矿购块，搭桥慢攻。适合练习建造。',normal:'包床抢矿，遇袭回防。留意两侧钻石岛。',hard:'绕路、射箭、拆桥与爆破。提前备好材料。'}[o.difficulty]);
-      }else body+=pills([[1,'1V1'],[2,'2V2']],'size',o.size);
+      }else{
+        body+=pills([[1,'1V1'],[2,'2V2']],'size',o.size)+
+          pills([[1,'单局'],[3,'三局两胜']],'bestOf',o.bestOf||1);
+        if(o.bestOf===3)body+=note(seriesRules);
+      }
       body+=pills([['classic','经典'],['magic','神通']],'variant',o.variant);
       const intro=o.practice&&o.difficulty==='easy'&&l.firstEasy;
       const map=intro?'palace':o.mapChoice||'random';
@@ -239,11 +248,12 @@ function starRows(m){
 
 export function playSheet(a){
   const m=a.m,p=m.me,close=btn('close','继续游戏');
-  if(a.page==='exit')return sheet('离开这场比赛？',note(m.endless?'退出将为所有队员结算。未完成的层不计入成绩。':'离开后不能再加入本局，原世界进度会保留。'),close+btn('exit','退出并返回世界','danger'));
+  if(a.page==='exit')return sheet('离开这场比赛？',note(m.series?'退出将判我方整场系列赛负，不能重新加入。':m.endless?'退出将为所有队员结算。未完成的层不计入成绩。':'离开后不能再加入本局，原世界进度会保留。'),close+btn('exit','退出并返回世界','danger'));
+  if(m.series&&(m.result||m.stage==='interval'))return seriesPanel(m,btn);
   if(m.dojo)return dojoPanel(a,btn);
   if(m.result&&m.endless){
     const e=m.endless;
-    return sheet('无尽挑战 · '+(e.practice?'练习结束':'本次战绩'),
+    return sheet((e.strategy?'奇策无尽 · ':'无尽挑战 · ')+(e.practice?'练习结束':'本次战绩'),
       line(esc(m.result.reason))+line((e.practice?'起点 '+e.start+' 层 · 完成 '+(e.completed-e.start+1)+' 层':'最高通过 '+e.completed+' 层')+
         ' · 战斗 '+clock(e.elapsed))+note((e.practice?'练习不计榜。':'同房按人数分别排行，成绩以完整层为准。')+sec(m.wait)+' 后自动返回。'),
       btn('exit','返回世界')+btn('returnLobby','回大厅','gold'));
@@ -263,7 +273,7 @@ export function playSheet(a){
     (m.journey&&!m.endless?note(comboRule):'')+
     (trainingHint(m)?note('走近矿机采 4 铁 → 商人购买 16 云块 → 到桥头预览并长按搭桥。')+
       btn('lesson',a.skipTraining?'重看引导':'跳过引导'):'')+
-    (m.mode==='bed'?note('按 M 或点地图、标记查看实时桥路。选目的地查看省料路线，双人点发给队友才下令。求援、敌人偷家可直接呼叫。神通夺旗时站在地面光圈内，双方争夺或全员离圈会清空进度，隐身不参与。')+
+    (m.mode==='bed'?note('按 M 或点地图、标记查看实时桥路。选目的地查看省料路线，双人点发给队友才下令。求援、敌人偷家可直接呼叫。神通夺旗或夺宝时站在地面圈内，双方争夺会清空进度，隐身不参与。中岛宝箱在 1 分 40 秒、4 分 40 秒、7 分 40 秒出现，站稳 3 秒取宝。爆破箭切到远程蓄力即可使用。')+
       note('基地一侧是铁金矿，另一侧找肥鱼商人。左键攻击、F 挖掘、右键放置、B 预览搭桥，再按住 B 或搭桥键连续建造。背包可包床、开防坠、存取资源。'):''),close+btn('settings','操作设置'));
   if(m.mode==='bed'){
     if(a.page==='shop')return marketSheet(a,btn);
@@ -278,7 +288,11 @@ export function playSheet(a){
   }
   if(m.journey){
     const s=m.journey;
-    if(a.page==='chapter'&&m.endless)return floorPanel(a,btn);
+    if(a.page==='chapter'&&m.endless){
+      const panel=floorPanel(a,btn);
+      if(m.endless.boonUntil)panel.body+=elitePreview(m,m.endless.floor+Number(s.phase==='cleared'));
+      return panel;
+    }
     const heading=m.endless?'无尽 · 第 '+m.endless.floor+' 层':(s.hard?'困难':'普通')+' · 第 '+s.stage+' 关 '+STAGES[s.stage-1].name;
     if(s.phase==='mirror')return sheet('镜月洞 · 第 '+s.mirror.round+' 轮',
       line('击破脚下有倒影的真身。误击扣 10 点生命，并重新混排本轮。')+
@@ -301,7 +315,7 @@ export function playSheet(a){
       return sheet('选择复活的队友',row(fallen.map(q=>btn('revive/'+q.id,esc(q.name)+' · 半血复活','gold')).join('')||'没有可复活的队友'),close);
     }
     const items=p.loadout||[];
-    return sheet(heading,(m.endless?endlessGear(m):line('★ 击败首领　★ 本人未倒地　★ '+challengeGoal(s.stage))+note(STAGES[s.stage-1].tip))+line(role(p.role)+' · '+talent[p.role])+
+    return sheet(heading,(m.endless?endlessGear(m)+elitePreview(m,m.endless.floor):line('★ 击败首领　★ 本人未倒地　★ '+challengeGoal(s.stage))+note(STAGES[s.stage-1].tip))+line(role(p.role)+' · '+talent[p.role])+
       note(SKILLS[p.role].name+' · '+SKILLS[p.role].description)+
       (s.stage===4&&(!m.endless||m.endless.boss)&&['wukong','steve'].includes(p.role)?
         note('亲自命中有影子的真身后，分身和箭塔也能在 2 秒显形期内攻击它。'):'')+
@@ -318,6 +332,7 @@ const hold=(id,text)=>'<button data-hold="'+id+'">'+text+'</button>';
 function journeyGuide(a){
   if(a.m.dojo)return '';
   const {m,yaw}=a,s=m.journey,p=m.me;
+  if(s.phase==='prepare'&&m.endless?.strategy)return '<span>强化 · '+boonSummary(p)+'</span>';
   if(s.phase==='prepare'&&m.endless?.lamps)return '<span>'+lampHint(m)+'</span>';
   if(s.phase==='prepare'&&!m.endless)return '<span>近远合击 · '+(s.count===1?'换武器':'两人接招')+' 4秒内</span>';
   if(s.phase!=='fight')return '';
@@ -330,7 +345,7 @@ function journeyGuide(a){
   const buddy=web||cage||weak;
   const assist=fallen&&p.role==='tangseng'&&p.energy>=100?'大招可救队友':
     buddy?(web?'帮忙破网':cage?'帮拆骨牢':'队友 ♥'+Math.ceil(weak.hp))+' '+bearing(p,buddy,yaw):'';
-  const call=m.endless?lampHint(m,yaw):comboHint(m);
+  const call=m.endless?(eliteHint(m)||lampHint(m,yaw)):comboHint(m);
   return (assist?'<span>'+assist+'</span>':'')+(call?'<strong>'+call+'</strong>':'');
 }
 export function controls(a){
@@ -341,8 +356,8 @@ export function controls(a){
   const others=m.players.filter(q=>q.id!==p.id&&!q.left&&q.team===p.team);
   if(m.mode==='bed'){
     const bed=k=>team(k)+(m.teams[k].bed?' ✓':' ✕');
-    status+='　'+bed('red')+'　'+bed('blue');
-    info=(m.practice?levels[m.difficulty]+'练习 ':'')+team(p.team)+' '+hp+'　'+funds(p);
+    status=m.series?seriesHud(m,status):status+'　'+bed('red')+'　'+bed('blue');
+    info=(m.practice?levels[m.difficulty]+'练习 ':'')+team(p.team)+' '+hp+'　'+funds(p)+cacheBuff(m);
     if(others.length)info+='<br>队友 '+others.map(q=>'<span class="ca-friend-name">'+esc(q.name)+'</span> '+(q.respawnAt?sec(q.respawnAt-t):q.out?'淘汰':'♥ '+q.hp+' '+['无甲','铁甲','钻甲'][q.armor||0]+(q.sword?' 强剑':' 剑')+(q.bow?' 弓':''))).join(' · ');
     const lesson=!a.skipTraining&&trainingHint(m,p,a.yaw);
     if(lesson&&!alert&&!a.preview){
@@ -375,7 +390,7 @@ export function controls(a){
     info=hp+(m.dojo?'':'　复活 ×'+p.revives)+'　'+sec(j.until-t)+(j.stage===3?'　氧气 '+sec(p.oxygen):'');
     gear+=atSlot('length','perspective',a.view?.thirdPerson?'第一人称':'第三人称');
     if(j.phase==='prepare'){
-      alert=m.endless?endlessTip(m):challengeHint(j,p)||STAGES[j.stage-1].tip;
+      alert=m.endless?(j.mobs.some(e=>e.elite&&e.hp>0&&!e.guarded)?'':endlessTip(m)):challengeHint(j,p)||STAGES[j.stage-1].tip;
       const group=m.players.filter(q=>!q.left);
       const ready=group.filter(q=>j.readyIds?.includes(q.id)).length;
       const mine=j.readyIds?.includes(p.id);
@@ -412,7 +427,8 @@ export function controls(a){
     const skill=SKILLS[p.role];
     gear+=btn('skill',a.preview?.type==='skill'?'确认施放':p.skillAt>t?sec(p.skillAt-t):skill.name,'',p.skillAt>t);
   }
-  if(p.bow||j)gear+=btn('switch',a.bow?'弓 '+(p.bag?.arrow??''):'近战');
+  if(blastReady(m))gear+=btn('switch',a.bow?'爆破箭':'切爆破箭','gold');
+  else if(p.bow||j)gear+=btn('switch',a.bow?'弓 '+(p.bag?.arrow??''):'近战');
   actions+=hold('attack',a.bow?'蓄力':'攻击');
   actions+=hold('crouch','蹲')+hold('jump','跳');
   if(a.preview){
@@ -425,7 +441,7 @@ export function controls(a){
     const danger=w.kind&&w.kind!=='transition'&&j.warnings.some(mark=>threatened(j,mark,p));
     alert=(danger?'快躲 · ':'⚠ ')+w.text+seconds;
   }
-  if(j?.phase==='fight')alert=warningHint(j,p,a.yaw,t)||alert;
+  if(j?.phase==='fight')alert=blastHint(m,a.yaw)||warningHint(j,p,a.yaw,t)||alert;
   if(m.threat)alert='⚠ 有人在拆你的床！';
   const dead=p.out||p.eliminated;
   if(dead)alert=m.follow?'已淘汰 · 跟随队友观战':'已淘汰 · 等待结算';
@@ -436,8 +452,8 @@ export function controls(a){
     else if(m.threat)alert='⚠ 有人在拆床！ · '+alert;
   }
   if(m.countdown>0)alert=(m.mapId?MAPS[m.mapId].name+(DUTIES[p.duty]?' · '+DUTIES[p.duty]:''):'准备出发')+'　'+sec(m.countdown);
-  if(m.paused)alert=m.recovery?'等待重连 '+sec(m.recovery):m.players.some(q=>!q.online&&!q.left&&!q.out&&!q.eliminated)?
-    '比赛暂停 · 等待重连 '+sec(Math.min(...m.players.filter(q=>!q.online&&!q.left&&!q.out&&!q.eliminated).map(q=>q.remaining))):'继续比赛 '+sec(m.resume);
+  if(m.paused)alert=m.recovery?'等待重连 '+sec(m.recovery):m.players.some(q=>!q.online&&!q.left&&(m.series||!q.out&&!q.eliminated))?
+    '比赛暂停 · 等待重连 '+sec(Math.min(...m.players.filter(q=>!q.online&&!q.left&&(m.series||!q.out&&!q.eliminated)).map(q=>q.remaining))):'继续比赛 '+sec(m.resume);
   if(j&&!m.dojo&&!m.endless&&['failed','cleared'].includes(j.phase)&&!m.paused){
     gear=btn('do/retry','重打本关','gold',m.retry?.ok===false);
     if(j.phase==='cleared'&&j.stage<7)gear+=atSlot('bag','do/next','下一关','gold',m.next?.ok===false);
@@ -448,6 +464,6 @@ export function controls(a){
   if(a.page==='chapter'||a.page==='result'){gear=top=actions=alert='';}
   const charging=clampPercent((p.chargeMs||0)/10);
   const charge=a.bow?'<span style="width:'+charging+'%"></span><b>蓄力 '+(charging/100).toFixed(1)+' / 1 秒</b>':'';
-  const guide=dead||p.hp<=0||p.respawnAt||m.paused||m.result||m.countdown?'':j?journeyGuide(a):bedGuide(a);
+  const guide=dead||p.hp<=0||p.respawnAt||m.paused||m.result||m.countdown?'':j?journeyGuide(a):bedGuide(a)+cacheGuide(m);
   return {status,info,guide,alert:esc(a.hold||alert),top,actions:dead?'':actions,gear:dead&&!j?'':gear,charge};
 }

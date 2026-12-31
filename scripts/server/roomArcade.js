@@ -29,7 +29,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
   const sessionFor=id=>{
     for(const session of matches)if(session.inside(id))return session;
   };
-  const floorFor=(id,record)=>db.unlockedFloor?.(key,id,record)??0;
+  const floorFor=(id,record,strategy=false)=>db.unlockedFloor?.(key,id,record,strategy)??0;
   const available=c=>present(c)&&!invited.has(c.arcId)&&!sessionFor(c.arcId)&&allow(c);
   const erase=id=>db.remove?db.remove(key,id):db.save(key,null);
   function storageIssue(e){
@@ -63,12 +63,12 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       try{
         const players=free.filter(q=>q!==c).map(q=>{
           const book=progress(seat(q).progress);
-          return {...describe(q),unlocks:{normal:book.unlocked,hard:book.hard.unlocked},endlessStart:floorFor(q.arcId,book)};
+          return {...describe(q),unlocks:{normal:book.unlocked,hard:book.hard.unlocked},endlessStart:floorFor(q.arcId,book),strategyStart:floorFor(q.arcId,book,true)};
         });
         // Only the owner of this connection can see its progress and results.
         const book=progress(seat(c).progress);
         const wins=db.wins?.(key,c.arcId)??db.stats?.(key,c.arcId).wins??0;
-        send(c,'lobby',{id:c.arcId,players,progress:book,growth:db.growth?.(key,c.arcId),endlessStart:floorFor(c.arcId,book),roomBusy:false,activeGames,wins,firstEasy:!db.introPlayed?.(c.arcId),
+        send(c,'lobby',{id:c.arcId,players,progress:book,growth:db.growth?.(key,c.arcId),endlessStart:floorFor(c.arcId,book),strategyStart:floorFor(c.arcId,book,true),roomBusy:false,activeGames,wins,firstEasy:!db.introPlayed?.(c.arcId),
           table:t?{...t,deadline:Math.max(0,t.until-now())}:null});
       }catch(e){
         storageIssue(e);
@@ -97,6 +97,8 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
   function create(c,a){
     if(!supported(a.mode))return response(c,'玩法已下线，请更新后再试');
     const practice=a.practice||'';
+    const bestOf=a.bestOf??1;
+    if(bestOf!==1&&(bestOf!==3||practice||a.mode!=='bed'))return response(c,'三局两胜仅限守床好友对战');
     if(practice&&(a.mode!=='bed'||!['solo','ally','duo'].includes(practice)||
       !['easy','normal','hard'].includes(a.difficulty)||a.size!==(practice==='solo'?1:2))){
       return response(c,'练习设置无效');
@@ -112,8 +114,10 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
     }
     const difficulty=a.difficulty??'normal';
     const start=a.endlessStart??0;
+    const strategy=a.strategy===true;
+    if((a.strategy!==undefined&&typeof a.strategy!=='boolean')||strategy&&!start)return response(c,'请在无尽挑战中选择奇策');
     if(![0,1,6,11].includes(start)||start&&(a.mode!=='journey'||difficulty!=='normal'||
-      ids.some(id=>floorFor(id,seat(peers.get(id)).progress)<start)))return response(c,'全队需通关普通七关，并拥有相应无尽层数资格');
+      ids.some(id=>floorFor(id,seat(peers.get(id)).progress,strategy)<start)))return response(c,'全队需通关普通七关，并拥有相应无尽层数资格');
     let chapter=0;
     if(a.mode==='journey'){
       if(!['normal','hard'].includes(difficulty))return response(c,'难度无效');
@@ -126,6 +130,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       !validDojo(chapter,dojo)))return response(c,'请单人选择已解锁关卡的对应招式');
     const bed={};
     if(a.mode==='bed'){
+      if(bestOf===3)bed.bestOf=3;
       if(a.mapChoice!==undefined&&a.mapChoice!=='random'&&!MAP_IDS.includes(a.mapChoice))
         return response(c,'地图不可用，请重新选图');
       bed.intro=!!practice&&difficulty==='easy'&&ids.some(id=>!db.introPlayed?.(id));
@@ -137,7 +142,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
     const table={...bed,id:randomUUID(),mode:a.mode,size:a.mode==='bed'?a.size:1,
       ...(practice?{practice,difficulty:a.difficulty}:{}),
       variant:a.mode==='bed'&&a.variant==='magic'?'magic':'classic',
-      chapter,...(dojo?{dojo}:{}),...(start?{endlessStart:start}:{}),...(a.mode==='journey'?{difficulty}:{}),
+      chapter,...(dojo?{dojo}:{}),...(start?{endlessStart:start,...(strategy?{strategy:true}:{})}:{}),...(a.mode==='journey'?{difficulty}:{}),
       phase:ids.length===1?'ready':'invite',until:now()+(ids.length===1?30000:15000),
       players:ids.map((id,i)=>({...describe(peers.get(id)),hp:peers.get(id).hp,
         team:a.mode==='bed'&&!practice&&i%2?'blue':'red',accepted:i===0,ready:false}))};
@@ -175,7 +180,8 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       }
     }else if(a.op==='duty'&&t.mode==='bed'&&t.phase==='ready'){
       if(typeof a.target!=='string'||(a.target!==''&&!Object.hasOwn(DUTIES,a.target)))return response(c,'分工无效');
-      if(p.duty!==a.target){p.duty=a.target;p.ready=false;}
+      if(p.duty!==a.target){p.duty=a.target;p.ready=false;
+        if(t.bestOf===3)for(const q of t.players)q.ready=false;}
     }else if(a.op==='role'&&(t.variant==='magic'||t.mode==='journey')&&ROLES.some(r=>r.id===a.role)){
       p.role=a.role;
       for(const q of t.players)q.ready=false;
@@ -208,10 +214,10 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       });
       const {mode,size,variant,chapter,practice,difficulty}=table;
       if(mode==='journey'&&chapter>commonStage(people,difficulty))return cancel(entry,'队伍进度变化，请重新选择共同关');
-      const bed=mode==='bed'?{mapId:table.mapId,mapChoice:table.mapChoice,mapVersion:table.mapVersion,intro:table.intro}:{};
-      const start=table.endlessStart;
-      if(start&&people.some(p=>floorFor(p.id,p.progress)<start))return cancel(entry,'队伍无尽资格变化，请重新选择');
-      game=createGame({...bed,...(table.dojo?{dojo:table.dojo}:{}),...(start?{endlessStart:start}:{}),mode,size,variant,chapter,practice,difficulty,id:randomUUID(),seed:Math.floor(Math.random()*2147483647)},people);
+      const bed=mode==='bed'?{...(table.bestOf===3?{bestOf:3}:{}),mapId:table.mapId,mapChoice:table.mapChoice,mapVersion:table.mapVersion,intro:table.intro}:{};
+      const start=table.endlessStart,strategy=table.strategy;
+      if(start&&people.some(p=>floorFor(p.id,p.progress,strategy)<start))return cancel(entry,'队伍无尽资格变化，请重新选择');
+      game=createGame({...bed,...(table.dojo?{dojo:table.dojo}:{}),...(start?{endlessStart:start,...(strategy?{strategy:true}:{})}:{}),mode,size,variant,chapter,practice,difficulty,id:randomUUID(),seed:Math.floor(Math.random()*2147483647)},people);
       if(saveRoom(room)===null)throw Error('原档保存失败');
       game.origin=Object.fromEntries(people.map(p=>{
         const file=room.profiles.get(peers.get(p.id).saveSession.profileKey);

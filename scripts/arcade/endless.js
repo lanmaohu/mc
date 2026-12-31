@@ -1,3 +1,5 @@
+import {resolveElites,blastPending} from './elites.js';
+import {beginBoons} from './boons.js';
 import { progress } from './campaign.js';
 import { escapeRoute, threatened } from './journeySafety.js';
 import { restored } from './feedback.js';
@@ -34,7 +36,7 @@ export function startFloor(m,team){
   if(![1,6,11].includes(start)||m.difficulty==='hard'||team.some(p=>progress(p.progress).cleared.length!==7)){
     throw new RangeError('无尽挑战需全队普通七关通关');
   }
-  const run=m.endless??={start,count:team.length,practice:start>1,completed:start-1,elapsed:0};
+  const run=m.endless??={...(m.strategy?{strategy:true}:{}),start,count:team.length,practice:start>1,completed:start-1,elapsed:0};
   for(const p of team){delete p.lamp;delete p.supplyReceipt;}
   const carry=team.map(p=>run.floor?{
     hp:p.hp,energy:p.energy,revives:p.revives,out:p.out,reviveAt:p.reviveAt,
@@ -110,6 +112,7 @@ export function scaledDamage(run,amount){
 // Archers lock their shot to a visible footprint. Retire a mark if its
 // shooter dies. Validate the whole volley, including overlapped circles.
 function volley(m,party,archers,ctx){
+  if(blastPending(m))return;
   const s=m.journey;
   if(s.warnings.length){
     s.warnings=s.warnings.filter(w=>archers.some(e=>e.id===w.shooter));
@@ -144,6 +147,7 @@ export function waveTick(m,party,ctx){
     s.volleyAt=s.startedAt+2000;
     for(const e of s.mobs)e.attackAt=s.startedAt+1500;
   }
+  resolveElites(m,party,ctx);
   s.mobs=s.mobs.filter(e=>e.hp>0);
   if(s.mobs[0]?.kind==='cage')return;
   for(const e of s.mobs)e.guarded=false;
@@ -212,19 +216,25 @@ export function expirePicks(m,now){
   if(!run.pickUntil||now<run.pickUntil)return;
   for(const p of m.players)if(!Object.hasOwn(run.choices,p.id))choose(run,p,supplyDefault(p),now,true);
   run.pickUntil=0;
+  beginBoons(m,now);
 }
 
 export function floorAction(m,p,{type,target},now,create){
   const s=m.journey,run=m.endless;
   if(!run||s.phase!=='cleared')return fail('请先完成本层');
   expirePicks(m,now);
+  if(run.boonUntil)return fail('请先完成强化选择');
   if(type==='endlessPick'){
     if(!run.pickUntil||Object.hasOwn(run.choices,p.id)||!bonus.includes(target))return fail('本层补给不可重复选择');
     if(!supplyAvailable(p,target))return fail('此项补给当前无效，请选择其他补给');
     choose(run,p,target,now);
-    if(m.players.every(q=>Object.hasOwn(run.choices,q.id)))run.pickUntil=0;
+    if(m.players.every(q=>Object.hasOwn(run.choices,q.id))){
+      run.pickUntil=0;
+      beginBoons(m,now);
+    }
     return ok('补给已选择');
   }
+  if(m.strategy&&run.pickUntil)return fail('请等待全队补给后再选强化');
   if(run.pickUntil&&!Object.hasOwn(run.choices,p.id))return fail('请先选择补给');
   if(m.players.some(q=>q.left||q.online===false))return fail('等待队友重连');
   if(!run.votes.includes(p.id))run.votes.push(p.id);

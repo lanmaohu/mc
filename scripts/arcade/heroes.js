@@ -1,3 +1,4 @@
+import {eliteDrain} from './elites.js';
 import { relicEffect, goldStyle } from './relics.js';
 import { count, received, restored } from './feedback.js';
 
@@ -95,6 +96,7 @@ export function harm(m, p, amount, combat = true, source) {
   const loss = Math.min(p.hp, damage);
   received(p, loss, now, source, saved + absorbed);
   p.hp -= loss;
+  if(enemy)eliteDrain(m,source,loss);
   return loss;
 }
 

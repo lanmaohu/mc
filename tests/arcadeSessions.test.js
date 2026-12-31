@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {unlocks} from '../scripts/keepsakeRules.js';
 import {ArcadeStore} from '../scripts/server/arcadeStore.js';
 import {openArcade} from '../scripts/server/roomArcade.js';
 
@@ -928,4 +929,186 @@ test('P4 A3 | normal handshake latency is not a disconnect, but a lost seat stil
   assert.ok(late.paused);assert.equal(late.time,0);
   assert.equal(late.players[0].remaining,44900);
   f.ms(44900);assert.equal(late.result.abort,true);
+});
+
+function friendly(f,players,extra={}){
+  const [a,...others]=players;
+  f.send(a,'create',{mode:'bed',size:players.length/2,bestOf:3,mapChoice:'random',others:others.map(q=>q.arcId),...extra});
+  const table=last(a,'lobby').table;
+  assert.equal(table.bestOf,3);
+  f.launch(table.id,...players);
+  const m=f.match(a);assert.equal(m.mapId,table.mapId);
+  f.ms(5050);return m;
+}
+function eliminate(f,m,team){
+  m.teams[team].bed=false;
+  for(const p of m.players)if(p.team===team)p.hp=0;
+  f.ms(50);
+}
+test('B1 | 2v2 series locks map and seats across a restart, pause, ready replay and 2-1 settlement',t=>{
+  const f=fixture(t),seats=f.players.slice(0,4);
+  const m=friendly(f,seats);
+  eliminate(f,m,'blue');
+  assert.equal(m.stage,'interval');assert.equal(m.series.wait,10000);
+  for(const p of seats){
+    const v=last(p,'state').data;
+    assert.equal(v.series.mine,v.me.team==='red'?1:0);
+    assert.equal(v.series.theirs,1-v.series.mine);
+  }
+  f.send(seats[0],'seriesReady');f.send(seats[0],'seriesReady');
+  assert.equal(m.series.ready.length,1);
+  f.drop(seats[1]);f.ms(2000);assert.ok(m.paused);assert.equal(m.series.wait,10000);
+  f.restart();const fresh=seats.map((_,i)=>f.join(i));
+  f.ms(3200);const restored=f.match(fresh[0]);
+  assert.equal(restored.stage,'interval');
+  assert.equal(restored.series.rounds.length,1);
+  for(const q of fresh)f.send(q,'seriesReady');
+  function arrive(){
+    const id=last(fresh[0],'state').data.id;
+    for(const q of fresh){
+      assert.equal(last(q,'state').data.id,id);f.sync(q,id);
+    }
+    const g=f.match(fresh[0]);
+    assert.equal(g.mapId,m.mapId);assert.equal(f.db.loadAll('world').length,1);
+    f.ms(5050);return g;
+  }
+  const second=arrive();
+  assert.notEqual(second.id,m.id);
+  assert.equal(second.players[0].team,'blue');
+  assert.equal(second.series.round,2);
+  f.send(fresh[0],'exit',{game:m.id});
+  assert.equal(second.stage,'play');
+  eliminate(f,second,'blue');
+  f.ms(9999);assert.equal(second.stage,'interval');assert.equal(second.series.wait,1);
+  f.ms(1);const third=arrive();assert.equal(third.series.round,3);
+  eliminate(f,third,'blue');
+  assert.equal(third.stage,'result');assert.equal(third.result.winner,'red');
+  assert.equal(third.rematch,false);
+  f.db.save('world',third,{finish:true});
+  for(const q of fresh){
+    const s=f.db.stats('world',q.arcId);
+    assert.equal(s.recent.length,0);assert.equal(s.wins,0);
+    assert.equal(s.friendly.length,1);assert.equal(s.friendly[0].rounds.length,3);
+    assert.equal(s.friendly[0].mvp.length,4);
+  }
+  assert.equal(f.db.db.prepare('SELECT COUNT(*) n FROM daily').get().n,0);
+});
+test('B1 | even a spectator leaving forfeits the whole series and no MVP is awarded',t=>{
+  const f=fixture(t),[a,b,c,d]=f.players;
+  const m=friendly(f,[a,b,c,d]);
+  m.teams.red.bed=false;m.players[0].hp=0;f.ms(50);
+  assert.ok(m.players[0].out);
+  f.send(a,'exit');assert.equal(m.result.winner,'blue');assert.ok(m.result.forfeit);
+  assert.equal(m.series.mvp,undefined);assert.ok(last(a,'return'));
+  assert.equal(f.db.stats('world',c.arcId).friendly[0].label,'战败');
+});
+test('B1 | interval disconnection uses the remaining 45s per round and simultaneous loss aborts',t=>{
+  const f=fixture(t),[a,b,c,d]=f.players;
+  const m=friendly(f,[a,b]);eliminate(f,m,'blue');
+  f.drop(b);f.ms(44999);assert.equal(m.series.wait,10000);assert.ok(!m.result);
+  f.ms(1);assert.equal(m.result.winner,'red');assert.ok(m.result.forfeit);
+  const r=friendly(f,[c,d]);f.drop(c);f.drop(d);f.ms(45000);
+  assert.ok(r.result.abort);assert.equal(r.series.mvp,undefined);
+});
+test('B1 | practice, journey and malformed best-of settings do not create a series',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  for(const opts of [{bestOf:2},{bestOf:'3'},{mode:'journey'},{practice:'solo',difficulty:'easy',others:[]}]){
+    f.send(a,'create',{mode:'bed',bestOf:3,size:1,others:[b.arcId],...opts});
+    assert.match(last(a,'notice').message,/三局两胜/);
+  }
+});
+
+test('B3 | old classic scores cannot qualify for 奇策 practice, two private drafts restore at the same time',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  for(const q of [a,b]){
+    unlock(f,q);
+    f.db.db.prepare('INSERT INTO endless_board VALUES(?,?,?,?,?,?)').run('world',q.arcId,1,'old',14,12000);
+  }
+  const create=(strategy=true)=>f.send(a,'create',{mode:'journey',others:[b.arcId],endlessStart:11,strategy});
+  create();assert.match(last(a,'notice').message,/无尽/);
+  f.send(a,'lobby');const waiting=last(a,'lobby');
+  assert.equal(waiting.endlessStart,11);assert.equal(waiting.strategyStart,1);
+  for(const q of [a,b]){
+    f.db.db.prepare('INSERT INTO strategy_board VALUES(?,?,?,?,?,?)').run('world',q.arcId,2,'fresh',10,9000);
+  }
+  create();f.launch(last(a,'lobby').table.id,a,b);
+  f.ms(5500);
+  const g=f.match(a),draft=structuredClone(g.players[0].boonPick);
+  assert.equal(g.endless.boonUntil-g.time,14500);assert.equal(draft.floor,5);
+  f.send(a,'action',{seq:1,action:'endlessNext'});assert.equal(last(a,'ack').ok,false);
+  f.ms(100);f.send(a,'action',{seq:2,action:'endlessBoon',target:'5-'+draft.options[1]});
+  assert.ok(last(a,'ack').ok);assert.deepEqual(g.players[0].boons,[draft.options[1]]);
+  const second=structuredClone(g.players[1].boonPick);
+  f.restart();
+  const x=f.join(0),y=f.join(1);
+  const restored=f.match(x);
+  assert.deepEqual(restored.players[0].boons,[draft.options[1]]);
+  assert.deepEqual(restored.players[1].boonPick,second);
+  assert.ok(last(y,'state').data.players.every(q=>!q.boonPick&&!q.boons));
+  f.ms(3000);f.ms(restored.endless.boonUntil-restored.time);
+  assert.equal(restored.players[0].boonPick.floor,10);
+  assert.deepEqual(restored.players[1].boons,[second.options[0]]);
+  f.send(x,'action',{seq:3,action:'endlessBoon',target:'5-'+draft.options[0]});
+  assert.equal(last(x,'ack').ok,false);
+  f.ms(15000);
+  assert.equal(restored.endless.boonUntil,0);assert.equal(restored.players[1].boons.length,2);
+  assert.equal(restored.journey.phase,'prepare');assert.equal(restored.journey.until-restored.time,15000);
+  f.send(x,'exit');
+  for(const p of restored.players)assert.deepEqual(p.boons,[]);
+  const records=f.db.growth('world',a.arcId);
+  assert.equal(records.endlessBest[1].floor,14);assert.equal(records.strategyBest[2].floor,10);
+});
+test('B3 | boss supply then strategy, lockout, pause, recovery, records and simultaneous timeout',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  for(const q of [a,b])unlock(f,q);
+  f.send(a,'create',{mode:'journey',endlessStart:1,strategy:true,others:[b.arcId]});
+  f.launch(last(a,'lobby').table.id,a,b);f.ms(20000);
+  const m=f.match(a);
+  Object.assign(m.endless,{floor:5,boss:true,completed:4});
+  m.journey.boss.hp=0;f.ms(50);
+  assert.equal(m.endless.pickUntil,m.time+10000);
+  assert.ok(!m.endless.boonUntil);
+  f.send(a,'action',{action:'endlessPick',target:'shield',seq:1});
+  f.ms(200);f.send(a,'action',{action:'endlessNext',seq:2});
+  assert.equal(last(a,'ack').ok,false);
+  f.ms(9800);assert.equal(m.endless.boonUntil,m.time+15000);
+  const t0=m.time;
+  const offers=m.players.map(p=>p.boonPick.options.slice());
+  f.drop(b);f.ms(8000);assert.equal(m.time,t0);
+  const y=f.join(1);f.ms(3000);f.ms(14999);
+  assert.equal(m.players[1].boons.length,0);
+  f.send(a,'action',{action:'endlessBoon',target:'5-'+offers[0][2],seq:3});
+  f.ms(1);f.send(y,'action',{action:'endlessBoon',target:'5-'+offers[1][2],seq:1});
+  assert.equal(last(y,'ack').ok,false);
+  assert.deepEqual(m.players.map(q=>q.boons),[[offers[0][2]],[offers[1][0]]]);
+  const stats=f.db.stats('world',a.arcId);
+  assert.deepEqual(stats.endless,{});assert.equal(stats.strategy[2][0].floor,5);
+  assert.equal(f.db.unlockedFloor('world',a.arcId,seven,true),6);
+  assert.equal(f.db.unlockedFloor('world',a.arcId,seven,false),1);
+  assert.deepEqual(f.db.stats('another',a.arcId).strategy,{});
+});
+
+
+test('G2 A3 | leave failed co-op, choose a solo move, preserve world achievements and the original party',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  f.room.quests={records:[[owner(0),{won:true,escorted:true,title:true,display:{cup:[20,12,3]}}]]};
+  const before=structuredClone(f.room.quests);
+  f.enter('journey',a,b);
+  f.ms(20500);const party=f.match(a);
+  party.journey.until=party.time+50;f.ms(50);
+  assert.equal(party.journey.phase,'failed');
+  f.send(a,'dojo',{move:'rock'});assert.equal(f.match(a),party);
+  f.send(a,'exit');assert.ok(last(a,'return'));
+  const back=f.join(0);f.send(back,'lobby');assert.ok(last(back,'lobby'));
+  const stats=f.db.stats('world',back.arcId),growth=f.db.growth('world',back.arcId);
+  f.send(back,'create',{mode:'journey',chapter:1,dojo:'rock',others:[]});
+  f.launch(last(back,'lobby').table.id,back);
+  f.ms(5000);
+  assert.equal(f.match(back).dojo,'rock');assert.equal(f.match(b),party);
+  assert.ok(!party.players[1].left&&party.players[1].online);
+  f.send(back,'exit');assert.ok(last(back,'return'));
+  assert.deepEqual(f.db.stats('world',back.arcId),stats);
+  assert.deepEqual(f.db.growth('world',back.arcId),growth);
+  assert.deepEqual(f.room.quests,before);
+  assert.deepEqual(unlocks(f.room.quests.records[0][1]),{cup:true,flag:true,title:true});
 });

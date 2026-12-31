@@ -6,6 +6,7 @@ import { RemotePlayer } from '../multiplayer/remotePlayer.js';
 import { zone } from '../sky/board.js';
 import { mapFor } from '../sky/maps.js';
 import { cameraPose, insideCompanion, readPerspective, savePerspective } from './journeyCamera.js';
+import {drawCache} from './cacheView.js';
 import { drawGold } from './mirrorView.js';
 import { drawJourney } from './journeyView.js';
 import { eye,dist } from './motion.js';
@@ -118,6 +119,7 @@ export class SkyView{
     this.box(x,y+2.78,z,0xffd84b,.21,.2,.21);
   }
   bed(m){
+    drawCache(this,m);
     const {islands,bases,storm}=mapFor(m);
     for(const {x,z,r,id,rx=r,rz=r,flat} of islands){
       for(let a=-rx;a<=rx;a++)for(let b=-rz;b<=rz;b++){
@@ -157,6 +159,9 @@ export class SkyView{
     for(const t of m.mines){
       this.box(t.x,.55,t.z,colors[t.kind],1,.09,1);
       this.box(t.x,1.15,t.z,colors[t.kind],.4,.49,.4,m.time/560);
+      // The cache and the emerald generator are one block apart. Keep the
+      // approach readable when the generator's label would fill the view.
+      if(m.cache?.opens&&t.kind==='emerald'&&Math.hypot(m.me.x-t.x,m.me.z-t.z)<4)continue;
       this.label(t.x,1.95,t.z,ore[t.kind]+' ×'+t.count+' '+(t.nextAt?secs(t.nextAt-m.time):'满'),.45);
     }
     const site=flagSite(m);

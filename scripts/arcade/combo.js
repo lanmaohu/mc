@@ -43,7 +43,7 @@ export function comboHint(m){
     const reward=m.me.comboReward;
     if(!reward||reward.readyAt!==c.readyAt)return '合击成功';
     if(reward.gain<=0)return '合击成功 · 能量已满';
-    return '合击成功 · 能量 '+(reward.gain<.1?'增加不足 0.1':'+'+Number(reward.gain.toFixed(1)));
+    return '合击成功 · 能量 '+(reward.gain<.1?'增加不足 0.1':'+'+Math.round((reward.gain+1e-10)*10)/10);
   }
   if(c.readyAt>m.time)return '合击冷却 '+Math.ceil((c.readyAt-m.time)/1000)+' 秒';
   const group=m.players.filter(q=>!q.left).length>1;

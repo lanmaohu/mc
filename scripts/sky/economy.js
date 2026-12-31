@@ -56,6 +56,9 @@ export function kit(p) {
     fireball: 0, veil: 0, double: 0, pearl: 0,
   };
   p.slowUntil = p.weakUntil = p.blindUntil = 0;
+  delete p.blastUntil;
+  delete p.cacheShield;
+  delete p.cacheShieldUntil;
   p.bow = false;
   p.sword = 0;
   p.pick ??= 0;
@@ -133,10 +136,40 @@ export function makeMines(sites) {
   }));
 }
 
-function period(m, mine, start) {
+// A speed boost can begin or end partway through a cycle. Count just the
+// extra half unit of work per boosted ms, retaining thirds of a millisecond
+// so three accelerated iron drops land exactly two seconds apart.
+function acceleratedDue(start, work, until) {
+  const boosted = Math.min(work / 1.5, until - start);
+  return Math.round((start + work - boosted / 2) * 3) / 3;
+}
+
+function nextDrop(m, mine, start) {
   const ore = ORES[mine.kind];
-  if (mine.team && m.teams[mine.team].upgrades.factory) return ore.interval / 2;
-  return start >= ore.speedAt ? ore.faster : ore.interval;
+  const team = mine.team && m.teams[mine.team];
+  if (team?.upgrades.factory) return start + ore.interval / 2;
+  if (team?.cacheBoostUntil > start) return acceleratedDue(start, ore.interval, team.cacheBoostUntil);
+  return start + (start >= ore.speedAt ? ore.faster : ore.interval);
+}
+
+// Called once, after the ordinary mine tick and the capture decision. The
+// four iron go to the generator, with the same pickup queue and full cap.
+export function boostMines(m, team) {
+  const base = m.teams[team];
+  base.cacheBoostUntil = m.time + 20000;
+  let added = 0;
+  for (const mine of m.mines) {
+    if (mine.team !== team || !['iron', 'gold'].includes(mine.kind)) continue;
+    if (mine.kind === 'iron') {
+      added = Math.min(4, mine.cap - mine.count);
+      mine.count += added;
+      if (mine.count === mine.cap) mine.nextAt = null;
+    }
+    if (mine.nextAt > m.time && !base.upgrades.factory) {
+      mine.nextAt = acceleratedDue(m.time, mine.nextAt - m.time, base.cacheBoostUntil);
+    }
+  }
+  return added;
 }
 
 // Arrival times and the tie-break cursor are part of the checkpoint. A
@@ -165,7 +198,7 @@ function collect(m, mine, picked) {
     picked.push({ id: p.id, mine: mine.id, kind: mine.kind });
     i = (i + 1) % ties.length;
   }
-  if (mine.nextAt === null) mine.nextAt = m.time + period(m, mine, m.time);
+  if (mine.nextAt === null) mine.nextAt = nextDrop(m, mine, m.time);
 }
 
 export function mineTick(m) {
@@ -177,7 +210,7 @@ export function mineTick(m) {
     while (mine.nextAt !== null && mine.nextAt <= m.time) {
       const due = mine.nextAt;
       mine.count++;
-      mine.nextAt = mine.count >= mine.cap ? null : due + period(m, mine, due);
+      mine.nextAt = mine.count >= mine.cap ? null : nextDrop(m, mine, due);
     }
     if (mine.id === 'center' && mine.kind === 'emerald') addRush(m, mine);
     collect(m, mine, picked);

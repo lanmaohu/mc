@@ -9,9 +9,10 @@ const esc = v => String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').re
 // Only the highest selectable chapter per difficulty appears in invitations.
 export function mapState(a){
   if(a.opts.endlessStart){
-    const party=[{name:'你',floor:a.lobby.endlessStart||0},...(a.selected||[]).map(id=>{
+    const key=a.opts.strategy?'strategyStart':'endlessStart';
+    const party=[{name:'你',floor:a.lobby[key]||0},...(a.selected||[]).map(id=>{
       const q=a.lobby.players.find(p=>p.id===id);
-      return {name:q?.name||'好友',floor:q?.endlessStart||0};
+      return {name:q?.name||'好友',floor:q?.[key]||0};
     })];
     const common=Math.min(...party.map(p=>p.floor));
     const locked=party.filter(p=>p.floor<a.opts.endlessStart).map(p=>p.name).join('、');
@@ -59,11 +60,15 @@ export function campaignMap(a,btn){
     btn('difficulty/hard',open?'困难':'困难 · 待解锁',!start&&hard?'chosen':'',!open)+
     (open?btn('endlessStart/1','无尽',start?'chosen':''):'')+'</div>';
   if(start){
-    const best=a.lobby.growth?.endlessBest?.[party.length];
+    const strategy=!!a.opts.strategy;
+    const best=a.lobby.growth?.[strategy?'strategyBest':'endlessBest']?.[party.length];
+    const variants='<div class="ca-row">'+btn('challenge/classic','经典',strategy?'':'chosen')+
+      btn('challenge/strategy','奇策',strategy?'chosen':'')+'</div>';
     const buttons=[1,6,11].map(n=>btn('endlessStart/'+n,(n===1?'正式':'练习')+' · 第 '+n+' 层',
       n===start?'chosen':'',n>common)).join('');
-    return tabs+'<div class="ca-chapter"><strong>无尽挑战　'+(start===1?'同房计榜':'练习不计榜')+'</strong>'+
+    return tabs+variants+'<div class="ca-chapter"><strong>无尽挑战　'+(strategy?'奇策 · ':'经典 · ')+(start===1?'同房计榜':'练习不计榜')+'</strong>'+
       '<div>每 5 层挑战一位首领，过关选补给。全程共用 2 次基础复活，生命和能量保留到下一层。</div>'+
+      (strategy?'<div>补给后每人三选一，最多带三种强化。从第 6 层起迎战精英，奇策单独计榜。</div>':'')+
       (best?'<strong>'+party.length+' 人组个人最佳 · 第 '+best.floor+' 层　'+(best.elapsed/1000).toFixed(2)+' 秒</strong>':'')+
       '<small>每轮阵型有变化。箭雨和营救层可选回春灯或聚气灯，开战 20 秒内进圈站满 1 秒。</small>'+
       '<small>从第 1 层开始计榜。通过第 5、10 层可练习后续层，起点按队内最低资格。任一队员退出即全队结算。</small></div>'+

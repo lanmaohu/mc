@@ -1,3 +1,5 @@
+import {absorbElite,blastPending,resolveElites,promoteElite} from './elites.js';
+import {boonPower,boonTick,boonHit,chooseBoon,beginBoons,expireBoons} from './boons.js';
 import { beginDojo, dojoOutcome, validDojo } from './dojo.js';
 import { relicEffect } from './relics.js';
 import { applyBlessing, eventAction, mirrorHit, mirrorTick, startEvents, tickEvents } from './encounters.js';
@@ -81,7 +83,11 @@ export function create(m, { seed = 1, now = 0, stage = commonStage(m.players,m.d
     p.yaw=Math.atan2(p.x,p.z);p.pitch=0;
   }
   bossSetup(m,ctx);
-  if(carry)prepareFloor(m,team,carry);
+  if(carry){
+    prepareFloor(m,team,carry);
+    promoteElite(m);
+    beginBoons(m,now);
+  }
   if(m.dojo){
     fightStart(m,ctx);
     beginDojo(m);
@@ -143,24 +149,28 @@ export function hit(m, p, targetId, weapon = 'sword', now = m.journey.now) {
     p.mistakeUntil=now+1500;
     return success('击中分身，遭到反击');
   }
-  if(!strike(m,p,e,power(p,weapon)))return fail('未造成伤害');
+  if(!strike(m,p,e,power(p,weapon),false,weapon))return fail('未造成伤害');
   if(!s.dojo&&e===s.boss)comboHit(m,p,weapon,now);
   return success();
 }
 
-function strike(m,p,e,amount,summon=false){
+function strike(m,p,e,amount,derived=false,weapon){
   const s=m.journey;
   if(!alive(p)||s.phase!=='fight'||s.warnings[0]?.kind==='transition'||e.hp<=0||
     e.guarded||e.kind==='clone'||e.kind==='web'||!Number.isFinite(amount)||amount<=0)return 0;
-  const damage=Math.min(e.hp,Math.round(bossDamage(m,e,amount)));
-  if(!(damage>0))return 0;
+  const raw=Math.round(bossDamage(m,e,weapon?boonPower(m,p,e,amount):amount));
+  if(!(raw>0))return 0;
+  const absorbed=absorbElite(e,raw);
+  const damage=Math.min(e.hp,raw-absorbed);
+  if(absorbed)feedback(p,'hit',absorbed,s.now);
   e.hp-=damage;
   p.damage+=damage;
   count(p,'damage',damage);feedback(p,'hit',damage,s.now);
-  if(!summon)gain(p,'hit',damage,s.now);
-  if(e===s.boss&&!summon)splitHit(s,p,true);
+  if(!derived)gain(p,'hit',damage,s.now);
+  if(weapon)boonHit(m,p,e,weapon,raw,ctx);
+  if(e===s.boss&&!derived)splitHit(s,p,true);
   if(e===s.boss)for(const clone of s.clones)clone.hp=e.hp;
-  return damage;
+  return damage+absorbed;
 }
 
 function slide(m, e, dx, dz, length, avoidPlayers = false) {
@@ -184,6 +194,8 @@ export function act(m,p,input,now=m.journey.now){
   const s=m.journey;
   if(!m.players.includes(p)||!online(p)||!input)return fail('无法操作');
   const {type,target}=input;
+  if(type==='endlessBoon')return chooseBoon(m,p,target,now);
+  if(m.endless?.boonUntil)return fail('请等待全队完成强化');
   if(s.dojo){
     if(type==='retry'&&['cleared','failed'].includes(s.phase)){
       create(m,{seed:s.seed+1,now,stage:s.stage});
@@ -275,6 +287,10 @@ export function disconnect(m,p){
 
 function tick(m){
   const s=m.journey;
+  if(m.endless?.boonUntil){
+    expireBoons(m,s.now);
+    return;
+  }
   if(s.phase==='mirror')return mirrorTick(m);
   if(s.phase==='prepare'){
     if(s.now>=s.until){
@@ -284,6 +300,7 @@ function tick(m){
       s.phase='fight';s.until=s.now+(m.endless?.duration??360000);
       if(!m.endless||m.endless.boss)fightStart(m,ctx);
       for(const p of m.players)applyBlessing(m,p);
+      boonTick(m,ctx);
     }
     return;
   }
@@ -302,13 +319,15 @@ function tick(m){
   if(s.now>=s.until)return finish(m,'failed','本关超时');
   const party=m.players.filter(alive);
   const wave=m.endless&&!m.endless.boss;
+  boonTick(m,ctx);
   if(wave)waveTick(m,party,ctx);
   else bossTick(m,party,ctx);
   heroTick(m,ctx);
+  if(wave)resolveElites(m,m.players,ctx);
   settleLives(m);
   pruneCombo(m,s.now);
   if(!m.players.some(p=>online(p)&&(p.hp>0||p.reviveAt)))finish(m,'failed','全队阵亡');
-  else if(wave?!s.mobs.some(e=>e.hp>0):s.boss.hp<=0){
+  else if((!m.strategy||m.players.some(alive))&&(wave?!s.mobs.some(e=>e.hp>0)&&!blastPending(m):s.boss.hp<=0)){
     finish(m,'cleared',m.endless?'第 '+m.endless.floor+' 层已过':STAGES[s.stage-1].name+'通关');
   }
 }
@@ -318,6 +337,7 @@ export function step(m, now) {
   if (!Number.isFinite(now) || !m.players.some(online)) return s;
   if(m.endless&&s.phase==='cleared'){
     expirePicks(m,now);
+    expireBoons(m,now);
     return s;
   }
   if(!s.dojo&&s.phase==='cleared')tickEvents(m,now-s.now);
