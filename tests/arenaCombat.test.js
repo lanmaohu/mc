@@ -22,6 +22,10 @@ test('diamond immunity stops melee and counters without registering hits and end
   swing(a);
   assert.deepEqual([a.hp, b.hp], [100, 100]);
   assert.ok(!events.some(e => e.hit || e.counter));
+  assert.deepEqual(events.filter(e=>e.shield),[
+    {id:'B',type:'combat_notice',shield:'self'},
+    {id:'A',type:'combat_notice',shield:'target'}
+  ]);
   Object.assign(room.profiles.get('A'), { armor: fullDiamond, potionEffects: { resistancePotion: 81000 } });
   now++;
   swing(a);
@@ -43,6 +47,7 @@ test('immune hits do not apply a delayed burn or poison and splash still hits ot
     tick(150);
     assert.equal(b.hp, 100);
     if (item !== 'fireArrow') assert.ok(c.hp < 100);
+    assert.deepEqual(events.filter(e=>e.shield).map(e=>e.id),['B','A']);
     room.profiles.get('B').potionEffects = {};
     tick(11000);
     assert.equal(b.hp, 100);
@@ -51,7 +56,7 @@ test('immune hits do not apply a delayed burn or poison and splash still hits ot
 });
 
 test('poison ticks during immunity are consumed and never charged on removal', () => {
-  const { player, room, combat, tick } = createCombatFixture();
+  const { player, room, combat, tick, events } = createCombatFixture();
   const a = player('A');
   const b = player('B', { x: 7 });
   combat.handle(a, equipBottle(room, a, 'poisonPotion'));
@@ -59,6 +64,7 @@ test('poison ticks during immunity are consumed and never charged on removal', (
   assert.equal(b.hp, 70);
   Object.assign(room.profiles.get('B'), { armor: fullDiamond, potionEffects: { resistancePotion: Date.now() + 60000 } });
   tick(9000);
+  assert.ok(!events.some(e=>e.shield));
   assert.equal(b.hp, 70);
   room.profiles.get('B').armor = { ...fullDiamond, feet: 'ironBoots' };
   tick(1000);
@@ -573,4 +579,17 @@ test('B2 actual arrow damage is private and cannot affect the next reset',()=>{
   assert.ok(!JSON.stringify(state('B').duel).includes('"A"'));
   tick(10000);
   assert.equal(state('A').duel.kills,1);
+});
+
+test('immunity feedback reveals neither identity nor the presence of an invisible target',()=>{
+  const {player,room,events,swing}=createCombatFixture();
+  const a=player('A'), b=player('B',{x:7});
+  player('C',{x:14});
+  const until=Date.now()+60000;
+  Object.assign(room.profiles.get('B'),{armor:fullDiamond,potionEffects:{
+    resistancePotion:until,invisibilityPotion:until
+  }});
+  swing(a);
+  assert.equal(b.hp,100);
+  assert.deepEqual(events.filter(e=>e.shield),[{id:'B',type:'combat_notice',shield:'self'}]);
 });

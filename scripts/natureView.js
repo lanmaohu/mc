@@ -61,20 +61,29 @@ export function natureView(panel, button) {
   const { nature, selected, target, player } = panel;
   const cards = Object.entries(scenery).map(([id, entry]) => {
     const tracked = target === 'nature' && selected?.id === id;
-    const site = tracked ? selected : nature.nearest.get(id);
-    const guide = targetGuide(player.position, 0, site);
-    const distance = !guide ? '附近未发现' : guide.arrived ? '就在身边'
-      : guide.direction+' · '+scenicDistance(player.position,site)+' 格'+heightHint(site.y-player.position.y);
+    const site = nature.nearest.get(id);
+    const visit = nature.visits.get(id);
+    const route = (point, revisit = false) => {
+      const guide = targetGuide(player.position, 0, point);
+      const distance = !guide ? '附近未发现' : guide.arrived ? '就在身边'
+        : guide.direction+' · '+scenicDistance(player.position,point)+' 格'+heightHint(point.y-player.position.y);
+      const action = revisit ? 'revisit-' + id : 'nature-' + id;
+      return '<footer><b>'+(revisit ? '上次到访 · ' : '')+distance+'</b>'+
+        button(tracked ? 'clear' : action, tracked ? '取消指路' : revisit ? '回访' : '指路',
+          tracked ? 'q-on' : '', !tracked && (!point || guide.arrived))+'</footer>';
+    };
+    const same = visit && site && visit.x===site.x && visit.y===site.y && visit.z===site.z;
+    const routes = tracked ? route(selected) :
+      (visit ? route(visit,true) : '') + (!visit || site && !same ? route(site) : '');
     const found = nature.seen.has(id);
     const clue = id === 'pine' && !site && panel.world.params.seed === 0
       ? '从出生点往西北走，到雪坡寻找覆雪松枝。' : entry.clue;
     return '<section class="nature-card">'+illustrations[id]+
       '<h3>'+entry.name+'</h3><span>'+(found ? '✓ 已到访' : '待探索')+'</span><p>'+clue+'</p>'+
-      '<footer><b>'+distance+'</b>'+button(tracked?'clear':'nature-'+id,
-        tracked?'取消指路':'指路', tracked?'q-on':'',!tracked && (!site || guide.arrived))+'</footer></section>';
+      routes+'</section>';
   });
   return pages(panel,button,'<section class="q-actions"><h3>寻景手记　'+nature.seen.size+' / 4</h3><span>'+
-    (panel.mpClient?.connected ? ([...nature.seen].every(id=>panel.state?.scenery?.includes(id))?'已同步至当前存档':'等待同步') :
-      nature.temporary?'仅本次有效':'本机记录')+'</span>跟随罗盘，走进 3 格内自动记录。</section>'+
+    (nature.temporary ? '本次位置未保存' : panel.mpClient?.connected ? ([...nature.seen].every(id=>panel.state?.scenery?.includes(id))?'发现进度已同步':'等待同步') :
+      '本机记录')+'</span>走进 3 格内记录景观，回访位置仅保存在本机。</section>'+
     '<div class="nature-grid">'+cards.join('')+'</div>');
 }

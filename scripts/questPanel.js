@@ -255,10 +255,11 @@ export class QuestPanel {
     if (action.startsWith('escort')) return this.submit(action,{trip:this.state?.escort?.id || ''});
     if (action.startsWith('recall-')) return this.submit('recall',{item:action.slice(7)});
     if (action.startsWith('pin-')) return placeAction(this,action);
-    if (action.startsWith('nature-')) {
-      const id = action.slice(7);
+    if (action.startsWith('nature-') || action.startsWith('revisit-')) {
+      const revisit = action.startsWith('revisit-');
+      const id = action.slice(revisit ? 8 : 7);
       this.nature.scan(this.world, this.player.position, this.pageKey, false);
-      const site = this.nature.nearest.get(id);
+      const site = (revisit ? this.nature.visits : this.nature.nearest).get(id);
       if (site) {
         this.mark('nature',{ ...site, id, name: scenery[id].name });
         this.close();

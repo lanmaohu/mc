@@ -22,14 +22,17 @@ export function scenicDistance(position, site) {
 }
 
 // Locations come from already-rendered, unedited terrain. No scanning new chunks
-// or sending a player's route to the room. Only the four discovery IDs persist.
+// or sending a player's route to the room. Only IDs sync. The last actual visit
+// per type stays on this device, separate from the legacy discovery list.
 export class NatureJournal {
   nearest = new Map();
+  visits = new Map();
   seen = new Set();
   nearby = [];
   cooldown = 0;
 
   reset() {
+    this.visits.clear();
     this.nearest.clear();
     this.nearby.length = 0;
     this.seen.clear();
@@ -46,6 +49,13 @@ export class NatureJournal {
       try {
         const ids = JSON.parse(localStorage.getItem(key));
         if (Array.isArray(ids)) this.seen = new Set(ids.filter(id => typeof id === 'string' && Object.hasOwn(scenery, id)));
+        const stored = JSON.parse(localStorage.getItem(key + ':visits'));
+        for (const id of this.seen) {
+          const point = stored?.[id];
+          if (Number.isSafeInteger(point?.x) && Number.isFinite(point.y) && Number.isSafeInteger(point.z)) {
+            this.visits.set(id, { x: point.x, y: point.y, z: point.z });
+          }
+        }
       } catch { this.temporary = true; }
     }
     // Load cross-device visits before checking the player's current position.
@@ -63,17 +73,32 @@ export class NatureJournal {
       }
     }
     this.nearby.sort((a, b) => distance2(a, position) - distance2(b, position));
+    let changed = false;
+    for (const [id, point] of this.visits) {
+      // Only discard a site after its chunk loads and confirms it has changed.
+      if (!this.resolve(world, { ...point, id, kind:'nature' })) {
+        this.visits.delete(id);
+        changed = true;
+      }
+    }
     const found = [], arrived = new Set();
     for (const site of this.nearby) {
       if (arrived.has(site.type) || !hasArrived(position, site)) continue;
       // Prefer a reachable site to another one directly above or below the player.
       arrived.add(site.type);
       this.nearest.set(site.type,site);
-      if (!discover || this.seen.has(site.type)) continue;
+      if (!discover) continue;
+      const last = this.visits.get(site.type);
+      const { x, y, z } = site;
+      if (!last || x !== last.x || y !== last.y || z !== last.z) {
+        this.visits.set(site.type, { x, y, z });
+        changed = true;
+      }
+      if (this.seen.has(site.type)) continue;
       this.seen.add(site.type);
       found.push(site.type);
     }
-    if (restored || found.length) this.#save();
+    if (restored || found.length || changed) this.#save();
     return found;
   }
 
@@ -89,6 +114,7 @@ export class NatureJournal {
     if (!this.key) return;
     try {
       localStorage.setItem(this.key, JSON.stringify([...this.seen]));
+      localStorage.setItem(this.key + ':visits', JSON.stringify(Object.fromEntries(this.visits)));
       this.temporary = false;
     } catch { this.temporary = true; }
   }

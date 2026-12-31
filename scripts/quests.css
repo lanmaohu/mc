@@ -105,6 +105,11 @@ body.touch-mode #quest-strip.tracking-fish:not([hidden]) {
   font-size:12px;line-height:16px;color:#a9f5d5
 }
 @media(max-width:430px){body.touch-mode #quest-strip.tracking-fish:not([hidden]){font-size:11px}}
+@media(max-width:580px) and (orientation:portrait) {
+  body.touch-mode #compass-bar:has(.tracking-fish:not([hidden])) {
+    top:calc(var(--edge-t) + 48px);height:32px;width:min(44vw,calc(100vw - 184px));
+  }
+}
 @media(max-height:510px){body.touch-mode #compass-bar:has(.tracking-fish:not([hidden])){width:36vw;top:calc(var(--edge-t) + 42px)}}
 
 /* A transient announcement used to hide the compass on short screens. Give
@@ -155,7 +160,8 @@ body.touch-mode #quest-strip.tracking-fish:not([hidden]) {
 #quests .nature-card p {grid-column:1/-1;align-self:start;margin:0;font-size:14px}
 #quests .nature-card footer {grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:4px}
 #quests .nature-card b {color:#ffd574;font-size:13px}
-#quests .nature-card button {min-width:80px}
+#quests .nature-card button {min-width:80px;flex-shrink:0}
+#quests .nature-card footer + footer {border-top:1px solid #7996a54d;padding-top:5px}
 @media(max-width:550px) {
   #quests .nature-grid {grid-template-columns:1fr}
   #quests nav button {padding-inline:3px;min-width:40px}

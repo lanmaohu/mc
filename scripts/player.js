@@ -305,6 +305,10 @@ export class Player {
     this.updateToolbarCounts();
   }
 
+  get isInvisible() {
+    return this.potions.active('invisibilityPotion');
+  }
+
   get arenaRestricted() {
     return Boolean(this.arenaController?.restricted || this.teamView?.inRound?.());
   }
@@ -1170,7 +1174,7 @@ export class Player {
   }
 
   #updateThirdPersonView(dt) {
-    const invisible = this.potions.active('invisibilityPotion');
+    const invisible = this.isInvisible;
     const showItem = showHeldItem(invisible, this.activeSlot, getSkin(this.currentSkinType));
     const tool = this.tool.container.children[0];
     if (tool) tool.visible = showItem;
@@ -1332,7 +1336,11 @@ export class Player {
    * 玩家受到伤害与击退
    */
   takeDamage(amount, knockbackDir, knockbackPower = 6, sourceName = '怪物', hitMeta = null) {
-    if (this.isDead || isInvulnerable(this.armor, this.potions.effects)) return;
+    if (this.isDead || !(amount > 0)) return;
+    if (isInvulnerable(this.armor, this.potions.effects)) {
+      this.hud?.showShield?.();
+      return;
+    }
     const { volleyId, arrowIndex } = hitMeta ?? {};
     const isVolley = typeof volleyId === 'string' && volleyId.length > 0 &&
       Number.isInteger(arrowIndex) && arrowIndex >= 0 && arrowIndex < 3;

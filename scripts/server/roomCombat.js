@@ -155,8 +155,14 @@ export function createRoomCombat({
     const victimProfile = room.profiles.get(victimKey);
     const armor = victimProfile?.armor;
     if (isInvulnerable(armor, victimProfile?.potionEffects)) {
-      // Consume an existing tick on schedule, but don't start new burns or poison.
-      return origin === 'burn' || origin === 'poison';
+      // Consume ongoing ticks silently. A shield notice is never a damage event.
+      if (origin === 'burn' || origin === 'poison') return true;
+      sendJson(victim.socket, { type: 'combat_notice', shield: 'self' });
+      // Don't turn splash damage into a detector for invisible players.
+      if (!(victimProfile.potionEffects.invisibilityPotion > Date.now()) && !victim.isInvisible) {
+        sendJson(attacker.socket, { type: 'combat_notice', shield: 'target' });
+      }
+      return false;
     }
     const attackerProfile = room.profiles.get(attackerKey);
     const counter = kind === 'direct' && armor?.chest === 'diamondChestplate' && !attacker.isDead && attacker.hp > 0 &&

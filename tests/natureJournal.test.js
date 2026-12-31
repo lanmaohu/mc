@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Scene } from 'three';
 import { NatureJournal, scenicDistance } from '../scripts/natureJournal.js';
+import { natureView } from '../scripts/natureView.js';
 import { NatureEffects } from '../scripts/natureEffects.js';
 import { selectTarget, followTarget } from '../scripts/returnTarget.js';
 import { questPage } from '../scripts/questPrompts.js';
@@ -32,7 +33,8 @@ test('discoveries require a live visit at the right height and persist per profi
   assert.equal(scenicDistance(origin,pond),3);
   assert.deepEqual(journal.scan(world,origin,'room-A',true),['pond']);
   assert.deepEqual(journal.scan(world,origin,'room-A',true),[]);
-  assert.deepEqual([...saved.values()],['["pond"]']);
+  assert.equal(saved.get(journal.key),'["pond"]');
+  assert.deepEqual(JSON.parse(saved.get(journal.key+':visits')),{pond:{x:3,y:12,z:0}});
   journal.reset();
   journal.scan(world,origin,'room-A',false);
   assert.ok(journal.seen.has('pond'));
@@ -81,10 +83,10 @@ test('petals and fireflies have bounded draw counts and respond to time and leav
 
 test('remote visits are restored before spawn, genuine new visits are saved once and scoped to their owner',t=>{
   const saved=new Map();
-  let writes=0;
+  const writes=[];
   const before=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
-    getItem:key=>saved.get(key)??null, setItem:(key,value)=>{writes++;saved.set(key,value);}
+    getItem:key=>saved.get(key)??null, setItem:(key,value)=>{writes.push(key);saved.set(key,value);}
   }});
   t.after(()=>{ if(before) Object.defineProperty(globalThis,'localStorage',before);else delete globalThis.localStorage; });
   const world=worldWithSites(), journal=new NatureJournal();
@@ -93,11 +95,11 @@ test('remote visits are restored before spawn, genuine new visits are saved once
   assert.deepEqual(journal.scan(world,origin,'account-A',true,remote),['peach']);
   assert.deepEqual(journal.missing(remote),['peach']);
   assert.deepEqual(journal.scan(world,origin,'account-A',true,remote),[]);
-  assert.equal(writes,1);
+  assert.deepEqual(writes,[journal.key,journal.key+':visits']);
   assert.deepEqual(JSON.parse(saved.get(journal.key)),['pond','pine','peach']);
   assert.deepEqual(journal.scan(world,origin,'account-B',true,['peach']),['pond']);
   assert.ok(!journal.seen.has('pine'));
-  assert.equal(writes,2);
+  assert.deepEqual(writes.slice(2),[journal.key,journal.key+':visits']);
 });
 
 test('a nearby reachable site wins over one far overhead, and a streaming target stays unconfirmed',()=>{
@@ -113,4 +115,45 @@ test('a nearby reachable site wins over one far overhead, and a streaming target
   world.getChunk().loaded=true;
   world.getChunk().natureSites.delete(96);
   assert.equal(journal.resolve(world,target),null);
+});
+
+test('revisit remembers only reached sites, survives unloading and reload, and retires a removed site',t=>{
+  const saved=new Map(), old=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value)
+  }});
+  t.after(()=>old?Object.defineProperty(globalThis,'localStorage',old):delete globalThis.localStorage);
+  const world=worldWithSites(),chunk=world.getChunk(),journal=new NatureJournal();
+  saved.set('mc:nature:0:A','["pond"]');
+  journal.scan(world,origin,'A',false,['peach']);
+  assert.equal(journal.visits.size,0);
+  assert.deepEqual(journal.scan(world,origin,'A',true),[]);
+  assert.equal(journal.visits.get('pond').x,3);
+  assert.ok(!journal.visits.has('peach'));
+  chunk.natureSites.set(640,{...pond,x:20});
+  journal.scan(world,{...origin,x:20},'A',true);
+  chunk.loaded=false;
+  const reopened=new NatureJournal();
+  reopened.scan(world,origin,'A',true);
+  assert.equal(reopened.nearest.size,0);
+  const last=reopened.visits.get('pond');
+  assert.deepEqual(last,{x:20,y:12,z:0});
+  const target=selectTarget('nature',{nature:{...last,id:'pond'}});
+  assert.equal(followTarget(target,{nature:reopened.resolve(world,target)},origin,0).distance,20);
+  chunk.loaded=true;
+  reopened.scan(world,origin,'A',false);
+  assert.equal(reopened.nearest.get('pond').x,3);
+  assert.equal(reopened.visits.get('pond').x,20);
+  const view=()=>natureView({world,nature:reopened,player:{position:origin}},
+    (op,label,cls,disabled)=>disabled ? '' : '['+op+']');
+  assert.match(view(),/\[revisit-pond\]/);
+  assert.doesNotMatch(view(),/\[revisit-peach\]/);
+  chunk.natureSites.delete(640);
+  reopened.scan(world,origin,'A',false);
+  assert.equal(reopened.visits.size,0);
+  assert.ok(reopened.seen.has('pond'));
+  assert.doesNotMatch(view(),/\[revisit-pond\]/);
+  reopened.scan(world,origin,'B',false);
+  assert.equal(reopened.visits.size,0);
+  assert.equal(reopened.seen.size,0);
 });

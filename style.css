@@ -3075,6 +3075,23 @@ body.touch-mode #touch-more-drawer button:disabled { color: #bdc6cf; background:
 body.touch-mode #touch-more-drawer [data-team-damage][aria-pressed=true] {
   background: #693b32; color: #ffdbc4; border-color: #ffad94; opacity: 1;
 }
+#shield-feedback:not([hidden]) {
+  position: fixed; z-index: 13; top: 50%; left: calc(50% + 20px); transform: translateY(-50%);
+  display: flex; align-items: center; gap: 4px; pointer-events: none;
+  font: bold 13px/1.5 system-ui; color: #cefdff; background: #0b2b43ed;
+  border: 1px solid #75eafa; border-radius: 7px; padding: 3px 7px;
+}
+@media (max-height: 600px) and (orientation: portrait) {
+  #shield-feedback:not([hidden]) { top: calc(50% - 12px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #shield-feedback svg { animation: shield-flash .36s ease-out; }
+  @keyframes shield-flash {
+    from { transform: scale(1.4); filter: drop-shadow(0 0 7px #cbffff); }
+    to { transform: scale(1); filter: none; }
+  }
+}
+body:has(#touch-more-drawer:not([hidden])) #shield-feedback { visibility: hidden; }
 #hit-feedback, #hit-feedback * { pointer-events: none; }
 #hit-feedback { position: fixed; left: 50%; top: 50%; z-index: 9; }
 .hit-lines {

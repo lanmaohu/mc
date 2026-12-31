@@ -300,6 +300,7 @@ export class BowCombatController {
   }
 
   receiveNotice(msg) {
+    if (msg.shield) return this.hud.showShield(msg.shield === 'target');
     if (msg.poisoned) this.hud.showToast('☠️ 中毒 · 每秒失去 3 点生命，持续 10 秒', 2200);
     else if (msg.burning) this.hud.showToast('🔥 被火箭点燃，持续受到燃烧伤害', 2200);
     else if (msg.reason) this.#warn(msg.reason);

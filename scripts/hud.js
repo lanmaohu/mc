@@ -432,7 +432,24 @@ export class SurvivalHUD {
     }, 150);
   }
 
+  showShield(target = false) {
+    const badge = document.getElementById('shield-feedback');
+    if (!badge) return;
+    const label = target ? '对方无敌' : '无敌';
+    const text = badge.querySelector('span');
+    // Multiple impacts from a volley should produce a single flash.
+    if (!badge.hidden && text.textContent === label && performance.now() - this.shieldStart < 300) return;
+    this.shieldStart = performance.now();
+    text.textContent = label;
+    badge.hidden = false;
+    clearTimeout(this.shieldTimer);
+    this.shieldTimer = setTimeout(() => { badge.hidden = true; }, 850);
+  }
+
   clearHits() {
+    clearTimeout(this.shieldTimer);
+    const badge = document.getElementById('shield-feedback');
+    if (badge) badge.hidden = true;
     clearTimeout(this.hitTimer);
     this.hits = null;
     const root = document.getElementById('hit-feedback');

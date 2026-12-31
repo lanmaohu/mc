@@ -20,7 +20,7 @@ function guide(m,dt,x,z,near) {
   m.x=Math.min(m.goal,m.x+dt*3.25);
   if(before!==m.goal && m.x===m.goal) m.pause=1.15;
   m.running=m.x<m.goal;
-  m.lookBack=!m.running && m.x>-7 && x<m.x+.4;
+  m.lookBack=near && !m.running && m.x>-7 && x<m.x+.4;
 }
 
 function canStand(read,x,z) {
@@ -28,8 +28,9 @@ function canStand(read,x,z) {
   return isSolidBlockId(read(x,0,z)) && !read(x,1,z) && !read(x,2,z);
 }
 
-function walk(m,dt,x,z,read,t) {
-  const gap=Math.hypot(x-m.x,z-m.z);
+function walk(m,dt,x,z,read,t,visible) {
+  const gap=visible ? Math.hypot(x-m.x,z-m.z) : Infinity;
+  if (!visible) m.flee=0;
   if(m.flee>0) m.flee=Math.max(0,m.flee-dt);
   const panic=m.flee>0;
   if(!m.target || m.until<t || panic!==m.panic || !canStand(read,m.target.x,m.target.z)) {
@@ -114,7 +115,7 @@ export function stepAnimal(m,p,t,dt,viewer,read,flowers) {
     guide(m,dt,x,z,near);
   } else if(p.kind==='deer') {
     if(near && !viewer.crouching && gap<5 && viewer.closing>3.3) m.flee=2.3;
-    walk(m,dt,x,z,read,t);
+    walk(m,dt,x,z,read,t,near);
   } else if(p.kind==='wings') {
     butterflies(m,p,flowers,dt,near && gap<2.8);
   } else if(p.kind==='turtle') turtle(m,p,t,read);

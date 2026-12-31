@@ -167,3 +167,21 @@ test('mounted wing tips retract by solid walls, hidden peers and unloaded local 
   field.update(.1,true,{});
   assert.ok(!rp.dragonPose && !field.followers.size && !field.animals.size && !field.solid.count);
 });
+
+test('an invisible visitor neither startles animals nor leads them to track the player',()=>{
+  const hidden={...viewer,hidden:true,closing:6};
+  const stag=run('deer',{},1,hidden);
+  assert.equal(stag.panic,false);
+  assert.deepEqual(stag,run('deer',{},1,{...hidden,x:2,z:0}));
+  const wings=run('wings',{},1,hidden);
+  assert.equal(wings.scatter,0);
+  const fox=run('fox',{},1,{...hidden,x:-7,z:0});
+  assert.equal(fox.x,-7);
+  assert.equal(fox.lookBack,false);
+  run('fox',fox,1.1,{...viewer,x:-7,z:0});
+  assert.equal(fox.running,true);
+  run('wings',wings,1.1,viewer);
+  assert.ok(wings.scatter>0);
+  run('deer',stag,1.1,{...hidden,hidden:false});
+  assert.equal(stag.panic,true);
+});
