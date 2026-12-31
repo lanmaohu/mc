@@ -24,6 +24,7 @@ function rewards(m, p) {
 
 export function results(m, finish) {
   if (!supported(m.mode)) throw new RangeError('玩法已下线');
+  if(m.dojo)return [];
   return m.players.filter(p => !p.bot).map(p => {
     const winner = !p.left && !finish.abort && !finish.draw && (finish.winner
       ? p.team === finish.winner : !!finish.winners?.includes(p.id));
@@ -220,7 +221,7 @@ export class ArcadeStore {
           for(const p of active)started.run(p.id);
         }
       }
-      if (m.mode === 'journey' && !m.endless) {
+      if (m.mode === 'journey' && !m.endless && !m.dojo) {
         const today=beijingDay(this.clock());
         for (const p of active) if (p.progress) {
           this.saveJourney(room,m,p);
@@ -229,12 +230,12 @@ export class ArcadeStore {
       }
       // One row for each attempt, even if the party retries or ends a
       // seven-stage session without ever playing another chapter.
-      if(!m.endless&&m.journey?.attempt){
+      if(!m.dojo&&!m.endless&&m.journey?.attempt){
         if(m.reports?.length){
           const first=m.reports[0].game;
           this.record(room,{...m,id:first,result:m.result||{abort:false}});
         }
-      }else if (finish&&!m.endless) this.record(room,m);
+      }else if (finish&&!m.endless&&!m.dojo) this.record(room,m);
       const data = JSON.stringify(m), payload=JSON.stringify({data,check:digest(data)});
       this.db.prepare(`INSERT INTO live(room,game,version,payload) VALUES(?,?,?,?)
         ON CONFLICT(room,game) DO UPDATE SET version=excluded.version,payload=excluded.payload`)

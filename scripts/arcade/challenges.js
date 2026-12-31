@@ -60,16 +60,20 @@ export function resolveChallenge(s,w,party,struck){
     if(w.kind==='rock'&&s.stage===1&&hit)fail(s,p,'rock','被落石击中');
     if(!ids.includes(p.id))continue;
     const c=ledger(s,p);
-    if(w.kind==='rock'&&!hit&&(s.stage===1||(s.stage===7&&s.boss.phase===1&&c.count===0))){
+    // A final-chapter drill enters one phase directly. Other seals must
+    // stay empty, and a regular run still needs all three in order.
+    const seventh=phase=>s.stage===7&&s.boss.phase===phase&&(s.dojo===w.kind||c.count===phase-1);
+    if(w.kind==='rock'&&!hit&&(s.stage===1||seventh(1))){
       earn(s,p,'rock',w);
     }
-    if(w.kind==='charge'&&w.collision&&(s.stage===2||(s.stage===7&&s.boss.phase===2&&c.count===1))){
+    if(s.dojo==='charge'&&hit)fail(s,p,'charge','冲锋撞到了你，锁定后要横移');
+    if(w.kind==='charge'&&w.collision&&(s.stage===2||seventh(2))){
       earn(s,p,'pillar',w,ids);
     }
     // A temporary refuge prevents unavoidable damage but is not a stone
     // platform. The star requires actually standing on one at impact.
     if(w.kind==='fire'&&!hit&&p.grounded!==false&&p.y>=.49&&p.y<=.6&&
-      (s.stage===5||(s.stage===7&&s.boss.phase===3&&c.count===2))&&
+      (s.stage===5||seventh(3))&&
       s.platforms.some(o=>Math.hypot(o.x-p.x,o.z-p.z)<=o.radius)){
       earn(s,p,'fire',w);
       c.platformUntil=s.now+2000;

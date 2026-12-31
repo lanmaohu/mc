@@ -21,6 +21,29 @@ const deny = reason => ({ ok: false, reason });
 const success = message => ({ ok: true, message });
 const teammate = (m, p) => m.players.find(q => q.id !== p.id && q.team === p.team && !q.left);
 
+// An order belongs to this pair of lives and this connection only. A
+// restored or replaced seat must never resume a cached steering command.
+function activeOrder(m, caller, bot) {
+  const order = bot?.order;
+  return order && !m.result && m.time < order.until &&
+    caller?.ping?.until === order.until && caller.ping.item === order.item &&
+    caller.id === order.caller && caller.online && bot.online && living(caller) && living(bot) &&
+    order.life === caller.deaths && order.botLife === bot.deaths &&
+    order.epoch === (caller.buildEpoch || 0) && order.botEpoch === (bot.buildEpoch || 0);
+}
+
+export function invalidateOrders(m) {
+  if (m.mode !== 'bed' || m.practice !== 'ally') return;
+  for (const bot of m.players) {
+    if (!bot.bot || !bot.order) continue;
+    const caller = m.players.find(p => p.id === bot.order.caller);
+    if (activeOrder(m, caller, bot)) continue;
+    if (caller?.ping?.until === bot.order.until) delete caller.ping;
+    delete bot.order;
+    if (bot.ai) bot.ai.next = 0;
+  }
+}
+
 function transfer(m, p, { target, origin, item, n }) {
   if (!near(p, chestPoint(p.team))) return deny('请靠近自家商人旁的箱子');
   if (target !== 'private' && !(target === 'team' && m.size === 2)) return deny('本局没有这个箱子');
@@ -62,11 +85,23 @@ export function tacticalAction(m, p, a) {
     }
     case 'chest': return transfer(m, p, a);
     case 'ping': {
-      if (m.size !== 2 || !teammate(m, p)) return deny('没有在场队友');
+      const ally = teammate(m, p);
+      if (m.size !== 2 || !ally) return deny('没有在场队友');
       if (!Object.hasOwn(PINGS, a.item)) return deny('请选择队伍标记');
       if (p.nextPing > m.time) return deny('每 2 秒可标记一次');
+      const order = m.practice === 'ally' && ally.bot && !p.bot;
+      if (order && (!living(ally) || !ally.online)) {
+        return deny(ally.respawnAt ? '队友正在复活，请稍后再发' : '队友已出局');
+      }
       p.nextPing = m.time + 2000;
       p.ping = { item: a.item, text: PINGS[a.item], until: m.time + 5000 };
+      if (order) {
+        if (ally.order && ally.ai) ally.ai.next = 0;
+        ally.order = {
+          caller:p.id, seq:a.seq, item:a.item, until:p.ping.until, life:p.deaths, botLife:ally.deaths,
+          epoch:p.buildEpoch || 0, botEpoch:ally.buildEpoch || 0,
+        };
+      }
       return success('已通知队友 · ' + p.ping.text);
     }
     case 'trap': {
@@ -84,6 +119,7 @@ export function tacticalAction(m, p, a) {
 
 export function tickTactics(m) {
   if (m.result || m.paused) return;
+  invalidateOrders(m);
   // Even a blocked entry consumes the boundary crossing. Waiting on the
   // island or buying a trap with an enemy already inside cannot re-trigger.
   for (const p of m.players) {
@@ -104,13 +140,15 @@ export function tickTactics(m) {
 export function tacticView(m, p) {
   if (m.result || p.left) return {};
   const t = m.teams[p.team];
-  const ping = teammate(m, p)?.ping;
+  const ally = teammate(m, p), ping = ally?.ping;
+  const order = activeOrder(m, p, ally) && ally.order;
   return {
     privateBox: { ...(p.chest ?? emptyBox()) },
     teamBox: m.size === 2 ? { ...(t.chest ?? emptyBox()) } : null,
     traps: [...(t.traps || [])],
     ping: ping?.until > m.time ? { text: ping.text, until: ping.until } : null,
     pingSite: ping?.until > m.time ? ping.item : undefined,
+    orderAck: order?.text ? {item:order.item, text:order.text, until:order.until} : undefined,
     trigger: t.trigger?.until > m.time ? t.trigger.text : '',
     nextPing: p.nextPing || 0,
     slowUntil: p.slowUntil || 0, blindUntil: p.blindUntil || 0, weakUntil: p.weakUntil || 0,
@@ -120,6 +158,7 @@ export function tacticView(m, p) {
 export function clearTactics(m) {
   for (const p of m.players) {
     delete p.ping;
+    delete p.order;
     delete p.chest;
   }
   for (const t of Object.values(m.teams)) {

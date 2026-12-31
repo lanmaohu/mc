@@ -35,7 +35,7 @@ export function startFloor(m,team){
     throw new RangeError('无尽挑战需全队普通七关通关');
   }
   const run=m.endless??={start,count:team.length,practice:start>1,completed:start-1,elapsed:0};
-  for(const p of team)delete p.lamp;
+  for(const p of team){delete p.lamp;delete p.supplyReceipt;}
   const carry=team.map(p=>run.floor?{
     hp:p.hp,energy:p.energy,revives:p.revives,out:p.out,reviveAt:p.reviveAt,
     selfSaved:p.selfSaved,stats:p.stats,damage:p.damage,remaining:p.remaining,
@@ -178,20 +178,39 @@ export function clearFloor(m){
   for(const p of m.players){
     p.floorShield=0;
     p.barriers=[];
+    if(run.pickUntil&&supplyDefault(p)==='skip')run.choices[p.id]='skip';
   }
 }
 
-function choose(run,p,key,now){
+export function supplyAvailable(p,key){
+  if(p.out||p.left||p.hp<=0&&!p.reviveAt)return false;
+  if(key==='shield')return true;
+  if(key==='heal')return p.hp>0&&p.hp<p.maxHp;
+  return key==='energy'&&p.hp>0&&p.energy<100;
+}
+
+export function supplyDefault(p){
+  return ['heal','energy','shield'].find(key=>supplyAvailable(p,key))||'skip';
+}
+
+function choose(run,p,key,now,automatic=false){
   run.choices[p.id]=key;
-  if(key==='heal'&&p.hp>0)restored(p,30,now);
-  if(key==='energy')p.energy=Math.min(100,p.energy+30);
-  // Shield is consumed by prepareFloor on entry, never at checkpoint time.
+  if(key==='skip')return;
+  // A pending revival can reserve a shield, never restore a life here.
+  let gain=20;
+  if(key==='heal')gain=restored(p,30,now);
+  if(key==='energy'){
+    const before=p.energy;
+    p.energy=Math.min(100,before+30);
+    gain=p.energy-before;
+  }
+  p.supplyReceipt={floor:run.floor,automatic,gain};
 }
 
 export function expirePicks(m,now){
   const run=m.endless;
   if(!run.pickUntil||now<run.pickUntil)return;
-  for(const p of m.players)if(!Object.hasOwn(run.choices,p.id))choose(run,p,'heal',now);
+  for(const p of m.players)if(!Object.hasOwn(run.choices,p.id))choose(run,p,supplyDefault(p),now,true);
   run.pickUntil=0;
 }
 
@@ -201,6 +220,7 @@ export function floorAction(m,p,{type,target},now,create){
   expirePicks(m,now);
   if(type==='endlessPick'){
     if(!run.pickUntil||Object.hasOwn(run.choices,p.id)||!bonus.includes(target))return fail('本层补给不可重复选择');
+    if(!supplyAvailable(p,target))return fail('此项补给当前无效，请选择其他补给');
     choose(run,p,target,now);
     if(m.players.every(q=>Object.hasOwn(run.choices,q.id)))run.pickUntil=0;
     return ok('补给已选择');

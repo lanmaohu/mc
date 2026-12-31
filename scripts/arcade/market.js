@@ -1,7 +1,7 @@
 import { BASES } from '../sky/board.js';
 import { catalog, NAMES, quote } from '../sky/economy.js';
 import { chestPoint, trapsAllowed, trapQuote, TRAPS } from '../sky/tactics.js';
-import { mapSheet } from './tacticalMap.js';
+import { mapSheet, routeClick } from './tacticalMap.js';
 
 const TABS = { stars: '★ 常用', blocks: '建筑', arms: '武器', armor: '防御', items: '道具', team: '团队' };
 const DEFAULTS = ['cloud', 'wood', 'stone', 'sword', 'arrow', 'heal'];
@@ -172,14 +172,9 @@ export function marketClick(a, key) {
     saveStars(s);
     a.paint(); return true;
   } else if (op === 'tab') s.tab = id;
-  else if (op === 'pin') {
-    a.waypoint = a.waypoint === id ? null : id;
-    a.close();
-    return true;
-  } else if (op === 'ping' || op === 'trap') {
-    if (a.pending) return true;
-    a.action(op, { item: id });
-    if (op === 'ping') a.close();
+  else if (routeClick(a, op, id)) return true;
+  else if (op === 'trap') {
+    if (!a.pending) a.action(op, { item: id });
     return true;
   } else if (op === 'ore') s.ore = id;
   else if (op === 'store' || op === 'take') {

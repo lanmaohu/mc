@@ -1,6 +1,6 @@
 import { STAGES } from './campaign.js';
 import { bearing } from './motion.js';
-import { floorPlan, lamps, LIGHT_MS, LAMP_TIME } from './endless.js';
+import { floorPlan, lamps, LIGHT_MS, LAMP_TIME, supplyDefault, supplyAvailable } from './endless.js';
 
 const waveNames={melee:'石卫围攻',ranged:'箭雨阵',mixed:'双面夹击',rescue:'营救引路人'};
 const picks={heal:'回血 30',shield:'护盾 20',energy:'能量 30'};
@@ -56,11 +56,14 @@ export function floorPanel(a,btn){
   const higher=!record||r.completed>record.floor||r.completed===record.floor&&r.elapsed<record.elapsed;
   const best=!p.growth?.endlessBest?'':higher?'　·　个人新纪录':'　·　个人最佳 '+record.floor+' 层';
   const summary=r.practice?'第 '+r.start+' 层起步 · 练习不计榜':'正式纪录已保存'+best;
-  const gift=wait?
+  const fallback=supplyDefault(p);
+  const reward=p.supplyReceipt?.floor===r.floor?p.supplyReceipt:null;
+  const amount=reward&&selected!=='shield'?' · 实际 '+(reward.gain<.1?'增加不足 0.1':'+'+Number(reward.gain.toFixed(1))):'';
+  const gift=selected==='skip'?'<p>本局已出局，无需选择补给。</p>':wait?
     '<div class="ca-row"><strong>选择一项带入第 '+(r.floor+1)+' 层</strong><b>'+seconds+' 秒</b></div>'+
-    '<div class="ca-row">'+Object.entries(picks).map(([k,name])=>btn('endlessPick/'+k,name,k==='heal'?'gold':'',!!a.pending)).join('')+'</div>'+
-    '<p>超时自动回血。生命、能量不超过上限，护盾仅下层有效。</p>':
-    selected?'<p>✓ 已选'+picks[selected]+(r.pickUntil?'　等待队友选择 · '+seconds+' 秒':'')+'</p>':'';
+    '<div class="ca-row">'+Object.entries(picks).map(([k,name])=>btn('endlessPick/'+k,name,k===fallback?'gold':'',!!a.pending||!supplyAvailable(p,k))).join('')+'</div>'+
+    '<p>超时自动选择'+picks[fallback]+'。已满的选项不可用，护盾仅下层有效。</p>':
+    selected?'<p>✓ '+(reward?.automatic?'超时已选':'已选')+picks[selected]+amount+(r.pickUntil?'　等待队友选择 · '+seconds+' 秒':'')+'</p>':'';
   const tally=r.count+' 人组　·　'+(r.elapsed/1000).toFixed(2)+' 秒';
   const next=(voted?'已同意':'继续第 '+(r.floor+1)+' 层')+'　'+r.votes.length+'/'+r.count;
   return {

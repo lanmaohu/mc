@@ -16,3 +16,45 @@
   #cloud-arcade .ca-products{grid-template-columns:minmax(0,1fr);gap:6px}
   #cloud-arcade .ca-market-ores{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* The map changes on every snapshot, but controls stay in their own columns. */
+#cloud-arcade .ca-atlas-panel.ca-plan{align-items:start;line-height:1.42}
+#cloud-arcade .ca-plan>div{min-width:0}
+#cloud-arcade .ca-plan .ca-map-ack:not(:empty){
+  background:#0d3a3b;border:1px solid #297569;border-radius:6px;color:#84f6d3;
+  padding:6px 9px;margin-bottom:6px
+}
+#cloud-arcade .ca-plan .ca-atlas+small+small{margin-top:1px;color:#78f2d5}
+#cloud-arcade .ca-plan small span{color:#ffdc68}
+#cloud-arcade .ca-plan .ca-route-details span{color:#78f2d5}
+#cloud-arcade .ca-plan small i,#cloud-arcade .ca-plan .ca-route-details .ca-no-route{font-style:normal;color:#ffa49c}
+#cloud-arcade .ca-plan .ca-route-details{
+  display:grid;align-content:center;gap:4px;min-height:62px;
+  background:#102038;padding:7px 9px;margin-top:6px;
+  border:1px solid #395679;border-radius:7px;font-size:14px
+}
+#cloud-arcade .ca-plan .ca-route-summary{display:flex;align-items:center;justify-content:space-between;color:#78f2d5;gap:6px;flex-wrap:wrap}
+#cloud-arcade .ca-plan .ca-route-summary b{color:#ffe2a6}
+#cloud-arcade .ca-plan progress{vertical-align:middle;accent-color:#ffcf68;width:23%;height:11px}
+#cloud-arcade .ca-plan .ca-map-calls{
+  display:grid;align-items:center;gap:5px;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:7px;
+  border-top:1px solid #3b5578;padding-top:7px;text-align:center
+}
+#cloud-arcade .ca-plan .ca-map-calls button{padding-inline:3px}
+#cloud-arcade .ca-plan .ca-route-materials button{color:#ffe2a6;border-top-color:#c89856}
+#cloud-arcade .ca-plan .ca-pin-grid button.chosen{color:#fff;border-top-color:#49ecc7}
+#cloud-arcade footer:has([data-k="market/unpin"]){display:grid;grid-template-columns:auto 1fr 1fr}
+#cloud-arcade footer:has([data-k="market/unpin"]):has([data-k^="market/ping/"]){grid-template-columns:auto 1fr 1fr 1fr}
+#cloud-arcade footer:has([data-k="market/unpin"]) button{padding-inline:4px}
+@media (max-width:590px){
+  #cloud-arcade .ca-atlas-panel.ca-plan{gap:7px}
+  #cloud-arcade .ca-plan .ca-atlas svg{max-height:clamp(140px,100dvh - 525px,225px)}
+  #cloud-arcade footer:has([data-k="market/unpin"]){padding-inline:6px;gap:3px}
+  #cloud-arcade footer:has([data-k="market/unpin"]) button{font-size:14px;padding-inline:2px}
+}
+@media (max-height:500px) and (min-width:591px){
+  #cloud-arcade .ca-plan>div:first-child{display:flex;flex-direction:column}
+  #cloud-arcade .ca-plan .ca-atlas{order:-2}
+  #cloud-arcade .ca-plan .ca-route-details{order:-1;min-height:55px;padding:5px 7px;margin:4px 0}
+  #cloud-arcade .ca-plan .ca-atlas svg{max-height:clamp(124px,100dvh - 262px,205px)}
+}

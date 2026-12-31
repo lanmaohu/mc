@@ -15,6 +15,8 @@ import { reportReason } from './battleStrip.js';
 import { marketSheet } from './market.js';
 import { bedGuide } from './tacticalMap.js';
 import { bearing } from './motion.js';
+import { dojoEntry, dojoPanel, dojoStatus, dojoAlert } from './dojoPanel.js';
+import { dojoName } from './dojo.js';
 import { comboHint, comboRule } from './combo.js';
 import { inZone } from '../sky/board.js';
 import { catalog } from '../sky/economy.js';
@@ -50,6 +52,7 @@ const practiceModes={solo:'单挑电脑',ally:'电脑做队友',duo:'好友组�
 const levels={easy:'简单',normal:'普通',hard:'困难'};
 const training=o=>practiceModes[o.practice]+' · '+levels[o.difficulty];
 function rules(mode,o){
+  if(o.dojo)return line('练习 · '+dojoName(o.dojo)+' · 30 秒')+note('这次只练一招，不扣正式复活次数，不改变进度或奖励。');
   if(o.endlessStart)return note('无尽挑战 · '+(o.endlessStart===1?'正式计榜':'练习不计榜')+' · 从第 '+o.endlessStart+' 层出发。每人有 2 次基础复活，任一队员退出即全队结算。');
   return (o.practice?line('练习 · '+training(o)+'　'+(o.practice==='ally'?'一人一电脑':o.practice==='duo'?'两位好友':'一人')+' 对 '+o.size+' 台电脑。胜场单独计算。'):'')+note(modes[mode][4]+(mode==='bed'?(o.variant==='magic'?' 启用角色神通、特殊道具和团队强化。':' 角色只换外观。')+(o.size===2?' 双人同队共享一张床和强化。':''):''))
     +(mode==='bed'&&o.variant==='magic'?note('云旗争夺 · 45 秒首开，随后每 90 秒南北钻岛轮换。独占旗圈 5 秒，离旗心最近的队员得到 2 钻石。'):'')
@@ -237,6 +240,7 @@ function starRows(m){
 export function playSheet(a){
   const m=a.m,p=m.me,close=btn('close','继续游戏');
   if(a.page==='exit')return sheet('离开这场比赛？',note(m.endless?'退出将为所有队员结算。未完成的层不计入成绩。':'离开后不能再加入本局，原世界进度会保留。'),close+btn('exit','退出并返回世界','danger'));
+  if(m.dojo)return dojoPanel(a,btn);
   if(m.result&&m.endless){
     const e=m.endless;
     return sheet('无尽挑战 · '+(e.practice?'练习结束':'本次战绩'),
@@ -259,7 +263,7 @@ export function playSheet(a){
     (m.journey&&!m.endless?note(comboRule):'')+
     (trainingHint(m)?note('走近矿机采 4 铁 → 商人购买 16 云块 → 到桥头预览并长按搭桥。')+
       btn('lesson',a.skipTraining?'重看引导':'跳过引导'):'')+
-    (m.mode==='bed'?note('按 M 或点地图、标记查看实时桥路。单挑可导航，双人可召集队友。神通夺旗时站在地面光圈内，双方争夺或全员离圈会清空进度，隐身不参与。')+
+    (m.mode==='bed'?note('按 M 或点地图、标记查看实时桥路。选目的地查看省料路线，双人点发给队友才下令。求援、敌人偷家可直接呼叫。神通夺旗时站在地面光圈内，双方争夺或全员离圈会清空进度，隐身不参与。')+
       note('基地一侧是铁金矿，另一侧找肥鱼商人。左键攻击、F 挖掘、右键放置、B 预览搭桥，再按住 B 或搭桥键连续建造。背包可包床、开防坠、存取资源。'):''),close+btn('settings','操作设置'));
   if(m.mode==='bed'){
     if(a.page==='shop')return marketSheet(a,btn);
@@ -289,6 +293,7 @@ export function playSheet(a){
         (cleared&&s.stage<7?btn('do/next','下一关','gold',!m.next?.ok):btn('finish','结算','gold',!m.retry?.ok)):'');
       return sheet(heading,line((cleared?'通关　'+'★'.repeat(p.starResult?.stars??s.stars??0):esc(s.reason))+
         (cleared&&!p.earnedStage?'　错过通关，可重打补关':''))+
+        (!cleared&&m.players.length===1?dojoEntry(s.stage,btn,!!a.pending):'')+
         resultEvents(m,btn,!!a.pending)+(why?note(esc(why)):'')+starRows(m)+(m.report?report(m.report,true):'')+teamOptions(m,p),foot);
     }
     if(a.page==='rescue'){
@@ -311,6 +316,7 @@ export function playSheet(a){
 const clampPercent=n=>Math.min(100,Math.max(0,n));
 const hold=(id,text)=>'<button data-hold="'+id+'">'+text+'</button>';
 function journeyGuide(a){
+  if(a.m.dojo)return '';
   const {m,yaw}=a,s=m.journey,p=m.me;
   if(s.phase==='prepare'&&m.endless?.lamps)return '<span>'+lampHint(m)+'</span>';
   if(s.phase==='prepare'&&!m.endless)return '<span>近远合击 · '+(s.count===1?'换武器':'两人接招')+' 4秒内</span>';
@@ -363,9 +369,10 @@ export function controls(a){
     }
   }
   if(j){
-    if(m.endless)status=endlessStatus(m);
+    if(m.dojo)status=dojoStatus(m);
+    else if(m.endless)status=endlessStatus(m);
     else status+='　'+STAGES[j.stage-1].name+' · '+esc(j.boss.name)+' '+j.boss.hp+'<meter min="0" max="'+j.boss.maxHp+'" value="'+j.boss.hp+'"></meter>';
-    info=hp+'　复活 ×'+p.revives+'　'+sec(j.until-t)+(j.stage===3?'　氧气 '+sec(p.oxygen):'');
+    info=hp+(m.dojo?'':'　复活 ×'+p.revives)+'　'+sec(j.until-t)+(j.stage===3?'　氧气 '+sec(p.oxygen):'');
     gear+=atSlot('length','perspective',a.view?.thirdPerson?'第一人称':'第三人称');
     if(j.phase==='prepare'){
       alert=m.endless?endlessTip(m):challengeHint(j,p)||STAGES[j.stage-1].tip;
@@ -383,13 +390,13 @@ export function controls(a){
       info=hp+'　'+sec(j.until-t);
       alert=p.mistakeUntil>t?'误击 −10 · 镜阵变换':j.mirror.ready>t?'破阵成功 · 镜阵变换':'找倒影 · 靠近攻击或切弓蓄力';
       gear+=btn('gear','镜阵');
-    }else gear+=btn('gear','法宝');
+    }else gear+=btn('gear',m.dojo?'练习':'法宝');
     if(j.phase==='fight'){
-      const hint=m.endless?endlessTip(m):challengeHint(j,p);
+      const hint=m.dojo?dojoAlert(m):m.endless?endlessTip(m):challengeHint(j,p);
       if(hint)alert=hint;
       if(j.stage===6&&p.webUntil>t)info+='　破网 '+(2-(j.webs.find(w=>w.player===p.id)?.hp||2))+'/2';
       const solo=p.role==='tangseng'&&j.count===1;
-      gear+=atSlot('bag','ultimate',solo?(p.selfSaved?'已自救':'自救'):'大招',p.energy>=100?'gold':'',solo||p.energy<100);
+      if(!m.dojo)gear+=atSlot('bag','ultimate',solo?(p.selfSaved?'已自救':'自救'):'大招',p.energy>=100?'gold':'',solo||p.energy<100);
       if(j.stage===6&&!(p.webUntil>t)&&p.webImmuneUntil>t)info+='　脱困保护 '+sec(p.webImmuneUntil-t);
       if(p.loadout?.includes('fan'))gear+=atSlot('bridge','fan',p.fanAt>t?sec(p.fanAt-t):'扇风','',p.fanAt>t);
       if(p.barriers?.length)info+='　盾 '+p.barriers.reduce((n,b)=>n+b.hp,0);
@@ -399,7 +406,7 @@ export function controls(a){
       if(j.boss.armorUntil>t&&!(j.boss.stunUntil>t))alert='击败小石人，破除硬甲';
       if(j.mobs?.some(e=>e.kind==='cage'&&e.player===p.id))alert='攻击骨牢脱困';
     }
-    if(j.phase!=='mirror'&&Number.isFinite(p.energy))info+='　能量 '+Math.floor(p.energy)+'/100';
+    if(!m.dojo&&j.phase!=='mirror'&&Number.isFinite(p.energy))info+='　能量 '+Math.floor(p.energy)+'/100';
   }
   if((j&&j.phase!=='mirror')||m.variant==='magic'){
     const skill=SKILLS[p.role];
@@ -431,7 +438,7 @@ export function controls(a){
   if(m.countdown>0)alert=(m.mapId?MAPS[m.mapId].name+(DUTIES[p.duty]?' · '+DUTIES[p.duty]:''):'准备出发')+'　'+sec(m.countdown);
   if(m.paused)alert=m.recovery?'等待重连 '+sec(m.recovery):m.players.some(q=>!q.online&&!q.left&&!q.out&&!q.eliminated)?
     '比赛暂停 · 等待重连 '+sec(Math.min(...m.players.filter(q=>!q.online&&!q.left&&!q.out&&!q.eliminated).map(q=>q.remaining))):'继续比赛 '+sec(m.resume);
-  if(j&&!m.endless&&['failed','cleared'].includes(j.phase)&&!m.paused){
+  if(j&&!m.dojo&&!m.endless&&['failed','cleared'].includes(j.phase)&&!m.paused){
     gear=btn('do/retry','重打本关','gold',m.retry?.ok===false);
     if(j.phase==='cleared'&&j.stage<7)gear+=atSlot('bag','do/next','下一关','gold',m.next?.ok===false);
     const reward=j.awards.find(r=>r.id===p.id);

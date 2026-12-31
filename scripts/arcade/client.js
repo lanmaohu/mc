@@ -396,6 +396,9 @@ export class CloudArcade{
     if(cmd==='refresh')return this.request('lobby');
     if(cmd==='close')return this.close();
     if(!this.active){
+      if(cmd==='dojo'&&this.mode==='journey'&&!this.selected.length&&!this.opts.endlessStart){
+        return this.send('create',{mode:'journey',chapter:this.opts.chapter,difficulty:this.opts.difficulty,dojo:v,others:[]});
+      }
       if(cmd==='relics')return this.setPage('relics');
       if(cmd==='relicBack')return this.setPage('mode');
       if(cmd==='relicPick'){this.relicChoice=v;return this.paint();}
@@ -439,6 +442,7 @@ export class CloudArcade{
       }
       return this.close();
     }
+    if(cmd==='dojo'||cmd==='dojoReturn')return this.send(cmd,{move:v});
     if(cmd==='retryPractice')return this.send('retryPractice');
     if(cmd==='finish')return this.send('finish');
     if(['mirror','vote','blessing'].includes(cmd))return this.action(cmd,{target:v});

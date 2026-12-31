@@ -1,3 +1,4 @@
+import { dojoEntry } from './dojoPanel.js';
 import { challengeGoal } from './challenges.js';
 import { STAGES, RELICS, drop, progress } from './campaign.js';
 
@@ -96,6 +97,7 @@ export function campaignMap(a,btn){
     daily+'<div class="ca-route">'+levels+'</div>'+
     '<div class="ca-chapter"><strong>第 '+pick+' 关　'+stage.name+'</strong>　'+stage.boss+
     '<div>★ '+challengeGoal(pick)+'</div><div>'+stage.tip+'。'+hint+'</div><small>推荐'+RECOMMEND[pick-1]+'　·　'+reward+sandHint+'</small></div>'+
+    (party.length===1&&common&&!reason?dojoEntry(pick,btn):'')+
     '<div class="ca-row">'+btn('chapter/0','最高共同关'+(common?' · 第 '+common+' 关':''),a.opts.chapter?'':'chosen',!common)+
     '<span class="ca-roster">'+roster+'</span></div>'+
     (reason?'<div class="ca-line">'+esc(reason)+'</div>':'');

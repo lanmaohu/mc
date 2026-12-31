@@ -3,7 +3,7 @@ import {leader} from '../arcade/campaign.js';
 import { botTick } from '../sky/bots.js';
 import { tickBeacon } from '../sky/beacon.js';
 import { buildAction } from '../sky/construction.js';
-import { tacticalAction, tickTactics } from '../sky/tactics.js';
+import { tacticalAction, tickTactics, invalidateOrders } from '../sky/tactics.js';
 import { feedback, count, received } from '../arcade/feedback.js';
 import * as board from '../sky/board.js';
 import { matchMap } from '../sky/maps.js';
@@ -291,6 +291,7 @@ export function advance(m,inputs){
         if(recipient&&!recipient.bot)trainingEvent(m,recipient,drop);
       }
       const settled=round.settle(m,board.safeSpawn,market.kit);
+      if(settled.events.length)invalidateOrders(m);
       for(const e of settled.events)notice(m,e);
       if(!settled.result)tickBeacon(m);
       return settled.result;
@@ -306,6 +307,7 @@ export function disconnectGame(m,p){
   p.buildEpoch=(p.buildEpoch||0)+1;
   p.online=false;p.dig=p.channel=p.mining=p.charge=null;
   if(m.mode==='journey')journey.disconnect(m,p);
+  else if(m.mode==='bed')invalidateOrders(m);
 }
 export function ownData(m,p){
   return {...p,receipts:undefined,feedbackId:undefined,enemyDamage:undefined,
@@ -315,6 +317,7 @@ export function ownData(m,p){
 export function verdict(m,p){
   p.left=true;p.out=true;p.online=false;p.hp=0;p.respawnAt=null;
   if(m.mode==='journey'){p.eligible=false;leader(m);}
+  if(m.mode==='bed')invalidateOrders(m);
   if(m.endless)return {reason:'队员离场，无尽挑战结束'};
   const remaining=participants(m);
   if(!remaining.length&&m.mode==='journey'&&m.players.some(q=>q.earnedStage))return {reason:'已保存通关进度'};

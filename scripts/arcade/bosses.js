@@ -217,7 +217,7 @@ function resolve(m,party,ctx) {
     b.x=w.endX;b.z=w.endZ;
   }
   if(w.kind==='clone')split(s);
-  if(!s.hard||w.secondary)return;
+  if(s.dojo||!s.hard||w.secondary)return;
   if(w.kind==='rock'){
     callPair(s,'stone');
     if(!s.armorUsed){
@@ -284,7 +284,7 @@ function bossTurn(m,party,ctx) {
     if(s.now>=w.at)resolve(m,party,ctx);
     return;
   }
-  if(s.stage===7&&s.now>=s.safeAt&&b.phase<3&&b.hp*3<=b.maxHp*(3-b.phase)){
+  if(!s.dojo&&s.stage===7&&s.now>=s.safeAt&&b.phase<3&&b.hp*3<=b.maxHp*(3-b.phase)){
     b.phase++;
     b.move=b.phase===2?'charge':'fire';
     b.stunUntil=0;
@@ -310,9 +310,10 @@ function bossTurn(m,party,ctx) {
   }
   if(s.now<b.stunUntil)return;
   if(s.now>=b.castAt&&s.now>=s.safeAt){
-    warn(s,party,s.hard&&s.stage===5&&!b.enraged?'flame':b.move);
+    warn(s,party,!s.dojo&&s.hard&&s.stage===5&&!b.enraged?'flame':b.move);
     return;
   }
+  if(s.dojo)return; // Hold the practice formation between casts.
   for(const e of [b,...s.clones]){
     const p=nearest(party,e);
     follow(m,e,p,ctx);

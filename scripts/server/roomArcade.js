@@ -1,3 +1,4 @@
+import { validDojo } from '../arcade/dojo.js';
 import { MAP_IDS, pickMap } from '../sky/maps.js';
 import { DUTIES } from '../sky/defense.js';
 import {progress,commonStage} from '../arcade/campaign.js';
@@ -120,6 +121,9 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       chapter=start?1:a.chapter===0||a.chapter===undefined?unlocked:a.chapter;
       if(!Number.isInteger(chapter)||chapter<1||chapter>unlocked)return response(c,'还有队员未解锁此关，请重新选关');
     }
+    const dojo=a.dojo;
+    if(dojo!==undefined&&(a.mode!=='journey'||start||ids.length!==1||
+      !validDojo(chapter,dojo)))return response(c,'请单人选择已解锁关卡的对应招式');
     const bed={};
     if(a.mode==='bed'){
       if(a.mapChoice!==undefined&&a.mapChoice!=='random'&&!MAP_IDS.includes(a.mapChoice))
@@ -133,7 +137,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
     const table={...bed,id:randomUUID(),mode:a.mode,size:a.mode==='bed'?a.size:1,
       ...(practice?{practice,difficulty:a.difficulty}:{}),
       variant:a.mode==='bed'&&a.variant==='magic'?'magic':'classic',
-      chapter,...(start?{endlessStart:start}:{}),...(a.mode==='journey'?{difficulty}:{}),
+      chapter,...(dojo?{dojo}:{}),...(start?{endlessStart:start}:{}),...(a.mode==='journey'?{difficulty}:{}),
       phase:ids.length===1?'ready':'invite',until:now()+(ids.length===1?30000:15000),
       players:ids.map((id,i)=>({...describe(peers.get(id)),hp:peers.get(id).hp,
         team:a.mode==='bed'&&!practice&&i%2?'blue':'red',accepted:i===0,ready:false}))};
@@ -207,7 +211,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       const bed=mode==='bed'?{mapId:table.mapId,mapChoice:table.mapChoice,mapVersion:table.mapVersion,intro:table.intro}:{};
       const start=table.endlessStart;
       if(start&&people.some(p=>floorFor(p.id,p.progress)<start))return cancel(entry,'队伍无尽资格变化，请重新选择');
-      game=createGame({...bed,...(start?{endlessStart:start}:{}),mode,size,variant,chapter,practice,difficulty,id:randomUUID(),seed:Math.floor(Math.random()*2147483647)},people);
+      game=createGame({...bed,...(table.dojo?{dojo:table.dojo}:{}),...(start?{endlessStart:start}:{}),mode,size,variant,chapter,practice,difficulty,id:randomUUID(),seed:Math.floor(Math.random()*2147483647)},people);
       if(saveRoom(room)===null)throw Error('原档保存失败');
       game.origin=Object.fromEntries(people.map(p=>{
         const file=room.profiles.get(peers.get(p.id).saveSession.profileKey);

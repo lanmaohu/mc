@@ -7,6 +7,7 @@ import { BASES, ground, reserved, solid } from './board.js';
 import { coord, dist, eye, facing, lineOfSight } from '../arcade/motion.js';
 import { quote } from './economy.js';
 import { OPENING_MS } from './training.js';
+import { invalidateOrders } from './tactics.js';
 
 const INTERVAL = { easy: 800, normal: 450, hard: 250 };
 const round = Math.round;
@@ -15,14 +16,14 @@ const lookAt = (p,t) => ({
   yaw:Math.atan2(p.x-t.x,p.z-t.z),
   pitch:Math.atan2(t.y-eye(p).y,gap(p,t)),
 });
-const living = p => !p.left && !p.out && !p.respawnAt && p.online && p.hp>0;
+const living = p => !p.left && !p.out && !p.eliminated && !p.respawnAt && p.online && p.hp>0;
 const stationary = p => ({yaw:p.yaw,pitch:0,forward:0,side:0});
 const cardinals = [[1,0],[-1,0],[0,1],[0,-1]];
 
 // The board and its placed blocks are public. Search walkable ground, cheap
 // repairs, new bridges and breakable obstructions. Integer priorities keep
 // routes deterministic on ties and are bounded by the 69 × 49 board.
-function route(m,p,goal,lane,terrain,half) {
+function route(m,p,goal,lane,terrain,half,conserve=false) {
   const {bounds}=mapFor(m);
   const start={x:round(p.x),z:round(p.z),cost:0};
   const cost=new Map(), key=(x,z)=>x*64+z;
@@ -41,16 +42,22 @@ function route(m,p,goal,lane,terrain,half) {
       for(const [dx,dz] of cardinals){
         const x=prev.x+dx,z=prev.z+dz,k=key(x,z);
         if(half && half*x<Math.min(0,half*start.x))continue;
-        if(Math.abs(x)>bounds.x||Math.abs(z)>bounds.z||cost.get(k)<=prev.cost+2)continue;
+        if(Math.abs(x)>bounds.x||Math.abs(z)>bounds.z||cost.get(k)<=prev.cost+(conserve?0:2))continue;
         const build=!terrain(x,0,z);
         if(build&&(!p.bag.cloud||reserved({x,y:0,z},m)))continue;
         const foot=terrain(x,1,z),head=terrain(x,2,z);
         if(foot==='bed')continue;
         const mine=head?2:foot?1:0;
-        const weight=prev.cost+2+(build?4+Math.min(3,Math.abs(lane-z)):0)+(mine?14:0);
-        if(cost.get(k)<=weight)continue;
+        // A rally must not tunnel through the caller's own defences.
+        if(p.order&&mine&&ground(x,z,m)===p.team)continue;
+        // Short on blocks: exhaust all open ground at the current cost
+        // before spending the next block. Keep the ordinary fast search
+        // for combat and every route which fits the bag.
+        const weight=conserve ? prev.cost+Number(build)
+          :prev.cost+2+(build?4+Math.min(3,Math.abs(lane-z)):0)+(mine?14:0);
+        if((conserve&&weight>p.bag.cloud)||cost.get(k)<=weight)continue;
         cost.set(k,weight);
-        const priority=weight+2*(Math.abs(goal.x-x)+Math.abs(goal.z-z));
+        const priority=conserve ? weight : weight+2*(Math.abs(goal.x-x)+Math.abs(goal.z-z));
         (buckets[priority]??=[]).push({x,z,prev,cost:weight,build,mine});
       }
     }
@@ -73,16 +80,16 @@ function steer(p,command){
   return input;
 }
 
-function navigate(m,p,ai,goal,terrain,send,half){
+function navigate(m,p,ai,goal,terrain,send,half,path=route(m,p,goal,ai.lane,terrain,half)){
   const idle=stationary(p);
-  const path=route(m,p,goal,ai.lane,terrain,half), first=path[0];
+  const first=path[0];
   delete ai.blocked;
   if(!first){
     if(round(p.x)===goal.x && round(p.z)===goal.z)return advanceTo(p,goal);
     // A newly severed crossing can exhaust the last blocks. Replenish
     // instead of walking into the void if there is still a route home.
     ai.blocked=p.bag.cloud?'道路不通，正在重新寻路':'桥路中断，云块不足';
-    if(!p.bag.cloud)ai.task='mine';
+    if(!p.bag.cloud&&!p.order)ai.task='mine';
     return idle;
   }
   if(first.mine) return {...idle,...lookAt(p,{x:first.x,y:first.mine,z:first.z}),dig:true};
@@ -106,6 +113,24 @@ function navigate(m,p,ai,goal,terrain,send,half){
     end=step;
   }
   return advanceTo(p,end);
+}
+
+// Check actual crossings, not just distance. Prefer a complete route with
+// the current bag. A partially funded route is still a useful bridge job
+// when neither island is yet reachable with the available supplies.
+function diamondRoute(m,p,ai,terrain,half){
+  const mines=mapFor(m).mines.filter(t=>t.kind==='diamond').sort((a,b)=>gap(p,a)-gap(p,b));
+  let partial;
+  for(const goal of mines){
+    if(round(p.x)===goal.x&&round(p.z)===goal.z)return {goal,path:[]};
+    const path=route(m,p,goal,ai.lane,terrain,half);
+    if(!path.length)continue;
+    if(path.filter(t=>t.build).length<=p.bag.cloud)return {goal,path};
+    const detour=route(m,p,goal,ai.lane,terrain,half,true);
+    if(detour.length)return {goal,path:detour};
+    partial??={goal,path,partial:true};
+  }
+  return partial;
 }
 
 function shopping(m,p,ai,send){
@@ -207,7 +232,10 @@ function decide(m,p,ai,terrain,send){
   const other=p.team==='blue'?'red':'blue', home=BASES[p.team], enemy=BASES[other];
   const bed=enemy.beds[0], approach={x:bed.x-2*Math.sign(bed.x),z:0};
   const half=easy && m.time<OPENING_MS ? Math.sign(home.x) : 0;
-  const go=t=>navigate(m,p,ai,t,terrain,send,half);
+  const go=(t,path)=>navigate(m,p,ai,t,terrain,send,half,path);
+  const order=p.order, item=order?.item;
+  const returning=item==='home'||item==='enemy';
+  const guard={x:home.x,z:-1};
   const duel=!m.teams.red.bed && !m.teams.blue.bed;
   const since=Math.max(m.duelAt||0,m.lastClashAt||0);
   const searching=duel && !half && m.time-since>=20000;
@@ -227,6 +255,15 @@ function decide(m,p,ai,terrain,send){
     }
     return move;
   };
+  // Safety responses are temporary. Reassess on every normal decision
+  // while the original order is alive, without restarting its timer.
+  if(order){
+    if(!p.grounded||p.y<.45){
+      order.text='先稳住脚下，稍后再去';
+      return idle;
+    }
+    order.text='正在交战，暂时过不去';
+  }
   if(distance<.15)return go({x:round(p.x),z:round(p.z)+(p.team==='red'?1:-1)});
   if(distance<=3){
     return {...idle,...lookAt(p,{x:target.x,y:target.y+.9,z:target.z}),attack:true};
@@ -247,33 +284,59 @@ function decide(m,p,ai,terrain,send){
       }
     }
   }
-  if(!easy&&m.teams[p.team].bed) {
+  if((!easy||order)&&m.teams[p.team].bed) {
     const intruder=foes.find(q=>ground(q.x,q.z,m)===p.team);
     const alarm=m.news?.team===p.team&&m.time-m.news.at<5000;
-    if((intruder||alarm)&&(!ai.wing||gap(p,home)<16)){
-      return intruder?chase(intruder):go({x:home.x,z:-1});
+    if((intruder||alarm)&&(returning||!ai.wing||gap(p,home)<16)){
+      const move=intruder?chase(intruder):go(guard);
+      if(order)order.text=ai.blocked||(returning?'收到，我回防':'正在回防，稍后再去');
+      return move;
     }
   }
-  if(m.time>=720000)return go(mapFor(m).storm);
+  if(m.time>=720000){
+    const move=go(mapFor(m).storm);
+    if(order)order.text=ai.blocked||(item==='center'?'收到，去中岛':'正在缩圈，先回中岛');
+    return move;
+  }
+  if(order){
+    const follow=(goal,text,path)=>{
+      const move=go(goal,path);
+      order.text=ai.blocked||text;
+      return move;
+    };
+    if(returning){
+      if(m.teams[p.team].bed)return follow(guard,'收到，我回防');
+      order.text='床已破，无法守床';
+    }else if(item==='help'){
+      const ally=m.players.find(q=>q.id===order.caller);
+      if(half&&half*ally.x<0)order.text='开局保护，暂时过不去';
+      else return follow({x:round(ally.x),z:round(ally.z)},'收到，我来支援');
+    }else if(item==='attack'){
+      if(half)return follow({x:mapFor(m).midEdge*half,z:ai.lane},'开局保护，先到中岛');
+      if(ai.blastUntil>m.time)return follow({x:approach.x,z:-4},'正躲避爆炸，稍后进攻');
+      if(m.teams[other].bed&&dist(p,bed)<2.95){
+        const command=dig(m,p,ai,bed,terrain,send);
+        if(command){order.text='收到，我来拆床';return command;}
+      }
+      return follow(approach,'收到，我去进攻');
+    }else if(item==='diamond'){
+      const dest=diamondRoute(m,p,ai,terrain,half);
+      if(dest){
+        const name=dest.goal.id==='north'?'北钻岛':'南钻岛';
+        return follow(dest.goal,dest.partial?'云块不足，先往'+name+'铺桥':'收到，我去'+name,dest.path);
+      }
+      order.text=p.bag.cloud?'钻岛暂时无法到达':'桥路中断，云块不足';
+    }else{
+      const site=mapFor(m).mines.find(t=>t.id===item);
+      if(site)return follow(site,'收到，我去'+(item==='center'?'中岛':item==='north'?'北钻岛':'南钻岛'));
+    }
+  }
   if(searching){
     if(target){
       const move=chase(target);
       if(!ai.blocked)return move;
     }
     return patrol(m,p,ai,since,go,send);
-  }
-  if(m.size===2){
-    // Teammate orders contain no enemy position. A help call leads to
-    // the caller, an alarm leads to the bed, and a raid has its own path.
-    const ally=m.players.find(q=>q.team===p.team && q!==p && living(q));
-    const order=ally?.ping?.until>m.time && ally.ping.item;
-    if(['north','center','south'].includes(order))return go(mapFor(m).mines.find(q=>q.id===order));
-    if(hard){
-      if(order==='home'||order==='enemy')return go({x:home.x,z:-1});
-      if(order==='help')return go({x:round(ally.x),z:round(ally.z)});
-      if(order==='diamond'&&ai.task==='raid')ai.task='diamonds';
-      if(order==='attack'&&ai.task==='diamonds')ai.task='raid';
-    }
   }
   if(distance<7&&here &&here===ground(target.x,target.z,m)){
     return chase(target);
@@ -313,6 +376,7 @@ function controller(m,p){
 
 export function botTick(m,inputs,dispatch) {
   if(m.paused||m.result||m.mode!=='bed'||!m.practice)return;
+  invalidateOrders(m);
   if(!m.teams.red.bed && !m.teams.blue.bed)m.duelAt??=m.time;
   const terrain=(x,y,z)=>solid(m,{x,y,z});
   for(const p of m.players){
@@ -327,11 +391,21 @@ export function botTick(m,inputs,dispatch) {
       ai.command=decide(m,p,ai,terrain,cmd=>dispatch(p,cmd));
       // Wake exactly at a patrol deadline, even for an 800 ms decision cycle.
       if(ai.search?.until>m.time)ai.next=Math.min(ai.next,ai.search.until);
-      if(ai.search && ai.blocked && (!m.news || m.time-m.news.at>10000)){
+      if(!p.order && ai.search && ai.blocked && (!m.news || m.time-m.news.at>10000)){
         m.news={at:m.time,text:'桥路中断，电脑正在重新寻路'};
       }
     }
     const input=steer(p,ai.command);
+    // A bridge can disappear between decisions. Never march along a stale
+    // order into a missing tile; external shoves still use normal physics.
+    if(p.order&&input.forward){
+      const x=round(p.x-Math.sin(input.yaw)*input.forward*.275);
+      const z=round(p.z-Math.cos(input.yaw)*input.forward*.275);
+      if(!terrain(x,0,z)){
+        input.forward=0;
+        p.order.text='桥路中断，正在重新寻路';
+      }
+    }
     if(m.difficulty==='easy'&&!refresh)input.attack=false;
     inputs.set(p.id,input);
   }

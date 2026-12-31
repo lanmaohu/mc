@@ -842,3 +842,90 @@ test('P2 | unselected party members default to heal, replay cannot change a conf
   assert.equal(m.stage,'result');
   assert.equal(f.db.stats('world',a.arcId).endless[2][0].floor,5);
 });
+
+test('P4 A3 | practice seat is solo, scoped to unlocked chapters, never grants campaign credit',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  const create=(options={})=>f.send(a,'create',{mode:'journey',chapter:1,others:[],dojo:'rock',...options});
+  for(const options of [{others:[b.arcId]},{chapter:2,dojo:'charge'},{difficulty:'hard'},
+    {dojo:'web'},{mode:'bed',size:1,others:[b.arcId]},{dojo:42},{dojo:null}]){
+    create(options);assert.ok(last(a,'notice').message);assert.ok(!last(a,'lobby')?.table);
+  }
+  const before=f.db.seat('world',owner(0)).progress;
+  const stats=f.db.stats('world',a.arcId);
+  const world=structuredClone(f.room.profiles);
+  create();
+  const table=last(a,'lobby').table;
+  assert.equal(table.dojo,'rock');
+  const first=f.launch(table.id,a);
+  const play=f.match(a);
+  assert.equal(play.dojo,'rock');
+  assert.equal(play.countdown,0);
+  f.ms(6000);
+  assert.equal(play.journey.phase,'failed');
+  assert.equal(play.reports?.length||0,0);
+  f.send(a,'finish');assert.equal(play.result,undefined);
+  f.send(a,'action',{seq:1,action:'retry'});
+  assert.equal(play.journey.attempt,2);
+  f.ms(600);
+  f.restart();
+  const res=f.join(0);
+  assert.equal(res.game,first);
+  f.ms(12000);
+  const restored=f.match(res);
+  assert.equal(restored.dojo,'rock');
+  assert.equal(restored.journey.phase,'failed');
+  assert.deepEqual(f.db.seat('world',owner(0)).progress,before);
+  assert.deepEqual(f.db.stats('world',res.arcId),stats);
+  assert.deepEqual(f.room.profiles,world);
+  f.send(res,'dojoReturn');
+  const next=last(res,'state').data;
+  assert.notEqual(next.id,first);assert.equal(next.dojo,undefined);
+  f.sync(res,next.id);
+  const story=f.match(res);
+  assert.equal(story.journey.stage,1);
+  assert.equal(story.journey.phase,'prepare');
+  assert.equal(story.players[0].revives,2);
+  f.ms(5000);
+  f.send(res,'dojo',{move:'rock'});
+  assert.equal(f.match(res),story);
+  story.journey.phase='failed';
+  f.send(res,'dojo',{move:'clone'});assert.equal(f.match(res),story);
+  f.send(res,'dojo',{move:'rock'});
+  const drill=last(res,'state').data;
+  assert.equal(drill.dojo,'rock');assert.notEqual(drill.id,next.id);
+  f.sync(res,drill.id);f.send(res,'exit',{lobby:true});
+  assert.ok(last(res,'return'));assert.deepEqual(f.room.profiles,world);
+});
+
+test('P4 A3 | a failed co-op expedition cannot change the whole party to a single-seat drill',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  f.enter('journey',a,b);f.ms(5100);
+  const fight=f.match(a);
+  fight.journey.phase='failed';
+  f.send(a,'dojo',{move:'rock'});
+  assert.match(last(a,'notice').message,/单人/);
+  assert.equal(f.match(b),fight);
+  assert.equal(fight.dojo,undefined);
+});
+
+
+test('P4 A3 | normal handshake latency is not a disconnect, but a lost seat still times out',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  function pending(c){
+    f.send(c,'create',{mode:'journey',chapter:1,others:[],dojo:'rock'});
+    const id=last(c,'lobby').table.id;
+    f.ready(id,c);f.server.saved(c,id,true);
+    c.game=last(c,'state').data.id;
+    return f.match(c);
+  }
+  const drill=pending(a),late=pending(b);
+  f.ms(200);assert.equal(drill.time,0);assert.ok(!drill.paused);
+  f.sync(a,a.game);f.ms(2200);
+  assert.equal(drill.time,2200);
+  assert.ok(drill.journey.warnings.length>0);
+  assert.equal(drill.players[0].remaining,45000);
+  f.ms(1700);
+  assert.ok(late.paused);assert.equal(late.time,0);
+  assert.equal(late.players[0].remaining,44900);
+  f.ms(44900);assert.equal(late.result.abort,true);
+});

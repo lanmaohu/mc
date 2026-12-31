@@ -1,3 +1,4 @@
+import { beginDojo, dojoOutcome, validDojo } from './dojo.js';
 import { relicEffect } from './relics.js';
 import { applyBlessing, eventAction, mirrorHit, mirrorTick, startEvents, tickEvents } from './encounters.js';
 import { startFloor, prepareFloor, scaledDamage, waveTick, clearFloor, expirePicks, floorAction } from './endless.js';
@@ -40,6 +41,10 @@ export function create(m, { seed = 1, now = 0, stage = commonStage(m.players,m.d
   if (team.length < 1 || m.players.length > 4 || new Set(m.players.map(p => p.id)).size !== m.players.length) {
     throw new RangeError('副本需 1–4 位不同玩家');
   }
+  if(m.dojo!=null&&(team.length!==1||m.players.length!==1||m.endlessStart!=null||m.endless||
+      !validDojo(stage,m.dojo)||(m.difficulty!=null&&!['normal','hard'].includes(m.difficulty)))){
+    throw new RangeError('请单人选择已解锁关卡的可练招式');
+  }
   const carry=m.endlessStart!=null?startFloor(m,team):null;
   if(carry)stage=m.endless.stage;
   if (!validStage(stage) || stage > commonStage(team,m.difficulty)) throw new RangeError('还有队员未解锁该关');
@@ -77,6 +82,10 @@ export function create(m, { seed = 1, now = 0, stage = commonStage(m.players,m.d
   }
   bossSetup(m,ctx);
   if(carry)prepareFloor(m,team,carry);
+  if(m.dojo){
+    fightStart(m,ctx);
+    beginDojo(m);
+  }
   return s;
 }
 
@@ -135,7 +144,7 @@ export function hit(m, p, targetId, weapon = 'sword', now = m.journey.now) {
     return success('击中分身，遭到反击');
   }
   if(!strike(m,p,e,power(p,weapon)))return fail('未造成伤害');
-  if(e===s.boss)comboHit(m,p,weapon,now);
+  if(!s.dojo&&e===s.boss)comboHit(m,p,weapon,now);
   return success();
 }
 
@@ -175,6 +184,13 @@ export function act(m,p,input,now=m.journey.now){
   const s=m.journey;
   if(!m.players.includes(p)||!online(p)||!input)return fail('无法操作');
   const {type,target}=input;
+  if(s.dojo){
+    if(type==='retry'&&['cleared','failed'].includes(s.phase)){
+      create(m,{seed:s.seed+1,now,stage:s.stage});
+      return success('再练 30 秒');
+    }
+    if(type!=='skill')return fail('单招练习不能跳关或领奖');
+  }
   if(['blessing','mirror','vote','leaveMirror'].includes(type))return eventAction(m,p,type,target);
   if(type==='endlessPick'||type==='endlessNext')return floorAction(m,p,input,now,create);
   if(m.endless&&(type==='next'||type==='retry'))return fail('无尽挑战不能跳关或重打');
@@ -239,6 +255,7 @@ function finish(m, phase, reason) {
   const s = m.journey;
   Object.assign(s, { phase, reason, until: s.now, warnings: [] });
   bossCleanup(m);s.summons=[];
+  if(s.dojo)return;
   if(m.endless){
     if(phase==='cleared')clearFloor(m);
     return;
@@ -270,6 +287,18 @@ function tick(m){
     }
     return;
   }
+  if(s.dojo){
+    // Resolve direct hits before an impact on the same tick. No campaign
+    // respawn, victory, star, side quest or currency path runs in a drill.
+    const p=m.players[0];
+    let outcome=dojoOutcome(s,p);
+    if(!outcome){
+      bossTick(m,[p],ctx);
+      outcome=dojoOutcome(s,p);
+    }
+    if(outcome)finish(m,outcome.phase,outcome.reason);
+    return;
+  }
   if(s.now>=s.until)return finish(m,'failed','本关超时');
   const party=m.players.filter(alive);
   const wave=m.endless&&!m.endless.boss;
@@ -291,7 +320,7 @@ export function step(m, now) {
     expirePicks(m,now);
     return s;
   }
-  if(s.phase==='cleared')tickEvents(m,now-s.now);
+  if(!s.dojo&&s.phase==='cleared')tickEvents(m,now-s.now);
   while ((s.phase === 'prepare' || s.phase === 'fight' || s.phase === 'mirror') && s.now + STEP <= now) {
     s.now += STEP;
     tick(m);

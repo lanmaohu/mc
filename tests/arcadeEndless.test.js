@@ -96,18 +96,19 @@ for(const n of [1,4])test('endless genuine inputs solo and party through floor e
       assert.equal(r.pickUntil,m.time+10000);
       assert.equal(act(m,p,'endlessNext').ok,false);
       const before=p.hp;
+      const defaults=m.players.map(q=>q.hp<q.maxHp?'heal':q.energy<100?'energy':'shield');
       until(m,m.time+9950);
       assert.equal(p.hp,before);
       advance(m,idle);
       assert.equal(p.hp,Math.min(p.maxHp,before+30));
-      assert.ok(m.players.every(q=>r.choices[q.id]==='heal'));
+      assert.deepEqual(m.players.map(q=>r.choices[q.id]),defaults);
     }
     if(layer===10){
       for(const [i,q] of m.players.entries()){
-        const key=i===0?'shield':i===1?'energy':'heal';
+        const key=i===0?'shield':i===1&&q.energy<100?'energy':q.hp<q.maxHp?'heal':'shield';
         const energy=q.energy;
         must(m,q,'endlessPick',key);
-        if(i===1)assert.equal(q.energy,Math.min(100,energy+30));
+        assert.equal(q.energy,key==='energy'?Math.min(100,energy+30):energy);
         assert.equal(act(m,q,'endlessPick','heal').ok,false);
       }
     }
@@ -278,9 +279,10 @@ test('JSON restart at single-use selection, automatic heal and next layer barrie
   assert.equal(act(after,b,'endlessPick','energy').ok,false);
   assert.equal(b.energy,energy);
   const hp=c.hp;
+  const expected=d.hp<d.maxHp?'heal':d.energy<100?'energy':'shield';
   until(after,after.endless.pickUntil);
   assert.equal(c.hp,Math.min(c.maxHp,hp+30));
-  assert.equal(after.endless.choices[d.id],'heal');
+  assert.equal(after.endless.choices[d.id],expected);
   assert.equal(act(after,c,'endlessPick','shield').ok,false);
   assert.equal(after.endless.pickUntil,0);
   for(const player of after.players)must(after,player,'endlessNext');
