@@ -3,6 +3,7 @@ import { lamps, LAMP_TIME } from './endless.js';
 import { eyeVisible } from './journeyCamera.js';
 import { threatened, escapeRoute } from './journeySafety.js';
 import { blastRoute, drawBlast, drawElite } from './eliteView.js';
+import { drawThunder } from './thunderView.js';
 
 // One shared cube batch for the scenery, warning lines, silhouettes and adds.
 // Each local rig turns as a unit. The true body and its two decoys share a rig.
@@ -277,6 +278,7 @@ function drawLamps(view,m){
 }
 
 export function drawJourney(view,m) {
+  if(m.secret&&m.journey.thunder)return drawThunder(view,m);
   if(m.journey.phase==='mirror')return drawMirror(view,m);
   const s=m.journey,gate=s.warnings.find(w=>w.kind==='fire');
   scenery(view,s);

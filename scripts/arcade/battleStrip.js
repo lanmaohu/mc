@@ -1,3 +1,5 @@
+import { thunderStatus } from './thunderView.js';
+import { shieldStatus } from './bastionView.js';
 import { describeEvent } from './hudFeedback.js';
 
 // Historical records shared one sentence between the two sides. Never
@@ -8,10 +10,11 @@ export function reportReason(r) {
 }
 
 export function battleStatus(m, yaw) {
+  if(m.secret)return thunderStatus(m,yaw);
   const p = m.me, bed = m.teams[p.team].bed;
   const hurt = p.feedback?.findLast(e => e.kind === 'hurt' && e.at <= m.time && m.time - e.at <= 1250);
   const danger = bed && m.threat;
-  const status = !bed ? '床已被摧毁' : danger ? '⚠ 有人在拆床！' : '床完好';
+  const status = !bed ? '床已被摧毁' : danger ? '⚠ 有人在拆床！' : shieldStatus(m).trim() || '床完好';
   return {
     danger: !!(danger || hurt || !bed),
     status: status + (hurt ? '  ' + describeEvent(hurt, yaw) : ''),
@@ -23,7 +26,8 @@ export function battleStatus(m, yaw) {
 // pointer gesture, even if a new hit or a purchase acknowledgment arrives.
 export function updateStrip(a) {
   const bar = a.el('.ca-battle-strip');
-  const show = a.active && a.m.mode === 'bed' && ['shop', 'bag'].includes(a.page);
+  const show = a.active && (a.m.mode === 'bed' && ['shop', 'bag'].includes(a.page) ||
+    a.m.secret && ['gear','help','rescue'].includes(a.page));
   if (!show) {
     if (!bar.hidden) { bar.hidden = true; bar.replaceChildren(); }
     return;

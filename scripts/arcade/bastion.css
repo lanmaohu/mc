@@ -1,0 +1,70 @@
+#cloud-arcade .ca-fort {
+  display: grid;
+  gap: 11px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+#cloud-arcade .ca-fort-main,
+#cloud-arcade .ca-fort-pair > div,
+#cloud-arcade .ca-fort-queue {
+  background: #102038;
+  border: 1px solid #385879;
+  border-radius: 9px;
+  padding: 12px;
+}
+#cloud-arcade .ca-fort-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+#cloud-arcade .ca-fort-title strong {
+  font-size: 14px;
+  background: #3a2e19;
+  border: 1px solid #896b33;
+  border-radius: 5px;
+  padding: 3px 7px;
+}
+#cloud-arcade .ca-fort-sites,
+#cloud-arcade .ca-fort-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+#cloud-arcade .ca-fort-sites {
+  grid-template-columns: 1fr 1.5fr;
+  align-items: center;
+  margin: 9px 0;
+  background: #0d1e32;
+  border: 1px solid #426287;
+  border-radius: 7px;
+  padding: 10px;
+}
+#cloud-arcade .ca-fort-sites > div {display:grid; gap:6px; text-align:center}
+#cloud-arcade .ca-fort-sites b {font-size:17px; color:#ffe2a1}
+#cloud-arcade .ca-fort-sites svg {width:68px; height:68px; margin:auto}
+#cloud-arcade .ca-fort small {color:#c1d5ed; margin:0; font-weight:600}
+#cloud-arcade .ca-fort-built {
+  color: #83fadd;
+  background: #103739;
+  border: 1px solid #30736b;
+  border-radius: 7px;
+  padding: 8px 12px;
+}
+#cloud-arcade .ca-fort-pair > div {display:grid; grid-template-rows:auto 1fr auto; gap:9px}
+#cloud-arcade .ca-fort-pair b {display:flex; align-items:center; gap:8px}
+#cloud-arcade .ca-fort-pair svg {width:26px; height:26px}
+#cloud-arcade .ca-fort-tip {border-left:3px solid #44d7b8; color:#c2d9e9; padding-left:9px; font-size:14px}
+#cloud-arcade .ca-fort button {min-height:44px; padding-inline:6px}
+#cloud-arcade .ca-fort button:disabled {opacity:1; background:#1b2c45; color:#adc1d6; border-color:#3b5371}
+@media (max-width: 539px), (max-height: 500px) {
+  #cloud-arcade .ca-fort {font-size:14px; gap:9px}
+  #cloud-arcade .ca-fort-sites,
+  #cloud-arcade .ca-fort-main,
+  #cloud-arcade .ca-fort-pair > div,
+  #cloud-arcade .ca-fort-queue {padding:9px}
+  #cloud-arcade .ca-fort-sites svg {width:58px; height:58px}
+  #cloud-arcade .ca-fort-sites b {font-size:15px}
+  #cloud-arcade .ca-fort-title strong {font-size:13px}
+}

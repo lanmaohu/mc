@@ -1,0 +1,13 @@
+/* Leave the middle of the screen free for aiming at the king's crest. */
+#cloud-arcade .ca-hud.ca-thunder .ca-alert {
+  background: #581733f5;
+  border: 1px solid #e98778;
+  box-shadow: 0 2px 0 #261229a6;
+  font-variant-numeric: tabular-nums;
+}
+@media (min-height: 540px) {
+  #cloud-arcade .ca-hud.ca-thunder .ca-alert {top:clamp(140px,17%,185px)}
+}
+@media (min-height: 540px) and (max-width: 590px) {
+  #cloud-arcade .ca-hud.ca-thunder .ca-alert {top:clamp(148px,21%,184px)}
+}

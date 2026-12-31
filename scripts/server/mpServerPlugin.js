@@ -1840,7 +1840,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
               room.arcade ??= openArcade({room, saveDir, saveRoom, sendJson, allow:canPlay,
                 detach:c=>removePlayer(c.id,true)});
               match = room.arcade.identify(player);
-              if (!msg.arcadeV2 || process.env.MC_ARCADE === 'off' && !match.resume) {
+              // Previous clients cannot render a series interval, a draft or
+              // the thunder arena. Keep their world usable until a refresh.
+              if (!msg.arcadeV2 || msg.arcadeP4 !== true || process.env.MC_ARCADE === 'off' && !match.resume) {
                 if (match.resume) {
                   disconnectPlayer(player,{type:'account_end',message:'比赛进行中，请刷新到新版继续'});
                   break;

@@ -115,12 +115,12 @@ export async function fixture(t, options={}, initial) {
       };
       await once(socket, 'open');
       send({
-        type: 'join', ticket: game.ticket, name: game.owner, worldModesSupported: true, arcadeV1: true, arcadeV2: true,
+        type: 'join', ticket: game.ticket, name: game.owner, worldModesSupported: true, arcadeV1: true, arcadeV2: true, arcadeP4: true,
         profileSaveSessions: true, retrySafeSaveSessions: true, armorSupported: true, ...home, ...extra
       });
       await until(() => peer.latest('init') || peer.latest('account_end'), username + ' join');
       peer.init = peer.latest('init');
-      if (peer.init && !peer.init.inArcade) {
+      if (peer.init && peer.init.arcadeV1 && !peer.init.inArcade) {
         send({ type: 'player_update', ...home, isActive: true, isDead: false, hp: 83 });
         peer.arcade('lobby');
         peer.id = (await peer.wait('lobby')).id;

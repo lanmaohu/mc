@@ -1,3 +1,4 @@
+import {equipCape,hallHistory,honorFor,migrateThunder,recordHall} from './thunderRecords.js';
 import {friendlyReport} from '../sky/series.js';
 import {migrateJourney, growth, improve, paySand, unlockedFloor, saveFloor, endlessBoards} from './arcadeJourneyRecords.js';
 import {beijingDay, initializeSeasons, settleSeason, seasonStats} from './arcadeSeason.js';
@@ -52,6 +53,13 @@ export function results(m, finish) {
       const s=m.journey;
       report.game=m.id+'/'+s.attempt;
       report.ms=Math.max(0,s.now-s.startedAt);
+      if(m.secret){
+        report.group='thunder';
+        report.secret=true;
+        report.winner=!finish.abort&&!!s.victors?.includes(p.id);
+        report.label=finish.abort?'已中止':p.left?'已离开':report.winner?'降伏鸣雷大王':'挑战失败';
+        return report;
+      }
       report.chapter=s.stage;report.difficulty=m.difficulty;
       if(s.teamCombo?.count)report.combos=s.teamCombo.count;
       report.stars=p.earnedStage?(p.starResult?.stars??s.stars):0;
@@ -87,6 +95,7 @@ export class ArcadeStore {
       this.seasonStart = this.atomic(() => {
         this.migrate();
         migrateJourney(db);
+        migrateThunder(db);
         return initializeSeasons(db, this.clock());
       });
     } catch (err) {
@@ -142,6 +151,8 @@ export class ArcadeStore {
     return {id:row.id, progress, restore:!!row.restore};
   }
 
+  honor(room,id){return honorFor(this.db,room,id);}
+  cape(room,id,worn){return equipCape(this.db,room,id,worn);}
   growth(room,id){return growth(this,room,id);}
   improve(room,id,a){return improve(this,room,id,a);}
   unlockedFloor(room,id,record,strategy){return unlockedFloor(this.db,room,id,record,strategy);}
@@ -223,7 +234,7 @@ export class ArcadeStore {
           for(const p of active)started.run(p.id);
         }
       }
-      if (m.mode === 'journey' && !m.endless && !m.dojo) {
+      if (m.mode === 'journey' && !m.endless && !m.dojo && !m.secret) {
         const today=beijingDay(this.clock());
         for (const p of active) if (p.progress) {
           this.saveJourney(room,m,p);
@@ -232,7 +243,8 @@ export class ArcadeStore {
       }
       // One row for each attempt, even if the party retries or ends a
       // seven-stage session without ever playing another chapter.
-      if(!m.dojo&&!m.endless&&m.journey?.attempt){
+      if(m.secret)recordHall(this.db,room,m,this.clock());
+      else if(!m.dojo&&!m.endless&&m.journey?.attempt){
         if(m.reports?.length){
           const first=m.reports[0].game;
           this.record(room,{...m,id:first,result:m.result||{abort:false}});
@@ -280,6 +292,7 @@ export class ArcadeStore {
 
   record(room,m) {
     if (!supported(m.mode)) throw new RangeError('玩法已下线');
+    if(m.secret)return;
     if(m.series){
       const insert=this.db.prepare('INSERT OR IGNORE INTO friendly VALUES(?,?,?,?)');
       const trim=this.db.prepare('DELETE FROM friendly WHERE room=? AND id=? AND rowid NOT IN (SELECT rowid FROM friendly WHERE room=? AND id=? ORDER BY rowid DESC LIMIT 10)');
@@ -339,7 +352,8 @@ export class ArcadeStore {
     }
     const friendly=this.db.prepare('SELECT data FROM friendly WHERE room=? AND id=? ORDER BY rowid DESC LIMIT 10')
       .all(room,id).map(r=>JSON.parse(r.data));
-    return {recent,boards,...(friendly.length?{friendly}:{}),endless:endlessBoards(this.db,room,id),strategy:endlessBoards(this.db,room,id,true),wins:this.wins(room,id),season:seasonStats(this,room,id)};
+    const thunder=hallHistory(this.db,room,id);
+    return {recent,boards,...(thunder.length?{thunder}:{}),...(friendly.length?{friendly}:{}),endless:endlessBoards(this.db,room,id),strategy:endlessBoards(this.db,room,id,true),wins:this.wins(room,id),season:seasonStats(this,room,id)};
   }
 }
 

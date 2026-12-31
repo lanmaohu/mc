@@ -24,7 +24,7 @@ export function gear(m, p, items) {
   p.relic = items[0] || '';
   p.goldStyle = goldStyle(p);
   p.maxOxygen = p.oxygen = equipped(p, 'water') ? relicEffect(p,'water') * 1000 : 12000;
-  p.revives = equipped(p, 'pill') ? 3 : 2;
+  p.revives = !m.secret && equipped(p, 'pill') ? 3 : 2;
   return ok('法宝已更新');
 }
 

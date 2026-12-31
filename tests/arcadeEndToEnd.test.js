@@ -170,6 +170,9 @@ test('P2 — an old client cannot enter during a journey, new clients resume wit
   const old = await user.connect(p.game, { arcadeV2: false });
   assert.equal(old.init, undefined);
   assert.ok(old.latest('account_end'));
+  const previous = await user.connect(p.game, { arcadeP4: undefined });
+  assert.equal(previous.init, undefined);
+  assert.match(previous.latest('account_end').message,/刷新/);
   const resume = await user.connect(p.game);
   await resume.wait('state');
   assert.equal(resume.state.id, p.state.id);
@@ -273,4 +276,18 @@ test('A3 — two independent live games and a builder with isolated saves', { ti
   assert.ok(JSON.stringify(chat).includes('同房建造'));
   assert.ok([b,c,d].every(q=>!q.latest('room_chat')));
   assert.ok(!replacement.messages.some(msg=>JSON.stringify(msg).includes('副本输入')));
+});
+
+test('P4 | a cached client can still join the world, but needs a refresh before entering a match', async t => {
+  const {login}=await fixture(t);
+  const user=await login('before_p4');
+  const game=await user.enter();
+  const old=await user.connect(game,{arcadeP4:undefined});
+  assert.ok(old.init);
+  assert.equal(old.init.arcadeV1,false);
+  assert.equal(old.init.inArcade,false);
+  old.arcade('create',{mode:'journey',others:[]});
+  await old.wait('notice');
+  assert.match(old.latest('arcade').message,/刷新/);
+  assert.equal(old.state,undefined);
 });

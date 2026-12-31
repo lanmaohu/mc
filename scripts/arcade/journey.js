@@ -1,3 +1,5 @@
+import {hallAccess,hallComplete,hallRetry} from './secret.js';
+import {thunderSetup,thunderStart,thunderTick,thunderDamage} from './thunder.js';
 import {absorbElite,blastPending,resolveElites,promoteElite} from './elites.js';
 import {boonPower,boonTick,boonHit,chooseBoon,beginBoons,expireBoons} from './boons.js';
 import { beginDojo, dojoOutcome, validDojo } from './dojo.js';
@@ -30,7 +32,7 @@ function reset(m,p) {
     if(hp)p.barriers.push({owner:null,hp,until:m.journey.now+5000});
   }
   Object.assign(p, {
-    x: [-1, 1, -3, 3][index], y: 0.5, z: 9, hp: p.maxHp||100, webUntil: 0,
+    x: [-1, 1, -3, 3][index], y: 0.5, z: m.secret?6:9, hp: p.maxHp||100, webUntil: 0,
     reviveAt: 0, shieldUntil: 0, heat: 0, suffocating: 0, oxygen: p.maxOxygen,
     vy: 0, kx: 0, kz: 0, grounded: true, charge: null, swungAt: 0
   });
@@ -42,6 +44,9 @@ export function create(m, { seed = 1, now = 0, stage = commonStage(m.players,m.d
   const team = m.players.filter(p => !p.left);
   if (team.length < 1 || m.players.length > 4 || new Set(m.players.map(p => p.id)).size !== m.players.length) {
     throw new RangeError('副本需 1–4 位不同玩家');
+  }
+  if(m.secret&&(m.secret!==true||stage!==7||m.difficulty==='hard'||m.dojo!=null||m.endlessStart!=null||m.endless||team.some(q=>!hallAccess(q.progress).ok))){
+    throw new RangeError('请全员解锁听雷殿后再挑战');
   }
   if(m.dojo!=null&&(team.length!==1||m.players.length!==1||m.endlessStart!=null||m.endless||
       !validDojo(stage,m.dojo)||(m.difficulty!=null&&!['normal','hard'].includes(m.difficulty)))){
@@ -77,12 +82,13 @@ export function create(m, { seed = 1, now = 0, stage = commonStage(m.players,m.d
     p.progress=progress(p.progress);
     Object.assign(p,{eligible:online(p),remaining:45000,revives:2,out:false,blocks:p.role==='steve'?12:0,
       stats:{},skillAt:0,attackAt:0,damage:0,earnedStage:0,rewards:[],feedback:[]});
-    beginChallenge(s,p);
+    if(!m.secret)beginChallenge(s,p);
     heroReset(m,p);
     reset(m,p);
     p.yaw=Math.atan2(p.x,p.z);p.pitch=0;
   }
-  bossSetup(m,ctx);
+  if(m.secret)thunderSetup(m);
+  else bossSetup(m,ctx);
   if(carry){
     prepareFloor(m,team,carry);
     promoteElite(m);
@@ -150,7 +156,7 @@ export function hit(m, p, targetId, weapon = 'sword', now = m.journey.now) {
     return success('击中分身，遭到反击');
   }
   if(!strike(m,p,e,power(p,weapon),false,weapon))return fail('未造成伤害');
-  if(!s.dojo&&e===s.boss)comboHit(m,p,weapon,now);
+  if(!s.dojo&&!m.secret&&e===s.boss)comboHit(m,p,weapon,now);
   return success();
 }
 
@@ -158,7 +164,8 @@ function strike(m,p,e,amount,derived=false,weapon){
   const s=m.journey;
   if(!alive(p)||s.phase!=='fight'||s.warnings[0]?.kind==='transition'||e.hp<=0||
     e.guarded||e.kind==='clone'||e.kind==='web'||!Number.isFinite(amount)||amount<=0)return 0;
-  const raw=Math.round(bossDamage(m,e,weapon?boonPower(m,p,e,amount):amount));
+  const raw=Math.round(m.secret&&!derived&&e===s.boss?thunderDamage(m,amount):
+    bossDamage(m,e,weapon?boonPower(m,p,e,amount):amount));
   if(!(raw>0))return 0;
   const absorbed=absorbElite(e,raw);
   const damage=Math.min(e.hp,raw-absorbed);
@@ -168,7 +175,7 @@ function strike(m,p,e,amount,derived=false,weapon){
   count(p,'damage',damage);feedback(p,'hit',damage,s.now);
   if(!derived)gain(p,'hit',damage,s.now);
   if(weapon)boonHit(m,p,e,weapon,raw,ctx);
-  if(e===s.boss&&!derived)splitHit(s,p,true);
+  if(!m.secret&&e===s.boss&&!derived)splitHit(s,p,true);
   if(e===s.boss)for(const clone of s.clones)clone.hp=e.hp;
   return damage+absorbed;
 }
@@ -182,7 +189,7 @@ function slide(m, e, dx, dz, length, avoidPlayers = false) {
   for (let i = 1; i <= steps; i++) {
     const x = start.x + dx / size * length * i / steps;
     const z = start.z + dz / size * length * i / steps;
-    if (Math.max(Math.abs(x), Math.abs(z)) > 14 || blocked(m, x, z)) break;
+    if (Math.max(Math.abs(x), Math.abs(z)) > (m.journey.thunder?.half??14) || blocked(m, x, z)) break;
     if (avoidPlayers && m.players.some(q => q !== e && alive(q) && dist({ x, z }, q) < 0.75)) break;
     e.x = x;
     e.z = z;
@@ -194,6 +201,10 @@ export function act(m,p,input,now=m.journey.now){
   const s=m.journey;
   if(!m.players.includes(p)||!online(p)||!input)return fail('无法操作');
   const {type,target}=input;
+  if(m.secret){
+    if(type==='retry')return hallRetry(m,p,now,create);
+    if(!['prepareNow','equip','skill','ultimate','fan','handover'].includes(type))return fail('听雷殿是独立挑战，请返回地图选关');
+  }
   if(type==='endlessBoon')return chooseBoon(m,p,target,now);
   if(m.endless?.boonUntil)return fail('请等待全队完成强化');
   if(s.dojo){
@@ -268,6 +279,7 @@ function finish(m, phase, reason) {
   Object.assign(s, { phase, reason, until: s.now, warnings: [] });
   bossCleanup(m);s.summons=[];
   if(s.dojo)return;
+  if(m.secret)return hallComplete(m,phase);
   if(m.endless){
     if(phase==='cleared')clearFloor(m);
     return;
@@ -296,8 +308,13 @@ function tick(m){
     if(s.now>=s.until){
       s.startedAt=s.now;
       s.count=m.players.filter(p=>!p.left).length;
-      if(!m.endless)s.boss.hp=s.boss.maxHp=(300+s.stage*100)*(5+3*(s.count-1))/5*(s.hard?1.5:1);
+      if(!m.endless&&!m.secret)s.boss.hp=s.boss.maxHp=(300+s.stage*100)*(5+3*(s.count-1))/5*(s.hard?1.5:1);
       s.phase='fight';s.until=s.now+(m.endless?.duration??360000);
+      if(m.secret){
+        s.until=s.now+180000;
+        thunderStart(m);
+        return;
+      }
       if(!m.endless||m.endless.boss)fightStart(m,ctx);
       for(const p of m.players)applyBlessing(m,p);
       boonTick(m,ctx);
@@ -316,19 +333,20 @@ function tick(m){
     if(outcome)finish(m,outcome.phase,outcome.reason);
     return;
   }
-  if(s.now>=s.until)return finish(m,'failed','本关超时');
+  if(s.now>=s.until)return finish(m,'failed',m.secret?'听雷殿 · 180 秒已到':'本关超时');
   const party=m.players.filter(alive);
   const wave=m.endless&&!m.endless.boss;
   boonTick(m,ctx);
-  if(wave)waveTick(m,party,ctx);
+  if(m.secret)thunderTick(m,party,ctx);
+  else if(wave)waveTick(m,party,ctx);
   else bossTick(m,party,ctx);
   heroTick(m,ctx);
   if(wave)resolveElites(m,m.players,ctx);
   settleLives(m);
   pruneCombo(m,s.now);
   if(!m.players.some(p=>online(p)&&(p.hp>0||p.reviveAt)))finish(m,'failed','全队阵亡');
-  else if((!m.strategy||m.players.some(alive))&&(wave?!s.mobs.some(e=>e.hp>0)&&!blastPending(m):s.boss.hp<=0)){
-    finish(m,'cleared',m.endless?'第 '+m.endless.floor+' 层已过':STAGES[s.stage-1].name+'通关');
+  else if((!(m.strategy||m.secret)||m.players.some(alive))&&(wave?!s.mobs.some(e=>e.hp>0)&&!blastPending(m):s.boss.hp<=0)){
+    finish(m,'cleared',m.secret?'听雷殿 · 降伏鸣雷大王':m.endless?'第 '+m.endless.floor+' 层已过':STAGES[s.stage-1].name+'通关');
   }
 }
 
@@ -340,7 +358,7 @@ export function step(m, now) {
     expireBoons(m,now);
     return s;
   }
-  if(!s.dojo&&s.phase==='cleared')tickEvents(m,now-s.now);
+  if(!m.secret&&!s.dojo&&s.phase==='cleared')tickEvents(m,now-s.now);
   while ((s.phase === 'prepare' || s.phase === 'fight' || s.phase === 'mirror') && s.now + STEP <= now) {
     s.now += STEP;
     tick(m);

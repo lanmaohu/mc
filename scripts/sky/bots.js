@@ -46,7 +46,7 @@ function route(m,p,goal,lane,terrain,half,conserve=false) {
         const build=!terrain(x,0,z);
         if(build&&(!p.bag.cloud||reserved({x,y:0,z},m)))continue;
         const foot=terrain(x,1,z),head=terrain(x,2,z);
-        if(foot==='bed')continue;
+        if(foot==='bed'||foot==='tower'||head==='tower')continue;
         const mine=head?2:foot?1:0;
         // A rally must not tunnel through the caller's own defences.
         if(p.order&&mine&&ground(x,z,m)===p.team)continue;

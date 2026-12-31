@@ -1,3 +1,5 @@
+import './bastion.css';
+import './thunder.css';
 import {blastReady} from './cacheView.js';
 import { wrapStrength } from '../sky/defense.js';
 import './campaign.css';
@@ -267,6 +269,7 @@ export class CloudArcade{
   paint(focus=false){
     updateStrip(this);
     if(this.active){
+      this.ui.classList.toggle('ca-thunder',!!this.m?.secret);
       const state=controls(this);
       let changed=focus;
       for(const [k,s] of Object.entries(state)){
@@ -407,7 +410,14 @@ export class CloudArcade{
     if(cmd==='refresh')return this.request('lobby');
     if(cmd==='close')return this.close();
     if(!this.active){
-      if(cmd==='dojo'&&this.mode==='journey'&&!this.selected.length&&!this.opts.endlessStart){
+      if(cmd==='cape'&&this.lobby.honor)return this.send('cape',{worn:v==='on'});
+      if(cmd==='hall'&&this.mode==='journey'){
+        this.opts={...initial(),secret:true,chapter:7};
+        this.el('.ca-body').scrollTop=0;
+        return this.paint();
+      }
+      if(['chapter','difficulty','endlessStart','challenge'].includes(cmd))delete this.opts.secret;
+      if(cmd==='dojo'&&!this.opts.secret&&this.mode==='journey'&&!this.selected.length&&!this.opts.endlessStart){
         return this.send('create',{mode:'journey',chapter:this.opts.chapter,difficulty:this.opts.difficulty,dojo:v,others:[]});
       }
       if(cmd==='relics')return this.setPage('relics');
@@ -428,7 +438,7 @@ export class CloudArcade{
       if(cmd==='stats'){this.seasonTab='board';this.history=null;this.setPage('stats');return this.request('history');}
       if(cmd==='pick'){
         const max=this.opts.practice?(this.opts.practice==='duo'?2:1):this.mode==='bed'?2*this.opts.size:modes[this.mode][3];
-        this.opts.chapter=0;
+        this.opts.chapter=this.opts.secret?7:0;
         if(this.selected.includes(v))this.selected=this.selected.filter(i=>i!==v);
         else if(this.selected.length<max-1)this.selected.push(v);
         else this.toast('本局名额已满');

@@ -1,5 +1,6 @@
 import { count, received } from '../arcade/feedback.js';
 import { DUTIES } from './defense.js';
+import {isShielded} from './bastion.js';
 const TEAMS = ['red', 'blue'];
 const LABEL = { red: '红日', blue: '蓝月' };
 const ROLES = ['steve', 'wukong', 'bajie', 'shaseng', 'tangseng'];
@@ -218,6 +219,10 @@ export function storm(m, inZone, dt = 50) {
 // Call every step after damage. The raycast identifies a team, not a bed
 // half. A missing, stale, occluded or released input is always null.
 export function digBed(m, p, team, visibleDistance = Infinity) {
+  if (isShielded(m,team)) {
+    p.dig=null;
+    return {ok:false,reason:'床盾生效中'};
+  }
   if (m.result || m.paused || !alive(p) || p.lastHurtAt === m.time || !TEAMS.includes(team)
     || p.team === team || !m.teams[team].bed || !(visibleDistance >= 0 && visibleDistance <= 3)) {
     p.dig = null;

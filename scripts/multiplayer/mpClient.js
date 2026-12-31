@@ -1770,7 +1770,7 @@ export class MultiplayerClient {
       this.onConnectionChange?.(true);
       const { yaw, pitch } = this.#getCameraLookAngles();
       this.#send({
-        type: 'join', community:true, worldModesSupported: true, arcadeV1:true, arcadeV2:true,
+        type: 'join', community:true, worldModesSupported: true, arcadeV1:true, arcadeV2:true, arcadeP4:true,
         ticket: this.accountGame?.ticket,
         name: this.player.playerName,
         profileSaveSessions: true,

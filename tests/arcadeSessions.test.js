@@ -1112,3 +1112,241 @@ test('G2 A3 | leave failed co-op, choose a solo move, preserve world achievement
   assert.deepEqual(f.room.quests,before);
   assert.deepEqual(unlocks(f.room.quests.records[0][1]),{cup:true,flag:true,title:true});
 });
+
+const hallBook={cleared:[1,2,3,4,5,6,7],stars:{1:2,2:2,3:2,4:2,5:2,6:2,7:2}};
+const hallRequest=(f,a,others=[],extra={})=>f.send(a,'create',{mode:'journey',secret:true,others:others.map(p=>p.arcId),...extra});
+function openHall(f,...players){
+  for(const c of players)unlock(f,c,hallBook);
+  const [a,...others]=players;
+  hallRequest(f,a,others);
+  const t=last(a,'lobby').table;
+  assert.equal(t.secret,true);assert.equal(t.chapter,7);
+  f.launch(t.id,...players);
+  f.ms(20000);
+  return f.match(a);
+}
+test('P4 C2 | 13 ordinary stars, missing last clear, 14 stars and mixed teams reveal only readiness',t=>{
+  const f=fixture(t),[a,b,c]=f.players;
+  unlock(f,a,hallBook);
+  unlock(f,b,{...hallBook,stars:{...hallBook.stars,7:1},hard:hallBook});
+  unlock(f,c,{...hallBook,cleared:[1,2,3,4,5,6],stars:{...hallBook.stars,1:3,2:3}});
+  f.send(a,'lobby');
+  const peers=last(a,'lobby').players;
+  for(const partner of [b,c]){
+    const v=peers.find(p=>p.id===partner.arcId);
+    assert.equal(v.hallOpen,false);
+    for(const k of ['stars','cleared','honor','progress','title','total','need'])assert.ok(!(k in v));
+    hallRequest(f,a,[partner]);
+    const note=last(a,'notice').message;
+    assert.match(note,/全员/);assert.doesNotMatch(note,/13|玩家/);
+    assert.ok(!last(partner,'lobby'));
+  }
+  for(const extra of [{mode:'bed',size:1},{chapter:2},{strategy:true,endlessStart:1},{dojo:'rock'},{difficulty:'hard'},{secret:1}]){
+    hallRequest(f,a,[],extra);
+    assert.equal(f.server.active,false);
+  }
+  f.send(b,'cape',{worn:true});
+  assert.match(last(b,'notice').message,/解锁/);
+  unlock(f,b,hallBook);
+  hallRequest(f,a,[b]);
+  const invitation=last(b,'lobby').table;
+  assert.equal(invitation.secret,true);
+  f.send(a,'ready',{game:invitation.id});
+  assert.equal(last(a,'save'),undefined);
+  f.ready(invitation.id,a,b);
+  unlock(f,b,seven);
+  for(const q of [a,b])f.server.saved(q,invitation.id,true);
+  assert.match(last(a,'cancel').message,/资格/);
+  assert.equal(f.server.active,false);
+  assert.equal(f.db.seat('world',owner(0)).restore,false);
+});
+
+test('P4 C2 | secret failure and consensual retry never touch mainline, wander, mirror, sand or leaderboards',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  const prior=structuredClone(f.room.profiles);
+  const m=openHall(f,a,b);
+  const before=f.db.growth('world',a.arcId);
+  assert.equal(m.journey.boss.hp,2000);
+  m.journey.until=m.time+50;
+  f.ms(50);
+  assert.equal(m.journey.phase,'failed');
+  assert.equal(f.db.honor('world',a.arcId),null);
+  assert.equal(f.db.stats('world',a.arcId).thunder[0].winner,false);
+  assert.equal(m.players[0].earnedStage,0);
+  f.send(a,'dojo',{move:'rock'});
+  assert.equal(f.match(a),m);
+  for(const [i,action] of ['next','mirror','blessing','endlessNext','endlessPick'].entries()){
+    f.ms(100);f.send(a,'action',{action,seq:i+1});
+    assert.equal(last(a,'ack').ok,false);
+  }
+  for(const i of [6,6,7]){
+    f.ms(100);f.send(a,'action',{action:'retry',seq:i});
+    assert.equal(m.journey.attempt,1);
+    assert.deepEqual(m.journey.retryIds,[a.arcId]);
+  }
+  f.send(b,'action',{action:'retry',seq:1});
+  assert.equal(m.journey.attempt,2);
+  assert.equal(m.journey.phase,'prepare');
+  assert.equal(m.players[0].revives,2);
+  f.ms(15000);m.journey.boss.hp=0;f.ms(50);
+  assert.equal(m.journey.phase,'cleared');
+  assert.equal(m.journey.wander,undefined);assert.equal(m.journey.mirror,undefined);
+  assert.equal(m.journey.awards.length,2);
+  assert.deepEqual(f.db.growth('world',a.arcId),before);
+  for(const q of [a,b]){
+    const stats=f.db.stats('world',q.arcId);
+    assert.equal(stats.wins,0);
+    assert.deepEqual(stats.recent,[]);
+    assert.equal(stats.thunder.length,2);
+    assert.equal(stats.thunder[0].rewards.length,1);
+    assert.equal(last(q,'state').data.journey.awards.length,1);
+    assert.equal(last(q,'state').data.report.winner,true);
+    assert.equal(last(q,'state').data.me.progress.skin,'取经归来');
+    assert.equal(last(q,'state').data.me.honor.title,'踏雷行者');
+  }
+  assert.deepEqual(f.room.profiles,prior);
+  assert.deepEqual(f.db.seat('world',owner(0)).progress,hallBook);
+  for(const table of ['first_awards','sand_receipts','endless_board','strategy_board','board','final']){
+    assert.equal(f.db.db.prepare('SELECT count(*) n FROM '+table).get().n,0,table);
+  }
+});
+
+test('P4 C2 | first reward, duplicate write, repeat victory and a new device retain one toggleable cape',t=>{
+  const f=fixture(t),a=f.players[0],m=openHall(f,a);
+  m.journey.boss.hp=0;f.ms(50);
+  const same=structuredClone(m);
+  for(let i=0;i<4;i++)f.db.save('world',same);
+  assert.equal(f.db.stats('world',a.arcId).thunder.length,1);
+  assert.equal(f.db.db.prepare('SELECT count(*) n FROM thunder_honor').get().n,1);
+  f.restart();
+  const next=f.join(0);f.ms(3500);
+  const restored=f.match(next);
+  assert.equal(restored.journey.phase,'cleared');
+  assert.equal(restored.journey.awards.length,1);
+  assert.equal(restored.players[0].honor.cape,'流云雷纹');
+  f.send(next,'action',{action:'retry',seq:1});
+  f.ms(15000);
+  restored.journey.boss.hp=0;f.ms(50);
+  assert.equal(restored.journey.phase,'cleared');
+  assert.deepEqual(restored.journey.awards,[]);
+  assert.equal(f.db.stats('world',next.arcId).thunder[0].rewards.length,0);
+  assert.equal(f.db.stats('world',next.arcId).thunder.length,2);
+  assert.equal(f.db.db.prepare('SELECT count(*) n FROM thunder_honor').get().n,1);
+  f.send(next,'finish');f.send(next,'exit');
+  const device=f.join(0);
+  f.send(device,'lobby');
+  assert.equal(last(device,'lobby').honor.worn,true);
+  f.send(device,'cape',{worn:false});
+  f.send(device,'cape',{worn:false});
+  assert.equal(last(device,'lobby').honor.worn,false);
+  assert.equal(last(device,'lobby').progress.skin,'取经归来');
+  f.send(device,'history');
+  assert.equal(last(device,'history').thunder.length,2);
+  f.drop(device);
+  const again=f.join(0);
+  f.send(again,'lobby');
+  assert.equal(last(again,'lobby').honor.worn,false);
+  assert.equal(f.db.honor('elsewhere',again.arcId),null);
+  f.send(again,'cape',{worn:true});
+  f.send(again,'create',{mode:'journey',chapter:1,others:[]});
+  f.launch(last(again,'lobby').table.id,again);
+  const me=last(again,'state').data.me;
+  assert.equal(me.wearCape,true);
+  assert.equal(me.maxHp,100);assert.equal(me.revives,2);
+  assert.equal(me.progress.skin,'取经归来');
+});
+
+test('P4 C2 | lost seat pauses the lightning clock, an early exit receives no honor',t=>{
+  const f=fixture(t),[a,b,c]=f.players;
+  const m=openHall(f,a,b,c);
+  assert.equal(m.journey.boss.hp,2800);
+  f.ms(3650);
+  const warn=structuredClone(m.journey.warnings[0]),time=m.time;
+  assert.equal(warn.kind,'thunder');
+  f.drop(c);f.ms(5000);
+  assert.equal(m.time,time);
+  const again=f.join(2);
+  assert.deepEqual(last(again,'state').data.journey.warnings[0],warn);
+  f.ms(3000);assert.equal(m.time,time);
+  f.send(b,'exit');
+  m.journey.boss.hp=0;f.ms(50);
+  assert.equal(m.journey.awards.length,2);
+  assert.equal(f.db.honor('world',b.arcId),null);
+  assert.equal(f.db.stats('world',b.arcId).thunder,undefined);
+  assert.ok(f.db.honor('world',again.arcId));
+});
+
+test('P4 B3 | a party must clear all seven normal stages before starting strategy mode',t=>{
+  const f=fixture(t),[a,b]=f.players;
+  unlock(f,a,hallBook);unlock(f,b,{...hallBook,cleared:[1,2,3,4,5,6],unlocked:7});
+  f.send(a,'create',{mode:'journey',strategy:true,endlessStart:1,others:[b.arcId]});
+  assert.match(last(a,'notice').message,/全队需通关普通七关/);
+  assert.equal(f.server.active,false);
+});
+
+
+test('P4 C1 | a live bed shield and tower survive a lost purchase ack, handoff and cold restart',t=>{
+  const f=fixture(t),seats=f.players.slice(0,4),[a,b,c]=seats;
+  const m=friendly(f,seats,{variant:'magic',mapChoice:'palace'});
+  const [host,,ally]=m.players;
+  for(const p of [host,ally]){
+    Object.assign(p,{x:-26,y:.5,z:-4});p.bag.diamond=7;
+  }
+  for(const q of [a,c])f.send(q,'action',{seq:1,action:'bastion',item:'south'});
+  assert.ok(last(a,'ack').ok);
+  assert.equal(last(c,'ack').ok,false);
+  f.ms(150);f.send(a,'action',{seq:2,action:'bastion',item:'shield'});
+  assert.ok(last(a,'ack').ok);
+  assert.equal(host.bag.diamond,0);
+  assert.equal(ally.bag.diamond,7);
+  f.ms(1300);
+  const expires=m.bastion.red.shieldUntil;
+  assert.equal(expires-m.time,6700);
+  f.drop(b);f.ms(3500);
+  const replacement=f.join(1);
+  const v=last(replacement,'state').data;
+  assert.equal(v.bastion.red.shieldUntil-v.time,6700);
+  assert.equal(v.bastion.red.tower.hp,60);
+  assert.equal(v.bastion.red.shieldAt,undefined);
+  f.ms(3000);
+  f.restart();const joined=seats.map((_,i)=>f.join(i));f.ms(3000);
+  const next=f.match(joined[0]);
+  assert.equal(next.bastion.red.shieldUntil-next.time,6700);
+  assert.equal(next.blocks['-23,1,5'],'tower');
+  f.send(joined[0],'action',{seq:2,action:'bastion',item:'shield'});
+  assert.equal(last(joined[0],'ack').ok,true);
+  assert.equal(next.bastion.red.shieldUntil,expires);
+  assert.equal(next.players[0].bag.diamond,0);
+  f.ms(6700);
+  assert.equal(next.bastion.red.shieldUntil,undefined);
+  assert.equal(next.bastion.red.shieldAt-next.time,52000);
+  f.send(joined[2],'action',{seq:2,action:'bastion',item:'shield'});
+  assert.equal(last(joined[2],'ack').ok,false);
+  assert.equal(next.players[2].bag.diamond,7);
+});
+
+test('P4 C2 | a failed transaction cannot award the cape without a report or duplicate it on retry',t=>{
+  const f=fixture(t),[a,b]=f.players,m=openHall(f,a,b);
+  const count=table=>f.db.db.prepare('SELECT count(*) n FROM '+table).get().n;
+  // Interrupt only the private history write. The next save must retry the
+  // authoritative tick, without granting either player anything early.
+  f.db.db.exec("CREATE TEMP TRIGGER deny_report BEFORE INSERT ON thunder_reports BEGIN SELECT RAISE(ABORT,'test'); END;");
+  m.journey.boss.hp=0;f.ms(50);
+  assert.ok(last(a,'hold'));
+  assert.equal(count('thunder_honor'),0);assert.equal(count('thunder_reports'),0);
+  assert.ok(!last(a,'state').data.report);
+  f.db.db.exec('DROP TRIGGER deny_report');
+  f.ms(1700);
+  const retry=f.match(a);
+  assert.equal(retry.journey.phase,'fight');
+  retry.journey.boss.hp=0;f.ms(50);
+  assert.equal(count('thunder_honor'),2);
+  assert.equal(count('thunder_reports'),2);
+  assert.equal(retry.journey.awards.length,2);
+  f.db.save('world',retry);
+  assert.equal(retry.journey.awards.length,2);
+  for(const q of [a,b]){
+    const stats=f.db.stats('world',q.arcId);
+    assert.equal(stats.thunder[0].rewards.length,1);assert.equal(stats.thunder.length,1);
+  }
+});

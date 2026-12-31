@@ -1,3 +1,4 @@
+import {hallLock,hallMap,hallTile,capeBadge} from './secretPanel.js';
 import { dojoEntry } from './dojoPanel.js';
 import { challengeGoal } from './challenges.js';
 import { STAGES, RELICS, drop, progress } from './campaign.js';
@@ -8,6 +9,7 @@ const esc = v => String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').re
 // A friend's exact stars, gear, and cleared chapters stay on their own device.
 // Only the highest selectable chapter per difficulty appears in invitations.
 export function mapState(a){
+  if(a.opts.secret)return {reason:hallLock(a),d:'normal'};
   if(a.opts.endlessStart){
     const key=a.opts.strategy?'strategyStart':'endlessStart';
     const party=[{name:'你',floor:a.lobby[key]||0},...(a.selected||[]).map(id=>{
@@ -56,9 +58,11 @@ export function campaignMap(a,btn){
   const hard=d==='hard', open=!!progress(a.lobby.progress).hard.unlocked;
   const start=a.opts.endlessStart;
   const tabs='<div class="ca-row ca-map-head"><b>取经地图</b>'+
-    btn('difficulty/normal','普通',!start&&!hard?'chosen':'')+
+    btn('difficulty/normal','普通',!a.opts.secret&&!start&&!hard?'chosen':'')+
     btn('difficulty/hard',open?'困难':'困难 · 待解锁',!start&&hard?'chosen':'',!open)+
     (open?btn('endlessStart/1','无尽',start?'chosen':''):'')+'</div>';
+  if(a.opts.secret)return tabs+hallMap(a,btn)+
+    '<div class="ca-row">'+btn('chapter/7','‹ 返回取经地图')+'</div>';
   if(start){
     const strategy=!!a.opts.strategy;
     const best=a.lobby.growth?.[strategy?'strategyBest':'endlessBest']?.[party.length];
@@ -99,7 +103,8 @@ export function campaignMap(a,btn){
     available(pick)?'　通关可得 1 灵砂':'';
   return tabs+
     (!open?'<small>普通七关全通后开启困难难度与无尽挑战</small>':'')+
-    daily+'<div class="ca-route">'+levels+'</div>'+
+    daily+'<div class="ca-route'+(hard?'':' with-hall')+'">'+levels+(hard?'':hallTile(a,btn))+'</div>'+
+    (a.lobby.honor?capeBadge(btn,a.lobby.honor):'')+
     '<div class="ca-chapter"><strong>第 '+pick+' 关　'+stage.name+'</strong>　'+stage.boss+
     '<div>★ '+challengeGoal(pick)+'</div><div>'+stage.tip+'。'+hint+'</div><small>推荐'+RECOMMEND[pick-1]+'　·　'+reward+sandHint+'</small></div>'+
     (party.length===1&&common&&!reason?dojoEntry(pick,btn):'')+

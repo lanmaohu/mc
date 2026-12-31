@@ -1,3 +1,4 @@
+import {publicBastion} from '../sky/bastion.js';
 import {publicCache,interruptCache} from '../sky/cache.js';
 import {finishRound, nextSeries, readySeries, resignSeries, seriesView} from '../sky/series.js';
 import { validDojo } from '../arcade/dojo.js';
@@ -22,7 +23,7 @@ function publicSeat(p){
 
 export function visibleGame(m,me){
   // No account/profile data, stored receipts, or enemy loadouts.
-  const v=keys(m,['id','mode','size','variant','leader','practice','difficulty','dojo','time','countdown','stage','resume','result','returnAt','canRetryPractice','rematch','votes','shots','journey','paused']);
+  const v=keys(m,['id','mode','size','variant','leader','practice','difficulty','dojo','secret','time','countdown','stage','resume','result','returnAt','canRetryPractice','rematch','votes','shots','journey','paused']);
   v.me=ownData(m,me);
   const bed=m.mode==='bed';
   const spectator=bed&&(me.out||me.eliminated);
@@ -48,6 +49,7 @@ export function visibleGame(m,me){
     v.rush=m.rush;
     v.beacon=publicBeacon(m);
     v.cache=publicCache(m,me);
+    v.bastion=publicBastion(m,me);
     v.tactics=tacticView(m,me);
     v.blind=!!(viewer?.blindUntil>m.time);
     if(spectator)v.shots=m.shots.filter(s=>s.team===me.team||visible(s));
@@ -70,11 +72,11 @@ export function visibleGame(m,me){
         q.starResult={...member.starResult};
         if(q.id!==me.id)delete q.starResult.best;
       }
-      return {...q,...keys(member,['maxHp','goldStyle','loadout','revives','barriers','tauntUntil'])};
+      return {...q,...keys(member,['maxHp','goldStyle','wearCape','loadout','revives','barriers','tauntUntil'])};
     });
     // Only publish the reason, never the other players' campaign records.
     if(!m.dojo&&!m.endless&&['cleared','failed'].includes(m.journey.phase)){
-      v.next=canGo(m,me,'next');v.retry=canGo(m,me,'retry');
+      if(!m.secret){v.next=canGo(m,me,'next');v.retry=canGo(m,me,'retry');}
       v.report=m.reports?.find(r=>r.player===me.id);
     }
   }
@@ -84,7 +86,7 @@ export function visibleGame(m,me){
 }
 
 function changed(m){
-  return JSON.stringify([m.stage,m.result,m.shots.length,m.teams,m.blocks,m.rush,m.beacon,m.cache,m.journey?.phase,m.journey?.stage,m.journey?.mirror?.serial,m.endless?.boonUntil,
+  return JSON.stringify([m.stage,m.result,m.shots.length,m.teams,m.blocks,m.rush,m.beacon,m.cache,m.bastion?.red,m.bastion?.blue,m.journey?.phase,m.journey?.stage,m.journey?.mirror?.serial,m.endless?.boonUntil,
     m.players.map(p=>[p.hp,p.bag,p.respawnAt,p.out,p.eliminated,p.kills,p.lamp,p.cacheShield,p.blastUntil])]);
 }
 
@@ -217,7 +219,7 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
   function changeDrill(c,p,a){
     const s=m.journey;
     const toStory=a.op==='dojoReturn';
-    if(!s||m.endless||m.players.length!==1||
+    if(!s||m.endless||m.secret||m.players.length!==1||
       !(toStory?m.dojo:!m.dojo&&s.phase==='failed'&&validDojo(s.stage,a.move))){
       return send(c,'notice',{message:'请从单人失败页或已解锁的选关页开始练习'});
     }
@@ -225,7 +227,7 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
     if(!saved||saved.id!==p.id||!saved.restore||!m.origin?.[p.id]){
       return send(c,'notice',{message:'席位已变化，请回大厅重新进入'});
     }
-    const player={id:p.id,name:p.name,team:p.team,role:p.role,progress:saved.progress,growth:db.growth?.(key,p.id)};
+    const player={id:p.id,name:p.name,team:p.team,role:p.role,progress:saved.progress,growth:db.growth?.(key,p.id),honor:db.honor?.(key,p.id)};
     const next=createGame({mode:'journey',size:1,id:randomUUID(),difficulty:m.difficulty,chapter:s.stage,
       ...(!toStory?{dojo:a.move}:{}),seed:Math.floor(Math.random()*2147483647)},[player]);
     replaceMatch(next);
@@ -311,7 +313,7 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
     if(!m.endless&&!m.dojo&&m.journey&&a.op==='finish'&&m.leader===p.id&&['cleared','failed'].includes(m.journey.phase)){
       if(m.journey.wander?.until||m.journey.mirror?.state==='voting')return send(c,'notice',{message:'请先完成选择或等待投票结束'});
       if(participants(m).some(q=>!q.online))return send(c,'notice',{message:'请等待队友重连或保位结束'});
-      const winners=m.players.filter(q=>q.earnedStage&&!q.left).map(q=>q.id);
+      const winners=m.secret?m.journey.victors:m.players.filter(q=>q.earnedStage&&!q.left).map(q=>q.id);
       end({reason:m.journey.reason,winners});return;
     }
     if(a.op==='input'){
@@ -359,7 +361,7 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
     disconnectGame(m,p);
     if(!terminal(m)){
       if(m.series&&m.stage==='interval')m.series.ready=m.series.ready.filter(id=>id!==p.id);
-      if(m.series||m.endless||m.mode==='bed'&&!p.out&&!p.eliminated){
+      if(m.series||m.endless||m.secret||m.mode==='bed'&&!p.out&&!p.eliminated){
         m.paused=true;inputs.clear();m.resume=3000;
       }
       if(!broken)save();
@@ -429,7 +431,7 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
     }
     if(m.journey)leader(m);
     if(missing.length&&expire()){last=ts;return;}
-    if(missing.length&&(m.endless||m.mode==='bed'||missing.length===pending.length)){
+    if(missing.length&&(m.endless||m.secret||m.mode==='bed'||missing.length===pending.length)){
       m.paused=true;m.resume=3000;inputs.clear();
       if(Math.floor(ts/500)!==Math.floor(last/500)&&save())publish();
       last=ts;return;
@@ -455,7 +457,7 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
         if(pick)expirePicks(m,m.time);
         if(boon)expireBoons(m,m.time);
       }
-      const event=tickEvents(m,elapsed)||(pick&&!m.endless.pickUntil)||(boon&&!m.endless.boonUntil);
+      const event=(!m.secret&&tickEvents(m,elapsed))||(pick&&!m.endless.pickUntil)||(boon&&!m.endless.boonUntil);
       if(event||Math.floor(ts/500)!==Math.floor(last/500)){
         if((event||missing.length||m.time-lastCheckpoint>=1000)&&!save())return;
         publish();
@@ -488,7 +490,7 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
       }
       const s=m.journey;
       if(s&&['cleared','failed'].includes(s.phase)){
-        const winners=m.players.filter(p=>p.earnedStage&&!p.left).map(p=>p.id);
+        const winners=m.secret?s.victors:m.players.filter(p=>p.earnedStage&&!p.left).map(p=>p.id);
         inputs.clear();
         if(!m.endless&&!m.dojo&&!m.reports?.length)m.reports=results(m,{reason:s.reason,winners});
         if(save())publish(true);

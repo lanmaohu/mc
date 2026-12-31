@@ -1,3 +1,5 @@
+import {syncCape} from './thunderView.js';
+import {drawBastion} from './bastionView.js';
 import { chestPoint } from '../sky/tactics.js';
 import { FLAG_RADIUS, flagSite } from '../sky/beacon.js';
 import { flagText } from './tacticalMap.js';
@@ -71,6 +73,7 @@ export class SkyView{
     this.scene.add(new T.HemisphereLight(0xfffaff,0x939dde,1.9),sun);
     this.dummy=new T.Object3D();this.tint=new T.Color();
     this.labels=[];this.actors=new Map();
+    this.labelEye=new T.Vector3();
     this.geo=new T.BoxGeometry();this.mat=new T.MeshLambertMaterial();
     this.allocate(4096);
     this.ghost=new T.InstancedMesh(this.geo,ghostMaterial(),192);
@@ -172,7 +175,8 @@ export class SkyView{
       this.flag(x,2.55,z,color);
       this.label(x,6,z,(z<0?'北旗':'南旗')+' · '+flagText(m),.82);
     }
-    for(const [k,v] of Object.entries(m.blocks))this.box(...k.split(',').map(Number),colors[v]);
+    drawBastion(this,m);
+    for(const [k,v] of Object.entries(m.blocks))if(v!=='tower')this.box(...k.split(',').map(Number),colors[v]);
     for(const t of m.tracks)this.box(t.x,t.y+.04,t.z,0x56546a,.33,.035,.45);
     for(const s of m.shots){
       const t=s.type==='tnt';
@@ -224,6 +228,7 @@ export class SkyView{
         this.avatar=new RemotePlayer(self);
         this.scene.add(this.avatar);
       }else this.avatar.applyNetworkState(self,dist(p,this.avatar.position)>3);
+      syncCape(this.avatar,p);
     }
     if(m.mode==='bed')this.bed(m);
     else this.battle(m);
@@ -241,6 +246,10 @@ export class SkyView{
       if(!actor){
         actor=new RemotePlayer(data);this.scene.add(actor);this.actors.set(p.id,actor);
       }else actor.applyNetworkState(data,dist(p,actor.position)>4);
+      // Actors start hidden each snapshot so a seat missing from the public
+      // view stays hidden. Only restore entries that passed all filters above.
+      actor.visible=true;
+      if(m.mode==='journey')syncCape(actor,p);
       this.box(p.x,p.y+2.2,p.z,color,.45,.16,.45);
       if(m.mode!=='journey'||!insideCompanion(this.camera.position,p))drawGold(this,p,m.time);
       if(p.channel?.id==='pearl')this.box(p.x,p.y+2,p.z,0x48eaff,.25,4,.25);
@@ -255,6 +264,14 @@ export class SkyView{
     this.mesh.instanceMatrix.needsUpdate=true;
     this.mesh.instanceColor.needsUpdate=true;
   }
+  fitLabel(sprite,width,height,maxPixels){
+    // Use camera depth, not radial distance. A name close to the edge of a
+    // phone screen must not expand to cover the crosshair or a telegraph.
+    const depth=-sprite.getWorldPosition(this.labelEye).applyMatrix4(this.camera.matrixWorldInverse).z;
+    const limit=maxPixels*2*Math.max(0,depth)/(innerHeight*this.camera.projectionMatrix.elements[5]);
+    const scale=Math.min(1,limit/width);
+    sprite.scale.set(width*scale,height*scale,1);
+  }
   draw(m,yaw,pitch,dt){
     this.yaw=yaw;
     const cam=this.camera, ratio=innerWidth/innerHeight;
@@ -267,6 +284,7 @@ export class SkyView{
     cam.position.lerp(dest,third||!this.initial||cam.position.distanceTo(dest)>2.6?1:1-Math.exp(-dt*23));
     this.initial=true;
     cam.rotation.set(q.pitch??pitch,yaw,0,'YXZ');
+    cam.updateMatrixWorld();
     if(this.avatar){
       const actor=this.avatar;
       actor.visible=!!third&&q.boom>=1.6&&Math.abs(pitch)<1.18&&m.me.hp>0;
@@ -279,14 +297,18 @@ export class SkyView{
     }
     for(const actor of this.actors.values())if(actor.visible){
       actor.update(dt,cam.position);
+      for(const label of actor.children)if(label.isSprite&&label.visible){
+        const base=label.userData.arcadeSize??=label.scale.clone();
+        this.fitLabel(label,base.x,base.y,Math.min(160,innerWidth*.34));
+      }
       if(m.mode==='journey')actor.bodyGroup.visible=!actor.isDead&&!insideCompanion(cam.position,actor.position);
     }
     this.renderer.render(this.scene,cam);
   }
   dispose(){
-    for(const a of this.actors.values())a.dispose();
+    for(const a of this.actors.values()){syncCape(a,null);a.dispose();}
     for(const s of this.labels){s.material.map.dispose();s.material.dispose();}
-    this.avatar?.dispose();
+    if(this.avatar){syncCape(this.avatar,null);this.avatar.dispose();}
     this.ghost.material.map.dispose();this.ghost.material.dispose();this.ghost.dispose();
     this.mesh.dispose();this.geo.dispose();this.mat.dispose();this.scene.clear();
   }

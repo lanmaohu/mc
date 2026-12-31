@@ -25,3 +25,17 @@
 @media(max-width:370px){
   #cloud-arcade .ca-route button{font-size:13px}
 }
+
+#cloud-arcade .ca-route.with-hall{grid-template-columns:repeat(8,minmax(0,1fr))}
+#cloud-arcade .ca-hall-tile:not(.chosen){border-color:#9c8de5;background:#31284e}
+#cloud-arcade .ca-hall-tile strong{color:#ffd376}
+#cloud-arcade .ca-hall{display:grid;gap:7px;padding:12px;border-radius:10px;border:1px solid #796cae;background:linear-gradient(110deg,#201b38f5,#29234dde),url('./art/temple.svg') right center/cover}
+#cloud-arcade .ca-hall>button{justify-self:start}
+#cloud-arcade .ca-hall .locked{color:#ffb3a8}
+#cloud-arcade .ca-hall .open{color:#78f7d9}
+#cloud-arcade .ca-honor{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0;border:1px solid #936e37;padding:9px;border-radius:8px;background:#31271b;color:#ffe094}
+#cloud-arcade .ca-honor div{flex:1 1 158px}
+#cloud-arcade .ca-honor small{display:block;color:#f7ddb0}
+@media(max-width:720px){
+ #cloud-arcade .ca-route.with-hall{grid-template-columns:repeat(4,minmax(0,1fr))}
+}

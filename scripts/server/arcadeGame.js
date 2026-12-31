@@ -1,3 +1,4 @@
+import * as fort from '../sky/bastion.js';
 import * as cache from '../sky/cache.js';
 import {startSeries} from '../sky/series.js';
 import { trainingEvent } from '../sky/training.js';
@@ -31,7 +32,8 @@ export function createGame(settings,people){
     })));
   }
   const players=people.map((p,i)=>({
-    id:p.id,team:p.team,name:p.name,role:p.role,...(settings.mode==='journey'&&p.growth?{growth:p.growth}:{}),progress:p.progress||{cleared:[],unlocked:1},relic:p.relic||'',
+    id:p.id,team:p.team,name:p.name,role:p.role,...(settings.mode==='journey'&&p.honor?{honor:p.honor,wearCape:!!p.honor.worn}:{}),
+    ...(settings.mode==='journey'&&p.growth?{growth:p.growth}:{}),progress:p.progress||{cleared:[],unlocked:1},relic:p.relic||'',
     ...(settings.mode==='bed'?{duty:p.duty}:{}),...(p.bot?{bot:true}:{}),online:true,hp:100,x:0,y:.5,z:4+i,vy:0,pitch:0,yaw:p.team==='red'?-Math.PI/2:Math.PI/2,
     remaining:45000,seq:0,receipts:[],stats:{}
   }));
@@ -43,6 +45,7 @@ export function createGame(settings,people){
       m.mapId=map.id;m.mapVersion=map.version;
       m.mines=market.makeMines(map.mines);
       cache.initCache(m);
+      fort.initBastion(m);
       m.players.forEach((p,i)=>{Object.assign(p,{...players[i],...p});market.kit(p);Object.assign(p,board.safeSpawn(m,p));});
       break;
     }
@@ -104,7 +107,8 @@ function updateShots(m,solid){
         return false;
       }
       if(s.type==='arrow'){
-        if(!wall&&target&&magic.combatHit(m,source,target,20,'arrow'))push(target,s,1);
+        if(wall==='tower')fort.arrowTower(m,source,c);
+        else if(!wall&&target&&magic.combatHit(m,source,target,20,'arrow'))push(target,s,1);
       }else{
         board.blast(m,s,'fireball');
         for(const q of m.players){
@@ -147,6 +151,7 @@ function safePearl(m,p){
 }
 function bedAction(m,p,a,solid){
   const {type,item}=a;
+  if(type==='bastion')return fort.bastionAction(m,p,a);
   if(['buy','trap','chest','ping'].includes(type))return tacticalAction(m,p,a);
   if(type==='edge'){p.safeEdge=!p.safeEdge;return ok;}
   if(type==='bridge'||type==='wrap'){
@@ -231,16 +236,23 @@ function swing(m,p,u,solid) {
     Object.assign(projectile,{aim:look(p.yaw,p.pitch),owner:p.id,team:p.team});return;
   }
   const q=pick(p,m.players.filter(q=>alive(q)&&q.team!==p.team),solid,3);
-  if(q&&magic.melee(m,p,q,true)?.ok)push(q,p,.7);
+  if(q){if(magic.melee(m,p,q,true)?.ok)push(q,p,.7);}
+  else fort.meleeTower(m,p,solid);
 }
 function excavate(m,p,u,solid) {
   const target=u.dig?facing(p,solid).target:null;
   const team=target&&board.bedAt(m,target.hit);
+  // Holding dig across a bed shield must not start a new channel. Digging
+  // the outer blocks remains available while the shield is up.
+  if(!u.dig||!team||team!==p.shieldHold)delete p.shieldHold;
+  if(team&&team!==p.team&&fort.isShielded(m,team))p.shieldHold=team;
+  if(team&&p.shieldHold===team){p.dig=p.mining=null;return;}
   if(team&&team!==p.team&&!p.dig){
     notice(m,'有人在拆你的床！',team);
   }
   const attempt=round.digBed(m,p,team,team?Math.max(target.t,dist(p,target.hit)):Infinity);
   if(attempt.broken){
+    fort.clearFallen(m);
     notice(m,attempt.message);
     for(const q of m.players) feedback(q,'bed',q.team===attempt.broken?-1:1,m.time);
   }
@@ -265,6 +277,7 @@ export function advance(m,inputs){
   m.time+=50;
   if(m.mode==='bed'){
     const phase=round.phase(m);
+    fort.clearFallen(m);
     if(phase.result)return phase.result;
     for(const e of phase.events)notice(m,e);
     tickTactics(m);
@@ -280,7 +293,7 @@ export function advance(m,inputs){
     if(m.endless?.boonUntil||['failed','cleared'].includes(m.journey?.phase))continue;
     move(p,input,solid,m,()=>p.doubleUntil>m.time&&!p.extra);
     if(m.mode==='journey'){
-      const bound=14;
+      const bound=m.journey?.thunder?.half??14;
       p.x=clamp(p.x,-bound,bound);p.z=clamp(p.z,-bound,bound);
       if(p.y< -5){received(p,p.hp,m.time);p.hp=0;p.y=.5;}
     }
@@ -300,6 +313,7 @@ export function advance(m,inputs){
         count(recipient,'resources');
         if(recipient&&!recipient.bot)trainingEvent(m,recipient,drop);
       }
+      fort.tickBastion(m);
       const settled=round.settle(m,board.safeSpawn,market.kit);
       if(settled.events.length)invalidateOrders(m);
       for(const e of settled.events)notice(m,e);
@@ -315,6 +329,7 @@ export function advance(m,inputs){
 }
 export function disconnectGame(m,p){
   p.buildEpoch=(p.buildEpoch||0)+1;
+  delete p.shieldHold;
   p.online=false;p.dig=p.channel=p.mining=p.charge=null;
   if(m.mode==='journey')journey.disconnect(m,p);
   else if(m.mode==='bed'){invalidateOrders(m);cache.interruptCache(m,p);}

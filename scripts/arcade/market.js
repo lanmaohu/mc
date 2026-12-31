@@ -2,6 +2,8 @@ import { BASES } from '../sky/board.js';
 import { catalog, NAMES, quote } from '../sky/economy.js';
 import { chestPoint, trapsAllowed, trapQuote, TRAPS } from '../sky/tactics.js';
 import { mapSheet, routeClick } from './tacticalMap.js';
+import { bastionPanel } from './bastionView.js';
+import { bastionQuote } from '../sky/bastion.js';
 
 const TABS = { stars: '★ 常用', blocks: '建筑', arms: '武器', armor: '防御', items: '道具', team: '团队' };
 const DEFAULTS = ['cloud', 'wood', 'stone', 'sword', 'arrow', 'heal'];
@@ -92,7 +94,8 @@ function browse(a, s, btn) {
   content += '<div class="ca-products">' + products + '</div>';
   if (s.tab === 'blocks' || s.tab === 'stars') content += row(btn('wrap/cloud', '预览包床 ›'));
   return { title: '肥鱼商店', body: merchant(a) + funds(p) + tabs + content,
-    foot: btn('market/box', '箱子') + btn('market/pings', m.size === 2 ? '标记' : '地图') };
+    foot: btn('market/box', '箱子') + (m.bastion ? btn('market/defense', '基地防御', 'gold') : '') +
+      btn('market/pings', m.size === 2 ? '标记' : '地图') };
 }
 
 function details(a, s, btn) {
@@ -141,6 +144,7 @@ export function marketSheet(a, btn) {
   if (s.panel === 'details') return details(a, s, btn);
   if (s.panel === 'box') return chest(a, s, btn);
   if (s.panel === 'pings') return mapSheet(a, btn);
+  if (s.panel === 'defense' && a.m.bastion) return bastionPanel(a, btn);
   return browse(a, s, btn);
 }
 
@@ -171,7 +175,13 @@ export function marketClick(a, key) {
     else a.toast('常用已满，请先移出一件商品');
     saveStars(s);
     a.paint(); return true;
-  } else if (op === 'tab') s.tab = id;
+  } else if (op === 'tab') { s.tab = id; s.panel = 'list'; }
+  else if (op === 'bastion') {
+    if (s.panel === 'defense' && !a.pending && !a.hold && bastionQuote(a.m, a.m.me, id).ok) {
+      a.action('bastion', { item: id });
+    }
+    return true;
+  }
   else if (routeClick(a, op, id)) return true;
   else if (op === 'trap') {
     if (!a.pending) a.action(op, { item: id });
