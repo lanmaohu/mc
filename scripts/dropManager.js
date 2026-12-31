@@ -213,7 +213,7 @@ export class DropManager {
    * 每帧更新物理下落、自转与玩家磁吸
    * @param {number} dt
    * @param {THREE.Vector3} playerPos
-   * @param {(type: string) => void} onPickup
+   * @param {(type: string) => boolean | void} onPickup
    */
   update(dt, playerPos, onPickup) {
     if (!playerPos) return;
@@ -240,7 +240,9 @@ export class DropManager {
 
       // 1. 距离 < 0.75 米：成功拾取（若返回 false 表示暂不消耗，如满血仙桃）
       if (dist < 0.75) {
+        if (drop.refusedApple && this.shouldSkipApplePull?.()) continue;
         const picked = onPickup(drop.type);
+        if (picked === false && drop.type === 'apple') drop.refusedApple = true;
         if (picked !== false) {
           this.sound?.playPickup?.();
           this.group.remove(drop.group);
@@ -249,6 +251,7 @@ export class DropManager {
         continue;
       }
 
+      if (drop.refusedApple && dist >= 3.2) drop.refusedApple = false;
       // 2. 距离 < 3.2 米：磁吸飞向玩家（满血时不吸走仙桃）
       if (dist < 3.2) {
         if (drop.type === 'apple' && this.shouldSkipApplePull?.()) continue;

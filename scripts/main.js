@@ -528,9 +528,10 @@ function handleSpawnMob() {
 touchControls.onSpawnMob = handleSpawnMob;
 
 document.addEventListener('keydown', (event) => {
-  if (event.repeat || player.isDead) return;
-  if ((event.code === 'KeyI' || event.key === '!') && !event.altKey && !event.ctrlKey && !event.metaKey &&
-      !event.target?.closest?.('input, select, textarea, [contenteditable]')) {
+  if (event.repeat || player.isDead || event.isComposing || event.ctrlKey || event.altKey || event.metaKey ||
+      event.target?.closest?.('input, select, textarea, [contenteditable]') ||
+      (player.arenaRestricted && event.code !== 'KeyM')) return;
+  if (event.code === 'KeyI' || event.key === '!') {
     if (backpack.isOpen()) backpack.close();
     else if (!player.interactionModalOpen) openBackpack();
     else return;
@@ -565,14 +566,10 @@ document.addEventListener('keydown', (event) => {
       break;
     }
     case 'KeyF': {
-      if (event.altKey || event.ctrlKey || event.metaKey) break;
-      if (event.target?.closest?.('input, select, textarea, [contenteditable]')) break;
       if (greetFeiyu()) event.preventDefault();
       break;
     }
     case 'KeyH': {
-      if (event.altKey || event.ctrlKey || event.metaKey) break;
-      if (event.target?.closest?.('input, select, textarea, [contenteditable]')) break;
       if (summonFeiyu()) event.preventDefault();
       break;
     }
@@ -716,9 +713,7 @@ function animate() {
     updateFeiyuCompanions(dt);
     mpClient.updateFistBlocks(dt);
     mobManager.update(dt, player, dayNight);
-    dropManager.update(dt, player.position, (type) => {
-      player.addResource(type, 1);
-    });
+    dropManager.update(dt, player.position, type => player.addResource(type, 1));
     toolEffects.update(dt, player);
   }
 

@@ -67,3 +67,22 @@ test('an already-read snapshot or fully initialized world needs no extra storage
   assert.equal(store.reads,0);
   assert.deepEqual(JSON.parse(store.json).notice,world.offlineNotice);
 });
+
+test('a full device preserves the entire solo save, staged edits, and other characters', t=>{
+  const previous={data:{},profiles:{A:{inventory:{stone:5}},B:{inventory:{stone:2}}}};
+  const store=storage(t,previous), world=scene();
+  world.offlineProfiles=previous.profiles;
+  const edits=[{x:1,y:6,z:3,blockId:3}];
+  const profile={key:'A',payload:{inventory:{stone:4}}};
+  store.fail=true;
+  assert.equal(saveOfflineWorld(world,null,edits,undefined,profile),false);
+  assert.deepEqual(readOfflineWorld(),previous);
+  assert.equal(world.offlineProfiles.A.inventory.stone,5);
+  store.fail=false;
+  assert.equal(saveOfflineWorld(world,null,edits,undefined,profile),true);
+  assert.equal(readOfflineWorld().data['0,0,1,6,3'],3);
+  assert.equal(readOfflineWorld().profiles.A.inventory.stone,4);
+  assert.equal(readOfflineWorld().profiles.B.inventory.stone,2);
+  saveOfflineWorld(world,null);
+  assert.equal(readOfflineWorld().profiles.A.inventory.stone,4);
+});

@@ -165,8 +165,11 @@ export function createRoomArena({
   }
 
   function stageDeath(player, expectedRound = room.arena?.round) {
-    if (!inArena(player) || expectedRound !== room.arena.round ||
-        room.arena.round >= Number.MAX_SAFE_INTEGER) return null;
+    return inArena(player) ? stageReset(expectedRound, player) : null;
+  }
+
+  function stageReset(expectedRound, player = null) {
+    if (!room.arena || expectedRound !== room.arena.round || room.arena.round >= Number.MAX_SAFE_INTEGER) return null;
     const previousArena = room.arena;
     const previousBlocks = room.blockChanges;
     const previousBeds = room.beds;
@@ -241,5 +244,5 @@ export function createRoomArena({
     };
   }
 
-  return { ensure, snapshot, canEdit, breakCover, inArena, updatePresence, stageDeath };
+  return { ensure, snapshot, canEdit, breakCover, inArena, updatePresence, stageDeath, stageReset };
 }

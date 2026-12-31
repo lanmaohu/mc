@@ -66,6 +66,19 @@ export class TeamView {
       const op=e.target.dataset.op;
       if (!op) return;
       if (op==='close') return this.close();
+      if (op==='clear-prompt') {
+        const round=this.mp.arenaController.round;
+        d.innerHTML='<strong>确认清场？</strong><p>移除本局临时搭建，恢复掩体。材料不会返还。场内有人或 TNT 待爆时无法清理。</p>'+
+          '<button data-op="close">取消</button><button data-op="clear">确认清场</button>';
+        d.dataset.round=String(round);
+        d.querySelector('button').focus();
+        return;
+      }
+      if (op==='clear') {
+        this.close();
+        this.mp.sendTeam({type:'duel_action',op,round:Number(d.dataset.round)},true);
+        return;
+      }
       const duel=this.state.duel;
       const action=duel?{id:duel.id,round:duel.round}:{target:d.querySelector('select').value,
         scored:d.querySelector('#duel-score').checked,best:Number(d.querySelector('#duel-best').value)};
@@ -151,7 +164,7 @@ export class TeamView {
         '<label>对手 <select id="duel-rival"></select></label>'+
         '<label>赛制 <select id="duel-best"><option value="1">单局</option><option value="3">三局两胜</option></select></label>'+
         '<label><input id="duel-score" type="checkbox"> 计分 · 击杀转移 10% 积分</label><p>默认练习 · 不计分</p>'+content+
-        (this.state.rivals?.length?btn('invite','发出邀请'):'请等队友到入口');
+        btn('clear-prompt','清理场地')+(this.state.rivals?.length?btn('invite','发出邀请'):'请等队友到入口');
     } else {
       const ready=s.ready[s.side], phase=s.phase;
       let options='';

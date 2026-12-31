@@ -216,3 +216,31 @@ test('B4 best-of-three starts fresh, gates the next round, and settles twice onl
   assert.deepEqual(state().wins,[2,0]);assert.equal(state().winner,0);
   assert.equal(room.personalScores.get('b'),90);
 });
+
+test('confirmed gate cleanup restores cover and removes only temporary builds before inviting',()=>{
+  const {room,a,b,put,read,state,invite,act,fail,add}=fixture();
+  const cover=arenaCoverEdits(room.arena.site)[0];
+  put({...cover,blockId:0});
+  put({x:14,y:11,z:9,blockId:3});
+  put({x:74,y:11,z:9,blockId:3});
+  const clear=()=>act(a,'clear',{round:1});
+  invite(); assert.ok(!state());
+  const other=add('c'); other.x=10;
+  clear(); assert.equal(room.arena.round,1);
+  other.x=-6;
+  room.tnt={fuses:[{x:14,y:11,z:9}],effects:[],drops:[]};
+  clear(); assert.equal(room.arena.round,1);
+  room.tnt.fuses=[];
+  act(a,'clear',{round:2}); assert.equal(room.arena.round,1);
+  act(other,'clear',{round:1}); assert.equal(room.arena.round,1);
+  fail(true);clear();assert.equal(room.arena.round,1);assert.equal(read(14,11,9),3);
+  assert.equal(read(cover.x,cover.y,cover.z),0);
+  fail(false);clear();assert.equal(room.arena.round,2);
+  assert.equal(read(14,11,9),0);
+  assert.equal(read(74,11,9),3);
+  assert.equal(read(cover.x,cover.y,cover.z),cover.blockId);
+  assert.ok(b.socket.some(event=>event.type==='arena_reset'));
+  invite();assert.equal(state().phase,'invite');
+  put({x:14,y:11,z:9,blockId:3});
+  act(a,'clear',{round:2});assert.equal(room.arena.round,2);
+});

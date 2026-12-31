@@ -26,9 +26,35 @@ export function roomTeam({room,activeOwner,sendJson,saveRoom,read,arena,now=Date
   const canHit=(a,b)=>!excluded(a,b) || (fighting(a)&&fighting(b)&&inside(a)&&inside(b));
   const canEdit=(p,c)=>!locked() || (!inside(c) && !duelPlayer(p)) || (inside(c) && fighting(p));
   const error=(p,text)=>sendJson(p.socket,{type:'team_error',text});
-  const arenaBusy=()=>!site() || players().some(p=>inside(p)&&!p.isDead) ||
-    [...room.blockChanges.values()].some(c=>c.blockId&&arenaCanEdit(site(),c.x,c.y,c.z)) ||
-    room.tnt?.fuses?.some(inside) || arenaCoverEdits(site(),read).length>0;
+  function arenaBlocker() {
+    if (!site()) return '场地尚未就绪';
+    if (players().some(inside)) return '场内还有玩家，请等所有人离场';
+    if (room.tnt?.fuses?.some(inside)) return '场内有待爆炸的 TNT，请稍候';
+    return '';
+  }
+
+  function needsReset() {
+    for (const c of room.blockChanges.values()) {
+      if (c.blockId && arenaCanEdit(site(),c.x,c.y,c.z)) return true;
+    }
+    return arenaCoverEdits(site(),read).length > 0;
+  }
+
+  function clearArena(p,m) {
+    if (match || !visible(p) || nearGate(site(),p)<0 || m.round!==room.arena?.round) {
+      return error(p,'场地状态已变化，请到入口重新确认');
+    }
+    const reason=arenaBlocker();
+    if (reason) return error(p,reason);
+    if (!needsReset()) return error(p,'场地已就绪，可以约战');
+    const reset=arena.stageReset(m.round);
+    if (!reset || saveRoom(room)===null) {
+      reset?.rollback();
+      return error(p,'清场保存失败，请重试');
+    }
+    reset.commit();
+    publish();
+  }
 
   function ping(p,m) {
     const key=activeOwner(p), at=now();
@@ -94,8 +120,7 @@ export function roomTeam({room,activeOwner,sendJson,saveRoom,read,arena,now=Date
     const finish=locked() && ['closed','result','ready'].includes(next.phase) && next.phase!==old.phase &&
       !(old.phase==='pause' && event.type==='return');
     if (finish && !cleaned && match.started) {
-      const anchor={...duelGate(site(),true,true),arenaSupported:true};
-      const cleanup=arena.stageDeath(anchor);
+      const cleanup=arena.stageReset(room.arena.round);
       if (!cleanup || saveRoom()===null) {cleanup?.rollback();return false;}
       cleanup.commit();
     }
@@ -133,9 +158,13 @@ export function roomTeam({room,activeOwner,sendJson,saveRoom,read,arena,now=Date
     if (!p.p4 || !activeOwner(p)) return;
     tick();
     if (m.type==='team_ping') {ping(p,m);publish();return;}
+    if (m.op==='clear') return clearArena(p,m);
     if (m.op==='invite') {
       const rival=room.players.get(m.target);
-      if (match||arenaBusy()) return error(p,'场地使用中，请等自由局结束');
+      if (match) return error(p,'已有约战进行中');
+      const reason=arenaBlocker();
+      if (reason) return error(p,reason);
+      if (needsReset()) return error(p,'有临时方块或损坏的掩体，请先清理场地');
       if (!visible(p)||!visible(rival)||p===rival||nearGate(site(),p)<0||nearGate(site(),rival)<0 ||
           ![1,3].includes(m.best) || typeof m.scored!=='boolean') return error(p,'双方需在竞技场入口附近');
       match={id:randomUUID(),keys:[activeOwner(p),activeOwner(rival)],names:[p.displayName??p.name,rival.displayName??rival.name],
@@ -146,7 +175,7 @@ export function roomTeam({room,activeOwner,sendJson,saveRoom,read,arena,now=Date
     if (side<0 || m.id!==match.id || m.round!==match.state.round ||
         !['accept','decline','ready','rematch','leave'].includes(m.op)) return;
     if (['accept','rematch'].includes(m.op) &&
-        (arenaBusy() || !match.keys.every(key=>visible(peer(key))&&nearGate(site(),peer(key))>=0))) {
+        (arenaBlocker() || needsReset() || !match.keys.every(key=>visible(peer(key))&&nearGate(site(),peer(key))>=0))) {
       return error(p,'场地使用中或选手已离开入口');
     }
     if (m.op==='ready' && (!alive(p)||!atOwnGate(side,p))) return error(p,'请到指定入口准备');

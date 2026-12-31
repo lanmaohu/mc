@@ -209,7 +209,7 @@ function worldStub() {
   return world;
 }
 
-async function mockBrowser(t) {
+async function mockBrowser(t, solo = false) {
   const vite = await createViteServer({
     configFile: false,
     server: { middlewareMode: true, hmr: { server: new EventEmitter() }, watch: null }
@@ -258,6 +258,7 @@ async function mockBrowser(t) {
   setGlobal('navigator', { maxTouchPoints: 0 });
   setGlobal('crypto', webcrypto);
   setGlobal('WebSocket', BrowserSocket);
+  if (solo) setGlobal('mcGame', { offline:true });
 
   function openGame() {
     const doc = Object.assign(new EventTarget(), {
@@ -550,4 +551,35 @@ test('snow equipment is visible to teammates only inside the park and tracks rej
   rider.send({ type: 'block_change', ...lake });
   assert.equal(witness.messages.some(msg => msg.type === 'block_change' && msg.z === lake.z), false);
   assert.equal(rider.messages.findLast(msg => msg.type === 'block_change').blockId, ICE);
+});
+
+test('solo autosave and pagehide keep legacy inventory and terrain together under quota failure', async t => {
+  const { openGame, storage } = await mockBrowser(t,true);
+  const worldKey='mc_offline_world_localhost';
+  storage.setItem('mc_player_name','HB');
+  storage.setItem('mc_save_profile_HB',JSON.stringify({name:'HB',inventory:{stone:5}}));
+  const { window, world, player, saveManager, mpClient }=openGame();
+  saveManager.restoreOfflineProgress();
+  assert.equal(player.stone,5);
+  saveManager.saveNow(false);
+  const checkpoint=storage.getItem(worldKey);
+  assert.equal(JSON.parse(checkpoint).profiles.HB.inventory.stone,5);
+  const write=storage.setItem.bind(storage);
+  storage.setItem=(key,value)=>{
+    if(key===worldKey) throw Error('quota');
+    write(key,value);
+  };
+  player.stone--;
+  world.addBlock(4,5,6,3);
+  saveManager.saveNow(false);
+  window.dispatchEvent(new Event('pagehide'));
+  assert.equal(mpClient.onPlayerNameWillChange('HB','ST'),false);
+  assert.equal(saveManager.profileHydrated,true);
+  assert.equal(storage.getItem(worldKey),checkpoint);
+  storage.setItem=write;
+  saveManager.saveNow(false);
+  const after=openGame();
+  after.saveManager.restoreOfflineProgress();
+  assert.equal(after.player.stone,4);
+  assert.equal(after.world.getBlock(4,5,6).id,3);
 });

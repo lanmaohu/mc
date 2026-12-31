@@ -18,9 +18,13 @@ export function bindArenaControls({player, mpClient, hud, backpack, forgeUI, que
   function block(event) {
     if (!player.arenaRestricted) return;
     if (event.type === 'keydown') {
-      if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
-          event.target?.closest?.('input, textarea, select, [contenteditable]') ||
+      if (event.target?.closest?.('input, textarea, select, [contenteditable]') ||
           (!shortcuts.has(event.code) && event.key !== '!')) return;
+      // Keep browser shortcuts and IME defaults, but don't run game commands.
+      if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) {
+        event.stopImmediatePropagation();
+        return;
+      }
     } else if (!event.target?.closest?.(controls)) return;
     event.preventDefault();
     event.stopImmediatePropagation();

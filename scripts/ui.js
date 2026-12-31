@@ -5,6 +5,10 @@ import { resources } from './blocks';
  * 初始化右上角调试与玩法控制面板（按 U 键可显示/隐藏）
  */
 export function setupUI(world, player, physics, scene, dayNight, mobManager, sound, touchControls, onToggleDebug = null) {
+  if (!import.meta.env.DEV || !['localhost','127.0.0.1','[::1]'].includes(location.hostname)) {
+    document.getElementById('btn-toggle-debug')?.remove();
+    return { toggleDebug: () => false, hideDebug() {}, setManualEnabled() {} };
+  }
   const gui = new GUI({ title: '调试面板 (按 U 隐藏)' });
   gui.close();
   gui.hide();
@@ -105,6 +109,7 @@ export function setupUI(world, player, physics, scene, dayNight, mobManager, sou
   });
 
   const toggleDebug = () => {
+    if (player.arenaRestricted) return false;
     const show = Boolean(gui._hidden);
     if (show) gui.show();
     else gui.hide();

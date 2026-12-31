@@ -36,7 +36,7 @@ function mountUI() {
     </dialog>
     <div id="snow-ui" hidden>
       <div id="snow-entry">
-        <button id="snow-go" hidden>❄ <kbd>K</kbd> 直达冰雪大世界</button>
+        <button id="snow-go" aria-label="直达冰雪大世界" hidden>❄ <kbd>K</kbd><span> 直达冰雪大世界</span><b>雪场</b></button>
         <button id="snow-open">❄ 冰雪大世界　<kbd>J</kbd> 选项目</button>
         <button id="snow-board" hidden></button>
         ${back}

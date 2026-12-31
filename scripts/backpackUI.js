@@ -422,19 +422,35 @@ export class BackpackUI {
       if (this.isOpen()) this.#render();
     }
     const captions = [];
+    const compact = [];
     for (const { key, name, icon } of POTIONS) {
       if (potions.drinking?.key === key) {
         const time = Math.ceil((potions.drinking.endsAt - now) / 100) / 10;
         captions.push(`正在喝${name} · ${time.toFixed(1)} 秒`);
+        compact.push(`喝${icon}${time.toFixed(1)}`);
       }
       if (potions.active(key, now)) {
         const seconds = Math.ceil((potions.effects[key] - now) / 1000);
         const immune = key === 'resistancePotion' && isInvulnerable(this.player.armor, potions.effects, now);
         captions.push(`${icon} ${immune ? '无敌' : name.replace('药水', '')} ${seconds}s`);
+        compact.push(`${immune ? '无敌' : icon}${seconds}s`);
       }
     }
     this.potionHud.hidden = captions.length === 0;
-    writeText(this.potionHud, captions.join('  ·  '));
+    const label = captions.join('  ·  ');
+    if (this.potionHud.getAttribute('aria-label') === label) return;
+    this.potionHud.setAttribute('aria-label', label);
+    this.potionHud.replaceChildren();
+    const full = document.createElement('span');
+    full.className = 'potion-full';
+    full.textContent = label;
+    this.potionHud.append(full);
+    for (const text of compact) {
+      const chip = document.createElement('span');
+      chip.className = 'potion-chip';
+      chip.textContent = text;
+      this.potionHud.append(chip);
+    }
   }
 
   #render() {

@@ -423,9 +423,9 @@ export class MultiplayerClient {
     const prevName = this.player.playerName;
     const changed = prevName !== name;
     if (sendUpdate && changed) {
+      if (this.onPlayerNameWillChange?.(prevName, name) === false) return;
       this.meeting.clear();
       this.quests?.reset();
-      this.onPlayerNameWillChange?.(prevName, name);
       this.#readyProfileKey = null;
       this.#clearDoorDrops();
     }
@@ -460,7 +460,11 @@ export class MultiplayerClient {
 
   #bindGameHooks() {
     this.player.onRoomDoorAction = (action, position) => this.#requestDoorAction(action, position);
-    this.player.saveOfflineDoorAction = edits => this.#saveOfflineCastle(this.#castle, edits);
+    this.player.saveOfflineDoorAction = (edits, placing) => {
+      const profile = this.offlineProfile?.();
+      if (profile && placing) profile.payload.inventory.door = Math.max(0, profile.payload.inventory.door - 1);
+      return this.#saveOfflineCastle(this.#castle, edits, undefined, profile);
+    };
     // 1. 方块挖/放同步
     this.world.addBlockChangeListener((x, y, z, blockId, notify) => {
       if (!notify) return;
@@ -698,6 +702,7 @@ export class MultiplayerClient {
     this.onBeforeOfflineCastle?.();
     this.#offlineCastle = true;
     const snapshot = readOfflineWorld();
+    this.world.offlineProfiles = snapshot?.profiles ?? {};
     this.arenaController.restoreOffline(snapshot?.arena);
     this.world.signs?.replace(snapshot?.signs);
     this.world.offlineQuests = snapshot?.quests;
@@ -724,8 +729,8 @@ export class MultiplayerClient {
     this.#applyCastle(castle);
   }
 
-  #saveOfflineCastle(castle = this.#castle, edits, previous) {
-    return saveOfflineWorld(this.world, castle, edits, previous);
+  #saveOfflineCastle(castle = this.#castle, edits, previous, profile = this.offlineProfile?.()) {
+    return saveOfflineWorld(this.world, castle, edits, previous, profile);
   }
 
   #commitOfflineCastle(castle) {
@@ -1588,7 +1593,10 @@ export class MultiplayerClient {
   }
 
   resetOfflineCastle() {
-    clearOfflineWorld();
+    const profiles = { ...this.world.offlineProfiles };
+    delete profiles[normalizeProfileKey(this.player.playerName)];
+    clearOfflineWorld(profiles);
+    this.world.offlineProfiles = profiles;
     this.arenaController.restoreOffline(null);
     this.world.signs?.replace([]);
     this.world.offlineQuests = undefined;
@@ -1615,10 +1623,10 @@ export class MultiplayerClient {
     return this.#blockEdits.hasSharedWorld;
   }
 
-  saveLocalCastleWorld(edits) {
-    if (this.#offlineCastle) return this.#saveOfflineCastle(this.#castle, edits);
+  saveLocalCastleWorld(edits, profile) {
+    if (this.#offlineCastle) return this.#saveOfflineCastle(this.#castle, edits, undefined, profile);
     const snapshot = readOfflineWorld();
-    return this.#saveOfflineCastle(snapshot ? snapshot.castle : readLegacyOfflineCastle(), edits, snapshot);
+    return this.#saveOfflineCastle(snapshot ? snapshot.castle : readLegacyOfflineCastle(), edits, snapshot, profile);
   }
 
   canUseOfflineTnt() {

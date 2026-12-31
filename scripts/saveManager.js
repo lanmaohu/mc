@@ -73,6 +73,8 @@ export class SaveManager {
   #lastCloudSavedAt = null;
   #invSaveTimer = null;
   #worldSaveTimer = null;
+  #localSaveFailed = false;
+  #retryTimer = null;
   #localWorldRestored = false;
   #offlineFallbackTimer = null;
   #resetConfirmTimer = null;
@@ -123,6 +125,14 @@ export class SaveManager {
         lost: () => mpClient.socket?.close()
       });
     }
+    if (mpClient.solo) {
+      // Subsystems (castle, TNT, beds, etc.) can save between two autosaves.
+      mpClient.offlineProfile = () => {
+        const name = player.playerName;
+        if (!this.#profileHydrated || mpClient.isProfileSaveBlocked(name)) return undefined;
+        return { key: normalizeProfileKey(name), payload: { ...player.serializeProgress(), name, updatedAt: Date.now() } };
+      };
+    }
     if (!this.account) this.#prefillLocalProfile();
     this.#bindWorldProxy();
     this.#bindMultiplayerHooks();
@@ -151,6 +161,10 @@ export class SaveManager {
 
   #readLocalProfile(name, allowAnonymousLegacy = false) {
     if (this.account) return null;
+    if (this.mpClient.solo) {
+      const profile = readOfflineWorld()?.profiles?.[normalizeProfileKey(name)];
+      if (belongsToProfile(profile?.name, name)) return profile;
+    }
     const key = getProfileStorageKey(name);
     const stored = readStoredProfile(key);
     if (stored && (!stored.name || belongsToProfile(stored.name, name))) return stored;
@@ -224,9 +238,33 @@ export class SaveManager {
     return cloudPayload;
   }
 
-  #writeLocalProfile(name, payload) {
+  #saveSolo(name, payload, edits) {
+    let saved = false;
+    try {
+      saved = this.mpClient.saveLocalCastleWorld(edits, { key: normalizeProfileKey(name), payload });
+    } catch { /* An unavailable storage backend must never count as a save. */ }
+    if (saved) {
+      this.#lastSavedAt = payload.updatedAt;
+      if (this.#localSaveFailed) this.hud?.showToast?.('本地存档已恢复', 1800);
+      this.#localSaveFailed = false;
+      clearTimeout(this.#retryTimer);
+      this.#retryTimer = null;
+    } else {
+      if (!this.#localSaveFailed) this.hud?.showToast?.('存档失败，请检查设备空间，暂勿退出', 5000);
+      this.#localSaveFailed = true;
+      this.#retryTimer ??= setTimeout(() => {
+        this.#retryTimer = null;
+        if (this.#profileHydrated) this.saveNow(false);
+      }, 5000);
+    }
+    this.#updateStatusText();
+    return saved;
+  }
+
+  #writeLocalProfile(name, payload, edits) {
     if (this.account) return this.mpClient.connected;
     if (this.mpClient.isProfileSaveBlocked(name)) return false;
+    if (this.mpClient.solo && this.#profileHydrated) return this.#saveSolo(name, payload, edits);
     try {
       const json = JSON.stringify(payload);
       localStorage.setItem(getProfileStorageKey(name), json);
@@ -257,6 +295,7 @@ export class SaveManager {
     try {
       if (!this.mpClient.hasSharedWorld) {
         const snapshot = readOfflineWorld();
+        this.world.offlineProfiles = snapshot?.profiles ?? {};
         if (snapshot) {
           this.world.params = snapshot.params ?? this.world.params;
           this.world.dataStore.data = snapshot.data;
@@ -428,7 +467,11 @@ export class SaveManager {
 
     this.mpClient.onPlayerNameWillChange = (oldName) => {
       if (this.#profileHydrated) {
-        this.#saveProfileForName(oldName, false);
+        const saved = this.#saveProfileForName(oldName, false);
+        if (this.mpClient.solo && !saved) {
+          this.hud?.showToast?.('当前角色还未保存，恢复存档后再切换', 2600);
+          return false;
+        }
       }
       clearTimeout(this.#invSaveTimer);
       this.#profileHydrated = false;
@@ -604,18 +647,20 @@ export class SaveManager {
       if (this.#profileHydrated) this.#saveProfileForName(this.player.playerName);
     };
     this.player.onOfflineDoorCommitted = () => this.saveNow(false);
+    const schedule = () => {
+      clearTimeout(this.#invSaveTimer);
+      this.#invSaveTimer = setTimeout(() => this.saveNow(false), 1500);
+    };
     // 1. 背包或觉醒状态变更后防抖自动存档
     this.player.addInventoryListener(() => {
       if (!this.#profileHydrated) return;
       if (this.#stagingOfflineTntPickup) return;
-      clearTimeout(this.#invSaveTimer);
-      this.#invSaveTimer = setTimeout(() => {
-        this.saveNow(false);
-      }, 1500);
+      schedule();
     });
 
     // 2. 世界方块变更后防抖备份至本地（防止离线时丢失）
     this.world.addBlockChangeListener(() => {
+      if (this.mpClient.solo) return schedule();
       clearTimeout(this.#worldSaveTimer);
       this.#worldSaveTimer = setTimeout(() => {
         this.#writeLocalWorld();
@@ -720,6 +765,7 @@ export class SaveManager {
       updatedAt: Date.now()
     };
     const savedLocally = this.#writeLocalProfile(name, payload);
+    if (this.mpClient.solo) return savedLocally;
     if (this.mpClient.isWeaponUpgradePending(name) || this.mpClient.isDoorActionPending?.(name) ||
         this.mpClient.isBlockInventoryActionPending?.()) return savedLocally;
     const cloudPayload = this.#prepareProfileSnapshot(payload);
@@ -736,14 +782,18 @@ export class SaveManager {
     const change={[key]:p.inventory[key]-edits.length};
     const profile={...p.serializeProgress(),name,updatedAt:Date.now()};
     Object.assign(profile.inventory,change);
-    const storage=getProfileStorageKey(name), previous=localStorage.getItem(storage);
-    if (!this.#writeLocalProfile(name,profile)) return false;
-    try {
-      if (!this.mpClient.saveLocalCastleWorld(edits)) throw Error('world save failed');
-    } catch {
-      if (previous===null) localStorage.removeItem(storage);
-      else localStorage.setItem(storage,previous);
-      return false;
+    if (this.mpClient.solo) {
+      if (!this.#writeLocalProfile(name,profile,edits)) return false;
+    } else {
+      const storage=getProfileStorageKey(name), previous=localStorage.getItem(storage);
+      if (!this.#writeLocalProfile(name,profile)) return false;
+      try {
+        if (!this.mpClient.saveLocalCastleWorld(edits)) throw Error('world save failed');
+      } catch {
+        if (previous===null) localStorage.removeItem(storage);
+        else localStorage.setItem(storage,previous);
+        return false;
+      }
     }
     for(const {x,y,z,blockId} of edits) p.world.addBlock(x,y,z,blockId,false);
     p.applyInventoryChange(change);
@@ -763,12 +813,12 @@ export class SaveManager {
     return true;
   }
 
-  commitOfflineArmorInventory(change, armor, vitality) {
+  commitOfflineArmorInventory(change, armor, vitality, edits) {
     const name = this.player.playerName;
     if (!this.#profileHydrated || this.mpClient.isProfileSaveBlocked(name)) return false;
     const profile = { ...this.player.serializeProgress(), name, armor, ...vitality, updatedAt: Date.now() };
     Object.assign(profile.inventory, change);
-    if (!this.#writeLocalProfile(name, profile)) return false;
+    if (!this.#writeLocalProfile(name, profile, edits)) return false;
     if (vitality) Object.assign(this.player, vitality);
     this.player.applyArmorInventory(change, armor);
     return true;
@@ -861,7 +911,7 @@ export class SaveManager {
       return;
     }
     const profileSavedLocally = this.#saveProfileForName(this.player.playerName, manual);
-    const worldSavedLocally = this.#writeLocalWorld();
+    const worldSavedLocally = this.mpClient.solo ? profileSavedLocally : this.#writeLocalWorld();
     this.#updateStatusText();
 
     if (this.account) return;
@@ -938,6 +988,9 @@ export class SaveManager {
       this.hud?.showToast?.('正在确认武器升阶，请稍后再重置存档', 2200);
       return;
     }
+    clearTimeout(this.#retryTimer);
+    this.#retryTimer = null;
+    this.#localSaveFailed = false;
     this.player.resetProgress();
     this.hasRestoredPosition = false;
     this.#lastSavedAt = null;
@@ -977,6 +1030,7 @@ export class SaveManager {
       updatedAt: Date.now()
     };
     this.#writeLocalProfile(this.player.playerName, payload);
+    if (this.mpClient.solo) return;
     this.#writeLocalWorld();
 
     if (this.mpClient.isWeaponUpgradePending() || this.mpClient.isDoorActionPending?.() ||
@@ -1034,7 +1088,13 @@ export class SaveManager {
   }
 
   #updateStatusText() {
+    const warning = document.getElementById('save-warning');
+    if (warning) warning.hidden = !this.#localSaveFailed;
     if (!this.statusEl) return;
+    if (this.#localSaveFailed) {
+      this.statusEl.textContent = '⚠️ 保存失败，正在重试' + (this.#lastSavedAt ? ' · 上次成功 ' + formatTimeLabel(this.#lastSavedAt) : '');
+      return;
+    }
     const name = this.player.displayName ?? this.player.playerName;
     if (this.mpClient.connected) {
       if (this.#lastCloudSavedAt) {

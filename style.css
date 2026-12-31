@@ -2923,6 +2923,43 @@ body.touch-mode:has(#hud-toast.visible) #held-item-label { visibility: hidden; }
   body.touch-mode #potion-hud { bottom: calc(var(--controls-b) + 158px); max-width: 85vw; }
 }
 
+#save-warning {
+  position: fixed; z-index: 45; top: 2px; left: 50%; transform: translateX(-50%);
+  background: #7c2718; color: #fff; font: bold 12px/1.5 system-ui;
+  padding: 2px 9px; border-radius: 6px; pointer-events: none; white-space: nowrap;
+}
+body.in-arena.touch-mode #touch-controls [data-arena-locked],
+body.in-arena.touch-mode .room-hints [data-team-hint] { display: none !important; }
+body.in-arena #touch-more-drawer #btn-touch-cam { grid-column: 1 / -1; }
+body.in-arena .room-hints::after { content: "场内仅用主物品栏 · 离场后恢复其他操作"; }
+
+.potion-chip, body.touch-mode .potion-full { display: none; }
+body.touch-mode #potion-hud:not([hidden]) {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  box-sizing: border-box; padding: 2px; gap: 2px; font: 700 11px/18px system-ui;
+  font-variant-numeric: tabular-nums; border-radius: 9px;
+}
+body.touch-mode .potion-chip {
+  display: inline-block; padding: 1px 3px; background: #295444; border-radius: 6px; white-space: nowrap;
+}
+@media (max-height: 510px) {
+  body.touch-mode #potion-hud { max-width: 28vw; }
+}
+@media (max-width: 580px) and (orientation: portrait) {
+  body.touch-mode #play-objective:not([hidden]) { max-width: calc(100vw - 105px); }
+  body.touch-mode #potion-hud {
+    top: calc(var(--edge-t) + 137px); bottom: auto; max-width: calc(100vw - var(--edge-l) - var(--edge-r));
+  }
+  body.touch-mode #event-banner, body.touch-mode #lightning-warning {
+    top: calc(var(--edge-t) + 174px); max-width: 92vw;
+  }
+  body.touch-mode:has(#potion-hud .potion-chip:nth-child(8)) :is(#event-banner,#lightning-warning) {
+    top: calc(var(--edge-t) + 193px);
+  }
+  body.touch-mode:has(#boss-hp-bar:not([hidden])) #boss-hp-bar { top: calc(var(--edge-t) + 175px); }
+  body.touch-mode:has(#boss-hp-bar:not([hidden])) :is(#event-banner,#lightning-warning) { top: calc(var(--edge-t) + 211px); }
+}
+
 /* Context actions belong to the world and should never float over the drawer. */
 body.touch-mode:has(#touch-more-drawer:not([hidden])) :is(#center-prompts,#hud-toast,#held-item-label,#event-banner,#potion-hud) {
   visibility: hidden;

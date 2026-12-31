@@ -1472,7 +1472,8 @@ export class Player {
   }
 
   onKeyDown(event) {
-    if (this.interactionModalOpen || event.key === '!') return;
+    if (this.interactionModalOpen || event.key === '!' || event.isComposing ||
+        event.target?.closest?.('input, textarea, select, [contenteditable]')) return;
     // Leave Enter to text input, IME confirmation and focused controls.
     if (event.code === 'Enter' || event.code === 'NumpadEnter') {
       if (!this.isActive || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
@@ -1555,12 +1556,6 @@ export class Player {
         break;
       case 'ArrowDown':
         this.lookKeys.down = true;
-        break;
-      case 'KeyR':
-        if (event.repeat) break;
-        this.position.y = 32;
-        this.velocity.set(0, 0, 0);
-        this.knockbackVelocity.set(0, 0, 0);
         break;
       case 'ShiftLeft':
       case 'ShiftRight':
@@ -1990,7 +1985,7 @@ export class Player {
       ...cell, blockId,
       ...(blockId ? { doorBase: getBase(cell.x, cell.y, cell.z) ?? cells[0].y, doorAxis: axis } : {})
     }));
-    if (this.saveOfflineDoorAction?.(edits) === false) {
+    if (this.saveOfflineDoorAction?.(edits, placing) === false) {
       this.showDoorFailure();
       return;
     }

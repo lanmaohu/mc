@@ -68,7 +68,18 @@ body.snow-riding :is(#survival-top,#toolbar-container,#crosshair,#compass-bar,#i
 body.snow-riding #touch-actions #btn-touch-jump { grid-area: main; background: #fcca56; color: #102e50; font-weight: bold; }
 body.snow-coasting :is(#touch-actions,#touch-joystick-zone) { visibility: hidden; }
 body.touch-mode :is(#snow-ui,#snow-menu) kbd { display: none; }
+#snow-go b, body.touch-mode #snow-go span { display: none; }
+body.touch-mode #snow-go b { display: inline; }
 body.touch-mode #snow-entry { bottom: calc(var(--controls-b) + 35px); }
+body.touch-mode #snow-entry:has(#snow-go:not([hidden])) {
+  left: calc(var(--edge-l) + var(--stick) + 10px); transform: none; bottom: var(--controls-b);
+}
+body.touch-mode #snow-ui #snow-go { font-size: 13px; padding: 5px 10px; }
+@media (max-width: 580px) {
+  body.touch-mode #snow-entry:has(#snow-go:not([hidden])) {
+    right: var(--edge-r); left: auto; top: calc(var(--edge-t) + 84px); bottom: auto;
+  }
+}
 body.touch-mode:has(#touch-more-drawer:not([hidden])) #snow-entry { visibility: hidden; }
 @media (max-width: 580px) and (orientation: portrait) {
   body.touch-mode #snow-entry { bottom: calc(var(--controls-b) + 160px); }

@@ -115,7 +115,7 @@ export function restoreOfflineDoors(world, snapshot) {
   }
 }
 
-export function saveOfflineWorld(world, castle, edits = [], previous) {
+export function saveOfflineWorld(world, castle, edits = [], previous, profile) {
   // The fallback fields all belong to one snapshot. Parse it at most once,
   // and only if a subsystem hasn't loaded its own data yet.
   const prior = () => {
@@ -150,7 +150,12 @@ export function saveOfflineWorld(world, castle, edits = [], previous) {
   }
   const arena = editedArena === undefined ? prior()?.arena
     : editedArena && { ...editedArena, temporary: [...editedArena.temporary.values()] };
+  // One atomic localStorage write commits both inventory and terrain. Keep all
+  // solo characters across castle/arena saves, including inactive characters.
+  const existing = world.offlineProfiles ?? previous?.profiles;
+  const profiles = profile ? { ...existing, [profile.key]: profile.payload } : existing;
   const saved = writeSnapshot({
+    profiles,
     params: world.params, data, castle, largeCastle,
     fists, doors, tnt: world.offlineTnt, pollution: world.offlinePollution,
     beds: world.offlineBeds ?? prior()?.beds,
@@ -162,11 +167,14 @@ export function saveOfflineWorld(world, castle, edits = [], previous) {
     notice: world.offlineNotice ?? prior()?.notice,
     arena
   });
+  if (saved && profiles) world.offlineProfiles = profiles;
   if (saved && offlineArena !== undefined) world.offlineArena = editedArena;
   return saved;
 }
 
-export function clearOfflineWorld() {
-  localStorage.removeItem(storageKey());
+export function clearOfflineWorld(profiles = {}) {
+  if (Object.keys(profiles).length) {
+    localStorage.setItem(storageKey(), JSON.stringify({ data: {}, profiles }));
+  } else localStorage.removeItem(storageKey());
   localStorage.removeItem(LEGACY_CASTLE_KEY);
 }

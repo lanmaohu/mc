@@ -60,12 +60,13 @@ export class ArmorController {
     if (!mp.connected && !mp.hasSharedWorld && mp.canUseOfflineTnt()) {
       const patch = Object.fromEntries(Object.entries(change.delta).map(([item, delta]) =>
         [item, (player.inventory[item] ?? 0) + delta]));
-      if (mining && !mp.saveLocalCastleWorld([{ ...cell, blockId: 0 }])) {
+      const edits = mining ? [{ ...cell, blockId: 0 }] : undefined;
+      if (mining && !mp.solo && !mp.saveLocalCastleWorld(edits)) {
         return { ok: false, reason: 'save_failed' };
       }
-      if (!saveManager.commitOfflineArmorInventory(patch, change.armor, change.vitality)) {
+      if (!saveManager.commitOfflineArmorInventory(patch, change.armor, change.vitality, edits)) {
         // World edits have only been staged on disk. Re-save the unchanged live world.
-        if (mining) mp.saveLocalCastleWorld();
+        if (mining && !mp.solo) mp.saveLocalCastleWorld();
         return { ok: false, reason: 'save_failed' };
       }
       if (mining) player.world.removeBlock(cell.x, cell.y, cell.z, false);
