@@ -309,6 +309,17 @@ test('模拟窄屏、转向和软键盘缩放，保留视图选择和输入，�
   viewport.dispatchEvent(new Event('resize'));
   assert.ok(find('composer').revealed);
   assert.equal(field.value, '换成巡逻兵');
+  // The caret can be visible while Send is still under the keyboard.
+  const dialog = {scrollTop: 0, getBoundingClientRect: () => ({top:8, bottom:432})};
+  const composer = find('composer');
+  composer.closest = name => name === 'dialog.short' ? dialog : null;
+  composer.getBoundingClientRect = () => ({top:399 - dialog.scrollTop, bottom:516 - dialog.scrollTop});
+  viewport.dispatchEvent(new Event('resize'));
+  assert.equal(dialog.scrollTop, 90);
+  dialog.scrollTop = 0;
+  field.emit('compositionstart');
+  field.emit('compositionend');
+  assert.equal(dialog.scrollTop, 90);
   field.emit('blur');
   find('composer').revealed = false;
   ui.openSave();

@@ -316,7 +316,6 @@ export function createRemixDialog(root, { session, onTry, onBack, onSaved, mode 
   saveName.addEventListener('input', () => { saveError.textContent = ''; });
   for (const field of [input, saveName]) {
     field.addEventListener('compositionstart', () => { composing = true; });
-    field.addEventListener('compositionend', () => { composing = false; });
     field.addEventListener('keydown', e => {
       if (composing || e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter' && !e.shiftKey) {
@@ -329,11 +328,25 @@ export function createRemixDialog(root, { session, onTry, onBack, onSaved, mode 
     });
     // The parent sizes the dialog to visualViewport. Keep the action beside
     // the focused field reachable after the soft keyboard has resized it.
-    const reveal = () => requestAnimationFrame(() => {
-      if (doc.activeElement === field) (field === input ? composer : naming).scrollIntoView({ block: 'nearest' });
-    });
-    field.addEventListener('focus', () => globalThis.visualViewport?.addEventListener('resize', reveal));
-    field.addEventListener('blur', () => globalThis.visualViewport?.removeEventListener('resize', reveal));
+    const group = field === input ? composer : naming;
+    const reveal = () => {
+      if (doc.activeElement !== field) return;
+      const dialog = group.closest?.('dialog.short');
+      if (!dialog) return group.scrollIntoView({ block: 'nearest' });
+      // WebKit may move only the caret into view. Keep the attached action
+      // inside the same visible area, including during rotation.
+      const area = dialog.getBoundingClientRect();
+      const rect = group.getBoundingClientRect();
+      if (rect.bottom > area.bottom - 6) dialog.scrollTop += rect.bottom - area.bottom + 6;
+      else if (rect.top < area.top + 6) dialog.scrollTop += rect.top - area.top - 6;
+    };
+    const resized = () => {
+      reveal();
+      requestAnimationFrame(reveal);
+    };
+    field.addEventListener('focus', () => globalThis.visualViewport?.addEventListener('resize', resized));
+    field.addEventListener('blur', () => globalThis.visualViewport?.removeEventListener('resize', resized));
+    field.addEventListener('compositionend', () => { composing = false; reveal(); });
   }
   for (const group of [tabs, choices, samples]) group.addEventListener('keydown', e => {
     const step = { ArrowRight:1, ArrowLeft:-1, ArrowDown:1, ArrowUp:-1 }[e.key];

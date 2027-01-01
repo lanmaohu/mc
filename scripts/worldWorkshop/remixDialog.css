@@ -128,7 +128,8 @@
   #world-workshop .ww-remix .rm-toolbar button { flex: 1; }
   #world-workshop .ww-remix .rm-tabs button { padding-inline: 2px; }
 }
-/* In the panel's short viewport mode the dialog itself scrolls under its header. */
+/* The remix toolbar scrolls with the rest of this short dialog. */
+#world-workshop.short[data-page=remix] { scroll-padding-top: 0; }
 #world-workshop.short .ww-remix, #world-workshop.short .panes section div.ww-remix,
 #world-workshop.short .ww-remix :is(.rm-body,.rm-preview,.rm-chat) {
   flex: none; overflow: visible; height: auto;
