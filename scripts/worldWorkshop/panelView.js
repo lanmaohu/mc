@@ -2,8 +2,7 @@ import { describeCard, isInvention, isShared, restriction, toRule } from './rule
 import { baseNames, describeEffects, inventionExamples, shapeNames } from './inventions.js';
 import { paintShape, shapeMarkup } from './panelArt.js';
 import { examples, v2Examples } from './draft.js';
-import { tunerMarkup } from './panelTune.js';
-import { presets } from './playOptions.js';
+import { featured, presets } from './playOptions.js';
 
 export const samples = [
   ...inventionExamples,
@@ -38,192 +37,108 @@ const sampleButtons = (start,end) => samples.slice(start,end).map(({name},i) =>
   '<button data-act="sample" data-index="' + (i+start) + '">' + name + '</button>').join('');
 export const modeNames = {solo:'单机',freeplay:'自由试玩',survival:'生存房'};
 
-const choices = presets.map(({id,name,summary},i) => `
-  <button data-act="choose" data-index="${i}" data-preset="${id}" aria-pressed="false">
+const shortTitles = {jump:'跑酷',curse:'矿洞',storm:'雷暴',heal:'战神',mine:'矿工'};
+const playButtons = featured.map(({id,name,summary}) => `
+  <button data-act="play" data-play="${id}" aria-label="${name}" title="${name} · ${summary}">
     <span class="scene" aria-hidden="true"></span>
-    <span class="caption"><strong>${name}</strong><span>${summary}</span></span>
+    <span class="full-name">${name}</span><span class="short-name">${shortTitles[id]}</span>
   </button>`).join('');
+const classicButtons = presets.map(({id,name,summary}) =>
+  '<button data-act="play" data-play="' + id + '" title="' + summary + '">' + name + '</button>').join('');
 
-// Only static labels and built-in examples go into HTML. Player and model text use textContent.
+// Only built-in examples go into markup. Player and generated text use textContent.
 export const markup = `
  <header class="row">
-  <button data-act="home" aria-label="返回工坊首页">‹ 首页</button>
-  <h2 id="ww-title">AI 创造工坊</h2>
-  <span class="tag mint" id="ww-mode"></span>
-  <button data-act="status" hidden></button>
-  <button data-act="close" aria-label="返回主世界">×</button>
+   <h2 id="ww-title">AI 创造工坊</h2>
+   <span id="ww-mode" class="tag mint"></span>
+   <button data-act="works" aria-controls="ww-tools">作品</button>
+   <button data-act="status" aria-controls="ww-status" hidden>动态</button>
+   <button data-act="close" aria-label="关闭工坊">×</button>
  </header>
- <nav aria-label="更多设置" hidden>
-   <button data-act="draft">草稿</button>
-   <button data-act="add">加规则</button>
-   <button data-act="prompt">写玩法</button>
-   <button data-act="works">我的作品</button>
-   <span class="wide">游戏还在继续，注意安全</span>
- </nav>
- <div class="panes">
-  <section data-page="home" aria-label="选一个玩法">
-    <div id="ww-home"></div>
-    <div id="ww-shortcuts"><button data-act="resume" hidden>继续修改</button></div>
-  </section>
-  <section data-page="remix" hidden aria-label="改成我喜欢的">
-    <div id="ww-remix"></div>
-    <p id="ww-remix-note" role="status"></p>
-  </section>
-  <section data-page="leave" hidden aria-label="副本还没有保存">
-   <div class="scroll">
-    <h3>副本还没有保存</h3>
-    <p>放弃后，这次修改会丢失。原作品和草稿都会保留。</p>
-    <button data-act="continue" class="primary">继续修改</button>
-    <button data-act="save-copy">另存为新玩法</button>
-    <button data-act="discard" class="danger">放弃修改</button>
-   </div>
-  </section>
-  <section data-page="classic" hidden aria-labelledby="ww-welcome">
-   <div class="scroll">
-    <div class="welcome">
-     <div><h3 id="ww-welcome">经典玩法</h3><p>还可以在「更多设置」里编辑草稿，或打开「我的作品」。</p></div>
-     <button data-act="prompt" class="create">
-       <span class="art-group">${illustrations.map(artwork).join('')}</span>
-       <span>用一句话创造<small>传送、变身、时间倒流</small></span> <b aria-hidden="true">›</b>
-     </button>
-    </div>
-    <div class="choices" role="group" aria-label="选一个玩法">${choices}</div>
-   </div>
-   <footer>
-    <p id="ww-home-hint" role="status"></p>
-    <button data-act="play" class="primary">开始玩</button>
-    <button data-act="remix-classic">改成我喜欢的</button>
-    <button data-act="settings">更多设置</button>
-   </footer>
-  </section>
-  <section data-page="prompt" hidden aria-label="用一句话创造">
-   <div class="scroll">
-    <div class="compose stack">
-     <div class="row">
-       <h3><label for="ww-prompt">你想创造什么？</label></h3>
-       <span id="ww-quota"></span>
-     </div>
+ <div id="ww-body" class="stack">
+   <div id="ww-compose">
      <div class="prompt-box">
-       <textarea id="ww-prompt" rows="3" maxlength="2048" spellcheck="false" autocomplete="off" aria-describedby="ww-help ww-count"></textarea>
-       <span id="ww-count"></span>
+       <textarea id="ww-prompt" rows="2" maxlength="2048" spellcheck="false" autocomplete="off"
+         aria-label="用一句话创造或修改玩法" aria-describedby="ww-quota ww-count ww-feedback"></textarea>
+       <div class="row"><span id="ww-quota"></span><span id="ww-count"></span></div>
      </div>
-     <div class="examples invent" aria-label="免费创作例句">${powerButtons}${inventionButtons}</div>
-     <details><summary>更多例子</summary><div class="examples">${sampleButtons(3)}</div></details>
-     <div class="row request">
-       <button data-act="generate" class="primary">请 AI 生成</button>
-       <button data-act="local">按示例生成 · 免费</button>
+     <div class="row prompt-actions">
+       <button data-act="more" class="quiet" aria-controls="ww-examples">更多例子</button>
+       <button data-act="undo-empty" class="quiet" hidden>撤销</button>
+       <button data-act="local" hidden>免费生成</button>
+       <button data-act="generate" class="primary">免费生成</button>
      </div>
-     <p id="ww-help"></p>
      <p id="ww-feedback" role="status"></p>
-    </div>
-    <div class="preview stack" hidden>
+   </div>
+   <div id="ww-featured" role="group" aria-label="选一个玩法">${playButtons}</div>
+   <section id="ww-current" class="stack" aria-label="当前作品" hidden>
      <div class="row">
-       <h3>玩起来是这样</h3>
-       <span id="ww-source"></span>
+       <h3 id="ww-name"></h3>
+       <button data-act="undo" class="quiet">撤销</button>
+       <button data-act="new" class="quiet">新建</button>
      </div>
-     <div class="stack" id="ww-suggestions"></div>
-     <p id="ww-add-hint"></p>
-    </div>
+     <div id="ww-cards" class="stack"></div>
+     <p id="ww-state" role="status"></p>
+     <div class="row play-actions">
+       <button data-act="quick" aria-controls="ww-quick">免费改</button>
+       <button data-act="save" aria-controls="ww-tools">保存</button>
+       <button data-act="start" class="primary">开始玩</button>
+     </div>
+   </section>
+   <div id="ww-slots" hidden>
+     <button data-act="dismiss" class="quiet">收起</button>
+     <section id="ww-examples" class="stack" hidden>
+       <h3>经典玩法</h3>
+       <div class="examples">${classicButtons}</div>
+       <div class="row"><h3>用例句创作</h3><button data-act="add">手动添加</button></div>
+       <div class="examples invent">${powerButtons}${inventionButtons}</div>
+       <details>
+         <summary>其他例句</summary>
+         <div class="examples">${sampleButtons(3)}</div>
+       </details>
+     </section>
+     <section id="ww-quick" class="stack" hidden>
+       <h3>选择一种改法</h3>
+       <p id="ww-question"></p>
+       <div id="ww-choices"></div>
+       <div id="ww-history" class="stack"></div>
+       <button data-act="restore">恢复原版</button>
+     </section>
+     <div id="ww-tools" hidden></div>
+     <div id="ww-confirm" class="stack" hidden>
+       <p id="ww-confirm-message"></p>
+       <div class="row">
+         <button data-act="cancel">取消</button>
+         <button data-act="accept" class="primary">确认</button>
+       </div>
+     </div>
+     <section id="ww-status" class="stack" hidden>
+       <h3 id="ww-status-title">工坊动态</h3>
+       <p id="ww-message" class="note" role="status"></p>
+       <div id="ww-room" class="stack" hidden>
+         <div class="row"><h4 id="ww-author"></h4><span id="ww-room-name" class="tag gold"></span></div>
+         <div id="ww-room-cards" class="stack"></div>
+         <p>药水、个人规则和额外掉落只归发起人。自创方块会影响靠近它的所有人，怪物和雷击也可能伤到大家。成员变化会取消投票，开始后任何人都能停止。</p>
+       </div>
+       <div id="ww-room-controls" class="stack" hidden>
+         <div id="ww-voting">
+           <div class="row"><span class="tag mint" id="ww-tally"></span><span id="ww-time" class="tag gold"></span><span>总时限 20 秒</span></div>
+           <progress max="20" value="20" id="ww-timer" aria-label="剩余投票时间"></progress>
+           <p id="ww-vote-hint"></p>
+         </div>
+         <div class="row">
+           <button data-act="agree" class="primary">同意</button>
+           <button data-act="decline" class="danger">拒绝</button>
+           <button data-act="stop-shared" class="danger">停止共享玩法</button>
+         </div>
+       </div>
+       <div id="ww-personal" class="stack" hidden>
+         <div class="row"><h4>我的运行进度</h4><button data-act="stop" class="danger">停止个人玩法</button></div>
+         <p id="ww-live"></p>
+         <div id="ww-details" class="stack"></div>
+       </div>
+     </section>
    </div>
-   <footer hidden>
-     <p id="ww-preview-hint" role="status"></p>
-     <button data-act="apply">去编辑</button>
-     <button data-act="remix-preview">改成我喜欢的</button>
-     <button data-act="direct" class="primary">直接开始</button>
-   </footer>
-  </section>
-  <section data-page="draft" hidden aria-label="当前草稿">
-   <div class="scroll">
-    <div class="row">
-     <h3>当前草稿</h3><span id="ww-name"></span><span class="tag mint" id="ww-total"></span>
-    </div>
-    <div id="ww-empty" class="empty">
-      <h4>把想法组合起来</h4>
-      <p>点「写玩法」描述方块、药水或玩法，也可以点「加规则」自己设置。</p>
-      <button data-act="create">创造我自己的玩法</button>
-    </div>
-    <div id="ww-cards" class="stack"></div>
-    <div class="row actions">
-      <button data-act="undo">撤销</button>
-      <button data-act="add">＋ 添加规则</button>
-      <button data-act="works" id="ww-save-open">存到本机</button>
-    </div>
-    <p>可以混搭 5 张卡，每种底座限一个方块，药水最多两瓶。修改草稿不影响当前玩法。</p>
-   </div>
-   <footer>
-    <p id="ww-state" role="status"></p>
-    <button data-act="remix-draft">改成我喜欢的</button>
-    <button data-act="start" class="primary">在主世界启用</button>
-   </footer>
-  </section>
-  <section data-page="add" hidden aria-label="自己设置规则">
-   <div class="scroll">
-    <div class="row"><h3 id="ww-tune-title"></h3><button data-act="draft">取消</button></div>
-    <form id="ww-tuner">${tunerMarkup}</form>
-    <p class="note" id="ww-restriction"></p>
-   </div>
-   <footer>
-    <p id="ww-check" role="status"></p>
-    <button data-act="commit" class="primary">加入草稿</button>
-   </footer>
-  </section>
-  <section data-page="works" hidden aria-label="本机作品">
-   <div class="scroll">
-    <div class="row"><h3>我的作品</h3><button data-act="draft">返回草稿</button></div>
-    <p>仅保存在当前浏览器。「改成我喜欢的」只改副本。「载入」会替换草稿。</p>
-    <div class="row">
-      <input type="text" id="ww-work-name" aria-label="作品名称" placeholder="作品名称，最多 20 字" maxlength="256" autocomplete="off">
-      <button data-act="save" class="primary">命名保存</button>
-    </div>
-    <p id="ww-work-message" role="status"></p>
-    <div id="ww-works" class="stack"></div>
-   </div>
-   <footer hidden>
-    <p id="ww-confirm-message"></p>
-    <button data-act="cancel">取消</button>
-    <button data-act="confirm" class="danger">确认</button>
-   </footer>
-  </section>
-  <section data-page="review" hidden aria-label="确认影响">
-   <div class="scroll">
-    <h3 id="ww-review-title"></h3>
-    <p id="ww-review-hint" class="note"></p>
-    <div id="ww-review-cards" class="stack"></div>
-    <p id="ww-skipped"></p>
-    <div id="ww-blocked" class="stack"></div>
-   </div>
-   <footer>
-    <p id="ww-review-error" role="status"></p>
-    <button data-act="cancel-review">返回</button>
-    <button data-act="accept" class="primary">确认启用</button>
-   </footer>
-  </section>
-  <section data-page="status" hidden aria-label="工坊动态">
-   <div class="scroll">
-    <div class="row"><h3 id="ww-status-title">工坊动态</h3><button data-act="back">返回</button></div>
-    <p id="ww-message" class="note" role="status"></p>
-    <div id="ww-room" class="stack" hidden>
-     <div class="row"><h4 id="ww-author"></h4><span id="ww-room-name" class="tag gold"></span></div>
-     <div id="ww-room-cards" class="stack"></div>
-     <p>药水、个人规则和额外掉落只归发起人。自创方块会影响靠近它的所有人，怪物和雷击也可能伤到大家。成员变化会取消投票，开始后任何人都能停止。</p>
-    </div>
-    <div id="ww-personal" class="stack" hidden>
-     <div class="row"><h4>我的运行进度</h4><button data-act="stop" class="danger">停止个人玩法</button></div>
-     <p id="ww-live"></p>
-     <div id="ww-details" class="stack"></div>
-    </div>
-   </div>
-   <footer hidden id="ww-room-controls">
-    <div id="ww-voting">
-     <div class="row"><span class="tag mint" id="ww-tally"></span><span class="tag gold" id="ww-time"></span><span>总时限 20 秒</span></div>
-     <progress max="20" value="20" id="ww-timer" aria-label="剩余投票时间"></progress>
-     <p id="ww-vote-hint"></p>
-    </div>
-    <button data-act="agree" class="primary">同意</button>
-    <button data-act="decline" class="danger">拒绝</button>
-    <button data-act="stop-shared" class="danger">停止共享玩法</button>
-   </footer>
-  </section>
  </div>`;
 
 const effects = { speed:'加速', jump:'高跳', vision:'夜视', heal:'回血', drop:'额外掉落', spawn:'召唤敌怪', weather:'天气' };
@@ -303,64 +218,74 @@ function inventionDetails(main, rule, text, scope, guest) {
   }
 }
 
-export function cardNode(card, mode, {index, selected, preview, guest, notice} = {}) {
-  const item = node(preview ? 'label' : 'article', '', 'card');
-  const main = node('div', '', 'details');
+function summary(rule,text) {
+  const {effect:e,trigger:t} = rule;
+  if (!isInvention(rule)) return text;
+  if (e.kind === 'combo') return text.replace('玩法「'+e.name+'」，',e.name+' · ');
+  const trigger = e.kind === 'block' ? '放'+baseNames[t.target]+'，靠近 '+e.radius+' 格' : '喝下';
+  return e.name + ' · ' + trigger + describeEffects(e.effects);
+}
+
+function ruleRow(index,selected,icon,rule,text,title,blocked,info) {
+  const item = node('article','','card rule');
+  const check = node('input');
+  check.type = 'checkbox';
+  check.dataset.index = index;
+  check.dataset.act = 'toggle';
+  check.checked = selected;
+  check.setAttribute('aria-label','选用规则 '+(index+1)+'，'+text);
+  const label = node('label','','toggle');
+  label.append(check);
+  const main = node('div','','rule-text');
+  const kind = rule.effect.kind;
+  if (isInvention(rule) || kind === 'drop') {
+    const details = node('details');
+    const heading = node('summary');
+    heading.append(node('span',summary(rule,text)));
+    details.append(heading,info);
+    main.append(details);
+  } else {
+    main.append(node('span',text));
+  }
+  const danger = kind === 'spawn' || kind === 'block' || kind === 'weather';
+  if (blocked || danger) main.append(node('p',blocked || title,'warning'));
+  item.append(label,icon,main,action('edit','编辑',index,'编辑规则 '+(index+1)));
+  return item;
+}
+
+export function cardNode(card, mode, {index, selected, guest, notice} = {}) {
   const rule = toRule(card);
   if (!rule) return node('p', '无法识别的卡片。', 'warning');
-  const shared = isShared(card);
   const invented = isInvention(rule);
   const blocked = restriction(card,mode);
-  const personal = !shared || (invented && rule.effect.kind !== 'block');
-  const scope = personal ? (guest ? '仅发起人' : '仅自己') : (mode === 'solo' ? '本世界' : '全房');
-  const badge = node('span',blocked ? '受限' : scope,'tag ' + (blocked || shared ? 'gold' : 'mint'));
   const title = impact(card,mode,guest);
   const icon = node('span','',invented ? 'pixel-art' : 'icon ' + (rule.trigger.kind === 'build' ? 'build' : rule.effect.kind));
   icon.setAttribute('aria-hidden','true');
   const text = describeCard(card)
     .replace('在我附近',guest ? '在发起人附近' : '在我附近')
     .replace('每击杀','每打败').replace('每放置','每放')
-    .replace('入夜时','下次天黑时').replace('夜视，持续','能看清黑暗中的东西，持续');
+    .replace('入夜时','下次天黑时').replace('夜视，持续','获得夜视');
+  const main = node('div','','details');
   if (invented) {
-    item.classList.add('invention');
     paintShape(icon,rule.effect);
     inventionDetails(main,rule,text,title,guest);
     const note = powerNote(rule.effect,guest);
     if (note) main.append(node('p',note,'note-line'));
   } else {
-    if (!preview || shared) main.append(node('strong',title));
-    main.append(node('p',text));
+    main.append(node('strong',title),node('p',text));
   }
+  if (index != null) {
+    const limit = mode === 'survival' && invented ? '生存房只能预览和保存' : blocked;
+    return ruleRow(index,selected,icon,rule,text,title,limit,main);
+  }
+
+  // Votes and live status show full details before anyone agrees.
+  const item = node('article','','card');
+  const personal = !isShared(card) || (invented && rule.effect.kind !== 'block');
+  const scope = personal ? (guest ? '仅发起人' : '仅自己') : (mode === 'solo' ? '本世界' : '全房');
+  const badge = node('span',blocked ? '受限' : scope,'tag ' + (blocked || !personal ? 'gold' : 'mint'));
   if (blocked) main.append(node('p',blocked,'warning'));
   if (notice) main.append(node('p',notice,'result'));
-  if (index != null) {
-    const check = node('input');
-    check.type = 'checkbox';
-    check.dataset.index = index;
-    check.dataset.act = preview ? 'pick' : 'toggle';
-    check.checked = selected;
-    check.setAttribute('aria-label', (preview ? '选择建议 ' : '选用规则 ') + (index + 1) + '，' + text);
-    if (preview) item.append(check);
-    else {
-      const label = node('label', '', 'toggle');
-      label.append(check);
-      item.append(label);
-    }
-  }
   item.append(icon,main,badge);
-  if (!preview && index != null) {
-    const controls = node('div', '', 'actions');
-    controls.append(action('edit', '编辑', index, '编辑规则 ' + (index + 1)), action('remove', '删除', index, '删除规则 ' + (index + 1)));
-    item.append(controls);
-  }
-  return item;
-}
-
-export function workNode(work, i) {
-  const item = node('article', '', 'row work');
-  const summary = node('div');
-  summary.append(node('strong', work.name), node('p', work.cards.length + ' 张 · ' + work.cards.map(effectLabel).join('、')));
-  item.append(summary, action('remix-work','改成我喜欢的',i,'改成我喜欢的，' + work.name),
-    action('load','载入',i,'载入作品 ' + work.name), action('delete','删除',i,'删除作品 ' + work.name));
   return item;
 }

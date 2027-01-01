@@ -144,7 +144,7 @@ export function createStatus({ dialog, hud, field, button, mode, onInspect, onSt
     if (hud.hidden === visible) hud.hidden = !visible;
     const trigger = button('status');
     if (trigger.hidden === visible) trigger.hidden = !visible;
-    const viewing = dialog.open && dialog.dataset.page === 'status';
+    const viewing = dialog.open && dialog.dataset.slot === 'status';
     if (!visible && !viewing) return;
     const summary = liveSummary(state,room);
     setText(title,summary.title);
@@ -161,6 +161,12 @@ export function createStatus({ dialog, hud, field, button, mode, onInspect, onSt
     get room() { return room; },
     get running() { return !!state.running; },
     vote, stopShared,
+    reset() {
+      submitted = detailsKey = roomKey = null;
+      room = {};
+      state = {running:false};
+      renderHud();
+    },
     inspect() {
       renderRoom();
       renderLive();
@@ -168,14 +174,14 @@ export function createStatus({ dialog, hud, field, button, mode, onInspect, onSt
     update(next) {
       const changed = state.running !== next.running;
       state = next;
-      if (changed && dialog.open && dialog.dataset.page === 'status') renderRoom();
+      if (changed && dialog.open && dialog.dataset.slot === 'status') renderRoom();
       renderHud();
     },
     roomState(next) {
       room = next || {};
       if (!room.proposal && !room.shared) roomKey = null;
       if (!room.proposal || room.proposal.proposalId !== submitted) submitted = null;
-      if (dialog.open && dialog.dataset.page === 'status') renderRoom();
+      if (dialog.open && dialog.dataset.slot === 'status') renderRoom();
       renderHud();
     },
   };

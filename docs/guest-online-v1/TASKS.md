@@ -44,7 +44,7 @@
 
 前置条件为identity、progress、invites、entry 接口完成。覆盖 G01 G02 G03 G04 G05 G06 G07 G08 G09。
 
-统一改动 accountAccess、mpServerPlugin、mpClient、游戏启动和工坊等共享接入点。落实授权、单活、切房恢复、快照同步、模型额度与旧入口保护。
+统一改动 accountAccess、mpServerPlugin、mpClient、游戏启动和工坊等共享接入点。落实授权、单活、切房恢复、快照同步、工坊单面板的免费生成及联网权限、模型额度与旧入口保护。
 
 **验证**　真实 HTTP 与 WebSocket 多端试连，核对朋友看到同一座房、独立背包、换房失败不丢档、绑定期间朋友在线及旧端隔离。
 
