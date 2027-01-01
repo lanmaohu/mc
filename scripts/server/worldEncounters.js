@@ -4,7 +4,7 @@ import { createEncounters, isWorkshopMob } from '../worldWorkshop/encounters.js'
 import { encounterZones } from '../worldWorkshop/encounterTerrain.js';
 import { naturalBlockId } from './combatTerrain.js';
 
-export function createRoomEncounters(room, { sendJson, now, random, weatherChanged, limits = {} }) {
+export function createRoomEncounters(room, { sendJson, publishPlayer, onRewind, now, random, weatherChanged, limits = {} }) {
   const players = () => [...room.players.values()].filter(p => p.joined);
   const editAt = (x, y, z) => room.blockChanges.get(blockEditKey({ x, y, z }));
   let ordinary = new Map();
@@ -18,6 +18,21 @@ export function createRoomEncounters(room, { sendJson, now, random, weatherChang
     },
     getPlayers: players,
     playing: p => room.worldRules.playing(p),
+    powerPlaying: p => room.worldMode === 'freeplay' && p.worldPowers === true &&
+      p.joined && room.players.get(p.id) === p && room.worldRules.playing(p),
+    onPower(p, { health, ...msg }) {
+      const changedForm = msg.form !== undefined && msg.form !== p.workshopForm;
+      if (msg.position) {
+        if (msg.kind === 'rewind' && !room.combatRuntime.rewindPlayer(p, health)) return false;
+        Object.assign(p, msg.position);
+        p.workshopMotionId = (p.workshopMotionId ?? 0) + 1;
+        msg.motionId = p.workshopMotionId;
+        if (msg.kind === 'rewind') onRewind?.(p);
+      }
+      if (changedForm) p.workshopForm = msg.form;
+      sendJson(p.socket, msg);
+      if (changedForm || msg.position) publishPlayer?.(p);
+    },
     damage: (p, amount, name) => room.combatRuntime.workshopDamage(p, amount, name),
     heal(p, amount) {
       const before = p.hp;

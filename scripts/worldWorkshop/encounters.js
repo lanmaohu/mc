@@ -1,5 +1,6 @@
 import { nightMobCap } from '../nightPacing.js';
 import { createObjects } from './objects.js';
+import { createPowers, isPower } from './powers.js';
 import { encounterBlocked, findEncounterSpawns } from './encounterTerrain.js';
 
 const MOB_LIFE_MS = 45_000;
@@ -13,11 +14,13 @@ export const isWorkshopMob = id => typeof id === 'string' && id.startsWith('ww_'
 // Stop releases live effects but deliberately keeps both cooldowns.
 export function createEncounters({
   world, getZones, getPlayers, getDay, getOccupants, getWeather, publish,
-  playing, damage, heal, aura,
+  playing, damage, heal, aura, onPower, powerPlaying = playing,
   limits = {}, weatherChanged = () => {}, now = Date.now, random = Math.random
 }) {
   const mobs = new Map();
-  const objects = createObjects({ world, getZones, getPlayers, publish, playing, damage, heal, aura, limits, now });
+  const powers = createPowers({ world, getZones, getPlayers, playing: powerPlaying, onPower, now });
+  const objects = createObjects({ world, getZones, getPlayers, publish, playing, damage, heal, aura,
+    enterPower: powers.enter, limits, now });
   const namespace = crypto.getRandomValues(new Uint32Array(2)).join('_');
   let revision = 0;
   let nextId = 1;
@@ -58,12 +61,14 @@ export function createEncounters({
   function tick() {
     const time = now();
     maintain(time);
+    powers.tick(time);
     // Only a world update may apply area effects. Saving damage can release
     // queued block events and re-enter apply() before that transaction ends.
     objects.tick(time);
   }
 
   function stop(runId) {
+    powers.stop(runId);
     objects.stop(runId);
     if (weather && weather.runId === runId) endWeather(Math.min(now(), weather.until));
     const before = mobs.size;
@@ -75,6 +80,7 @@ export function createEncounters({
     const time = now();
     maintain(time);
     if (runId == null) return refused('作品已停用');
+    if (isPower(effect)) return powers.apply(effect, player, runId, time);
     if (effect.kind === 'block') return objects.place(effect, event, runId, time);
     if (effect.kind === 'weather') {
       if (weather) return refused('工坊天气正在生效，本次跳过');
@@ -158,5 +164,5 @@ export function createEncounters({
     return { mobs: mobs.size, weather: weather ? { phase: weather.phase, remaining: left(weather.until, now()) } : null };
   }
 
-  return { apply, stop, tick, state, filterMobs, canAttack, kill };
+  return { apply, stop, tick, state, filterMobs, canAttack, kill, beginPowers: powers.begin, clearPowers: powers.clear };
 }

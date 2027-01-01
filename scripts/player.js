@@ -2,6 +2,7 @@ import { BASE_HEALTH, readMaxHealth } from './healthRules.js';
 import { BEDROCK_Y } from './worldBounds.js';
 import { armorAppearance } from './armorAppearance.js';
 import { attachAvatarArmor, showHeldItem } from './avatarArmor.js';
+import { WorkshopAvatar } from './worldWorkshop/formModel.js';
 import { ARMOR_ITEM_KEYS, armorDamage, normalizeArmor } from './armorRules.js';
 import { CROUCH_SPEED_MULTIPLIER } from './crouchRules.js';
 import { CARPET_BLOCK_ID, CARPET_TOP, isCarpetSupport } from './carpetRules.js';
@@ -1087,21 +1088,31 @@ export class Player {
     return true;
   }
 
+  get workshopForm() {
+    return this.workshopAvatar?.form ?? null;
+  }
+
+  setWorkshopForm(form) {
+    this.workshopAvatar?.setForm(form,this.isInvisible);
+  }
+
   buildLocalAvatar() {
     if (!this.scene) return;
     if (!this.avatarGroup) {
       this.avatarGroup = new THREE.Group();
       this.scene.add(this.avatarGroup);
+      this.workshopAvatar = new WorkshopAvatar(this.avatarGroup);
     } else {
       this.avatarArmor?.dispose();
-      this.avatarGroup.clear();
+      this.workshopAvatar.skin.clear();
     }
 
     const skin = this.accountRole ?? getSkinType(this.playerName);
-    const joints = getSkin(skin).build(this.avatarGroup, 0x2563eb);
+    const body = this.workshopAvatar.skin;
+    const joints = getSkin(skin).build(body, 0x2563eb);
 
     this.avatarJoints = joints;
-    this.avatarArmor = attachAvatarArmor(this.avatarGroup, joints, skin);
+    this.avatarArmor = attachAvatarArmor(body, joints, skin);
     this.avatarArmor.update(armorAppearance(this.armor));
     this.avatarGroup.traverse((child) => {
       child.frustumCulled = false;
@@ -1181,6 +1192,7 @@ export class Player {
     const tool = this.tool.container.children[0];
     if (tool) tool.visible = showItem;
     this.avatarArmor?.setInvisible(invisible);
+    this.workshopAvatar?.setInvisible(invisible);
     const held = this.avatarJoints?.handMount?.children[0];
     if (held) held.visible = showItem;
     if (!this.avatarGroup) return;
@@ -1213,6 +1225,7 @@ export class Player {
 
     // 2. 肢体摆动动画
     const moved = Math.hypot(this.velocity.x, this.velocity.z);
+    this.workshopAvatar.model?.update(dt,moved,euler.x);
     if (moved > 0.2) {
       this.#avatarWalkPhase += dt * Math.min(12, moved * 2.3);
       const swing = Math.sin(this.#avatarWalkPhase) * 0.65;

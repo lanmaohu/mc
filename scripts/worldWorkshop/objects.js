@@ -3,6 +3,7 @@ import { terrainBlocks } from '../voxelTerrain.js';
 import { MIN_BUILD_Y } from '../worldBounds.js';
 import { encounterBlocked } from './encounterTerrain.js';
 import { validEvent } from './events.js';
+import { isPower } from './powers.js';
 
 const MAX_OBJECTS = 20;
 const timed = new Set(['speed', 'jump', 'vision']);
@@ -57,7 +58,7 @@ function activeEffects(objects, player, time) {
 }
 
 // Only accepts checked workshop definitions and committed build events.
-export function createObjects({ world, getZones, getPlayers, publish, playing, damage, heal, aura, limits, now }) {
+export function createObjects({ world, getZones, getPlayers, publish, playing, damage, heal, aura, enterPower, limits, now }) {
   const objects = new Map();
   const lastAura = new Map();
   const heals = limits.objectHeals ??= new Map();
@@ -131,6 +132,7 @@ export function createObjects({ world, getZones, getPlayers, publish, playing, d
       damage: effects.find(e => e.kind === 'damage')?.amount,
       heal: effects.find(e => e.kind === 'heal')?.amount,
       buffs: effects.filter(e => timed.has(e.kind)).map(e => ({ ...e })),
+      powers: effects.filter(isPower).map(e => ({ ...e })),
       near: new Set(), grants: new Map(),
       base: world.editAt?.(x, y - 1, z), above: world.editAt?.(x, y, z)
     };
@@ -173,6 +175,7 @@ export function createObjects({ world, getZones, getPlayers, publish, playing, d
         if (object.buffs.length) object.grants.set(player.id, time);
         if (object.heal) restore(player, object.heal, time);
         if (object.damage) damage(player, object.damage, object.name);
+        for (const effect of object.powers) enterPower(effect, player, object.runId, time);
       }
     }
     syncAuras(time);

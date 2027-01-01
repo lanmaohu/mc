@@ -1,4 +1,5 @@
 import { cardIssue, checkCard, checkCards, describeCard, isInvention, toRule } from './rules.js';
+import { formNames } from './inventions.js';
 
 // Only accept plain data. In particular, never spread a patch before checking
 // its own keys (including symbols, accessors and non-enumerable properties).
@@ -45,8 +46,30 @@ export function checkRows(rows) {
 
 const triggerFields = ['kind', 'target', 'count', 'interval'];
 const effectFields = ['kind', 'percent', 'duration', 'mob', 'phase', 'item', 'amount', 'chance'];
-const inventionFields = ['kind', 'cooldown', 'delay', 'duration', 'rest', 'radius'];
+const inventionFields = ['kind', 'cooldown', 'delay', 'duration', 'rest', 'radius', 'powers'];
+const powerFields = {teleport:['distance'], transform:['form','duration'], rewind:['seconds']};
 const oreItems = { ironOre: 'iron', coalOre: 'coal' };
+
+// This projection is the only part of an invention's payload shown in the
+// revision request. Don't expose its other effects or their positions.
+export function editablePowers(effect) {
+  const powers = {};
+  for (const part of effect.effects) {
+    if (!Object.hasOwn(powerFields,part.kind)) continue;
+    powers[part.kind] = Object.fromEntries(powerFields[part.kind].map(key => [key,part[key]]));
+  }
+  return powers;
+}
+
+function patchPowers(effect, powers) {
+  if (!record(powers,Object.keys(powerFields),true)) return false;
+  for (const [kind,patch] of Object.entries(powers)) {
+    const part = effect.effects.find(entry => entry.kind === kind);
+    if (!part || !record(patch,powerFields[kind],true)) return false;
+    Object.assign(part,patch);
+  }
+  return true;
+}
 
 function patchRule(card, patch) {
   if (!record(patch, ['trigger', 'condition', 'effect'], true) ||
@@ -60,6 +83,12 @@ function patchRule(card, patch) {
   for (const key of ['trigger', 'effect']) {
     const part = patch[key];
     if (!part) continue;
+    if (key === 'effect' && Object.hasOwn(part,'powers')) {
+      const {powers,...settings} = part;
+      if (!patchPowers(rule.effect,powers)) return null;
+      Object.assign(rule.effect,settings);
+      continue;
+    }
     // Changing the tag needs a complete new variant. Never carry e.g. a
     // healing amount into a monster count.
     rule[key] = Object.hasOwn(part, 'kind') && part.kind !== rule[key].kind
@@ -201,6 +230,22 @@ export function freeChoices(rows, context = {}) {
         change('每隔 ' + (t.interval - 5) + ' 秒就来一次', { trigger: { interval: t.interval - 5 } });
     }
     if (spawnAmount !== undefined || reason === 'difficulty' || reason === 'amount') continue;
+    if (e.effects) {
+      const powers = editablePowers(e);
+      const revise = (label,kind,fields) => change(label,{effect:{powers:{[kind]:fields}}});
+      if (powers.teleport) {
+        const distance = powers.teleport.distance === 12 ? 6 : Math.min(12,powers.teleport.distance+2);
+        revise('向前传送 '+distance+' 格','teleport',{distance});
+      }
+      if (powers.transform) {
+        const form = {wolf:'rabbit',rabbit:'cat',cat:'wolf'}[powers.transform.form];
+        revise('变身为'+formNames[form],'transform',{form});
+      }
+      if (powers.rewind) {
+        const seconds = powers.rewind.seconds === 10 ? 5 : powers.rewind.seconds+1;
+        revise('时间倒流 '+seconds+' 秒','rewind',{seconds});
+      }
+    }
     if (e.kind === 'spawn') {
       const mob = { boneArcher: 'patrolZombie', patrolZombie: 'ironWarden', ironWarden: 'boneArcher' }[e.mob];
       change('换成' + mobs[mob], { effect: { mob } });

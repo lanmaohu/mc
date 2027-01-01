@@ -1,4 +1,4 @@
-import { baseNames, describeInvention } from './inventions.js';
+import { baseNames, describeInvention, formNames } from './inventions.js';
 import { readInvention } from './inventionText.js';
 
 // Shared by the local editor, model response validator and simulation.
@@ -46,6 +46,11 @@ export function isInvention(card) {
   return ['block','potion','combo'].includes(card?.effect?.kind);
 }
 
+export function hasPower(card) {
+  const parts = card?.effect?.effects;
+  return Array.isArray(parts) && parts.some(e => ['teleport','transform','rewind'].includes(e?.kind));
+}
+
 function inventionIssue({trigger,condition,effect:e}) {
   if (e.kind === 'block') {
     if (trigger.kind!=='build' || trigger.target==='any' || trigger.count!==1 || condition!=='any')
@@ -80,11 +85,20 @@ function inventionIssue({trigger,condition,effect:e}) {
       if (!exact(part,'kind','amount') || !inRange(part.amount,1,20)) return '扣血限 1–20 点。';
     } else if (part.kind==='heal') {
       if (!exact(part,'kind','amount') || !inRange(part.amount,5,20,5)) return '回血限 5、10、15 或 20 点。';
+    } else if (part.kind==='teleport') {
+      if (!exact(part,'kind','distance') || !inRange(part.distance,1,12)) return '只能向前传送 1–12 整格。';
+    } else if (part.kind==='transform') {
+      if (!exact(part,'kind','form','duration') || !named(formNames,part.form) || !inRange(part.duration,1,30))
+        return '只能变身为狼、兔子或猫，持续 1–30 整秒。';
+    } else if (part.kind==='rewind') {
+      if (!exact(part,'kind','seconds') || !inRange(part.seconds,1,10)) return '时间倒流限 1–10 整秒。';
     } else if (named(effects,part.kind)) {
       const error=buffIssue(part);
       if (error) return error;
-    } else return '支持加速、跳高、夜视和回血。只有方块能扣血。';
+    } else return '支持加速、跳高、夜视、回血、传送、变身和时间倒流。只有方块能扣血。';
   }
+  if (seen.has('rewind') && seen.has('teleport')) return '同一张卡不能同时传送和倒流。';
+  if (seen.has('rewind') && (seen.has('heal') || seen.has('damage'))) return '时间倒流会恢复当时的生命，不能再搭配回血或扣血。';
   return seen.has('damage') && seen.has('heal') ? '不能同时回血和扣血。' : '';
 }
 
@@ -161,7 +175,7 @@ export function cardIssue(card) {
 
 function copyEffect(e) {
   const effect={kind:e.kind};
-  for (const k of ['name','color','shape','delay','percent','duration','rest','radius','cooldown','mob','phase','item','amount','chance'])
+  for (const k of ['name','color','shape','delay','percent','duration','rest','radius','cooldown','mob','phase','item','amount','chance','distance','form','seconds'])
     if (Object.hasOwn(e,k)) effect[k]=k==='name' ? e[k].trim() : e[k];
   if (Object.hasOwn(e,'effects')) effect.effects=Array.from({length:e.effects.length},(_,i)=>copyEffect(e.effects[i]));
   return effect;
@@ -267,9 +281,9 @@ export function describeCard(card) {
 // Consume the entire clause. Never ignore an unknown condition or guess a missing amount.
 const triggers = [
   ['every', /^每(?:隔|过)?(\d{1,3})秒(?:钟)?(?:一次)?/],
-  ['night', /^(?:入夜|天黑|日落|夜幕降临|夜晚来临)(?:时|后)?/],
-  ['dawn', /^(?:天亮|日出|黎明|破晓|清晨)(?:时|后)?/],
-  ['hurt', /^(?:受伤|受到伤害|受击|掉血|被击中)(?:时|后)?/],
+  ['night', /^(?:入夜|天黑|日落|夜幕降临|夜晚来临)(?:时(?!间|光)|后)?/],
+  ['dawn', /^(?:天亮|日出|黎明|破晓|清晨)(?:时(?!间|光)|后)?/],
+  ['hurt', /^(?:受伤|受到伤害|受击|掉血|被击中)(?:时(?!间|光)|后)?/],
 ];
 const halfHealth = /^(?:若|如果|当|只在|仅在)?(?:半血(?:或以下|及以下|以下)?|(?:生命值?|血量)(?:不高于|不超过|小于等于|低于等于|≤|<=)(?:一半|50%|半血))(?:时)?(?:[,，]?(?:则|就))?[,，]?/;
 const outcomes = [
@@ -343,7 +357,8 @@ export function parseLocal(text) {
     const clause=part.trim();
     if (!clause) continue;
     if (clauses.length && /方块|药水|玩法/.test(clauses.at(-1)) &&
-        /^(?:它|过|再过|靠近|你离|挨着|成熟|激活|休眠|喝下后|冷却|\d+\s*秒后)/.test(clause))
+        !/^(?:靠近\s*(?:这个)?方块|喝下[^，,]*药水)/.test(clause) &&
+        /^(?:它|过|再过|靠近|你离|挨着|成熟|激活|休眠|喝下(?:后|时)?|冷却|\d+\s*秒后)/.test(clause))
       clauses[clauses.length-1]+='，'+clause;
     else clauses.push(clause);
   }

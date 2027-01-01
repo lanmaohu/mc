@@ -2,7 +2,7 @@ import { chatLength } from '../chatRules.js';
 import { describeCard, isInvention, restriction } from './rules.js';
 import { paintShape } from './panelArt.js';
 import { openLibrary, workName, WorldDraft } from './draft.js';
-import { cardNode, markup, modeNames, previewName, samples, workNode } from './panelView.js';
+import { cardNode, markup, modeNames, previewName, allExamples, workNode } from './panelView.js';
 import { featured, getPlayCards, presets, presetCards, playPlan } from './playOptions.js';
 import { createRemixHome } from './remixHome.js';
 import { createRemixDialog } from './remixDialog.js';
@@ -141,9 +141,9 @@ export function createWorldPanel({
     field('quota').textContent = online() ? proposals.status : '单机 · 免费';
     field('count').textContent = count + ' / 200';
     prompt.setAttribute('aria-invalid',count > 200);
-    prompt.placeholder = '写下新方块、药水或玩法的名字、触发条件和效果。也可以点下面的例句。';
+    prompt.placeholder = '写下方块、药水或玩法的名字和效果。比如做瓶向前传送 6 格、变成狼 8 秒的药水。';
     dialog.querySelectorAll('[data-act="sample"]').forEach(el =>
-      el.setAttribute('aria-pressed',prompt.value === samples[el.dataset.index].text));
+      el.setAttribute('aria-pressed',prompt.value === allExamples[el.dataset.index].text));
     button('generate').hidden = !available;
     button('generate').disabled = busy || invalid;
     button('generate').classList.toggle('primary',!preview);
@@ -166,7 +166,9 @@ export function createWorldPanel({
       cardNode(card,mode(),{index,selected:preview.selected[index],preview:true})));
     renderSelection();
     if (firstPreview && dialog.dataset.page === 'prompt') {
-      $('.preview').scrollIntoView({block:'nearest'});
+      $('.preview').scrollIntoView({block:'start'});
+    } else if (message && !preview && !busy && dialog.dataset.page === 'prompt') {
+      field('feedback').scrollIntoView({block:'nearest'});
     }
   }
 
@@ -457,7 +459,7 @@ export function createWorldPanel({
       next();
     },
     sample(i) {
-      prompt.value = samples[i].text;
+      prompt.value = allExamples[i].text;
       $('details').open = false;
       describe();
       if (matchMedia('(pointer: fine)').matches) prompt.focus();

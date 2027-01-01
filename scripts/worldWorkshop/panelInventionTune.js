@@ -1,11 +1,18 @@
-import { baseNames, shapeNames } from './inventions.js';
+import { baseNames, formNames, shapeNames } from './inventions.js';
 import { ranges, select, setChoices, targets, triggers } from './panelFields.js';
 
 const shapes = {
   block: ['cube','crystal','plant','pillar','ring'],
   potion: ['round','flask','tall'],
 };
-const powers = {speed:'加速',jump:'跳高',vision:'夜视',heal:'回血',damage:'扣血'};
+const powers = {
+  teleport:'传送', transform:'变身', rewind:'时间倒流',
+  speed:'加速',jump:'跳高',vision:'夜视',heal:'回血',damage:'扣血',
+};
+const conflicts = {
+  teleport:['rewind'], rewind:['teleport','heal','damage'],
+  heal:['damage','rewind'], damage:['heal','rewind'],
+};
 const slots = [1,2,3];
 const number = (name,title,min,max) => '<label>' + title +
   '<input type="number" inputmode="numeric" name="' + name + '" min="' + min + '" max="' + max + '"></label>';
@@ -37,12 +44,16 @@ export const inventionFields = `
     <legend>2. 同时触发哪些效果？</legend>
     ${slots.map(i=>'<div class="power-fields">' +
       select('power'+i,'效果 '+i,{'':'无',...powers}) +
+      select('distance'+i,'向前传送',ranges(1,12,1,' 格')) +
+      select('form'+i,'变成什么',formNames) +
+      select('rewind'+i,'回到几秒前',ranges(1,10,1,' 秒')) +
       select('boost'+i,'提升幅度',ranges(10,50,5,'%')) +
       select('seconds'+i,'持续时间',ranges(1,30,1,' 秒')) +
       select('restore'+i,'回复生命',ranges(5,20,5,' 点')) +
       select('hurt'+i,'扣除生命',ranges(1,20,1,' 点')) +
       '</div>').join('')}
-    <p>选 1–3 种不同效果。只有方块能扣血，不能同时回血和扣血。</p>
+    <p>选 1–3 种不同效果。倒流不能搭配传送、回血或扣血。只有方块能扣血，不能同时回血和扣血。</p>
+    <p id="ww-power-tip" class="result"></p>
   </fieldset>`;
 
 function setOptions(f, category, when) {
@@ -65,6 +76,9 @@ export function fillInvention(form, rule) {
   for (const i of slots) {
     const part = e.effects[i-1];
     values['power'+i] = part?.kind ?? '';
+    values['distance'+i] = part?.distance ?? 6;
+    values['form'+i] = part?.form ?? 'wolf';
+    values['rewind'+i] = part?.seconds ?? 3;
     values['boost'+i] = part?.percent ?? 25;
     values['seconds'+i] = part?.duration ?? 8;
     values['restore'+i] = part?.kind === 'heal' ? part.amount : 10;
@@ -124,27 +138,38 @@ export function readInvention(form) {
     const other = slots.filter(j=>j!==i).map(j=>f['power'+j].value);
     for (const opt of field.options) {
       opt.disabled = !!opt.value && (other.includes(opt.value) ||
-        opt.value === 'damage' && (kind !== 'block' || other.includes('heal')) ||
-        opt.value === 'heal' && other.includes('damage'));
+        opt.value === 'damage' && kind !== 'block' ||
+        other.some(value=>conflicts[opt.value]?.includes(value)));
     }
     visible.push(field.name);
     const power = field.value;
     if (!power) continue;
     const part = {kind:power};
-    if (power === 'heal' || power === 'damage') {
+    if (power === 'teleport') {
+      visible.push('distance'+i);
+      part.distance = numberAt('distance'+i);
+    } else if (power === 'rewind') {
+      visible.push('rewind'+i);
+      part.seconds = numberAt('rewind'+i);
+    } else if (power === 'heal' || power === 'damage') {
       const name = (power === 'heal' ? 'restore' : 'hurt') + i;
       visible.push(name);
       part.amount = numberAt(name);
     } else {
       visible.push('seconds'+i);
       part.duration = numberAt('seconds'+i);
-      if (power !== 'vision') {
+      if (power === 'transform') {
+        visible.push('form'+i);
+        part.form = f['form'+i].value;
+      } else if (power !== 'vision') {
         visible.push('boost'+i);
         part.percent = numberAt('boost'+i);
       }
     }
     effect.effects.push(part);
   }
+  form.querySelector('#ww-power-tip').textContent = effect.effects.some(p=>p.kind === 'transform')
+    ? '狼加速 30%，兔子跳高 50%，猫能夜视。新形态替换旧形态，切到第三人称查看。' : '';
   for (const el of form.querySelectorAll('[data-invention] label > *')) el.parentElement.hidden = !visible.includes(el.name);
   return card;
 }

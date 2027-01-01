@@ -9,6 +9,7 @@ export function liveSummary(state, room) {
   const title = proposal ? (proposal.voted ? '等待全员同意' : '邀请投票') + ' · ' + proposal.agreed + '/' + proposal.total + ' · ' + proposal.remaining + ' 秒'
     : shared ? shared.name + ' · 共享中' : running ? '工坊运行中' : '工坊动态';
   const activity = [];
+  if (state.form) activity.push(state.form.label + ' · 还剩 ' + state.form.remaining + ' 秒');
   if (running && !notice) {
     for (const {card,notice:result} of state.details ?? []) {
       if (card.effect.kind === 'block' && !result)

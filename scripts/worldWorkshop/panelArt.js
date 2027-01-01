@@ -1,5 +1,15 @@
 // Only these built-in pixel shapes go into SVG. The name and tint are applied separately.
 const forms = {
+  teleport: `<path d="M6 2h6v2h2v2h2v3h-3V7h-2V5H7v2H5v10h2v2h4v-2h2v-2h3v3h-2v2h-2v2H6v-2H4v-2H2V6h2V4h2z"/>
+    <path fill="#d9ffff" d="M6 2h6v2H6zM4 4h2v2H4zM2 6h2v9H2zM18 7h2v2h2v2h2v2h-2v2h-2v2h-2v-3H8v-4h10z"/>
+    <path fill="#308ed1" d="M4 18h2v2H4zm2 2h6v2H6zM9 12h9v2H9z"/>`,
+  transform: `<path d="M3 2h3v2h2v2h8V4h2V2h3v11h2v3h-3v2h-3v2H7v-2H4v-2H1v-3h2z"/>
+    <path fill="#7862bc" d="M4 5h2v2h2v2H4zm16 0h-2v2h-2v2h4zM9 7h6v2h-2v2h-2V9H9z"/>
+    <path fill="#f7f2ff" d="M4 13h6v2h4v-2h6v3h-3v2h-2v4H9v-4H7v-2H4z"/>
+    <path fill="#1b1b46" d="M5 10h4v3H6v-1H5zm14 0h-4v3h3v-1h1zm-9 6h4v2h-1v1h-2v-1h-1z"/>`,
+  rewind: `<path d="M8 2h9v2h3v3h2v10h-2v3h-3v2H7v-2H4v-3H2v-3h3v2h2v2h2v1h7v-2h2v-2h1V8h-2V6h-2V5H9v2H7v1h3v3H1V3h3v3h2V4h2z"/>
+    <path fill="#fff4c4" d="M8 2h9v2H8zm9 2h3v3h-3zM11 7h3v5h3v3h-6z"/>
+    <path fill="#fc9540" d="M4 17h3v3H4zm3 3h10v2H7z"/>`,
   cube: `<path d="M2 6h4V4h4V2h4v2h4v2h4v12h-4v2h-4v2h-4v-2H6v-2H2z"/>
     <path fill="#fff" opacity=".48" d="M2 6h4V4h4V2h4v2h4v2h4v2h-5v2h-4v2h-2v-2H7V8H2z"/>
     <path fill="#071836" opacity=".4" d="M12 12h1v-2h4V8h5v10h-4v2h-4v2h-2z"/>`,

@@ -63,6 +63,7 @@ export function createWorldRuleSession(context, {canStay, limits, now = Date.now
       }
     });
     if (!rules.start(cards,sample(p))) return false;
+    room.encounters.beginPowers?.(runId,cards);
     sessions.set(p,{runId,rules,drops,at:now(),drinks:new Set()});
     return true;
   }
@@ -104,11 +105,12 @@ export function createWorldRuleSession(context, {canStay, limits, now = Date.now
       const session = sessions.get(p);
       if (!session || session.runId !== msg.runId || !playing(p) ||
           typeof msg.requestId !== 'string' || !/^[\w.:-]{1,128}$/.test(msg.requestId) ||
+          !Number.isSafeInteger(msg.index) || votes.current(p)?.cards[msg.index]?.effect.kind !== 'potion' ||
           session.drinks.has(msg.requestId)) return;
-      if (session.rules.drink(msg.index,sample(p))) {
-        if (session.drinks.size >= 128) session.drinks.delete(session.drinks.values().next().value);
-        session.drinks.add(msg.requestId);
-      }
+      // A retry of a rejected command must not drink later as history fills up.
+      if (session.drinks.size >= 128) session.drinks.delete(session.drinks.values().next().value);
+      session.drinks.add(msg.requestId);
+      session.rules.drink(msg.index,sample(p));
       publish(p,session);
       return;
     }
@@ -125,7 +127,9 @@ export function createWorldRuleSession(context, {canStay, limits, now = Date.now
   }
 
   return {
-    ...votes, tick, request, playing,
+    ...votes, tick, request, playing, invalidate: votes.tick,
+    // A lower historical health value is not a fresh hit.
+    syncHealth(p) { sessions.get(p)?.rules.sync(sample(p)); },
     block(p,runId,change) { event(p,runId,blockEvent(change)); },
     kill(p,mob,runId = sessions.get(p)?.runId) {
       if (p && mob) event(p,runId,killEvent({...mob,target:mob.typeKey,source:mob.workshopSource}));

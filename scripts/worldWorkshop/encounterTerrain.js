@@ -1,4 +1,5 @@
 import { getArenaBounds } from '../arenaRules.js';
+import { PLAYER_COMBAT_HEIGHT, PLAYER_COMBAT_RADIUS, aimDirection, translate } from '../bowFlight.js';
 import { CASTLE_SPAWN } from '../castleBuilder.js';
 import { FEIYU_LANDMARK_SITES } from '../feiyuLandmarkLayout.js';
 import { MOB_BASE_HEIGHT, MOB_BASE_RADIUS, MOB_TYPES } from '../mobs/mobRegistry.js';
@@ -47,6 +48,67 @@ export function encounterBlocked(zones, start, end = start, margin = 0) {
 }
 
 const FLOOR_IDS = new Set([1, 2, 3, 4, 5, 6, 8, 10, 11, 14, 35]);
+
+const bodyMargin = PLAYER_COMBAT_RADIUS - 1e-7; // Touching a wall is allowed.
+const groundTolerance = 0.02;
+
+// Sweep the whole body between consecutive steps. A centre ray can miss a
+// shoulder clipping a corner, especially on a diagonal or through a doorway.
+function clearBody(world, start, end, feet, head) {
+  const bottom = Math.floor(feet + 0.5 + groundTolerance);
+  const top = Math.ceil(head - 0.5 - 1e-7);
+  if (bottom <= (world.params?.terrain?.waterOffset ?? 4) || top >= world.chunkSize.height) return false;
+  const pad = bodyMargin + 0.5;
+  for (let x = Math.ceil(Math.min(start.x, end.x) - pad); x <= Math.max(start.x, end.x) + pad; x++) {
+    for (let z = Math.ceil(Math.min(start.z, end.z) - pad); z <= Math.max(start.z, end.z) + pad; z++) {
+      if (!encounterBlocked([square({ x, z }, 0)], start, end, bodyMargin)) continue;
+      for (let y = bottom; y <= top; y++) {
+        const id = world.getTerrainBlockId(x, y, z);
+        if (id == null || isSolidBlockId(id)) return false;
+      }
+    }
+  }
+  return true;
+}
+
+function supported(world, { x, z }, floor) {
+  return floor > (world.params?.terrain?.waterOffset ?? 4) &&
+    FLOOR_IDS.has(world.getTerrainBlockId(Math.round(x), floor, Math.round(z)));
+}
+
+export function safePowerPosition(world, zones, position) {
+  const feet = position.y - PLAYER_COMBAT_HEIGHT;
+  const floor = Math.round(feet - 0.5);
+  return Math.abs(feet - floor - 0.5) <= groundTolerance &&
+    !encounterBlocked(zones, position, position, bodyMargin) && supported(world, position, floor) &&
+    clearBody(world, position, position, feet, position.y);
+}
+
+// Cross open air but never solid terrain. A jump or a small step down may
+// finish on a floor up to two blocks lower, provided the descent is clear.
+export function powerDestination(world, zones, player, distance) {
+  if (!Number.isFinite(player.yaw)) return null;
+  const direction = aimDirection(player.yaw, 0);
+  const feet = player.y - PLAYER_COMBAT_HEIGHT;
+  const highest = Math.floor(feet - 0.5 + groundTolerance);
+  let best = null, previous = player;
+  for (let step = 1; step <= distance; step++) {
+    const point = translate(player, direction, step);
+    if (encounterBlocked(zones, previous, point, bodyMargin) ||
+        !clearBody(world, previous, point, feet, player.y)) break;
+    previous = point;
+    for (let floor = highest; floor >= highest - 2; floor--) {
+      if (!supported(world, point, floor)) continue;
+      if (clearBody(world, point, point, floor + 0.5, player.y)) {
+        point.y = floor + 0.5 + PLAYER_COMBAT_HEIGHT;
+        best = { position: point, distance: step };
+      }
+      break;
+    }
+  }
+  return best;
+}
+
 function landing(world, x, z, base, scale) {
   const half = Math.floor(0.5 + MOB_BASE_RADIUS * scale);
   const height = Math.ceil(MOB_BASE_HEIGHT * scale);

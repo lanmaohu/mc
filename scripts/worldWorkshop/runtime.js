@@ -1,4 +1,4 @@
-import { checkCards, restriction, toRule } from './rules.js';
+import { checkCards, restriction, toRule, hasPower } from './rules.js';
 import { matchesEvent, progressLabel, validEvent } from './events.js';
 
 // Correct accumulated frame rounding at whole seconds (e.g. 600 ticks of 1/60).
@@ -179,9 +179,20 @@ export class WorldRules {
     // Per-owner slots survive renames and restarts without an unbounded name cache.
     const until = this.#limits.bottles ??= [];
     if (until[entry.bottle] > time) return false;
-    until[entry.bottle] = time + entry.card.effect.cooldown * 1000;
     const event = {kind:'drink'};
-    const due = [{entry,event}];
+    const {effects, name, cooldown} = entry.card.effect;
+    const due = [];
+    // A blocked move or missing history is not a drink. Resolve the single
+    // power once, before consuming cooldown or advancing drink triggers.
+    if (effects.length === 1 && hasPower(entry.card)) {
+      const result = this.#apply?.({...effects[0]},event,index);
+      if (!result?.ok) {
+        this.#report(entry, result?.message || '本次未能使用，药水可重试');
+        return false;
+      }
+      this.#report(entry, ['喝下' + name, result.message].filter(Boolean).join(' · '));
+    } else due.push({entry,event});
+    until[entry.bottle] = time + cooldown * 1000;
     for (const other of this.#entries) {
       const {trigger} = other.card;
       if (trigger.kind !== 'drink' || ++other.count < trigger.count) continue;

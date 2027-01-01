@@ -5,6 +5,8 @@ export const inventionExamples = [
 ];
 
 export const baseNames = {stone:'石头',sand:'沙子',tree:'原木',dirt:'泥土'};
+export const formNames = {wolf:'狼',rabbit:'兔子',cat:'猫'};
+export const formBenefits = {wolf:'加速 30%',rabbit:'跳高 50%',cat:'夜视'};
 export const shapeNames = {
   cube:'方块', crystal:'水晶', plant:'植物', pillar:'石柱', ring:'圆环',
   round:'圆瓶', flask:'锥瓶', tall:'长瓶',
@@ -12,6 +14,9 @@ export const shapeNames = {
 
 export function describeEffects(effects) {
   return effects.map(e => {
+    if (e.kind === 'teleport') return '向前传送最多 '+e.distance+' 格（不穿墙 · 安全落地）';
+    if (e.kind === 'transform') return '变身为'+formNames[e.form]+' '+e.duration+' 秒（'+formBenefits[e.form]+'）';
+    if (e.kind === 'rewind') return '时间倒流 '+e.seconds+' 秒（仅自身位置与生命 · 不能复活）';
     if (e.kind === 'heal') return '回复 '+e.amount+' 点生命';
     if (e.kind === 'damage') return '扣 '+e.amount+' 点生命';
     if (e.kind === 'vision') return '获得夜视 '+e.duration+' 秒';

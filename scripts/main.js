@@ -273,7 +273,8 @@ const workshop = mpClient.worldWorkshop = new WorldWorkshop({
   drawDrops: createDropView(dropManager), drawObjects,
   encounters: mpClient.solo ? createSoloEncounters({
     mobManager, weather, player, dayNight, mpClient, drawObjects,
-    onAura: effects => workshop.setAura(effects)
+    onAura: effects => workshop.setAura(effects),
+    onPower: msg => workshop.onPower(msg)
   }) : null
 });
 for (const id of ['btn-world-workshop', 'btn-touch-workshop']) {

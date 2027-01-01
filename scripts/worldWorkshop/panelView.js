@@ -12,6 +12,12 @@ export const samples = [
   presets.find(item => item.id === 'classic-heal'),
   ...v2Examples, ...examples,
 ];
+export const powerExamples = [
+  {kind:'teleport',title:'传送',name:'风门',text:'创造方块「风门」，放置石头，蓝色圆环，靠近 1 格向前传送 6 格。'},
+  {kind:'transform',title:'变身',name:'月影',text:'制作药水「月影」，紫色圆瓶，喝下变成狼 15 秒，冷却 10 秒。'},
+  {kind:'rewind',title:'时间倒流',name:'回溯',text:'设计玩法「回溯」，受伤时回到 3 秒前的位置和生命。'},
+];
+export const allExamples = [...samples,...powerExamples];
 export function previewName(cards, text) {
   if (cards.length === 1 && isInvention(cards[0])) return cards[0].effect.name;
   return samples.find(item => item.text === text)?.name ?? '';
@@ -22,6 +28,9 @@ const illustrations = [
   {kind:'combo',title:'玩法',shape:'combo'},
 ];
 const artwork = ({kind,shape}) => '<span class="pixel-art ' + kind + '">' + shapeMarkup(shape) + '</span>';
+const powerButtons = powerExamples.map(({kind,title,name},i) =>
+  '<button data-act="sample" data-index="' + (samples.length+i) + '" data-power="' + kind + '">' +
+  artwork({kind,shape:kind}) + '<span>' + title + '<small>' + name + '</small></span></button>').join('');
 const inventionButtons = illustrations.map((item,i) =>
   '<button data-act="sample" data-index="' + i + '">' + artwork(item) +
   '<span>' + item.title + '<small>' + inventionExamples[i].name + '</small></span></button>').join('');
@@ -75,7 +84,7 @@ export const markup = `
      <div><h3 id="ww-welcome">经典玩法</h3><p>还可以在「更多设置」里编辑草稿，或打开「我的作品」。</p></div>
      <button data-act="prompt" class="create">
        <span class="art-group">${illustrations.map(artwork).join('')}</span>
-       <span>用一句话创造<small>方块、药水和玩法</small></span> <b aria-hidden="true">›</b>
+       <span>用一句话创造<small>传送、变身、时间倒流</small></span> <b aria-hidden="true">›</b>
      </button>
     </div>
     <div class="choices" role="group" aria-label="选一个玩法">${choices}</div>
@@ -98,7 +107,7 @@ export const markup = `
        <textarea id="ww-prompt" rows="3" maxlength="2048" spellcheck="false" autocomplete="off" aria-describedby="ww-help ww-count"></textarea>
        <span id="ww-count"></span>
      </div>
-     <div class="examples invent" aria-label="免费创作例句">${inventionButtons}</div>
+     <div class="examples invent" aria-label="免费创作例句">${powerButtons}${inventionButtons}</div>
      <details><summary>更多例子</summary><div class="examples">${sampleButtons(3)}</div></details>
      <div class="row request">
        <button data-act="generate" class="primary">请 AI 生成</button>
@@ -196,7 +205,7 @@ export const markup = `
     <div id="ww-room" class="stack" hidden>
      <div class="row"><h4 id="ww-author"></h4><span id="ww-room-name" class="tag gold"></span></div>
      <div id="ww-room-cards" class="stack"></div>
-     <p>个人规则和额外掉落只归发起人。自创方块能影响靠近的人，怪物和雷击也可能伤到大家。成员变化会取消投票，开始后任何人都能停止。</p>
+     <p>药水、个人规则和额外掉落只归发起人。自创方块会影响靠近它的所有人，怪物和雷击也可能伤到大家。成员变化会取消投票，开始后任何人都能停止。</p>
     </div>
     <div id="ww-personal" class="stack" hidden>
      <div class="row"><h4>我的运行进度</h4><button data-act="stop" class="danger">停止个人玩法</button></div>
@@ -253,6 +262,20 @@ function action(key, text, index, label) {
   return button;
 }
 
+function powerNote(effect, guest) {
+  const moving = effect.effects.find(p=>p.kind==='teleport' || p.kind==='rewind');
+  const notes = [];
+  if (moving) {
+    notes.push('先离开出生点等保护区。两次位移至少间隔 1 秒。');
+    if (moving.kind === 'rewind') notes.push('玩法启动后才开始记录。');
+    if (effect.kind === 'potion') notes.push(effect.effects.length === 1
+      ? '位移失败不扣冷却。' : '其他效果生效也会进入冷却。');
+  }
+  if ((!guest || effect.kind === 'block') && effect.effects.some(p=>p.kind==='transform'))
+    notes.push('按 F5 或点「更多 → 视角」查看变身。');
+  return notes.join('');
+}
+
 function inventionDetails(main, rule, text, scope, guest) {
   const {effect:e,trigger:t} = rule;
   const kind = {block:'方块',potion:'药水',combo:'玩法'}[e.kind];
@@ -271,7 +294,8 @@ function inventionDetails(main, rule, text, scope, guest) {
     main.append(info,
       node('p',who + '放 1 块' + baseNames[t.target] + '，上方留空 1 格。限 20 个，停用保留底座。同格 60 秒计一次，每 10 秒最多 10 块。'),
       node('p','进入 ' + e.radius + ' 格内，' + describeEffects(e.effects) + '。',e.effects.some(p=>p.kind==='damage') ? 'warning' : 'result'),
-      node('p','每人进入时' + (e.duration ? '或重新激活时' : '') + '触发一次。保护区无效。','note-line'));
+      node('p','每人进入时' + (e.duration ? '或重新激活时' : '') + '触发一次。' +
+        (e.effects.some(p=>p.kind==='teleport' || p.kind==='rewind') ? '' : '保护区无效。'),'note-line'));
   } else {
     info.append(node('span','冷却 ' + e.cooldown + ' 秒'));
     main.append(info,node('p','喝下' + describeEffects(e.effects) + '。','result'),
@@ -301,6 +325,8 @@ export function cardNode(card, mode, {index, selected, preview, guest, notice} =
     item.classList.add('invention');
     paintShape(icon,rule.effect);
     inventionDetails(main,rule,text,title,guest);
+    const note = powerNote(rule.effect,guest);
+    if (note) main.append(node('p',note,'note-line'));
   } else {
     if (!preview || shared) main.append(node('strong',title));
     main.append(node('p',text));

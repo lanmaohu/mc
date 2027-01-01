@@ -406,6 +406,7 @@ export class MultiplayerClient {
       arenaRound: this.arenaController.round,
       isActive: this.player.isActive,
       workshopSelecting: !!this.accountGame?.selecting,
+      workshopMotionId: this.workshopMotionId,
       workshopPaused: !!(this.player.interactionModalOpen || this.player.bedRest || document.hidden),
       weatherActive: this.player.isActive && !document.hidden,
       swingSeq: this.player.swingSeq,
@@ -1780,7 +1781,7 @@ export class MultiplayerClient {
       this.onConnectionChange?.(true);
       const { yaw, pitch } = this.#getCameraLookAngles();
       this.#send({
-        type: 'join', worldRulesV2:true, worldInventions:true, community:true, worldModesSupported: true, arcadeV1:true, arcadeV2:true, arcadeP4:true, workshopV1:true, workshopV2:true,
+        type: 'join', worldRulesV2:true, worldInventions:true, worldPowers:true, community:true, worldModesSupported: true, arcadeV1:true, arcadeV2:true, arcadeP4:true, workshopV1:true, workshopV2:true,
         ticket: this.accountGame?.ticket,
         name: this.player.playerName,
         profileSaveSessions: true,
@@ -2151,6 +2152,8 @@ export class MultiplayerClient {
       case 'init': {
         this.mobManager.clearWorkshopMobs?.();
         this.worldRulesV2 = msg.worldRulesV2 === true;
+        this.worldPowers = msg.worldPowers === true;
+        this.workshopMotionId = undefined;
         this.sharedSled?.disconnect();
         this.#applyMode(msg);
         this.toggleSync = msg.toggleSync === true;
@@ -2699,6 +2702,13 @@ export class MultiplayerClient {
         break;
       }
 
+      case 'workshop_power':
+        if (this.connected && this.worldPowers && !this.accountGame?.ended) {
+          // Always acknowledge an ordered server move, even if the local session just ended.
+          if (Number.isSafeInteger(msg.motionId)) this.workshopMotionId = msg.motionId;
+          this.worldWorkshop?.onPower(msg);
+        }
+        break;
       case 'workshop_objects':
       case 'workshop_aura':
         if (this.connected && this.worldRulesV2 && !this.accountGame?.ended) {

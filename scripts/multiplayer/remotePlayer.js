@@ -3,6 +3,7 @@ import { makeGear, resetPose, ridingPose } from '../snow/rider.js';
 import { SEAT_OFFSET, sledSeat } from '../snow/rides.js';
 import { PARK } from '../snow/layout.js';
 import { attachAvatarArmor, showHeldItem } from '../avatarArmor.js';
+import { WorkshopAvatar } from '../worldWorkshop/formModel.js';
 import { BOW_SLOT } from '../rangedCombatRules.js';
 import { createBowModel } from '../bowModel.js';
 import { createThrowBottle } from '../throwBottle.js';
@@ -115,14 +116,16 @@ export class RemotePlayer extends THREE.Group {
     if (!this.bodyGroup) {
       this.bodyGroup = new THREE.Group();
       this.add(this.bodyGroup);
+      this.workshopAvatar = new WorkshopAvatar(this.bodyGroup);
     } else {
       this.avatarArmor.dispose();
-      this.#disposeTrackedMaterials(this.bodyGroup);
-      this.bodyGroup.clear();
+      this.#disposeTrackedMaterials(this.workshopAvatar.skin);
+      this.workshopAvatar.skin.clear();
     }
 
     this.skinType = this.role ?? getSkinType(this.name);
-    const joints = getSkin(this.skinType).build(this.bodyGroup, this.armorColor);
+    const body = this.workshopAvatar.skin;
+    const joints = getSkin(this.skinType).build(body, this.armorColor);
 
     this.leftLegPivot = joints.leftLegPivot;
     this.rightLegPivot = joints.rightLegPivot;
@@ -131,11 +134,11 @@ export class RemotePlayer extends THREE.Group {
     this.headGroup = joints.headGroup;
     this.handMount = joints.handMount;
 
-    this.bodyGroup.traverse((child) => {
+    body.traverse((child) => {
       child.frustumCulled = false;
     });
-    this.#trackMaterialsFrom(this.bodyGroup);
-    this.avatarArmor = attachAvatarArmor(this.bodyGroup, joints, this.skinType);
+    this.#trackMaterialsFrom(body);
+    this.avatarArmor = attachAvatarArmor(body, joints, this.skinType);
     this.avatarArmor.update(this.armorAppearance);
 
     this.#updateHeldItem();
@@ -284,6 +287,10 @@ export class RemotePlayer extends THREE.Group {
     return new THREE.Vector3(this.position.x, this.position.y + this.height, this.position.z);
   }
 
+  get workshopForm() {
+    return this.workshopAvatar.form;
+  }
+
   // A crouching teammate can be seen directly, but can't be tracked by the HUD.
   get isLocatable() {
     return !this.isCrouching && !this.isInvisible;
@@ -384,6 +391,7 @@ export class RemotePlayer extends THREE.Group {
     }
     this.bodyGroup.visible = !this.isDead;
     this.avatarArmor.setInvisible(this.isInvisible);
+    this.workshopAvatar.setForm(this.isDead || !this.isActive ? null : state.workshopForm,this.isInvisible);
     const held = this.handMount?.children[0];
     if (held) held.visible = showHeldItem(this.isInvisible, this.slot, getSkin(this.skinType));
     if (this.snowGear) this.snowGear.visible = !this.isInvisible && !this.isDead;
@@ -418,6 +426,7 @@ export class RemotePlayer extends THREE.Group {
     this.headGroup.rotation.x += (-this.targetPitch - this.headGroup.rotation.x) * lerpAlpha;
 
     const moved = Math.hypot(this.position.x - prevX, this.position.z - prevZ) / Math.max(0.001, dt);
+    this.workshopAvatar.model?.update(dt,moved,this.targetPitch);
     if (moved > 0.2) {
       this.#walkPhase += dt * Math.min(12, moved * 2.3);
       const swing = Math.sin(this.#walkPhase) * 0.65;
@@ -478,6 +487,7 @@ export class RemotePlayer extends THREE.Group {
   }
 
   dispose() {
+    this.workshopAvatar.setForm(null);
     this.avatarArmor.dispose();
     for (const mat of this.#materials) {
       mat.dispose();

@@ -1,4 +1,4 @@
-import { baseNames, shapeNames } from './inventions.js';
+import { baseNames, describeEffects, formNames, shapeNames } from './inventions.js';
 
 // Parse the free, editable examples locally. A name is data, never a lookup
 // key for behaviours. Recognize only whole phrases, including their units.
@@ -11,6 +11,8 @@ const colors = {蓝色:'#278CFF',深蓝色:'#2356C6',绿色:'#3DC876',红色:'#F
   金色:'#F8B829',紫色:'#A05BF2',橙色:'#FF8E35',青色:'#2BDAC9',粉色:'#FF79B3',白色:'#F1FBFF',黑色:'#23273D'};
 const colorPattern = /^(#[a-fA-F0-9]{6}|深蓝色|[蓝绿红黄金紫橙青粉白黑]色)/;
 const digits = '零一二三四五六七八九';
+const forms = {...reverse(formNames),兔:'rabbit',小兔子:'rabbit',小兔:'rabbit',小猫:'cat',猫咪:'cat',灰狼:'wolf'};
+const powerVerb = /传送|瞬移|闪现|变身|变成|变为|化身|倒流|回溯|回到|倒退|倒回|逆转|恢复到/;
 
 function numbers(text) {
   return text.replace(/百分之([零一二两三四五六七八九十]+)/g,'$1%')
@@ -22,9 +24,13 @@ function numbers(text) {
     });
 }
 
-function definition(first) {
-  const header = first.replace(/^我?(?:现在)?在(?:AI的?)?(?:创造)?工坊(?:里面?)?，?/i,'')
+function stripRequest(first) {
+  return first.replace(/^我?(?:现在)?在(?:AI的?)?(?:创造)?工坊(?:里面?)?，?/i,'')
     .replace(/^(?:我想要?|请帮我|请|帮我|可以|能够)?(?:创造|创建|发明|制作|设计|新增|增加|添加|做|造|加|喝下)?(?:一?[个种瓶块款])?/,'');
+}
+
+function definition(first) {
+  const header = stripRequest(first);
   const material = header.match(/^每?放(?:置|下)?(?:[一1]块)?(石头|原木|沙子|泥土)后?(?:长出|出现|生成|种下)(.+?)(?:方块)?$/);
   if (material) return {kind:'block',name:material[2],base:bases[material[1]]};
   if (/^每(?:喝|饮用)/.test(header)) return {kind:'combo',name:'饮药连击',trigger:header};
@@ -43,9 +49,40 @@ function definition(first) {
   }
 }
 
+// Accept both “制作药水，喝下…” and “…的药水”. A name on a card never
+// selects an ability. Unnamed cards derive a title only after parsing actions.
+function unnamedPower(text) {
+  const words = stripRequest(text);
+  const tail = words.match(/^(.+)的(药水|方块|玩法|规则)(?:，(.+))?$/);
+  if (tail && powerVerb.test(tail[1]) && !/^(?:叫|名为|名叫)/.test(tail[1])) {
+    const body=[tail[1],tail[3]].filter(Boolean).join('，').replace(/^(?:可以|能|会)/,'')
+      .replace(/(狼|兔子?|猫咪?)，(?=持续|维持)/,'$1');
+    return {kind:types[tail[2]],body};
+  }
+  const head = words.match(/^新?(药水|方块|玩法|规则)(?:，|(?:以?后|时(?!间|光))，?|(?=喝下|靠近|变身[成为]|变成|向前|传送[^，]|时间倒流[^，]))(.+)$/);
+  if (head) return {kind:types[head[1]], body:head[2]};
+  const near = words.match(/^(靠近|接触|碰到)(?:这个)?方块(?:时(?!间|光)|后)?，?(.+)$/);
+  if (near) return {kind:'block', body:'靠近'+near[2]};
+}
+
+function powerAction(text) {
+  const core = text.split('（',1)[0];
+  let power;
+  let m=core.match(/^(?:把我)?(?:向前方?|往前|向前面|朝前方?|沿面朝方向)?(?:传送|闪现|瞬移)(?:[到至]?前[方面]|向前|往前)?(?:最多)?(?:(\d+)格)?$/);
+  if (m) power={kind:'teleport',distance:+(m[1]??6)};
+  m=core.match(/^(?:变身[为成]?|变成|变为|化身为?)(?:[一1]?[只头匹])?([^\d]+?)(?:(?:持续|维持)?(\d+)秒)?$/);
+  if (m && Object.hasOwn(forms,m[1])) power={kind:'transform',form:forms[m[1]],duration:+(m[2]??10)};
+  m=core.match(/^(?:让|使|把)?(?:时间|时光)?(?:倒流|回溯|倒退|倒回|逆转)(?:(\d+)秒)?$/)
+    ?? core.match(/^(?:回到|回溯到|倒回到?|恢复到)(\d+)秒前(?:的?(?:位置|状态)(?:与(?:生命值?|血量))?)?$/);
+  if (m) power={kind:'rewind',seconds:+(m[1]??5)};
+  // Safety notes are accepted only when copied verbatim from this card.
+  if (power && (text===core || describeEffects([power]).replace(/\s/g,'')===text)) return power;
+}
+
 function action(phrase) {
-  const text=phrase.replace(/^(?:就会|就|可|会|则)?(?:获得|开启|让人|使人)?/,'')
+  const text=phrase.replace(/^(?:就会|就能|就|可以|能|可|会|则)?(?:获得|开启|[让使](?:玩家|人|我|你)|自己|我)?(?:自动|立即)?/,'')
     .replace(/^(\d+)秒的?(夜视|加速|跳高)(\d+%)?$/,'$2$3持续$1秒');
+  if (powerVerb.test(text)) return powerAction(text);
   let m=text.match(/^(?:回复|恢复|回|回血)(\d+)(?:点|滴)?(?:生命值?|血量|血)?$/);
   if (m) return {kind:'heal',amount:+m[1]};
   if (/^(?:回血|恢复生命|回复生命)$/.test(text)) return {kind:'heal',amount:10};
@@ -63,6 +100,7 @@ function action(phrase) {
 
 function readCombo(text, readTrigger, halfHealth) {
   let condition='any';
+  text=text.replace(/^(?:让我在|我在|玩家在|玩家|人物|我)(?=每|受伤|受到伤害|入夜|天亮)/,'');
   function gate() {
     const match=text.match(halfHealth) ?? text.match(/^(?:仅在|只在|如果是|若在|在)?(夜间|夜晚|夜里|晚上|白天)(?:时)?，?/);
     if (!match) return;
@@ -70,10 +108,11 @@ function readCombo(text, readTrigger, halfHealth) {
     text=text.slice(match[0].length);
   }
   gate();
-  const drink=text.match(/^每(?:喝下?|饮用)(\d+)瓶(?:工坊|自创)?药水(?:后|时)?/);
+  text=text.replace(/^(?:每次|当)(?=受伤|被击中|受到伤害|入夜|天亮)/,'');
+  const drink=text.match(/^每(?:喝下?|饮用)(\d+)瓶(?:工坊|自创)?药水(?:后|时(?!间|光))?/);
   const [trigger,length]=drink ? [{kind:'drink',count:+drink[1]},drink[0].length] : readTrigger(text);
   if (!trigger) return null;
-  text=text.slice(length).replace(/^[时后]?，?/,'');
+  text=text.slice(length).replace(/^(?:时(?!间|光)|后)?，?/,'');
   if (condition==='any') gate();
   return {trigger,condition,text};
 }
@@ -100,21 +139,27 @@ function readBlock(text, name, options) {
 }
 
 export function readInvention(raw, readTrigger, halfHealth) {
-  const quote=raw.match(/[「“《"]([^」”》"]+)[」”》"]/);
+  const quote=raw.match(/[「『“《"]([^」』”》"]+)[」』”》"]/);
   if (raw.includes('§')) return null;
   const text=(quote ? raw.replace(quote[0],'§') : raw).replace(/\s+/g,'').replace(/[,、:：]/g,'，')
     .replace(/[０-９％＋]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xfee0))
+    .replace(/秒钟/g,'秒')
+    .replace(/(喝了|喝下|饮用|服用|靠近|碰到|接触|变身|受伤|受击)(?:以后|之后)/g,'$1后')
+    .replace(/位置(?:和|并恢复当时的)(?=生命|血量)/g,'位置与')
+    .replace(/§(?=喝下|喝了|靠近|受伤|每|天亮|入夜)/,'§，')
     .replace(/(再过(?:一段时间|\d+秒))，(?=它)/g,'$1')
-    .replace(/，(?=并|同时|以及|且|和)/g,'')
-    .replace(/(%|夜视|加速|跳高)，(?=持续\d+秒)/g,'$1')
+    .replace(/，(?=并|同时|以及|且|和|然后)/g,'')
+    .replace(/(%|夜视|加速|跳高|狼|兔子?|猫咪?)，(?=(?:持续|维持)[\d一二三四五六七八九十两]+秒)/g,'$1')
     .replace(/(方块|药水|玩法|规则)，(?=叫|名为|名叫|取名)/,'$1')
     .replace(/(沙子|原木|泥土|石头)后?，(?=种下|长出|生成|出现)/,'$1')
     .replace(/(在(?:AI的?)?(?:创造)?工坊(?:里面?)?)，/i,'$1');
   const [first,...parts]=text.split('，');
-  const def=definition(first);
+  const power = !quote && powerVerb.test(text);
+  const def=(power && unnamedPower(text)) || definition(first) ||
+    (power && {kind:'combo',body:stripRequest(text)});
   if (!def || (quote && def.name!=='§')) return null;
   const {kind}=def, name=quote?.[1]??def.name;
-  let body=numbers([def.trigger,...parts].filter(Boolean).join('，'));
+  let body=numbers(def.body??[def.trigger,...parts].filter(Boolean).join('，'));
   let trigger, condition='any';
   if (kind==='combo') {
     const combo=readCombo(body,readTrigger,halfHealth);
@@ -130,7 +175,7 @@ export function readInvention(raw, readTrigger, halfHealth) {
     return true;
   };
   let prick=false;
-  for (let phrase of body.split(/，|并且|并|同时|以及|且|和/)) {
+  for (let phrase of body.split(/，|并且|并|同时|以及|且|和|然后/)) {
     if (!phrase) return null;
     if (kind!=='combo') {
       phrase=phrase.replace(/^(?:颜色|造型|形状)(?:为|是)/,'');
@@ -151,7 +196,7 @@ export function readInvention(raw, readTrigger, halfHealth) {
         if (!put(fields)) return null;
         continue;
       }
-      const near=phrase.match(/^(?:你|玩家)?(?:(?:靠近|离它|进入|半径)(\d+)格(?:范围)?内?时?(?:或者?挨着它?)?|挨着它?|靠近时?)/)
+      const near=phrase.match(/^(?:你|玩家)?(?:(?:靠近|离它|进入|半径)(\d+)格(?:范围)?内?(?:时(?!间|光)|后)?(?:或者?挨着它?)?|挨着它?|(?:靠近|碰到|接触)它?(?:时(?!间|光)|后)?)/)
         ?? phrase.match(/^(\d+)格内(?:的玩家)?/);
       if (near) {
         if (!put({radius:+(near[1]??1)})) return null;
@@ -172,7 +217,7 @@ export function readInvention(raw, readTrigger, halfHealth) {
         if (!put({cooldown:+timer[1]})) return null;
         continue;
       }
-      phrase=phrase.replace(/^(?:喝下|饮用|服用|喝)(?:后|时)?/,'');
+      phrase=phrase.replace(/^(?:喝下|喝了|饮用|服用|喝)(?:后|时(?!间|光))?/,'');
       if (!phrase) continue;
     }
     const result=action(phrase);
@@ -180,7 +225,10 @@ export function readInvention(raw, readTrigger, halfHealth) {
     effects.push(result);
   }
   if (prick && !effects.some(e=>e.kind==='damage')) effects.push({kind:'damage',amount:5});
-  const effect={kind,name,effects};
+  const titles={teleport:'闪现',transform:'变身',rewind:'回溯'};
+  const title=effects.map(e=>titles[e.kind]).filter(Boolean).join('');
+  if (!name && !title) return null;
+  const effect={kind,name:name||title+({block:'方块',potion:'药水',combo:'玩法'})[kind],effects};
   if (kind==='block') {
     trigger={kind:'build',target:opts.base??'sand',count:1};
     const shape=opts.shape??(opts.grows||opts.wilts?'plant':'cube');

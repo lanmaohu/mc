@@ -246,6 +246,7 @@ export function createRoomCombat({
     }
     for (const { target, source, cause, points, impulse, received, previous } of hits) {
       if (target.isDead) {
+        room.encounters?.clearPowers?.(target);
         burns.delete(target);
         poisons.delete(target);
         target.isCrouching = false;
@@ -288,6 +289,19 @@ export function createRoomCombat({
     if (profile) room.profiles.set(profileKey, { ...profile, health: player.hp });
     sendState(player, { healing: true, previousHp });
     publishPlayer(player);
+    return true;
+  }
+
+  // A rewind can lower HP too. Send an absolute versioned health update, never
+  // a heal delta or a hit, and leave all non-health save fields untouched.
+  function rewindPlayer(player, health) {
+    if (!eligible(player) || player.pvpDead || !Number.isFinite(health) || health <= 0) return false;
+    const key = activeOwner(player);
+    const profile = room.profiles.get(key);
+    player.hp = Math.min(player.maxHp, health);
+    player.combatVersion++;
+    if (profile) room.profiles.set(key, { ...profile, health: player.hp });
+    sendState(player, { rewind: true });
     return true;
   }
 
@@ -581,5 +595,6 @@ export function createRoomCombat({
     burns.delete(player);poisons.delete(player);
     for(const [id,shot] of projectiles) if (shot.player===player) projectiles.delete(id);
   }
-  return { handle, tick, loadPlayer, clearDraw, clearRound, updateMobs, healPlayer, workshopDamage, upgradeHealth, teamDamageEnabled };
+  return { handle, tick, loadPlayer, clearDraw, clearRound, updateMobs, healPlayer, rewindPlayer,
+    workshopDamage, upgradeHealth, teamDamageEnabled };
 }

@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { beijingDay } from './arcadeSeason.js';
 import { chatLength } from '../chatRules.js';
 import { checkCards } from '../sky/workshopCards.js';
-import { checkCards as checkWorldCards, isInvention } from '../worldWorkshop/rules.js';
-import { worldInstructions, worldInstructionsV2, worldInstructionsInventions, worldSuggestions } from './worldWorkshopModel.js';
-import { inventionRemixInstructions, remixInstructions, remixRequest, remixSuggestions, validWorkshopId } from './worldRemixModel.js';
+import { checkCards as checkWorldCards, hasPower, isInvention } from '../worldWorkshop/rules.js';
+import { worldInstructions, worldInstructionsV2, worldInstructionsInventions, worldInstructionsPowers, worldSuggestions } from './worldWorkshopModel.js';
+import { inventionRemixInstructions, powerRemixInstructions, remixInstructions, remixRequest, remixSuggestions, validWorkshopId } from './worldRemixModel.js';
 import { cardInstructions, cardIssues, cardSuggestions, modelCards } from './workshopModelCards.js';
 import { FIELDS, checkRules, changedRules } from '../sky/workshopRules.js';
 
@@ -186,10 +186,11 @@ export function createWorkshopModel(db, {
     }
   }
   async function request(input, mode) {
-    const {owner,requestId,text,rules,cards,signal,worldRulesV2,worldInventions} = input;
+    const {owner,requestId,text,rules,cards,signal,worldRulesV2,worldInventions,worldPowers} = input;
     const revise = mode === 'revise', world = revise || mode === 'suggestWorld';
     const extended=world && worldRulesV2===true;
     const inventions=extended && worldInventions===true;
+    const powers=inventions && worldPowers===true;
     const error = message => ({...failure(message),...status(owner)});
     if (!configured) return error('AI 生成暂未开放，可以手动调整。');
     if (!(typeof owner === 'string' && owner || Number.isSafeInteger(owner) && owner > 0) ||
@@ -206,6 +207,7 @@ export function createWorkshopModel(db, {
       if (!remix) return error('修改会话、规则或目标无效，请重新选择玩法。');
       let prompt = remix.rows.some(({card}) => isInvention(card))
         ? remixInstructions + inventionRemixInstructions : remixInstructions;
+      if (powers && remix.rows.some(({card}) => hasPower(card))) prompt += powerRemixInstructions;
       // Reiterate a known half of the player's answer after the generic
       // examples. Only validated numbers and trigger enums go in this prompt.
       const context = remix.draft.context;
@@ -222,12 +224,14 @@ export function createWorkshopModel(db, {
     } else if (world) {
       const cleanCards = checkWorldCards(cards);
       if (!cleanCards || (!extended && cards.some(c=>c.format===2)) ||
-          (!inventions && cleanCards.some(isInvention))) return error('请先检查草稿中的规则卡。');
+          (!inventions && cleanCards.some(isInvention)) || (!powers && cleanCards.some(hasPower)))
+        return error('请先检查草稿中的规则卡。');
       if (cleanCards.length===5) return error('草稿已有 5 张规则卡，请先删除部分规则再生成。');
-      const worldPrompt = inventions ? worldInstructionsInventions : extended ? worldInstructionsV2 : worldInstructions;
+      const worldPrompt = powers ? worldInstructionsPowers :
+        inventions ? worldInstructionsInventions : extended ? worldInstructionsV2 : worldInstructions;
       body = modelBody(provider,model,worldPrompt,
         {text:description,cards:cleanCards},extended?1400:900);
-      decode = content => worldSuggestions(parseContent(content,extended?8192:4096),cleanCards,extended,inventions) ?? invalid();
+      decode = content => worldSuggestions(parseContent(content,extended?8192:4096),cleanCards,extended,inventions,powers) ?? invalid();
       fingerprint = digest(body);
     } else {
       const clean = checkRules(rules);

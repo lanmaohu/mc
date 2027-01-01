@@ -15,7 +15,7 @@ export function createWorldWorkshop({ saveDir, sendJson }) {
   async function handle(player, message, canUse, stillLoggedIn) {
     const { action, requestId, text, cards, sessionId, baseRevision, rows, nextId, context } = message;
     if (closed || !validWorkshopId(requestId)) return;
-    const { grant, socket, worldRulesV2, worldInventions } = player;
+    const { grant, socket, worldRulesV2, worldInventions, worldPowers } = player;
     const owner = grant?.user?.account, room = grant?.user?.room;
     const revise = action === 'revise';
     const version = revise && validRevision(sessionId,baseRevision) ? {sessionId,baseRevision} : null;
@@ -46,7 +46,7 @@ export function createWorldWorkshop({ saveDir, sendJson }) {
       if (!status.enabled) status.error = 'AI 服务暂未开放，请使用本地解析或手动调整。';
       return reply(status);
     }
-    const input = { owner, requestId, text, worldRulesV2, worldInventions,
+    const input = { owner, requestId, text, worldRulesV2, worldInventions, worldPowers,
       ...(revise ? {sessionId,baseRevision,rows,nextId,context} : {cards}) };
     const ongoing = pending.get(player);
     if (ongoing) {
@@ -64,7 +64,7 @@ export function createWorldWorkshop({ saveDir, sendJson }) {
         .catch(() => ({ ...offline, error: unavailable }));
       if (!controller.signal.aborted && player.joined && player.socket === socket && player.grant === grant &&
           grant.user.account === owner && grant.user.room === room && player.worldRulesV2 === worldRulesV2 &&
-          player.worldInventions === worldInventions &&
+          player.worldInventions === worldInventions && player.worldPowers === worldPowers &&
           canUse() && stillLoggedIn())
         reply(result);
     } finally {

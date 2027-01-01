@@ -1130,6 +1130,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   };
 
   const serializePlayer = (room, p) => ({
+    workshopForm: p.workshopForm ?? null,
     id: p.id,
     name: p.name,
     displayName: p.displayName,
@@ -1233,7 +1234,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     });
     const limits = ruleLimits.forRoom(room.key);
     room.encounters ??= createRoomEncounters(room, {
-      sendJson, limits:limits.encounters, now:options.worldRuleNow, random:options.worldRuleRandom,
+      onRewind: p => room.worldRules.syncHealth(p),
+      sendJson, publishPlayer, limits:limits.encounters, now:options.worldRuleNow, random:options.worldRuleRandom,
       weatherChanged: () => broadcast({ type:'weather_sync', weather:weatherSnapshot(room.weather) })
     });
     const inWorld = p => !!access && !!p.grant && p.joined && !p.workshopSelecting && !p.removed && !p.inGame &&
@@ -1937,6 +1939,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (Number.isFinite(msg.pitch)) player.pitch = msg.pitch;
           player.worldRulesV2 = !!player.grant && player.combatSupported && msg.worldRulesV2 === true;
           player.worldInventions = player.worldRulesV2 && msg.worldInventions === true;
+          player.worldPowers = player.worldInventions && msg.worldPowers === true;
           worldRules.join(player);
           player.joined = true;
           player.publishAppearance = () => publishPlayer(player);
@@ -1950,7 +1953,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (pruneWildlifeDrops(room.wildlife)) publishWildlife();
 
           sendJson(player.socket, {
-            type: 'init', worldRulesV2:player.worldRulesV2, workshopV2:!!(player.arcId&&player.workshopV2), workshopV1:!!(player.arcId&&player.workshopV1), arcadeV1:!!player.arcId, arcadeV2:!!player.arcId, inArcade:!!match?.resume, restoredArcade:!!match?.restore, worldMode: room.worldMode, capabilities: room.capabilities, toggleSync: true,
+            type: 'init', worldRulesV2:player.worldRulesV2, worldPowers:player.worldPowers, workshopV2:!!(player.arcId&&player.workshopV2), workshopV1:!!(player.arcId&&player.workshopV1), arcadeV1:!!player.arcId, arcadeV2:!!player.arcId, inArcade:!!match?.resume, restoredArcade:!!match?.restore, worldMode: room.worldMode, capabilities: room.capabilities, toggleSync: true,
             guideStatus: room.guides.get(owner),
             selfId: player.id,
             hostId: room.hostId,
@@ -2036,7 +2039,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (!player.joined) break;
           const wasDead = player.isDead;
           const oldHp = player.hp;
-          if (!player.sledSeat && (player.arenaPositionRound === undefined || msg.arenaRound >= player.arenaPositionRound)) {
+          // Updates sent before a workshop move still carry the old coordinates.
+          const caughtUp = !player.workshopMotionId || msg.workshopMotionId === player.workshopMotionId;
+          if (caughtUp && !player.sledSeat && (player.arenaPositionRound === undefined || msg.arenaRound >= player.arenaPositionRound)) {
             player.arenaPositionRound = undefined;
             if (Number.isFinite(msg.x)) player.x = msg.x;
             if (Number.isFinite(msg.y)) player.y = msg.y;
@@ -2101,6 +2106,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
               journal.commit();
               if (cleanup) cleanup.commit();
             }
+          }
+          if (!wasDead && (player.isDead || player.hp <= 0)) {
+            room.encounters.clearPowers?.(player);
+            room.worldRules.invalidate();
           }
           if (!player.isActive || player.isDead || msg.weatherActive === false) combat.clearDraw(player);
           player.weatherActive = player.isActive && msg.weatherActive !== false &&

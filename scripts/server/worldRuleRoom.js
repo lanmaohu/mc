@@ -1,14 +1,15 @@
 import { missingPotion } from '../worldWorkshop/runtime.js';
 import { randomUUID } from 'node:crypto';
 import { workName } from '../worldWorkshop/draft.js';
-import { checkCards, isShared, restriction, isInvention } from '../worldWorkshop/rules.js';
+import { checkCards, isShared, restriction, isInvention, hasPower } from '../worldWorkshop/rules.js';
 
 const validId = id => typeof id === 'string' && /^[\w.:-]{1,128}$/.test(id);
 const supported = p => p.worldRulesV2 === true;
 // A vote is meaningful only when everyone can preview every effect.
 function compatible(members, cards) {
   return members.every(supported) && (!cards.some(isInvention) ||
-    members.every(p => p.worldInventions === true));
+    members.every(p => p.worldInventions === true)) &&
+    (!cards.some(hasPower) || members.every(p => p.worldPowers === true));
 }
 const ownerKey = p => p.grant?.user?.account ?? p.id;
 

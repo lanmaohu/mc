@@ -102,7 +102,7 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 #world-workshop :is(.stack,.scroll) { display: flex; flex-direction: column; gap: var(--gap); }
 #world-workshop :is(.scroll,.stack) > * { flex-shrink: 0; }
 #world-workshop section:not([data-page=prompt]) .scroll > * { width: min(100%,850px); margin-inline: auto; }
-#world-workshop[data-page=prompt]:has(.preview[hidden]):not(:has(details[open])) { --panel-height: 530px; }
+#world-workshop[data-page=prompt]:has(.preview[hidden]):not(:has(details[open])) { --panel-height: 546px; }
 #world-workshop[data-page=prompt]:has(.preview:not([hidden])) { --panel-height: 768px; }
 #world-workshop[data-page=review] { --panel-height: 536px; width: min(760px, 100vw - var(--edge-r) - var(--edge-l)); }
 #world-workshop [data-page=prompt] .scroll > * { width: min(100%,660px); margin-inline: auto; }
@@ -128,6 +128,7 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 #world-workshop input[type=text] { flex: 1; }
 #world-workshop .prompt-box { position: relative; }
 #world-workshop textarea { display: block; resize: none; height: 108px; padding: 9px 10px 22px; }
+#world-workshop textarea::placeholder { color: #99aecb; }
 #world-workshop #ww-count { position: absolute; bottom: 4px; right: 10px; font-size: 12px; color: var(--sub); background: #060f20; }
 #world-workshop #ww-prompt[aria-invalid=true] + #ww-count { color: #ffb4bc; }
 #world-workshop .examples { display: grid; grid-template-columns: repeat(3,1fr); gap: 7px; }
@@ -146,6 +147,10 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 #world-workshop .pixel-art.block { color: #40bbff; }
 #world-workshop .pixel-art.potion { color: #ed70a8; }
 #world-workshop .pixel-art.combo { color: #ffcd48; }
+#world-workshop .pixel-art.teleport { color: #6af6e4; }
+#world-workshop .pixel-art.transform { color: #c7afff; }
+#world-workshop .pixel-art.rewind { color: #ffcc69; }
+#world-workshop [data-power] { background: #203860; }
 #world-workshop .invention .traits { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
 #world-workshop .invention .traits span {
   font-size: 12px; background: #0a1b34; border: 1px solid #3e597e; padding: 2px 5px; color: #bde4ff;
@@ -194,6 +199,7 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 #world-workshop .category .pixel-art { width: 48px; height: 48px; }
 #world-workshop .design-fields, #world-workshop .power-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
 #world-workshop .power-fields { grid-template-columns: 1.15fr 1fr 1fr; }
+#world-workshop #ww-power-tip { margin-top: 8px; }
 #world-workshop .power-fields + .power-fields { border-top: 1px solid var(--line); padding-top: 8px; }
 #world-workshop .design-fields .name-field { grid-column: 1/-1; }
 #world-workshop [data-invention] input { margin-top: 3px; height: 44px; }
@@ -291,6 +297,7 @@ body.touch-mode #world-workshop-hud .bottles em { font-size: 10px; }
 }
 @media (max-width: 760px) {
   #world-workshop { --panel-height: 840px; }
+  #world-workshop[data-page=prompt]:has(.preview[hidden]):not(:has(details[open])) { --panel-height: 510px; }
   #world-workshop textarea { height: 100px; }
   #world-workshop header:has([data-act=status]:not([hidden])) [data-act=home]:not([hidden]) ~ h2 { display: none; }
   #world-workshop nav { display: grid; grid-template-columns: 1.2fr 1.2fr .8fr 1.2fr; gap: 4px; }
@@ -327,6 +334,9 @@ body.touch-mode #world-workshop-hud .bottles em { font-size: 10px; }
   #world-workshop h2 { font-size: 15px; }
   #world-workshop h3 { font-size: 14px; }
   #world-workshop button { font-size: 12px; padding-inline: 4px; }
+  #world-workshop .invent .pixel-art { width: 22px; height: 22px; }
+  #world-workshop .power-fields { grid-template-columns: 1fr 1fr; }
+  #world-workshop .power-fields label:first-child { grid-column: 1/-1; }
   #world-workshop #ww-cards .actions { flex-direction: column; }
 }
 #world-workshop.short { overflow: auto; scroll-padding-top: 62px; overscroll-behavior: contain; }
@@ -335,7 +345,7 @@ body.touch-mode #world-workshop-hud .bottles em { font-size: 10px; }
 }
 #world-workshop.short header { position: sticky; top: 0; z-index: 1; }
 #world-workshop.short footer { padding-block: 6px; }
-#world-workshop.short :is(input,textarea,select) { scroll-margin-top: 66px; }
+#world-workshop.short :is(input,textarea,select,.preview,#ww-feedback) { scroll-margin-top: 66px; }
 
 /* Classic presets remain accessible through More. */
 #world-workshop[data-page=classic] {

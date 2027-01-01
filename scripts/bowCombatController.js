@@ -285,7 +285,9 @@ export class BowCombatController {
     if (wasRoomDead && !this.pvpDead && !initial) {
       this.player.respawn(this.mobManager);
     } else {
-      this.player.applyRoomCombatHealth(msg.hp, this.pvpDead, msg.source, initial);
+      // Rewinding restores an absolute value without playing a new hit.
+      if (!initial && msg.rewind === true && this.player.isDead) return;
+      this.player.applyRoomCombatHealth(msg.hp, this.pvpDead, msg.source, initial || msg.rewind === true);
     }
     if (!initial && msg.hit) this.hud?.showHit?.(msg.hit, this.pvpDead);
     if (!initial && !this.pvpDead && msg.counter && Number.isFinite(msg.counter.x) &&

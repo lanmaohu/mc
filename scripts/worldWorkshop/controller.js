@@ -3,6 +3,12 @@ import { blockEvent, killEvent } from './events.js';
 import { createDrops, inPickupRange, saveSoloDrop } from './drops.js';
 import { readSalvageLedger, reconcileSalvageInventory } from '../salvageLedger.js';
 
+const forms = {
+  wolf: {label:'狼 · 加速 30%', speed:1.3},
+  rabbit: {label:'兔子 · 高跳 50%', jump:1.5},
+  cat: {label:'猫 · 夜视', vision:true}
+};
+
 const idle = () => ({running:false, next:null, effects:[]});
 const requestId = () => crypto.getRandomValues(new Uint32Array(3)).join('-');
 
@@ -70,6 +76,7 @@ export class WorldWorkshop {
     this.owner = owner;
     this.close(false);
     this.panel.clear?.();
+    this.clearForm();
     this.claim = this.pendingStart = this.messageUntil = null;
     this.room = {};
     this.panel.roomState?.(this.room);
@@ -92,7 +99,7 @@ export class WorldWorkshop {
     this.touch.cancelInput();
     p.startPlaying(false);
     p.setInteractionModalOpen(true);
-    this.panel.open(this.state,inspect);
+    this.panel.open(this.form ? {...this.state, form:this.form} : this.state,inspect);
   }
 
   close(resume) {
@@ -130,6 +137,7 @@ export class WorldWorkshop {
     if (msg.action === 'room') {
       if (!this.mp.worldRulesV2 || msg.revision <= (this.room.revision ?? -1)) return;
       if (msg.requestId === this.pendingStart?.requestId) this.pendingStart = null;
+      if (this.form && msg.shared?.runId !== this.form.runId) this.clearForm();
       this.room = msg;
       this.messageUntil = msg.message ? Date.now()+4500 : null;
       this.panel.roomState(msg);
@@ -187,6 +195,7 @@ export class WorldWorkshop {
     if (!rules.start(cards, this.sample())) return false;
     this.clearRun();
     Object.assign(this,{running:this.editing,runId,rules,loot,cards:structuredClone(cards)});
+    this.encounters?.beginPowers?.(runId,this.cards);
     this.apply(rules.state());
     return true;
   }
@@ -196,13 +205,15 @@ export class WorldWorkshop {
     const bottle = this.state.potions?.find(p => p.index === index);
     if (!bottle || bottle.remaining) return false;
     if (this.mp.worldRulesV2) return this.send('drink',{runId:this.runId,index});
-    if (!this.rules?.drink(index,this.sample())) return false;
+    if (!this.rules) return false;
+    const used = this.rules.drink(index,this.sample());
     this.apply({...this.rules.state(), encounters:this.encounters?.state()});
-    return true;
+    return used;
   }
 
   clearRun() {
     if (this.runId) this.encounters?.stop(this.runId);
+    if (this.form && this.form.runId === this.runId) this.clearForm();
     this.runId = this.running = this.rules = this.loot = this.cards = null;
     this.drops = [];
     this.drawDrops?.([]);
@@ -219,6 +230,7 @@ export class WorldWorkshop {
     this.close(false);
     if (this.running) this.stop();
     this.claim = this.pendingStart = null;
+    this.clearForm();
     // A guest respawns into the same shared run. Its hazards and stop button
     // must remain visible even when their own, private effects have ended.
     if (death && this.mp.connected && this.room.shared && !this.room.shared.own) return;
@@ -301,6 +313,48 @@ export class WorldWorkshop {
     if (this.drops.length && !this.claim) this.pickup();
   }
 
+  onPower(msg) {
+    // A visitor can enter a shared block while running an unrelated personal work.
+    if (!msg.runId || (msg.runId !== this.runId && msg.runId !== this.room.shared?.runId)) return;
+    if (msg.form === null) {
+      if (this.form?.runId === msg.runId) this.clearForm();
+    } else {
+      if (!this.allowed()) return;
+      if (msg.position) {
+        const {x,y,z} = msg.position;
+        if (![x,y,z].every(Number.isFinite)) return;
+        const p = this.player;
+        p.position.set(x,y,z);
+        p.velocity.set(0,0,0);
+        p.knockbackVelocity.set(0,0,0);
+        p.onGround = false;
+        if (msg.kind === 'rewind' && this.mp.solo && msg.health > 0) {
+          p.health = Math.min(p.maxHealth,msg.health);
+          this.rules?.sync(this.sample());
+        }
+      }
+      if (Object.hasOwn(forms,msg.form) && msg.remaining > 0) {
+        if (msg.form !== this.form?.kind) this.player.setWorkshopForm(msg.form);
+        this.form = {...forms[msg.form], kind:msg.form, runId:msg.runId, remaining:msg.remaining};
+        this.applyBuffs(this.state.effects);
+        this.updatePanel();
+      }
+    }
+    if (msg.message) this.player.hud?.showToast?.(msg.message,2000);
+  }
+
+  clearForm() {
+    if (!this.form) return;
+    this.form = null;
+    this.player.setWorkshopForm(null);
+    this.applyBuffs(this.state.effects);
+    this.updatePanel();
+  }
+
+  updatePanel() {
+    this.panel.update(this.form ? {...this.state, form:this.form} : this.state);
+  }
+
   setAura(effects) {
     const fresh = effects.filter(next => !this.aura.some(previous => previous.effect === next.effect &&
       previous.percent === next.percent && previous.remaining >= next.remaining));
@@ -314,7 +368,7 @@ export class WorldWorkshop {
   }
 
   applyBuffs(personal) {
-    let speed = 1, jump = 1, vision = false;
+    let {speed = 1, jump = 1, vision = false} = this.form ?? {};
     for (const buff of [...personal, ...this.aura]) {
       if (buff.effect === 'speed') speed = Math.max(speed, 1 + buff.percent / 100);
       if (buff.effect === 'jump') jump = Math.max(jump, 1 + buff.percent / 100);
@@ -330,6 +384,6 @@ export class WorldWorkshop {
     this.applyBuffs(state.effects);
     this.state = !this.cards?.some(c=>c.format === 2) ? state : {...state,details:this.cards?.map((card,index) =>
       ({card,notice:state.results?.find(r=>r.index===index)?.message}))};
-    this.panel.update(this.state);
+    this.updatePanel();
   }
 }
