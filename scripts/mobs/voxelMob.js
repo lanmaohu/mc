@@ -1,3 +1,5 @@
+import { MOB_BASE_HEIGHT, MOB_BASE_RADIUS } from './mobRegistry.js';
+export { MOB_BASE_HEIGHT, MOB_BASE_RADIUS } from './mobRegistry.js';
 import { BEDROCK_Y } from '../worldBounds.js';
 import * as THREE from 'three';
 import { getLargeCastleKingPost, isInsideThroneRoom } from '../largeCastleLayout.js';
@@ -18,8 +20,6 @@ const ORBIT_ARROW_MAT = new THREE.MeshBasicMaterial({ color: 0xb0f7df });
 const WEAPON_FIRE = WEAPON_TIERS[3];
 const FIRE_TICK_SECONDS = 1;
 const TIMER_TOLERANCE = 1e-8;
-export const MOB_BASE_HEIGHT = 1.85;
-export const MOB_BASE_RADIUS = 0.42;
 export const ARROW_GRAVITY = 6;
 
 export function createMobArrow() {

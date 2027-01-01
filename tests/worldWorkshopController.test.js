@@ -134,3 +134,54 @@ test('a transition and lost health while editing do not appear as new events on 
   workshop.update(1);
   assert.deepEqual(panel.state,{running:true,next:7,effects:[]});
 });
+
+test('new online controller waits for a confirmed run, preserves old state on rejection and ignores stale effects', t=>{
+  const {workshop,panel,mpClient,player}=game(t,false);
+  const requests=[];
+  mpClient.worldRulesV2=true;
+  mpClient.sendWorldWorkshop=msg=>{requests.push(msg);return true;};
+  workshop.open();
+  assert.equal(panel.onStart(cards,'测试'),'pending');
+  assert.equal(requests[0].action,'start');
+  assert.equal(panel.state.running,false);
+  panel.roomState=()=>{};
+  panel.onClose();
+  const ownRun={runId:'a',cards};
+  workshop.receive({action:'room',revision:1,ownRun});
+  const state={running:true,next:null,effects:[{effect:'jump',percent:30,remaining:8}]};
+  workshop.receive({action:'runtime',runId:'a',state,drops:[]});
+  assert.equal(player.workshopJump,1.3);
+  workshop.receive({action:'room',revision:2,ownRun,message:'有人拒绝'});
+  assert.equal(player.workshopJump,1.3);
+  workshop.receive({action:'room',revision:3,ownRun:null});
+  workshop.receive({action:'room',revision:1,ownRun});
+  workshop.receive({action:'runtime',runId:'a',state,drops:[]});
+  assert.equal(player.workshopJump,1);
+  assert.equal(panel.state.running,false);
+});
+
+test('a late pickup receipt after a retry or stop reconciles inventory exactly once',t=>{
+  const {workshop,mpClient,player}=game(t,false);
+  const requests=[];
+  Object.assign(mpClient,{
+    worldRulesV2:true,sendWorldWorkshop:m=>{requests.push(m);return true;},
+    isBlockInventoryActionPending:()=>false,isDoorActionPending:()=>false,
+    isWeaponUpgradePending:()=>false,isProfileSaveBlocked:()=>false,
+    prepareProfileSave:payload=>({...payload,saveSequence:4,saveSession:'session'})
+  });
+  Object.assign(player,{inventory:{iron:3},salvageLedger:{},position:{x:0,y:4,z:1},
+    serializeProgress:()=>({inventory:{...player.inventory},salvageLedger:{}}),
+    applyInventoryChange:patch=>Object.assign(player.inventory,patch)});
+  workshop.runId='abc';
+  workshop.drops=[{id:'abc:1',...player.position}];
+  workshop.pickup();
+  workshop.claim.until=0;
+  workshop.pickup();
+  assert.equal(requests.length,2);
+  assert.deepEqual(requests[0],requests[1]);
+  workshop.stop();
+  const result={action:'pickup',ok:true,requestId:requests[0].requestId,item:'iron',amount:1,salvageLedger:{iron:1}};
+  workshop.receive(result);
+  workshop.receive(result);
+  assert.equal(player.inventory.iron,4);
+});

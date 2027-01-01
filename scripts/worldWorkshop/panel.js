@@ -1,8 +1,10 @@
 import { chatLength } from '../chatRules.js';
-import { checkCard, checkCards, describeCard } from './rules.js';
-import { examples, openLibrary, workName, WorldDraft } from './draft.js';
+import { describeCard, restriction, toRule } from './rules.js';
+import { openLibrary, workName, WorldDraft } from './draft.js';
 import { Suggestions } from './suggestions.js';
-import { cardNode, effectLabel, markup, workNode } from './panelView.js';
+import { cardNode, markup, modeNames, samples, workNode } from './panelView.js';
+import { activation, batchIssue, checkEdit, fillTuner, readTuner } from './panelTune.js';
+import { createStatus } from './panelStatus.js';
 import './panel.css';
 
 function containEvents(root) {
@@ -13,7 +15,10 @@ function containEvents(root) {
   ]) root.addEventListener(type, e => e.stopPropagation());
 }
 
-export function createWorldPanel({ onStart, onStop, onClose, send, scope, online }) {
+export function createWorldPanel({
+  onStart, onStop, onClose, onInspect, onVote, onStopShared,
+  send, scope, online, mode = () => online() ? 'survival' : 'solo',
+}) {
   const dialog = document.createElement('dialog');
   dialog.id = 'world-workshop';
   dialog.setAttribute('aria-labelledby', 'ww-title');
@@ -21,13 +26,10 @@ export function createWorldPanel({ onStart, onStop, onClose, send, scope, online
   const hud = document.createElement('aside');
   hud.id = 'world-workshop-hud';
   hud.hidden = true;
-  hud.innerHTML = '<div><strong></strong><p></p></div><button type="button">停用</button>';
   document.body.append(dialog, hud);
   containEvents(dialog);
   containEvents(hud);
 
-  const hudTitle = hud.querySelector('strong');
-  const hudEffects = hud.querySelector('p');
   const $ = selector => dialog.querySelector(selector);
   const field = id => $('#ww-' + id);
   const button = action => $('[data-act="' + action + '"]');
@@ -36,18 +38,18 @@ export function createWorldPanel({ onStart, onStop, onClose, send, scope, online
   const form = field('tuner');
   const confirmBar = $('[data-page="works"] footer');
   const proposals = new Suggestions({ online, send, scope }, renderPrompt);
-  let draft, owner, library, confirmation, editIndex, running = false, composing = false;
+  const status = createStatus({ dialog, hud, field, button, mode, onInspect, onStopShared, onVote, onStop });
+  let draft, owner, library, confirmation, editIndex, review, composing = false, previousPage;
 
   function page(name) {
     dialog.dataset.page = name;
-    for (const node of dialog.querySelectorAll('[data-page]')) {
-      node.hidden = node.dataset.page !== 'prompt' && node.dataset.page !== (name === 'prompt' ? 'draft' : name);
+    dialog.scrollTop = 0;
+    for (const node of dialog.querySelectorAll('[data-page]')) node.hidden = node.dataset.page !== name;
+    for (const tab of dialog.querySelectorAll('nav button')) tab.setAttribute('aria-pressed',tab.dataset.act === name);
+    if (name !== 'status') {
+      confirmation = null;
+      confirmBar.hidden = true;
     }
-    for (const tab of dialog.querySelectorAll('nav button')) {
-      tab.setAttribute('aria-pressed', tab.dataset.act === name);
-    }
-    confirmation = null;
-    confirmBar.hidden = true;
     $('[data-page="' + name + '"] .scroll').scrollTop = 0;
   }
 
@@ -58,22 +60,23 @@ export function createWorldPanel({ onStart, onStop, onClose, send, scope, online
     const invalid = !count || count > 200;
     field('quota').textContent = proposals.status;
     field('count').textContent = count + ' / 200';
-    prompt.setAttribute('aria-invalid', count > 200);
+    prompt.setAttribute('aria-invalid',count > 200);
     dialog.querySelectorAll('[data-act="sample"]').forEach((el, i) =>
-      el.setAttribute('aria-pressed', prompt.value === examples[i].text));
+      el.setAttribute('aria-pressed',prompt.value === samples[i].text));
     button('generate').hidden = !available;
     button('generate').disabled = busy || invalid;
     button('generate').textContent = busy ? '生成中…' : '生成 AI 建议';
     button('local').disabled = invalid;
-    button('local').classList.toggle('primary', !available);
-    field('help').textContent = available ? '仅发送描述和草稿卡片。' : '本地解析免费，按示例句式填写。';
-    field('source').textContent = preview?.source || '建议卡片';
-    field('feedback').classList.toggle('warning', !!message || count > 200);
+    button('local').classList.toggle('primary',!available);
+    field('help').textContent = available ? '本地解析免费。生成 AI 建议只发送描述和草稿卡片，并消耗次数。'
+      : '本地解析免费，按示例句式填写。也可直接手调。';
+    field('source').textContent = preview?.source || '建议预览';
+    field('feedback').classList.toggle('warning',!!message || count > 200);
     field('feedback').textContent = count > 200 ? '描述超过 200 字，请删减后再试。'
-      : busy ? '正在生成建议… 你也可以直接使用本地解析。'
-      : message || (preview ? '' : '点上方示例填入描述，或写下触发时机、效果和持续时间。');
-    field('suggestions').replaceChildren(...(preview?.cards || []).map((card,i) =>
-      cardNode(card, i, preview.selected[i], true)));
+      : busy ? '正在生成建议… 你也可以直接使用本地解析。' : message;
+    field('empty-preview').hidden = !!preview || busy || !!message;
+    field('suggestions').replaceChildren(...(preview?.cards || []).map((card,index) =>
+      cardNode(card,mode(),{index,selected:preview.selected[index],preview:true})));
     renderSelection();
   }
 
@@ -84,35 +87,42 @@ export function createWorldPanel({ onStart, onStop, onClose, send, scope, online
 
   function renderSelection() {
     const cards = picked();
-    const combined = [...draft.current.cards, ...cards];
-    const conflict = combined.length > 5 ? '最多 5 张，请减少选择。' :
-      !checkCards(combined) ? '与已有卡片重复，请取消选择。' : '';
-    field('picked').textContent = proposals.preview ? '已选 ' + cards.length + ' / ' + proposals.preview.cards.length : '';
-    button('apply').textContent = cards.length ? '应用已选 ' + cards.length + ' 条到草稿 →' : '应用到草稿';
+    const conflict = batchIssue([...draft.current.cards,...cards]);
+    field('picked').hidden = !proposals.preview;
+    field('picked').textContent = '已勾选 ' + cards.length + ' 条';
+    button('apply').textContent = cards.length ? '应用 ' + cards.length + ' 条到草稿' : '应用到草稿';
     button('apply').disabled = !cards.length || !!conflict;
-    field('add-hint').classList.toggle('warning', !!conflict);
-    field('add-hint').textContent = conflict || '先核对建议，应用后仍可手调。';
+    field('add-hint').classList.toggle('warning',!!conflict);
+    const vote = mode() === 'freeplay' && activation(cards,mode()).shared;
+    field('add-hint').textContent = conflict || (vote ? '自由试玩需全员同意才能启用。' : '应用后可手调，需另行启用。');
   }
 
   function renderState() {
-    const count = draft.playable().length;
-    field('state').textContent = running ? '规则运行中 · 再次启用将替换现有规则' :
-      count ? '尚未启用 · 已选 ' + count + ' 张' : '尚未启用 · 请先选用规则卡';
-    button('stop').hidden = !running;
-    button('start').disabled = !count;
+    const {allowed,blocked,shared} = activation(draft.playable(),mode());
+    const count = allowed.length;
+    const {proposal,shared:current} = status.room;
+    const lock = current && (current.own || shared) ? '请先停止共享玩法，再启用新作品。'
+      : proposal && (proposal.own || shared) ? '正在投票，请等待结果。' : '';
+    field('state').textContent = lock || (blocked.length ? '受限卡留在草稿。单机或自由试玩可用。'
+      : !count ? '请先选用规则卡。'
+      : shared && mode() === 'freeplay' ? '下一步确认影响，全员同意才会启用。'
+      : status.running ? '启用后将替换当前个人玩法。' : '尚未启用，编辑时仍可能受到攻击。');
+    button('start').textContent = blocked.length ? (count ? '仅启用 ' + count + ' 条个人规则' : '当前房间不可用') : '在主世界启用';
+    button('start').disabled = !count || !!lock;
+    field('total').textContent = '已选 ' + (count + blocked.length) + '/5 张';
   }
 
   function renderDraft() {
     const { name, cards, selected } = draft.current;
-    field('total').textContent = cards.length + ' / 5';
+    field('mode').textContent = modeNames[mode()] || '连接中';
     field('name').textContent = name;
     button('draft').textContent = '草稿 ' + cards.length + '/5';
     button('undo').disabled = !draft.history.length;
-    button('undo').textContent = draft.history.length ? '↶ 撤销 (' + draft.history.length + ')' : '↶ 撤销';
+    button('undo').textContent = draft.history.length ? '撤销 (' + draft.history.length + ')' : '撤销';
     field('empty').hidden = !!cards.length;
     field('save-open').disabled = !cards.length;
     dialog.querySelectorAll('[data-act="add"]').forEach(el => { el.disabled = cards.length >= 5; });
-    field('cards').replaceChildren(...cards.map((card,i) => cardNode(card, i, selected[i], false)));
+    field('cards').replaceChildren(...cards.map((card,index) => cardNode(card,mode(),{index,selected:selected[index]})));
     renderState();
     renderSelection();
   }
@@ -132,38 +142,18 @@ export function createWorldPanel({ onStart, onStop, onClose, send, scope, online
   function tune(index) {
     editIndex = index;
     const card = draft.current.cards[index];
-    const fields = form.elements;
-    fields.when.value = card?.when || 'every';
-    fields.half.value = card?.half ? 'yes' : 'no';
-    fields.effect.value = card?.effect || 'speed';
-    fields.interval.value = card?.interval || 10;
-    fields.percent.value = card?.percent || 20;
-    fields.duration.value = card?.duration || 4;
-    field('tune-title').textContent = card ? '手调规则 #' + (index + 1) : '新增手调卡';
+    fillTuner(form,card);
+    field('tune-title').textContent = card ? '编辑规则 #' + (index + 1) : '添加规则';
     button('commit').textContent = card ? '确认修改' : '加入草稿';
     page('add');
     checkTune();
   }
 
   function checkTune() {
-    const { when, half, effect, interval, percent, duration } = form.elements;
-    interval.parentElement.hidden = when.value !== 'every';
-    percent.parentElement.hidden = effect.value === 'vision';
-    for (const input of [interval, percent, duration]) {
-      const label = input.value + ' ' + input.dataset.unit;
-      input.previousElementSibling.textContent = label;
-      input.setAttribute('aria-valuetext', label);
-      input.style.setProperty('--fill', 100 * (input.value - input.min) / (input.max - input.min) + '%');
-    }
-    const card = checkCard({
-      when: when.value, half: half.value === 'yes', effect: effect.value,
-      interval: when.value === 'every' ? +interval.value : 0,
-      percent: effect.value === 'vision' ? 0 : +percent.value, duration: +duration.value,
-    });
-    const cards = [...draft.current.cards];
-    cards[editIndex ?? cards.length] = card;
-    const issue = !card ? '持续时间必须短于触发间隔。' : !checkCards(cards) ? '与草稿中的卡片重复。' : '';
-    field('check').classList.toggle('warning', !!issue);
+    const {card,issue} = checkEdit(readTuner(form,mode()),draft.current.cards,editIndex);
+    const reason = !issue && restriction(card,mode());
+    field('restriction').textContent = reason ? reason + ' 可先保存到本机。' : '';
+    field('check').classList.toggle('warning',!!issue);
     field('check').textContent = issue || describeCard(card);
     button('commit').disabled = !!issue;
     return issue ? null : card;
@@ -175,7 +165,8 @@ export function createWorldPanel({ onStart, onStop, onClose, send, scope, online
     try {
       library = openLibrary(owner);
       field('works').replaceChildren(...library.works.map(workNode));
-      field('work-message').textContent = message || (library.works.length ? '' : '还没有保存的作品。');
+      const warning = library.damagedCount ? '已隔离 ' + library.damagedCount + ' 件损坏作品。' : '';
+      field('work-message').textContent = (message || (library.works.length ? '' : '还没有保存的作品。')) + warning;
     } catch {
       library = null;
       field('works').replaceChildren();
@@ -188,6 +179,7 @@ export function createWorldPanel({ onStart, onStop, onClose, send, scope, online
     field('confirm-message').textContent = message;
     button('confirm').textContent = label;
     confirmBar.hidden = false;
+    button('cancel').focus();
     confirmation = callback;
   }
 
@@ -215,20 +207,49 @@ export function createWorldPanel({ onStart, onStop, onClose, send, scope, online
     else write();
   }
 
-  function stop() {
-    onStop();
-    update({ running: false });
+  function start(cards) {
+    if (!cards.length) return;
+    const result = onStart(cards,draft.current.name || '未命名作品');
+    if (result === true || result === 'pending') onClose();
+    else field(dialog.dataset.page === 'review' ? 'review-error' : 'state').textContent =
+      status.room.message || '暂时无法启用，请回到主世界探索时再试。';
+  }
+
+  function reviewImpact() {
+    const {allowed,blocked,shared} = activation(draft.playable(),mode());
+    if (!allowed.length) return;
+    if (!blocked.length && !shared) return start(allowed);
+    review = {mode:mode(),cards:allowed};
+    const vote = shared && mode() === 'freeplay';
+    field('review-error').textContent = '';
+    field('review-title').textContent = blocked.length ? '只启用个人规则？' : '确认影响 · ' + (draft.current.name || '未命名作品');
+    const hints = [];
+    if (blocked.length) hints.push('只运行以下 ' + allowed.length + ' 条个人规则。受限卡保留在草稿中。');
+    if (allowed.some(card => toRule(card).trigger.kind === 'night')) hints.push('入夜规则要等下次入夜才触发。');
+    if (vote) hints.push('你是唯一成员时，确认后直接开启。多人需全员同意，任何成员都能停止。再次发起至少间隔 30 秒。');
+    if (status.running) hints.push('生效后将替换当前个人玩法。');
+    field('review-hint').textContent = hints.join('') || '请核对以下规则对当前世界的影响。';
+    field('review-cards').replaceChildren(...allowed.map(card => cardNode(card,mode())));
+    field('blocked').replaceChildren(...blocked.map(card => cardNode(card,mode())));
+    button('accept').textContent = vote ? '发起全房确认' : blocked.length ? '确认仅启用个人规则' : '确认启用';
+    page('review');
+  }
+
+  function inspect() {
+    if (dialog.dataset.page !== 'status') previousPage = dialog.dataset.page;
+    page('status');
+    status.inspect();
   }
 
   const actions = {
-    close: onClose, stop, works: () => showLibrary(), draft: () => page('draft'),
+    close: onClose, stop:onStop, works: () => showLibrary(), draft: () => page('draft'),
     prompt: () => page('prompt'),
-    sample(i) { prompt.value = examples[i].text; describe(); },
+    sample(i) { prompt.value = samples[i].text; describe(); },
     local: () => proposals.local(prompt.value),
     generate: () => proposals.generate(prompt.value, draft.current.cards),
     apply() {
       const cards = picked();
-      const sample = examples.find(example => example.text === prompt.value);
+      const sample = samples.find(example => example.text === prompt.value);
       if (cards.length && draft.append(cards, sample?.name)) commitDraft();
     },
     undo() { draft.undo(); commitDraft(); },
@@ -250,14 +271,22 @@ export function createWorldPanel({ onStart, onStop, onClose, send, scope, online
     },
     confirm() { confirmation?.(); },
     cancel() { confirmation = null; confirmBar.hidden = true; },
-    start() {
-      const cards = draft.playable();
-      if (cards.length && onStart(cards)) onClose();
-      else field('state').textContent = '暂时无法启用，请回到主世界探索时再试。';
+    start:reviewImpact,
+    accept() {
+      if (review?.mode !== mode() || button('start').disabled) {
+        renderDraft();
+        page('draft');
+        return;
+      }
+      start(review.cards);
     },
+    status:inspect,
+    back:() => page(previousPage),
+    agree:() => status.vote(true),
+    decline:() => status.vote(false),
+    'stop-shared':status.stopShared,
   };
 
-  hud.querySelector('button').addEventListener('click', stop);
   dialog.addEventListener('click', e => {
     const target = e.target.closest('button[data-act]');
     if (!target || target.disabled || composing || owner !== scope()) return;
@@ -271,7 +300,7 @@ export function createWorldPanel({ onStart, onStop, onClose, send, scope, online
     } else if (target.dataset.act === 'toggle') {
       draft.toggle(index);
       button('undo').disabled = false;
-      button('undo').textContent = '↶ 撤销 (' + draft.history.length + ')';
+      button('undo').textContent = '撤销 (' + draft.history.length + ')';
       renderState();
     }
   });
@@ -287,10 +316,10 @@ export function createWorldPanel({ onStart, onStop, onClose, send, scope, online
     if (!view || !dialog.open) return;
     dialog.style.setProperty('--view-h', view.height + 'px');
     dialog.style.setProperty('--view-y', view.offsetTop + 'px');
-    dialog.classList.toggle('keyboard', view.height + 100 < innerHeight);
+    dialog.classList.toggle('short', view.height < 510);
   }
 
-  function open(state) {
+  function open(state, inspectRoom = false) {
     if (!draft || owner !== scope()) {
       owner = scope();
       draft = new WorldDraft();
@@ -302,6 +331,8 @@ export function createWorldPanel({ onStart, onStop, onClose, send, scope, online
     renderDraft();
     page(draft.current.cards.length ? 'draft' : 'prompt');
     update(state);
+    const p = status.room.proposal;
+    if (inspectRoom || (p && !p.voted && !p.own)) inspect();
     dialog.showModal();
     viewport();
     globalThis.visualViewport?.addEventListener('resize', viewport);
@@ -312,22 +343,22 @@ export function createWorldPanel({ onStart, onStop, onClose, send, scope, online
     proposals.close();
     composing = false;
     dialog.close();
+    if (hud.contains(document.activeElement)) document.activeElement.blur();
     globalThis.visualViewport?.removeEventListener('resize', viewport);
     globalThis.visualViewport?.removeEventListener('scroll', viewport);
   }
 
   function update(state) {
-    if (running !== state.running) {
-      running = state.running;
-      hud.hidden = !running;
-      if (draft) renderState();
-    }
-    if (!running) return;
-    const title = '工坊运行中' + (state.next == null ? '' : ' · 下次 ' + state.next + ' 秒');
-    const effects = state.effects.map(item => effectLabel(item) + ' ' + item.remaining + '秒').join('　');
-    if (hudTitle.textContent !== title) hudTitle.textContent = title;
-    if (hudEffects.textContent !== effects) hudEffects.textContent = effects;
+    const changed = status.running !== state.running;
+    status.update(state);
+    if (changed && draft) renderState();
   }
 
-  return { open, close, receive: msg => proposals.receive(msg), update };
+  function roomState(next) {
+    const {proposal,shared} = status.room;
+    status.roomState(next);
+    if (draft && dialog.open && (proposal?.proposalId !== next?.proposal?.proposalId || shared?.runId !== next?.shared?.runId)) renderState();
+  }
+
+  return { open, close, receive: msg => proposals.receive(msg), update, roomState };
 }

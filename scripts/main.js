@@ -1,3 +1,5 @@
+import { createDropView } from './worldWorkshop/dropView.js';
+import { createSoloEncounters } from './worldWorkshop/soloEncounters.js';
 import { WorldWorkshop } from './worldWorkshop/controller.js';
 import { createWorldPanel } from './worldWorkshop/panel.js';
 import { CloudArcade } from './arcade/client.js';
@@ -265,7 +267,9 @@ mpClient.team=new TeamView(mpClient,scene,saveManager,touchControls);
 const arcade=mpClient.arcade=new CloudArcade({mpClient,player,sound,renderer,scene,saveManager,touchControls,hud,world});
 
 const workshop = mpClient.worldWorkshop = new WorldWorkshop({
-  player, dayNight, mpClient, touchControls, createPanel: createWorldPanel
+  player, dayNight, mpClient, touchControls, createPanel: createWorldPanel,
+  drawDrops: createDropView(dropManager),
+  encounters: mpClient.solo ? createSoloEncounters({mobManager,weather,player,dayNight}) : null
 });
 for (const id of ['btn-world-workshop', 'btn-touch-workshop']) {
   document.getElementById(id).addEventListener('click', () => workshop.open());
@@ -670,7 +674,6 @@ function animate() {
   }
   controls.enabled = !player.isActive;
 
-  workshop.update(dt);
   const playing = player.isActive;
   const advanceSurvival = playing || mpClient.remotePlayersMap.size > 0;
 
@@ -693,6 +696,8 @@ function animate() {
   snowPark.render(dt, activeCamera);
   const weatherActive = playing && !document.hidden;
   let weatherState = weather.update(dt, weatherActive && !weatherTest);
+  workshop.encounters?.tick();
+  workshop.update(dt);
   if (weatherTest) {
     const testState = weatherTest.controller.update(dt, weatherActive);
     if (testState.phase === weatherTest.phase) weatherState = testState;

@@ -20,6 +20,10 @@ import { createCommunity, readHomes, landAt, reservedForHome } from './community
 import { canBuild } from '../landRules.js';
 import { createRoomArena, readRoomArena, visibleArenaBlock } from './roomArena.js';
 import { openArcade } from './roomArcade.js';
+import { createRuleLimits, createWorldRuleSession } from './worldRuleSession.js';
+import { readWorldRewardReceipt } from './worldRewardPickup.js';
+import { createRoomEncounters } from './worldEncounters.js';
+import { isWorkshopMob } from '../worldWorkshop/encounters.js';
 import { createWorldWorkshop } from './worldWorkshop.js';
 import { roomQuests } from './roomQuests.js';
 import { createRoomSleds } from './roomSleds.js';
@@ -335,6 +339,7 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
           weaponUpgradeReceipt.weaponTier > 0 && weaponUpgradeReceipt.weaponTier < WEAPON_TIERS.length) {
         loaded.weaponUpgradeReceipt = weaponUpgradeReceipt;
       }
+      loaded.worldRewardReceipt = readWorldRewardReceipt(session.worldRewardReceipt, savedSequence);
       loaded.doorReceipt = readDoorReceipt(session.doorReceipt, savedSequence);
       const receipt = session.pollutionReceipt;
       if (isPollutionRequestId(receipt?.id) && Number.isSafeInteger(receipt.sequence) &&
@@ -651,6 +656,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     if (sanitizeRoomKey(key) !== key) throw new Error('Invalid room key in MC_WORLD_MODES');
   }
   const rooms = new Map();
+  const ruleLimits = createRuleLimits();
   const worldWorkshop = createWorldWorkshop({ saveDir, sendJson });
   let nextPlayerSeq = 1;
   const access = options.accessFactory ? options.accessFactory() :
@@ -804,10 +810,16 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       room.blockSaveTimer = null;
       for (const { socket, batch, player } of room.blockAcks.splice(0)) {
         acknowledgeBlockBatch(room, socket, batch, player);
+        for (const {runId,change,edit} of batch.workshop ?? []) {
+          // Later writes to a contested cell supersede the uncommitted edit.
+          if (room.blockChanges.get(blockEditKey(edit)) === edit)
+            room.worldRules.block(player,runId,change);
+        }
       }
       if (room.players.size === 0 && room.key !== 'default' && !room.arcade?.active && !room.questRuntime?.game.run && !room.questRuntime?.game.escort.run && !room.questRuntime?.game.pending) {
         blockCache.discard(room);
         room.arcade?.close();
+        ruleLimits.release(room.key);
         rooms.delete(room.key);
       }
     }
@@ -972,6 +984,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const now = performance.now();
     const elapsed = now - lastWeatherTick;
     lastWeatherTick = now;
+    ruleLimits.prune();
 
     for (const room of rooms.values()) {
       updateFeiyuTimers(room, Date.now());
@@ -994,6 +1007,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         if (!player.carpetSupported || !player.joined) continue;
         updateCarpetHealing(room, player, now);
       }
+      const previousOverride = room.weather?.schedule.workshopActive;
+      room.worldRules?.tick();
       const weather = room.weather;
       if (!weather) continue;
 
@@ -1002,12 +1017,13 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         now - player.weatherUpdatedAt <= WEATHER_PLAYER_TIMEOUT_MS
       );
       const wasRunning = weather.running;
-      weather.running = active.length > 0;
+      weather.running = active.length > 0 || !!weather.schedule.workshopActive;
       let changed = wasRunning !== weather.running;
       let impact = null;
 
-      if (wasRunning && weather.running) {
+      if (wasRunning && weather.running && previousOverride === weather.schedule.workshopActive) {
         const result = weather.schedule.advance(Math.min(elapsed, WEATHER_MAX_STEP_MS), () => {
+          if (!active.length) return null;
           const target = active[weather.nextTarget % active.length];
           weather.nextTarget += 1;
           return pickLightningSpot(target);
@@ -1016,6 +1032,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         impact = result.impact;
       }
 
+      room.encounters?.tick();
       if (!changed && !impact) continue;
       const tree=impact && struckWood(impact,(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId,
         (x,y,z)=>!reservedForHome(room,x,z) && !room.blockChanges.has(blockEditKey({x,y,z})) && !arenaProtects(room.arena?.site,x,y,z));
@@ -1050,6 +1067,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     flushAll();
     for (const room of rooms.values()) {
       room.arcade?.close();
+      room.worldRules?.close();
       room.sleds?.close();
       blockCache.discard(room);
     }
@@ -1177,7 +1195,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       ...inventoryContext,
       canMine: (player, cell, round) => canEdit(player, cell, round) &&
         authoritativeEdit(room, cell).blockId === terrainBlocks.diamondOre.id,
-      publishMine: edit => publishBlockChange(edit)
+      publishMine(edit,player) {
+        publishBlockChange(edit);
+        const run = room.worldRules.current(player);
+        if (run) room.worldRules.block(player,run.runId,{...edit,id:'diamond:'+blockEditKey(edit),
+          before:terrainBlocks.diamondOre.id,natural:terrainBlocks.diamondOre.id,edited:false,after:0,action:'pickaxe'});
+      }
     });
     const largeCastle = room.largeCastleRuntime ??= createRoomLargeCastle({
       room, sendJson, saveRoom, now: options.largeCastleNow ?? (() => performance.now())
@@ -1208,6 +1231,17 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       publishScores: () => publishFeiyu(room),
       publishPlayer
     });
+    const limits = ruleLimits.forRoom(room.key);
+    room.encounters ??= createRoomEncounters(room, {
+      sendJson, limits:limits.encounters, now:options.worldRuleNow, random:options.worldRuleRandom,
+      weatherChanged: () => broadcast({ type:'weather_sync', weather:weatherSnapshot(room.weather) })
+    });
+    const inWorld = p => !!access && !!p.grant && p.joined && !p.workshopSelecting && !p.removed && !p.inGame &&
+      !p.arcLock && !p.arcReturning && !p.snowRide && !arena.inArena(p) && !team.duelPlayer(p) &&
+      !p.grant.lease?.ending && !p.grant.lease?.finish && getActiveOwnerKey(room,p) === p.grant.user.owner;
+    const worldRules = room.worldRules ??= createWorldRuleSession(inventoryContext,{
+      canStay:inWorld,limits,now:options.worldRuleNow,random:options.worldRuleRandom
+    });
     const combatSnapshot = (player) => player.combatSupported ? {
       version: player.combatVersion, hp: player.hp, maxHp: player.maxHp, dead: player.pvpDead,
       enabled: Boolean(player.teamDamage), arenaInside: arena.inArena(player),
@@ -1216,7 +1250,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     } : undefined;
     const pollutionSnapshot = () => ({ jobs: room.pollution.jobs, serverNow: Date.now() });
 
-    const announceMobKill = ({ mobId, config, scoreValue, ownerKey, fistOwnerKey, attackerId, attackerName, assists, serverResolved = false }) => {
+    const announceMobKill = ({ mobId, workshopVictim, workshopRun, config, scoreValue, ownerKey, fistOwnerKey, attackerId, attackerName, assists, serverResolved = false }) => {
       const owners = activeOwners(room);
       const attacker = owners.get(ownerKey);
       const fistHeal = fistOwnerKey && attacker && attacker.id === attackerId && !attacker.isDead && attacker.hp > 0
@@ -1234,6 +1268,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         score: room.sharedScore.score,
         attackerName
       });
+      if (workshopRun) worldRules.kill(attacker,workshopVictim,workshopRun);
       if (attacker) sendJson(attacker.socket, { type: 'feiyu_state', ...feiyuSnapshot(room, attacker) });
       for (const { ownerKey: assistantKey, points } of assists) {
         const assistant = owners.get(assistantKey);
@@ -1436,6 +1471,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         const attacker = activeOwners(room).get(fuse.owner);
         const now = performance.now();
         const kill = {
+          workshopVictim:{id:hit.id,typeKey:config.id,workshopSource:'other'},
+          workshopRun:attacker && worldRules.current(attacker)?.runId,
           mobId: hit.id, ownerKey: fuse.owner, config, scoreValue, serverResolved: true,
           attackerId: attacker?.id, attackerName: attacker?.displayName ?? attacker?.name ?? room.profiles.get(fuse.owner)?.name ?? fuse.owner,
           assists: room.recentAssistHits.preview(hit.id, fuse.owner, scoreValue, now)
@@ -1622,6 +1659,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const removePlayer = (id, forMatch = false, connection) => {
       const player = room.players.get(id) ?? connection;
       if (!player || player.removed) return;
+      worldRules.leave(player);
       worldWorkshop.remove(player);
       if (!forMatch) {
         player.removed = true;
@@ -1668,6 +1706,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         } else if (room.key !== 'default' && !room.arcade?.active && !room.questRuntime?.game.run && !room.questRuntime?.game.escort.run && !room.questRuntime?.game.pending) {
           blockCache.discard(room);
           room.arcade?.close();
+          ruleLimits.release(room.key);
           rooms.delete(room.key);
         }
       }
@@ -1758,10 +1797,11 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
 
       if (msg.type === 'world_workshop') {
-        const canUse = () => !!access && !player.removed && !player.inGame && !player.arcLock &&
-          !player.arcReturning && !player.snowRide && !arena.inArena(player) && !team.duelPlayer(player) &&
-          !player.grant.lease?.ending && !player.grant.lease?.finish &&
-          getActiveOwnerKey(room, player) === player.grant.user.owner;
+        if (player.worldRulesV2 && ['start','stop','vote','pickup'].includes(msg.action)) {
+          worldRules.request(player,msg);
+          return;
+        }
+        const canUse = () => inWorld(player);
         // The account lease or owning socket may have changed while the model was responding.
         worldWorkshop.handle(player, msg, canUse, () => access.verify(player, msg))
           .catch(() => {}); // Fail closed if the account service cannot revalidate the connection.
@@ -1895,6 +1935,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (Number.isFinite(msg.z)) player.z = msg.z;
           if (Number.isFinite(msg.yaw)) player.yaw = msg.yaw;
           if (Number.isFinite(msg.pitch)) player.pitch = msg.pitch;
+          player.worldRulesV2 = !!player.grant && player.combatSupported && msg.worldRulesV2 === true;
+          worldRules.join(player);
           player.joined = true;
           player.publishAppearance = () => publishPlayer(player);
           room.weather ??= { schedule: new WeatherSchedule(), running: false, nextTarget: 0 };
@@ -1907,7 +1949,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (pruneWildlifeDrops(room.wildlife)) publishWildlife();
 
           sendJson(player.socket, {
-            type: 'init', workshopV2:!!(player.arcId&&player.workshopV2), workshopV1:!!(player.arcId&&player.workshopV1), arcadeV1:!!player.arcId, arcadeV2:!!player.arcId, inArcade:!!match?.resume, restoredArcade:!!match?.restore, worldMode: room.worldMode, capabilities: room.capabilities, toggleSync: true,
+            type: 'init', worldRulesV2:player.worldRulesV2, workshopV2:!!(player.arcId&&player.workshopV2), workshopV1:!!(player.arcId&&player.workshopV1), arcadeV1:!!player.arcId, arcadeV2:!!player.arcId, inArcade:!!match?.resume, restoredArcade:!!match?.restore, worldMode: room.worldMode, capabilities: room.capabilities, toggleSync: true,
             guideStatus: room.guides.get(owner),
             selfId: player.id,
             hostId: room.hostId,
@@ -2020,6 +2062,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           }
           if (acceptsHealth && typeof msg.isDead === 'boolean') player.isDead = msg.isDead;
           if (typeof msg.isActive === 'boolean') player.isActive = msg.isActive;
+          if (msg.workshopSelecting === true) player.workshopSelecting = true;
+          if (msg.workshopSelecting === false && player.isActive) player.workshopSelecting = false;
+          player.workshopPaused = msg.workshopPaused === true || msg.weatherActive === false;
           if (player.snowRide && player.snowRide!==msg.snowRide && player.personalRide?.group!=='duo') player.personalRide=undefined;
           player.snowRide = !player.isDead && inPark(player.x, player.z) &&
             ['slide', 'ski', 'sled'].includes(msg.snowRide) ? msg.snowRide : null;
@@ -2211,6 +2256,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             if (importsArmor || previousInvisibility !== sanitized.potionEffects.invisibilityPotion) publishPlayer(player);
           }
           if (msg.manual && msg.select && access) {
+            if (savedAt !== null) {
+              player.workshopSelecting = true;
+              worldRules.leave(player);
+            }
             sendJson(player.socket, {type:'account_menu',ok:savedAt !== null,savedAt});
           }
           if (msg.manual && (msg.handover || msg.leave)) access?.complete(player, msg, savedAt !== null);
@@ -2302,6 +2351,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.weaponTier = 0;
           player.saveSession.weaponUpgradeReceipt = undefined;
           player.saveSession.armorReceipt = undefined;
+          player.saveSession.worldRewardReceipt = undefined;
           player.saveSession.salvageReceipt = undefined;
           player.saveSession.craftReceipt = undefined;
           player.saveSession.pollutionReceipt = undefined;
@@ -2420,12 +2470,31 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (sequence > lastSequence) {
             room.blockEditSequences.set(writerId, sequence);
             room.dirty = true;
+            const touched = new Set();
             for (const [index, edit] of edits.entries()) {
               if (!canBuild(landAt(room,edit), inventoryContext.activeOwner(player))) {
                 (batch.denied ??= []).push(index);
                 continue;
               }
+              const stamp = msg.edits[index].workshop;
+              const run = stamp && worldRules.current(player);
+              const key = blockEditKey(edit);
+              let change;
+              if (run && !touched.has(key) && run.runId === stamp.runId && player.isActive && !player.isDead &&
+                  !player.workshopPaused && Math.hypot(player.x-edit.x,player.y-edit.y,player.z-edit.z) <= 5 &&
+                  ((stamp.action === 'pickaxe' && !player.slot && edit.blockId === 0) ||
+                   (stamp.action === 'place' && player.slot >= 1 && player.slot <= 8 &&
+                    Number.isSafeInteger(stamp.stock) && stamp.stock > 0 && stamp.remaining === stamp.stock-1 &&
+                    terrainBlocks[player.heldItemKey]?.id === edit.blockId))) {
+                const before = authoritativeEdit(room,edit).blockId;
+                const edited = room.blockChanges.has(key);
+                change = {...edit,id:writerId+':'+sequence+':'+index,action:stamp.action,before,after:edit.blockId,
+                  edited,natural:edited ? undefined : naturalBlockId(edit.x,edit.y,edit.z,room.blockChanges.wildPreserve)};
+              }
+              touched.add(key);
               applyBlockChange(edit, player, true, msg.edits[index].arenaRound ?? msg.arenaRound);
+              if (change && room.blockChanges.get(key) === edit)
+                (batch.workshop ??= []).push({runId:run.runId,change,edit});
             }
           } else if (room.blockAcks.length === 0) {
             acknowledgeBlockBatch(room, player.socket, batch, player);
@@ -2455,7 +2524,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           break;
 
         case 'bed_mob':
-          beds.mobAction(player, msg);
+          if (!isWorkshopMob(msg.mob?.id)) beds.mobAction(player, msg);
           break;
 
         case 'monster_block_action':
@@ -2642,6 +2711,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         }
 
         case 'feiyu_hit': {
+          if (msg.workshopMobId) break;
           if (!player.joined || player.id !== room.hostId) break;
           const owner = activeOwners(room).get(msg.ownerKey);
           const companion = room.feiyuCompanions.get(msg.ownerKey);
@@ -2851,8 +2921,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
         case 'mobs_sync': {
           if (player.joined && player.id === room.hostId && Array.isArray(msg.mobs)) {
-            combat.updateMobs(msg.mobs);
-            broadcast({ type: 'mobs_sync', mobs: msg.mobs }, player.id);
+            const mobs = room.encounters.filterMobs(msg.mobs,player.worldRulesV2);
+            combat.updateMobs(mobs);
+            broadcast({ type: 'mobs_sync', mobs }, player.id);
           }
           break;
         }
@@ -2887,6 +2958,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         }
 
         case 'mob_assist_hit': {
+          if (isWorkshopMob(msg.mobId)) break;
           if (!player.joined || player.id !== room.hostId || !isScoredMobId(msg.mobId) ||
               room.scoredMobIds.has(msg.mobId) || room.pendingMobSettlements.has(msg.mobId)) break;
           const { ownerKey, source } = msg;
@@ -2946,8 +3018,15 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             ownerKey = fistOwnerKey;
             attacker = activeOwners(room).get(ownerKey);
           }
+          const workshopVictim = legacy ? null : room.encounters.kill(msg);
+          if (isWorkshopMob(msg.mobId)) {
+            if (workshopVictim) worldRules.kill(attacker,workshopVictim);
+            break;
+          }
+          const workshopRun = attacker && !workshopVictim?.untracked && worldRules.current(attacker)?.runId;
           const assists = legacy ? [] : room.recentAssistHits.settle(msg.mobId, ownerKey, scoreValue, performance.now());
           const kill = {
+            workshopVictim, workshopRun,
             mobId: legacy ? undefined : msg.mobId,
             config,
             scoreValue,
@@ -2993,6 +3072,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         }
 
         case 'projectile_spawn': {
+          if (msg.workshopMobId && !room.encounters.canAttack(msg.workshopMobId,msg.origin)) break;
           if (player.id === room.hostId) {
             broadcast({ type: 'projectile_spawn', ...msg }, player.id);
           }
@@ -3009,6 +3089,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         case 'player_damaged_by_mob': {
           const target = room.players.get(msg.targetId);
           if (!player.joined || player.id !== room.hostId || !target?.joined || target.isDead) break;
+          if (msg.workshopMobId && !room.encounters.canAttack(msg.workshopMobId,target)) break;
           const volley = readMobHit(msg, `player:${target.id}`);
           if (!volley) break;
           const ownerKey = getActiveOwnerKey(room, target);

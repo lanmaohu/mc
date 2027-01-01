@@ -1,3 +1,6 @@
+export const MOB_BASE_HEIGHT = 1.85;
+export const MOB_BASE_RADIUS = 0.42;
+
 /**
  * 自定义怪物配置注册表
  * ---------------------------------------------------------

@@ -98,7 +98,7 @@ export function createArmorActions({ room, activeOwner, ownsProfileWrite, readPr
     }
 
     if (change.vitality) publishHealth(player, change.vitality);
-    if (edit) publishMine(edit);
+    if (edit) publishMine(edit,player);
     if (['equip', 'unequip', 'upgrade'].includes(action)) publishArmor(player);
     respond({ ok: true, ...snapshot(profile) });
   };

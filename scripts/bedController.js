@@ -348,6 +348,8 @@ export class BedController {
       }
     }
     for (const mob of mobs) {
+      // Temporary workshop entities must never become persistent sleepers.
+      if (mob.workshopSource === 'workshop') continue;
       const bed = occupied.get(String(mob.mobId));
       mob.bedGoal = null;
       if (bed && mob.state !== 'dead') {

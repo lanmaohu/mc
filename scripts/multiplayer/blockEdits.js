@@ -80,6 +80,13 @@ export class BlockEditOutbox {
     if (this.hasSharedWorld && isBlockEdit(edit)) this.#draft.set(blockEditKey(edit), edit);
   }
 
+  markWorkshop(change,runId) {
+    const edit = this.#draft.get(blockEditKey(change));
+    if (edit && edit.blockId === change.after) edit.workshop = {
+      runId, action:change.action, stock:change.stock, remaining:change.remaining
+    };
+  }
+
   seal() {
     const edits = [...this.#draft.values()];
     this.#draft.clear();

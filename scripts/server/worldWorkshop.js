@@ -44,7 +44,7 @@ export function createWorldWorkshop({ saveDir, sendJson }) {
     const controller = new AbortController();
     pending.set(player, { requestId, controller });
     try {
-      const result = await model.suggestWorld({ owner, requestId, text, cards, signal: controller.signal })
+      const result = await model.suggestWorld({ owner, requestId, text, cards, worldRulesV2:player.worldRulesV2, signal: controller.signal })
         .catch(() => ({ ...offline, error: unavailable }));
       if (!controller.signal.aborted && player.grant?.user?.account === owner && canUse() && stillLoggedIn())
         reply(result);

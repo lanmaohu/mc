@@ -1,21 +1,48 @@
 import { WorldRules } from './runtime.js';
+import { blockEvent, killEvent } from './events.js';
+import { createDrops, inPickupRange, saveSoloDrop } from './drops.js';
+import { readSalvageLedger, reconcileSalvageInventory } from '../salvageLedger.js';
+
+const idle = () => ({running:false, next:null, effects:[]});
+const requestId = () => crypto.getRandomValues(new Uint32Array(3)).join('-');
 
 // The running snapshot belongs to a player in this world, never to the save.
 export class WorldWorkshop {
-  constructor({ player, dayNight, mpClient, touchControls, createPanel }) {
+  limits = new Map();
+  state = idle();
+  room = {};
+  drops = [];
+  serial = 0;
+
+  constructor({ player, dayNight, mpClient, touchControls, createPanel, encounters, drawDrops }) {
     this.player = player;
     this.dayNight = dayNight;
     this.mp = mpClient;
     this.touch = touchControls;
-    this.rules = new WorldRules();
+    this.encounters = encounters;
+    this.drawDrops = drawDrops;
     this.panel = createPanel({
       scope: () => this.scope(),
       online: () => Boolean(mpClient.accountGame && mpClient.connected),
+      mode: () => mpClient.solo ? 'solo' : mpClient.worldMode ?? 'survival',
       send: payload => mpClient.sendWorldWorkshop(payload),
-      onStart: cards => this.start(cards),
+      onStart: (cards,name) => this.start(cards,name),
       onStop: () => this.stop(),
+      onStopShared: runId => this.send('stop',{runId}),
+      onVote: (proposalId,agree) => this.send('vote',{proposalId,agree}),
+      onInspect: () => this.open(true),
       onClose: () => this.close(true)
     });
+    globalThis.window?.addEventListener('keydown', e => {
+      if (e.code !== 'F8' || e.repeat || e.isComposing || e.keyCode === 229 ||
+          e.target?.closest?.('input, textarea, [contenteditable]') || !this.allowed()) return;
+      e.preventDefault();
+      this.open(true);
+    });
+  }
+
+  send(action,data) {
+    return this.mp.sendWorldWorkshop({action,requestId:requestId(),...data});
   }
 
   scope() {
@@ -32,14 +59,14 @@ export class WorldWorkshop {
       (mp.solo || mp.connected);
   }
 
-  open() {
+  open(inspect = false) {
     const p = this.player;
     if (this.editing || !this.allowed() || p.interactionModalOpen || p.bedRest) return;
     this.editing = this.scope();
     this.touch.cancelInput();
     p.startPlaying(false);
     p.setInteractionModalOpen(true);
-    this.panel.open(this.rules.state());
+    this.panel.open(this.state,inspect);
   }
 
   close(resume) {
@@ -56,6 +83,45 @@ export class WorldWorkshop {
   }
 
   receive(msg) {
+    if (msg.action === 'pickup') {
+      if (this.claim?.requestId !== msg.requestId || this.claim.scope !== this.scope()) return;
+      this.claim = null;
+      if (!msg.ok) {
+        if (msg.reason === 'save_failed') this.player.hud?.showToast?.('存档失败，靠近掉落物可重试',2200);
+        return;
+      }
+      const p = this.player;
+      const ledger = readSalvageLedger(msg.salvageLedger);
+      const patch = reconcileSalvageInventory(p.inventory,p.salvageLedger,ledger);
+      delete patch.arrow;
+      p.salvageLedger = ledger;
+      p.applyInventoryChange(patch);
+      if (patch[msg.item] !== undefined) p.hud?.showToast?.('工坊奖励已拾取 ×'+msg.amount,1400);
+      return;
+    }
+    if (msg.action === 'room') {
+      if (!this.mp.worldRulesV2 || msg.revision <= (this.room.revision ?? -1)) return;
+      this.room = msg;
+      this.messageUntil = msg.message ? Date.now()+4500 : null;
+      this.panel.roomState(msg);
+      if (msg.ownRun?.runId !== this.runId) {
+        this.clearRun();
+        if (msg.ownRun && this.allowed()) {
+          this.running = this.scope();
+          this.runId = msg.ownRun.runId;
+          this.cards = msg.ownRun.cards;
+          this.apply({...idle(),running:true});
+        }
+      }
+      return;
+    }
+    if (msg.action === 'runtime') {
+      if (this.running !== this.scope() || msg.runId !== this.runId || !this.allowed()) return;
+      this.drops = msg.drops;
+      this.drawDrops?.(this.drops);
+      this.apply({...msg.state,encounters:msg.encounters});
+      return;
+    }
     if (this.editing && this.editing === this.scope() && this.allowed()) this.panel.receive(msg);
   }
 
@@ -63,34 +129,121 @@ export class WorldWorkshop {
     return { night: this.dayNight.isNight, health: this.player.health, maxHealth: this.player.maxHealth };
   }
 
-  start(cards) {
-    if (!this.allowed() || this.editing !== this.scope() || !this.rules.start(cards, this.sample())) return false;
-    this.running = this.editing;
-    this.apply(this.rules.state());
+  start(cards,name) {
+    if (!this.allowed() || this.editing !== this.scope()) return false;
+    if (this.mp.worldRulesV2) return this.send('start',{cards,name}) ? 'pending' : false;
+    if (!this.mp.solo && cards.some(card => card.format === 2)) return false;
+    const limits = this.limits.get(this.editing) ?? {};
+    this.limits.set(this.editing,limits);
+    const runId = requestId();
+    const loot = createDrops({runId,limits});
+    const rules = new WorldRules({limits,apply:(effect,event) => {
+      if (effect.kind === 'heal') {
+        const previous = this.player.health;
+        this.player.heal(effect.amount);
+        return {ok:true,amount:this.player.health-previous};
+      }
+      if (effect.kind === 'drop') return loot.roll(effect,event);
+      return this.encounters?.apply(effect,{runId});
+    }});
+    if (!rules.start(cards, this.sample())) return false;
+    this.clearRun();
+    Object.assign(this,{running:this.editing,runId,rules,loot,cards:structuredClone(cards)});
+    this.apply(rules.state());
     return true;
   }
 
+  clearRun() {
+    if (this.runId) this.encounters?.stop(this.runId);
+    this.runId = this.running = this.rules = this.loot = this.cards = null;
+    this.drops = [];
+    this.drawDrops?.([]);
+    this.apply(idle());
+  }
+
   stop() {
-    this.running = null;
-    this.rules.stop();
-    this.apply(this.rules.state());
+    if (this.mp.worldRulesV2 && this.runId) this.send('stop',{runId:this.runId});
+    this.clearRun();
   }
 
   reset() {
     this.close(false);
     if (this.running) this.stop();
+    this.room = {};
+    this.messageUntil = null;
+    this.panel.roomState?.(this.room);
+    this.claim = null;
+  }
+
+  paused() {
+    return !this.player.isActive || this.player.interactionModalOpen || this.player.bedRest || document.hidden;
+  }
+
+  edit(change) {
+    if (!this.running || !this.allowed() || this.paused()) return;
+    if (this.mp.worldRulesV2) this.mp.markWorkshopEdit(change,this.runId);
+    else this.rules?.event(blockEvent({...change,id:++this.serial}),this.sample());
+  }
+
+  killed(mob,credited) {
+    if (!this.rules) return;
+    const {mobId,config,position,workshopSource} = mob;
+    if (workshopSource === 'workshop' && !this.encounters?.kill({mobId,typeKey:config.id})) return;
+    if (!credited || !this.allowed() || this.paused()) return;
+    this.rules.event(killEvent({id:mobId,target:config.id,source:workshopSource,...position}),this.sample());
+  }
+
+  pickup() {
+    const now = Date.now();
+    if (this.claim) {
+      // A delayed ACK must still match the original save session and sequence.
+      if (now >= this.claim.until && this.claim.scope === this.scope()) {
+        this.claim.until = now+4000;
+        this.mp.sendWorldWorkshop(this.claim.payload);
+      }
+      return;
+    }
+    if (now < this.nextPickup) return;
+    const {player,mp} = this;
+    const drop = this.drops.find(d => inPickupRange(d,player.position));
+    if (!drop) return;
+    this.nextPickup = now+600;
+    if (this.loot) {
+      const result = this.loot.pickup(drop.id,player.position,d=>saveSoloDrop(mp,player,d));
+      if (!result.ok) player.hud?.showToast?.('存档失败，靠近掉落物可重试',1500);
+      return;
+    }
+    if (mp.isBlockInventoryActionPending() || mp.isDoorActionPending() ||
+        mp.isWeaponUpgradePending() || mp.isProfileSaveBlocked(player.playerName)) return;
+    const id = requestId();
+    const payload = mp.prepareProfileSave({...player.serializeProgress(),name:player.playerName,updatedAt:now});
+    const request = {...payload,action:'pickup',runId:this.runId,dropId:drop.id,requestId:id};
+    if (mp.sendWorldWorkshop(request))
+      this.claim = {requestId:id,scope:this.scope(),until:now+4000,payload:request};
   }
 
   update(dt) {
+    if (this.messageUntil && Date.now() >= this.messageUntil) {
+      this.messageUntil = null;
+      this.room.message = '';
+      this.panel.roomState?.(this.room);
+    }
+    if (this.claim && this.allowed() && !this.paused()) this.pickup();
     if (!this.running && !this.editing) return;
     if (!this.allowed() || (this.running || this.editing) !== this.scope()) return this.reset();
     if (!this.running) return;
-    if (!this.player.isActive || this.player.interactionModalOpen || this.player.bedRest || document.hidden) {
-      this.rules.sync(this.sample());
+    if (this.paused()) {
+      this.rules?.sync(this.sample());
       return;
     }
-    this.rules.tick(dt, this.sample());
-    this.apply(this.rules.state());
+    if (this.rules) {
+      this.rules.tick(dt, this.sample());
+      const drops = this.loot.list();
+      if (drops.length || this.drops.length) this.drawDrops?.(drops);
+      this.drops = drops;
+      this.apply(this.encounters ? {...this.rules.state(),encounters:this.encounters.state()} : this.rules.state());
+    }
+    if (this.drops.length && !this.claim) this.pickup();
   }
 
   apply(state) {
@@ -104,6 +257,8 @@ export class WorldWorkshop {
     this.player.workshopSpeed = speed;
     this.player.workshopJump = jump;
     this.dayNight.workshopVision = vision;
-    this.panel.update(state);
+    this.state = !this.cards?.some(c=>c.format === 2) ? state : {...state,details:this.cards?.map((card,index) =>
+      ({card,notice:state.results?.find(r=>r.index===index)?.message}))};
+    this.panel.update(this.state);
   }
 }

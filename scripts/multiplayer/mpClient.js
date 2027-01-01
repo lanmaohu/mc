@@ -379,7 +379,7 @@ export class MultiplayerClient {
     return this.#send(msg);
   }
 
-  #sendPlayerUpdate() {
+  #sendPlayerUpdate(placing) {
     if (!this.connected) return;
     const { yaw, pitch } = this.#getCameraLookAngles();
     this.#send({
@@ -392,7 +392,7 @@ export class MultiplayerClient {
       pitch: Number(pitch.toFixed(3)),
       slot: this.player.activeSlot,
       entryHotbar: this.arenaController.entryHotbar,
-      heldItemKey: this.player.getHeldPlacementKey?.(),
+      heldItemKey: placing ?? this.player.getHeldPlacementKey?.(),
       hp: this.player.health,
       combatVersion: this.bowCombat?.version,
       wildlifeHealing: this.player.wildlifeHealing ?? 0,
@@ -403,6 +403,8 @@ export class MultiplayerClient {
       sled: this.sharedSled?.input(),
       arenaRound: this.arenaController.round,
       isActive: this.player.isActive,
+      workshopSelecting: !!this.accountGame?.selecting,
+      workshopPaused: !!(this.player.interactionModalOpen || this.player.bedRest || document.hidden),
       weatherActive: this.player.isActive && !document.hidden,
       swingSeq: this.player.swingSeq,
       weaponAwakened: this.player.isWeaponAwakened,
@@ -459,6 +461,7 @@ export class MultiplayerClient {
   }
 
   #bindGameHooks() {
+    this.player.onWorkshopEdit = change => this.worldWorkshop?.edit(change);
     this.player.onRoomDoorAction = (action, position) => this.#requestDoorAction(action, position);
     this.player.saveOfflineDoorAction = (edits, placing) => {
       const profile = this.offlineProfile?.();
@@ -522,12 +525,17 @@ export class MultiplayerClient {
 
     this.mobManager.onCastleGuardHealthChanged = (mob, hp) => this.#recordCastleGuardHealth(mob, hp);
     this.mobManager.onHostMobKilled = (mob, _attackerName, attackerId, attackerProfileKey, fist) => {
+      if (!this.connected) {
+        this.worldWorkshop?.killed(mob,attackerId === 'local');
+        if (mob.workshopSource === 'workshop') return;
+      }
       this.#recordCastleGuardHealth(mob, 0, true);
       if (this.connected) {
         this.#send({
           type: 'mob_killed',
           mobId: mob.mobId,
           typeKey: mob.config.id,
+          workshopSource:mob.workshopSource, x:mob.position.x, y:mob.position.y, z:mob.position.z,
           attackerId: attackerId === 'local' ? this.selfId : attackerId,
           attackerProfileKey,
           ...(fist ? { fist: { key: fist.key, claimId: fist.claimId } } : {})
@@ -1770,7 +1778,7 @@ export class MultiplayerClient {
       this.onConnectionChange?.(true);
       const { yaw, pitch } = this.#getCameraLookAngles();
       this.#send({
-        type: 'join', community:true, worldModesSupported: true, arcadeV1:true, arcadeV2:true, arcadeP4:true, workshopV1:true, workshopV2:true,
+        type: 'join', worldRulesV2:true, community:true, worldModesSupported: true, arcadeV1:true, arcadeV2:true, arcadeP4:true, workshopV1:true, workshopV2:true,
         ticket: this.accountGame?.ticket,
         name: this.player.playerName,
         profileSaveSessions: true,
@@ -1822,6 +1830,7 @@ export class MultiplayerClient {
       const resetWorkshop = this.connected && !this.accountGame?.ended;
       this.connected = false;
       if (resetWorkshop) this.worldWorkshop?.reset();
+      this.mobManager.clearWorkshopMobs?.();
       this.sharedSled?.disconnect();
       this.#applyMode(null);
       this.#readyProfileKey = null;
@@ -1894,9 +1903,19 @@ export class MultiplayerClient {
 
   sendArcadeHandover(handover) { return this.#send({type:'save_progress',handover,manual:true}); }
   sendArcade(data) { return this.#send({...data,type:'arcade'}); }
+  markWorkshopEdit(change,runId) {
+    if (!this.connected || !this.worldRulesV2 || !this.#blockEditsReady) return;
+    this.#sendPlayerUpdate(change.item);
+    this.#blockEdits.markWorkshop(change,runId);
+  }
+
   sendWorldWorkshop(payload) {
     if (!this.connected || !this.accountGame || this.accountGame.ended || !payload) return false;
     const {action,requestId,text,cards} = payload;
+    if (this.worldRulesV2 && ['start','stop','vote','pickup'].includes(action)) {
+      this.#sendPlayerUpdate();
+      return !!this.#send({...payload,type:'world_workshop'});
+    }
     if (action !== 'status' && action !== 'suggest') return false;
     return !!this.#send({type:'world_workshop',action,requestId,...(action==='suggest' ? {text,cards} : {})});
   }
@@ -2105,6 +2124,7 @@ export class MultiplayerClient {
         break;
       case 'account_left':
       case 'account_end':
+        this.mobManager.clearWorkshopMobs?.();
         this.worldWorkshop?.reset();
         this.arcade?.workshop?.clear();
         this.sharedSled?.disconnect();
@@ -2117,6 +2137,8 @@ export class MultiplayerClient {
         }
         break;
       case 'init': {
+        this.mobManager.clearWorkshopMobs?.();
+        this.worldRulesV2 = msg.worldRulesV2 === true;
         this.sharedSled?.disconnect();
         this.#applyMode(msg);
         this.toggleSync = msg.toggleSync === true;
@@ -2664,6 +2686,10 @@ export class MultiplayerClient {
         );
         break;
       }
+
+      case 'workshop_mobs':
+        if (this.worldRulesV2) this.mobManager.syncWorkshop(msg);
+        break;
 
       case 'mobs_sync': {
         this.mobManager.applyMobsSync(msg.mobs);

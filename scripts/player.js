@@ -1810,11 +1810,14 @@ export class Player {
         }
         if (targetBlock?.id === blocks.diamondOre.id) {
           this.#triggerToolSwing();
+          const edited = hasWorldEdit(this.world,{x,y,z});
           void this.armorController.mineDiamond({ x, y, z }).then(result => {
             if (!result.ok) {
               this.hud?.showToast?.('未确认开采，请检查连接与矿石位置', 1800);
               return;
             }
+            this.onWorkshopEdit?.({x,y,z,action:'pickaxe',before:blocks.diamondOre.id,
+              natural:blocks.diamondOre.id,edited,after:0});
             this.toolEffects?.spawnBlockBreakParticles?.(x, y, z, blocks.diamondOre.id);
             this.sound?.playBlockBreak(blocks.diamondOre.id);
             this.hud?.showToast?.('💎 钻石 +1', 1500);
@@ -1852,6 +1855,8 @@ export class Player {
             if (!this.world.holdHomeEdit?.(carpet,{drops:['carpet']})) this.dropManager?.spawnDrop(carpet, 'carpet');
           }
           this.world.removeBlock(x, y, z);
+          if (natural && this.world.getTerrainBlockId(x,y,z) === 0)
+            this.onWorkshopEdit?.({x,y,z,action:'pickaxe',before:minedId,natural:minedId,edited:false,after:0});
           if (natural && minedId===blocks.lucky.id && this.world.getTerrainBlockId(x,y,z)===0)
             this.onLuckyMined?.();
 
@@ -1933,8 +1938,11 @@ export class Player {
 
     this.world.holdHomeEdit?.({x,y,z},{placed:slotDef.key});
     this.world.addBlock(x, y, z, slotDef.blockId);
-
+    const stock = this.inventory[slotDef.key];
     this.inventory[slotDef.key] -= 1;
+    if (this.world.getTerrainBlockId(x,y,z) === slotDef.blockId)
+      this.onWorkshopEdit?.({x,y,z,action:'place',before:0,after:slotDef.blockId,
+        item:slotDef.key,stock,remaining:this.inventory[slotDef.key]});
     if (this.inventory[slotDef.key] === 0) {
       this.#updateAvatarHeldItem(this.activeSlot);
       this.#refreshEquippedTool();

@@ -1,0 +1,115 @@
+import { createWorldRuleRoom } from './worldRuleRoom.js';
+import { createWorldRewardPickup } from './worldRewardPickup.js';
+import { WorldRules } from '../worldWorkshop/runtime.js';
+import { createDrops } from '../worldWorkshop/drops.js';
+import { blockEvent, killEvent } from '../worldWorkshop/events.js';
+
+export function createRuleLimits() {
+  const cache = new Map();
+  // Empty named rooms are unloaded immediately. Preserve only transient limits
+  // for a little longer than the longest cooldown, never a live proposal/run.
+  return {
+    forRoom(key) {
+      const entry = cache.get(key) ?? {owners:new Map(), nextProposal:new Map(), encounters:{}};
+      cache.set(key,entry);
+      entry.until = Infinity;
+      return entry;
+    },
+    release(key) {
+      const entry = cache.get(key);
+      if (entry) entry.until = Date.now()+65000;
+    },
+    prune() {
+      const now = Date.now();
+      for (const [key,entry] of cache) if (entry.until <= now) cache.delete(key);
+    }
+  };
+}
+
+export function createWorldRuleSession(context, {canStay, limits, now = Date.now, random = Math.random}) {
+  const { room, sendJson, activeOwner } = context;
+  const sessions = new Map();
+  const saveReward = createWorldRewardPickup(context);
+  const canUse = p => canStay(p) && !p.isDead && !p.pvpDead && p.hp > 0;
+  const playing = p => canUse(p) && p.isActive && !p.workshopPaused &&
+    !room.beds.beds.some(b=>b.sleeper?.actor===activeOwner(p));
+  const sample = p => ({night:room.dayNight.timeOfDay >= .60, health:p.hp, maxHealth:p.maxHp});
+  const send = (p,data) => sendJson(p.socket,{type:'world_workshop',...data});
+
+  function publish(p, session) {
+    const state = session.rules.state();
+    const drops = session.drops.list();
+    const encounters = room.encounters.state();
+    const signature = JSON.stringify([state,drops,encounters]);
+    if (session.last === signature) return;
+    session.last = signature;
+    send(p,{action:'runtime', runId:session.runId, state, drops, encounters});
+  }
+
+  function apply(p, {runId,cards}) {
+    const key = activeOwner(p);
+    const budget = limits.owners.get(key) ?? {};
+    limits.owners.set(key,budget);
+    const drops = createDrops({limits:budget,runId,now,random});
+    const rules = new WorldRules({
+      mode:room.worldMode, now, limits:budget,
+      apply(effect,event) {
+        if (effect.kind === 'heal') {
+          const hp = p.hp;
+          return {ok:room.combatRuntime.healPlayer(p,effect.amount), amount:p.hp-hp};
+        }
+        if (effect.kind === 'drop') return drops.roll(effect,event);
+        return room.encounters.apply(effect,{player:p,runId});
+      }
+    });
+    if (!rules.start(cards,sample(p))) return false;
+    sessions.set(p,{runId,rules,drops,at:now()});
+    return true;
+  }
+
+  function cleanup(p,runId) {
+    sessions.delete(p);
+    room.encounters.stop(runId);
+  }
+
+  const votes = createWorldRuleRoom(room,{sendJson,now,canUse,canStay,apply,cleanup,nextProposal:limits.nextProposal});
+
+  function tick() {
+    votes.tick();
+    const time = now();
+    for (const [p,s] of sessions) {
+      if (playing(p)) s.rules.tick((time-s.at)/1000,sample(p));
+      else s.rules.sync(sample(p));
+      s.at = time;
+      publish(p,s);
+    }
+  }
+
+  function event(p,runId,event) {
+    const s = sessions.get(p);
+    if (!event || !s || s.runId !== runId || !playing(p)) return;
+    s.rules.event(event,sample(p));
+    publish(p,s);
+  }
+
+  function request(p,msg) {
+    if (msg.action !== 'pickup') return votes.request(p,msg);
+    const s = sessions.get(p);
+    if (!p.joined || typeof msg.dropId !== 'string' ||
+        typeof msg.requestId !== 'string' || !/^[\w.:-]{1,128}$/.test(msg.requestId)) return;
+    let result = s && playing(p) && s.runId === msg.runId
+      ? s.drops.pickup(msg.dropId,p,drop => saveReward(p,msg,drop))
+      : {ok:false,reason:'unavailable'};
+    if (result.reason === 'unavailable') result = saveReward(p,msg);
+    send(p,{action:'pickup',requestId:msg.requestId,dropId:msg.dropId,...result});
+    if (s) publish(p,s);
+  }
+
+  return {
+    ...votes, tick, request,
+    block(p,runId,change) { event(p,runId,blockEvent(change)); },
+    kill(p,mob,runId = sessions.get(p)?.runId) {
+      if (p && mob) event(p,runId,killEvent({...mob,target:mob.typeKey,source:mob.workshopSource}));
+    }
+  };
+}

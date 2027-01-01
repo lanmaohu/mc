@@ -1,3 +1,5 @@
+import { encounterBlocked } from '../worldWorkshop/encounterTerrain.js';
+import { isWorkshopMob } from '../worldWorkshop/encounters.js';
 import { inPark } from '../snow/layout.js';
 import { combatTarget } from '../bowFlight.js';
 import * as THREE from 'three';
@@ -127,6 +129,9 @@ export class MobManager {
 
   // 联机状态：房主负责刷怪与 AI 计算；非房主接收同步状态
   #isHost = true;
+  #workshopIds = new Set();
+  #workshopZones = [];
+  #workshopRevision = 0;
   animalsAuthoritative = true;
   remotePlayers = [];
 
@@ -163,7 +168,7 @@ export class MobManager {
   set isHost(value) {
     if (value && !this.#isHost) {
       for (const mob of this.mobs) {
-        if (mob.config.frontalMeleeReduction) mob.takeSimulationAuthority();
+        if (mob.config.frontalMeleeReduction || isWorkshopMob(mob.mobId)) mob.takeSimulationAuthority();
       }
     }
     this.#isHost = value;
@@ -371,7 +376,7 @@ export class MobManager {
     const cfg = MOB_TYPES[type ?? pickNaturalNightMob(dayCount)];
     const floorY = getSpawnFloorY(player.position.y - player.height);
     const position = this.#findNearbyMobSpawn(cfg.id, player.position, floorY, minDist, maxDist, { natural: true });
-    return position ? this.#createMob(cfg, position) : null;
+    return position ? this.#createMob(cfg, position, null, undefined, 'natural') : null;
   }
 
   spawnNightVanguard(player, dayCount) {
@@ -457,7 +462,7 @@ export class MobManager {
         this.#indoorRoomOccupied(result.containsCell)) return null;
 
     const { x, y, z } = result.position;
-    return this.spawnMobAtPosition(typeKey, new THREE.Vector3(x, y, z));
+    return this.spawnMobAtPosition(typeKey, new THREE.Vector3(x, y, z), { source: 'natural' });
   }
 
   canSpawnMobAt(typeKey, x, y, z) {
@@ -471,15 +476,15 @@ export class MobManager {
    * @param {string} typeKey
    * @param {THREE.Vector3} pos 脚底坐标（楼层方块 y + 0.5）
    */
-  spawnMobAtPosition(typeKey, pos, { id = null, health } = {}) {
-    if (!this.isHost || (id !== null && this.mobs.some((mob) => mob.mobId === id)) ||
+  spawnMobAtPosition(typeKey, pos, { id = null, health, source } = {}) {
+    if (!this.isHost || isWorkshopMob(id) || (id !== null && this.mobs.some((mob) => mob.mobId === id)) ||
         !this.canSpawnMobAt(typeKey, pos.x, pos.y, pos.z)) return null;
-    return this.#createMob(MOB_TYPES[typeKey], pos.clone(), id, health);
+    return this.#createMob(MOB_TYPES[typeKey], pos.clone(), id, health, source);
   }
 
   restoreSleepingMob(typeKey, reference, id, health) {
     const type = MOB_TYPES[typeKey];
-    if (!this.isHost || !type || this.mobs.some(mob => String(mob.mobId) === id)) return null;
+    if (!this.isHost || !type || isWorkshopMob(id) || this.mobs.some(mob => String(mob.mobId) === id)) return null;
     return this.#createMob(type, reference.clone(), id, Math.min(type.maxHealth, health));
   }
 
@@ -526,9 +531,10 @@ export class MobManager {
     return null;
   }
 
-  #createMob(config, spawnPos, forcedId = null, health) {
+  #createMob(config, spawnPos, forcedId = null, health, source = 'other') {
     const mobId = forcedId ?? `mob_${this.#mobIdNamespace}_${this.#nextMobId++}`;
     const mob = new VoxelMob(config, spawnPos, mobId, health);
+    mob.workshopSource = isWorkshopMob(mobId) ? 'workshop' : source;
     if (typeof mobId === 'string' && mobId.startsWith(CASTLE_GUARD_ID_PREFIX)) {
       mob.onHealthChanged = () => this.onCastleGuardHealthChanged?.(mob, mob.hp);
     }
@@ -547,6 +553,11 @@ export class MobManager {
       if (this.onAnimalKilled) this.#pendingAnimalDeaths.add(mob.mobId);
       this.onAnimalKilled?.(mob);
       this.spawnParticles(mob.position.clone().add(new THREE.Vector3(0, mob.height * 0.5, 0)), mob.visual.body, 10);
+      return;
+    }
+    if (isWorkshopMob(mob.mobId)) {
+      this.sound?.playMobDeath();
+      this.onHostMobKilled?.(mob, attackerName, attackerId, attackerProfileKey, fist);
       return;
     }
     this.kills += 1;
@@ -634,7 +645,7 @@ export class MobManager {
         this.spawnDamageNumber(popPos, `${damage}`, '#ffffff');
       }
     }
-    if (assistSource && mob instanceof VoxelMob && mob.hp < previousHealth) {
+    if (assistSource && !isWorkshopMob(mob.mobId) && mob instanceof VoxelMob && mob.hp < previousHealth) {
       this.onHostAssistHit?.(mob, attacker.attackerProfileKey, assistSource);
     }
     if (killed) {
@@ -754,7 +765,7 @@ export class MobManager {
     this.sound?.playFistPunch?.();
     if (mob.takeDamage(FIST_DAMAGE, null, 0)) {
       const offline = !fist.claimId;
-      if (offline) player.heal(mob.config.healOnKill ?? 0);
+      if (offline && !isWorkshopMob(mob.mobId)) player.heal(mob.config.healOnKill ?? 0);
       this.#handleMobKilled(mob, player, fist.ownerKey, offline ? 'local' : null, fist.ownerKey, fist);
     }
     return true;
@@ -801,7 +812,11 @@ export class MobManager {
     const applied = [];
     for (const hit of hits) {
       const mob = this.animals.get(hit.id) ?? this.mobs.find(item => item.mobId === hit.id);
-      if (!mob) continue;
+      if (!mob) {
+        // Unlike a sleeping guard, a retired workshop ID can never come back.
+        if (isWorkshopMob(hit.id)) applied.push(hit.id);
+        continue;
+      }
       applied.push(hit.id);
       if (!this.#canHitMob(mob) || (effectId && mob.lastTntEffect === effectId)) continue;
       if (effectId) mob.lastTntEffect = effectId;
@@ -835,10 +850,41 @@ export class MobManager {
       combatTarget(mob.mobId, mob.position, mob.radius, mob.height));
   }
 
+  // Room lifecycle messages authorize membership. Motion snapshots can never
+  // recreate an expired entity or launch a projectile from a stopped run.
+  syncWorkshop({ mobs, zones, revision }) {
+    if (!Array.isArray(mobs) || !Array.isArray(zones) || !Number.isSafeInteger(revision) ||
+        revision <= this.#workshopRevision) return;
+    this.#workshopRevision = revision;
+    this.#workshopZones = zones;
+    const active = new Set();
+    for (const entry of mobs) {
+      const { id, typeKey, x, y, z, hp } = entry;
+      if (!isWorkshopMob(id) || !['patrolZombie', 'boneArcher', 'ironWarden'].includes(typeKey) ||
+          ![x, y, z].every(Number.isFinite) || active.has(id)) continue;
+      active.add(id);
+      if (!this.#workshopIds.has(id)) this.#createMob(MOB_TYPES[typeKey], new THREE.Vector3(x, y, z), id, hp);
+    }
+    this.#workshopIds = active;
+    for (const mob of [...this.mobs]) {
+      if (isWorkshopMob(mob.mobId) && !active.has(mob.mobId)) this.removeMob(mob);
+    }
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const id = this.projectiles[i].hitMeta?.workshopMobId;
+      if (id && !active.has(id)) this.#removeProjectile(i);
+    }
+  }
+
+  clearWorkshopMobs() {
+    this.syncWorkshop({mobs:[],zones:[],revision:this.#workshopRevision+1});
+    this.#workshopRevision = 0;
+  }
+
   serializeMobs() {
     return this.mobs.map((m) => ({
       id: m.mobId,
       typeKey: m.config.id,
+      workshopSource: m.workshopSource,
       x: Number(m.position.x.toFixed(2)),
       y: Number(m.position.y.toFixed(2)),
       z: Number(m.position.z.toFixed(2)),
@@ -862,11 +908,13 @@ export class MobManager {
     for (const data of mobList) {
       const id = data?.id;
       if (!id && id !== 0) continue;
+      if (isWorkshopMob(id) && !this.#workshopIds.has(id)) continue;
       seenIds.add(id);
       let mob = this.mobs.find((m) => m.mobId === id);
       if (!mob && data.state !== 'dead') {
         const cfg = MOB_TYPES[data.typeKey] ?? MOB_TYPES.patrolZombie;
-        mob = this.#createMob(cfg, new THREE.Vector3(data.x, data.y, data.z), id);
+        mob = this.#createMob(cfg, new THREE.Vector3(data.x, data.y, data.z), id, undefined,
+          data.workshopSource === 'natural' ? 'natural' : 'other');
       }
       if (mob) {
         mob.applyRemoteSync(data);
@@ -875,7 +923,7 @@ export class MobManager {
 
     for (let i = this.mobs.length - 1; i >= 0; i--) {
       const mob = this.mobs[i];
-      if (!seenIds.has(mob.mobId) && mob.state !== 'dead') {
+      if (!seenIds.has(mob.mobId) && !this.#workshopIds.has(mob.mobId) && mob.state !== 'dead') {
         this.mobGroup.remove(mob);
         mob.dispose();
         this.mobs.splice(i, 1);
@@ -884,7 +932,8 @@ export class MobManager {
   }
 
   spawnProjectile = ({ origin, direction, speed, damage, knockbackForce, ownerName, projectileId, volleyId, arrowIndex,
-    fromNetwork = false }) => {
+    workshopMobId, fromNetwork = false }) => {
+    if (workshopMobId && !this.#workshopIds.has(workshopMobId)) return;
     if (!origin || !direction ||
         ![origin.x, origin.y, origin.z, direction.x, direction.y, direction.z, speed, damage].every(Number.isFinite) ||
         speed <= 0 || damage <= 0) return;
@@ -902,7 +951,7 @@ export class MobManager {
 
     const authoritative = this.isHost && !fromNetwork;
     const id = projectileId ?? (authoritative ? `arrow_${this.#mobIdNamespace}_${this.#nextProjectileId++}` : null);
-    const hitMeta = volleyId ? { volleyId, arrowIndex } : undefined;
+    const hitMeta = workshopMobId ? { workshopMobId } : volleyId ? { volleyId, arrowIndex } : undefined;
     this.projectiles.push({
       id,
       mesh,
@@ -981,6 +1030,27 @@ export class MobManager {
     }
   };
 
+  #updateWorkshopMob(mob, dt, player, dayNight, callbacks) {
+    const zones = this.#workshopZones;
+    const workshopMobId = mob.mobId;
+    const start = mob.position.clone();
+    if (encounterBlocked(zones, start)) return;
+    const allowed = target => !target.isCompanion && !encounterBlocked(zones, mob.position, target.position);
+    mob.update(dt, player, this.world, dayNight, {
+      ...callbacks,
+      getTargets: () => callbacks.getTargets().filter(allowed),
+      spawnProjectile: shot => this.spawnProjectile({ ...shot, workshopMobId }),
+      onWeaponBurnHit: undefined,
+      onHitTarget: (target, damage, knockDir, force, name) => {
+        if (allowed(target)) this.#routeMonsterHit(player, target, damage, knockDir, force, name, { workshopMobId });
+      }
+    });
+    if (encounterBlocked(zones, start, mob.position, mob.radius)) {
+      mob.position.copy(start);
+      mob.knockbackVel.set(0, 0, 0);
+    }
+  }
+
   /**
    * 每帧更新刷怪计时、怪物 AI、弓箭投射物与粒子效果
    */
@@ -1024,14 +1094,15 @@ export class MobManager {
             this.sound?.playFuseTick?.(progress);
           }
         };
-        mob.update(dt, player, this.world, dayNight, callbacks);
+        if (isWorkshopMob(mob.mobId)) this.#updateWorkshopMob(mob, dt, player, dayNight, callbacks);
+        else mob.update(dt, player, this.world, dayNight, callbacks);
 
         const nearAnyPlayer = [player.position, ...this.remotePlayers.map((rp) => rp.position)].some((pos) => {
           const dSq = (mob.position.x - pos.x) ** 2 + (mob.position.z - pos.z) ** 2;
           return dSq <= 65 * 65;
         });
 
-        if (mob.readyToRemove || (!nearAnyPlayer && !mob.bedRest && !mob.throneSite)) {
+        if (mob.readyToRemove || (!nearAnyPlayer && !mob.bedRest && !mob.throneSite && !isWorkshopMob(mob.mobId))) {
           this.mobGroup.remove(mob);
           mob.dispose();
           this.mobs.splice(i, 1);
@@ -1075,12 +1146,19 @@ export class MobManager {
       const movement = p.velocity.clone().multiplyScalar(time);
       movement.y -= 0.5 * ARROW_GRAVITY * time ** 2;
       p.velocity.y -= ARROW_GRAVITY * time;
+      const source = p.hitMeta?.workshopMobId;
+      if (source && (!this.#workshopIds.has(source) ||
+          encounterBlocked(this.#workshopZones, p.mesh.position, p.mesh.position.clone().add(movement)))) {
+        this.#removeProjectile(i);
+        continue;
+      }
       const terrainTime = traceArrowTerrain(this.world, p.mesh.position, movement);
       let contactTime = terrainTime;
       let contact = null;
       if (p.authoritative) {
         for (const target of targets) {
-          if (!target || target.isDead) continue;
+          if (!target || target.isDead || (source && (target.isCompanion ||
+              encounterBlocked(this.#workshopZones, target.position)))) continue;
           const hitTime = traceArrowTarget(target, p.mesh.position, movement);
           if (hitTime < contactTime) {
             contactTime = hitTime;
@@ -1137,6 +1215,9 @@ export class MobManager {
   }
 
   clearAllMobs() {
+    this.#workshopRevision = 0;
+    this.#workshopZones = [];
+    this.#workshopIds.clear();
     this.resetIndoorSpawning();
     for (const mob of this.mobs) {
       this.mobGroup.remove(mob);

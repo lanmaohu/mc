@@ -17,6 +17,7 @@ export class WeatherController {
   get rainbow() { return this.phase==='clear' && this.rainbowRemaining>0; }
   #schedule;
   #room = false;
+  #weatherRevision = 0;
   #running = true;
   #warning = null;
   #warningTimeMs = 0;
@@ -30,6 +31,20 @@ export class WeatherController {
     this.player = player;
     this.#schedule = new WeatherSchedule({ initialPhase });
     this.#applySnapshot(this.#schedule.snapshot());
+  }
+
+  get workshopActive() { return !this.#room && this.#schedule.workshopActive; }
+
+  startWorkshop(effect, runId) {
+    if (this.#room || !this.#schedule.startWorkshop(effect, runId)) return false;
+    this.#applySnapshot(this.#schedule.snapshot());
+    return true;
+  }
+
+  stopWorkshop(runId) {
+    if (this.#room || !this.#schedule.stopWorkshop(runId)) return false;
+    this.#applySnapshot(this.#schedule.snapshot());
+    return true;
   }
 
   useRoom(snapshot) {
@@ -115,6 +130,12 @@ export class WeatherController {
   }
 
   #applySnapshot(snapshot) {
+    const revision = snapshot?.weatherRevision ?? 0;
+    if (revision !== this.#weatherRevision) {
+      this.#weatherRevision = revision;
+      this.#queuedImpact = null;
+      this.#noticeStartedAt = null;
+    }
     this.rainbowMs=snapshot?.rainbowMs ?? 0;
     this.phase = snapshot?.phase ?? 'clear';
     this.#running = snapshot?.running ?? true;

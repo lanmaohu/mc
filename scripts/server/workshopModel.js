@@ -3,7 +3,7 @@ import { beijingDay } from './arcadeSeason.js';
 import { chatLength } from '../chatRules.js';
 import { checkCards } from '../sky/workshopCards.js';
 import { checkCards as checkWorldCards } from '../worldWorkshop/rules.js';
-import { worldInstructions, worldSuggestions } from './worldWorkshopModel.js';
+import { worldInstructions, worldInstructionsV2, worldSuggestions } from './worldWorkshopModel.js';
 import { cardInstructions, cardIssues, cardSuggestions, modelCards } from './workshopModelCards.js';
 import { FIELDS, checkRules, changedRules } from '../sky/workshopRules.js';
 
@@ -184,7 +184,8 @@ export function createWorkshopModel(db, {
       return {...offline};
     }
   }
-  async function request({owner,requestId,text,rules,cards,signal}, world) {
+  async function request({owner,requestId,text,rules,cards,signal,worldRulesV2}, world) {
+    const extended=world && worldRulesV2===true;
     const error = message => ({...failure(message),...status(owner)});
     if (!configured) return error('AI 生成暂未开放，可以手动调整。');
     if (!(typeof owner === 'string' && owner || Number.isSafeInteger(owner) && owner > 0) ||
@@ -195,17 +196,17 @@ export function createWorkshopModel(db, {
     const clean = world ? null : checkRules(rules);
     if (!world && !clean) return error('请检查当前草稿的六项规则。');
     const cleanCards = world ? checkWorldCards(cards) : cards===undefined ? undefined : checkCards(cards);
-    if (cleanCards===null) return error('请先检查草稿中的规则卡。');
+    if (cleanCards===null || (world && !extended && cards.some(c=>c.format===2))) return error('请先检查草稿中的规则卡。');
     if (world && cleanCards.length===5) return error('草稿已有 5 张规则卡，请先删除部分规则再生成。');
     if (signal && (!(signal instanceof AbortSignal) || signal.aborted)) return error('已取消生成。');
     const account=String(owner), req=digest(requestId), cacheKey=account+':'+req;
     const description = text.normalize('NFC').trim();
     const draft = world ? {text:description,cards:cleanCards} :
       {text:description,rules:clean,...(cleanCards ? {cards:modelCards(cleanCards)} : {})};
-    const system = world ? worldInstructions : cleanCards ? instructionsV2 : instructions;
-    const body = modelBody(provider,model,system,draft,cleanCards?900:384);
+    const system = world ? (extended ? worldInstructionsV2 : worldInstructions) : cleanCards ? instructionsV2 : instructions;
+    const body = modelBody(provider,model,system,draft,extended?1400:cleanCards?900:384);
     const decode = world
-      ? content => worldSuggestions(parseContent(content,4096),cleanCards) ?? invalid()
+      ? content => worldSuggestions(parseContent(content,extended?8192:4096),cleanCards,extended) ?? invalid()
       : content => suggestions(content,clean,cleanCards);
     // Two distinct draft cards can share an alias. Bind retries to real IDs as well.
     const fingerprint=world ? digest(body) : digest(JSON.stringify([body,cleanCards?.map(c=>c.id)]));

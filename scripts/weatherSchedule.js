@@ -28,6 +28,8 @@ export class WeatherSchedule {
   #nextWarningAt = Infinity;
   #warning = null;
   #nextStrikeId = 1;
+  #natural = null;
+  #revision = 0;
 
   constructor({ random = Math.random, initialPhase = 'clear' } = {}) {
     this.random = random;
@@ -42,11 +44,50 @@ export class WeatherSchedule {
     }
   }
 
+  get workshopActive() { return this.#natural !== null; }
+
+  startWorkshop({ phase, duration }, runId) {
+    if (this.#natural || !['clear', 'rain', 'storm'].includes(phase) ||
+        ![10, 15, 20, 25].includes(duration) || runId == null) return false;
+    // Freeze the natural clock, including any rainbow. Never retain a partly
+    // displayed warning or rewind strike IDs when restoring that clock.
+    this.#natural = {
+      runId, phase: this.#phase, endsAt: this.#phaseEndsAt, elapsed: this.#elapsed,
+      rainbowEnd: this.#rainbowEnd, nextWarningAt: this.#nextWarningAt
+    };
+    this.#revision++;
+    this.#phase = phase;
+    this.#phaseEndsAt = this.#elapsed + duration * 1000;
+    this.#rainbowEnd = 0;
+    this.#warning = null;
+    this.#nextWarningAt = phase === 'storm' ? this.#elapsed + FIRST_WARNING_MS : Infinity;
+    return true;
+  }
+
+  stopWorkshop(runId) {
+    const saved = this.#natural;
+    if (!saved || saved.runId !== runId) return false;
+    this.#phase = saved.phase;
+    this.#phaseEndsAt = saved.endsAt;
+    this.#elapsed = saved.elapsed;
+    this.#rainbowEnd = saved.rainbowEnd;
+    this.#nextWarningAt = saved.nextWarningAt;
+    this.#warning = null;
+    this.#natural = null;
+    this.#revision++;
+    return true;
+  }
+
   advance(dtMs, pickStrike) {
     let changed = false;
     let impact = null;
     if (!Number.isFinite(dtMs) || dtMs <= 0) return { changed, impact };
 
+    if (this.#natural && this.#elapsed + dtMs >= this.#phaseEndsAt) {
+      dtMs -= this.#phaseEndsAt - this.#elapsed;
+      this.stopWorkshop(this.#natural.runId);
+      changed = true;
+    }
     this.#elapsed += dtMs;
     while (this.#elapsed >= this.#phaseEndsAt) {
       this.#advancePhase();
@@ -83,7 +124,8 @@ export class WeatherSchedule {
       z: this.#warning.z,
       impactInMs: this.#warning.impactAt - this.#elapsed
     };
-    return { phase: this.#phase, phaseRemainingMs: this.#phaseEndsAt - this.#elapsed, warning };
+    return { phase: this.#phase, phaseRemainingMs: this.#phaseEndsAt - this.#elapsed, warning,
+      ...(this.#natural ? { weatherRevision: this.#revision } : {}) };
   }
 
   #advancePhase() {
