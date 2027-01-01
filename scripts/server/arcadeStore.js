@@ -1,3 +1,4 @@
+import {validRuleState} from '../sky/ruleEngine.js';
 import {migrateWorkshop, validSnapshot} from './workshopStore.js';
 import {equipCape,hallHistory,honorFor,migrateThunder,recordHall} from './thunderRecords.js';
 import {friendlyReport} from '../sky/series.js';
@@ -369,7 +370,7 @@ function decode(row,seats) {
         !Array.isArray(m.players) || !m.players.length || m.players.length > 4 ||
         !m.players.every(p => p.id && [p.x,p.y,p.z,p.hp].every(Number.isFinite)) ||
         new Set(m.players.map(p => p.id)).size !== m.players.length) return null;
-    if(!validSnapshot(m))return null;
+    if(!validSnapshot(m)||!validRuleState(m))return null;
     const active = m.players.filter(ownsSeat);
     if (active.length !== seats.length || !seats.every(s => active.some(p => p.id === s.id))) return null;
     return m;

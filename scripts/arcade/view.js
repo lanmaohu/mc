@@ -1,3 +1,5 @@
+import { ruleMatch } from './ruleBattle.js';
+import { battleArmor, syncRuleActor, visibleInWorkshop, ruleCamera, drawRuleWarning } from './ruleScene.js';
 import {syncCape} from './thunderView.js';
 import {drawBastion} from './bastionView.js';
 import { chestPoint } from '../sky/tactics.js';
@@ -84,7 +86,7 @@ export class SkyView{
   }
   togglePerspective(){
     this.thirdPerson=!this.thirdPerson;
-    savePerspective(this.thirdPerson);
+    if(!this.customBattle)savePerspective(this.thirdPerson);
     this.initial=false;
     return this.thirdPerson;
   }
@@ -122,7 +124,7 @@ export class SkyView{
     this.box(x,y+2.78,z,0xffd84b,.21,.2,.21);
   }
   bed(m){
-    drawCache(this,m);
+    drawCache(this,this.customBattle?{...m,players:m.players.filter(p=>!p.crouch)}:m);
     const {islands,bases,storm}=mapFor(m);
     for(const {x,z,r,id,rx=r,rz=r,flat} of islands){
       for(let a=-rx;a<=rx;a++)for(let b=-rz;b<=rz;b++){
@@ -220,37 +222,56 @@ export class SkyView{
   sync(m){
     this.count=this.lb=this.ghost.count=0;
     this.fading=false;
-    if(this.thirdPerson&&m.mode==='journey'){
+    // The journey camera preference must not change the first view of a PvP match.
+    if(!this.customBattle&&ruleMatch(m))this.thirdPerson=false;
+    this.customBattle=ruleMatch(m);
+    if(this.customBattle)m={...m,players:m.players.filter(p=>visibleInWorkshop(m,p,this.thirdPerson))};
+    if(this.thirdPerson&&(m.mode==='journey'||this.customBattle)){
       const p=m.me;
-      if(p.hp>0&&!p.out)drawGold(this,p,m.time);
+      if(m.journey&&p.hp>0&&!p.out)drawGold(this,p,m.time);
       const self={...p,y:p.y+1.75,swingSeq:p.swing,isCrouching:p.crouch,slot:9};
+      if(this.customBattle)self.armorAppearance=battleArmor(p);
       if(!this.avatar){
         this.avatar=new RemotePlayer(self);
         this.scene.add(this.avatar);
       }else this.avatar.applyNetworkState(self,dist(p,this.avatar.position)>3);
-      syncCape(this.avatar,p);
+      if(this.customBattle)syncRuleActor(this.avatar,p,m.time);
+      else syncCape(this.avatar,p);
     }
-    if(m.mode==='bed')this.bed(m);
+    if(m.mode==='bed'){
+      this.bed(m);
+      drawRuleWarning(this,m);
+    }
     else this.battle(m);
     for(let i=0;i<28;i++){
       const a=i*6.28/28;
       this.box(Math.sin(a)*55,-6+i%6*3,Math.cos(a)*55,0xffffff,9+i%7,1.2,5);
     }
-    for(const actor of this.actors.values())actor.visible=false;
+    for(const actor of this.actors.values()){
+      actor.wasVisible=actor.visible;
+      actor.visible=false;
+    }
     for(const p of m.players){
       if(p.id===m.me.id||p.id===m.follow||!p.online||p.left||p.out||p.eliminated||p.respawnAt||p.reviveAt)continue;
       let actor=this.actors.get(p.id);
       const color=m.mode==='bed'?colors[p.team]:0x44daed;
       const data={...p,y:p.y+1.75,swingSeq:p.swing,displayName:(m.mode==='bed'?(p.team==='red'?'☀ ':'☾ '):'')+p.name,
         color,maxHp:p.maxHp??100,isActive:true,isCrouching:p.crouch,slot:9};
+      if(this.customBattle){
+        data.armorAppearance=battleArmor(p);
+        if(p.team!==m.me.team)data.opponent=true;
+      }
       if(!actor){
         actor=new RemotePlayer(data);this.scene.add(actor);this.actors.set(p.id,actor);
-      }else actor.applyNetworkState(data,dist(p,actor.position)>4);
+      }else actor.applyNetworkState(data,dist(p,actor.position)>4||this.customBattle&&!actor.wasVisible);
       // Actors start hidden each snapshot so a seat missing from the public
       // view stays hidden. Only restore entries that passed all filters above.
       actor.visible=true;
       if(m.mode==='journey')syncCape(actor,p);
-      this.box(p.x,p.y+2.2,p.z,color,.45,.16,.45);
+      if(this.customBattle){
+        const height=syncRuleActor(actor,p,m.time);
+        if(!p.crouch)this.box(p.x,p.y+height+.28,p.z,color,.45,.16,.45);
+      }else this.box(p.x,p.y+2.2,p.z,color,.45,.16,.45);
       if(m.mode!=='journey'||!insideCompanion(this.camera.position,p))drawGold(this,p,m.time);
       if(p.channel?.id==='pearl')this.box(p.x,p.y+2,p.z,0x48eaff,.25,4,.25);
     }
@@ -278,8 +299,8 @@ export class SkyView{
     if(cam.aspect!==ratio){cam.aspect=ratio;cam.updateProjectionMatrix();}
     const ally=m.follow&&m.players.find(p=>p.id===m.follow);
     if(ally){yaw=ally.yaw;pitch=ally.pitch;}
-    const third=m.mode==='journey'&&this.thirdPerson&&!ally;
-    const q=third?cameraPose(m.journey,m.me,yaw,pitch,true):eye(ally||m.me);
+    const third=(m.mode==='journey'||this.customBattle)&&this.thirdPerson&&!ally;
+    const q=!third?eye(ally||m.me):this.customBattle?ruleCamera(m,yaw,pitch):cameraPose(m.journey,m.me,yaw,pitch,true);
     const dest=new T.Vector3(q.x,q.y,q.z);
     cam.position.lerp(dest,third||!this.initial||cam.position.distanceTo(dest)>2.6?1:1-Math.exp(-dt*23));
     this.initial=true;
@@ -287,7 +308,8 @@ export class SkyView{
     cam.updateMatrixWorld();
     if(this.avatar){
       const actor=this.avatar;
-      actor.visible=!!third&&q.boom>=1.6&&Math.abs(pitch)<1.18&&m.me.hp>0;
+      actor.visible=!!third&&q.boom>=1.6&&Math.abs(pitch)<1.18&&m.me.hp>0&&
+        !(this.customBattle&&m.me.veilUntil>m.time);
       if(actor.visible){
         actor.targetYaw=yaw;
         actor.targetPitch=pitch;
@@ -301,11 +323,17 @@ export class SkyView{
         const base=label.userData.arcadeSize??=label.scale.clone();
         this.fitLabel(label,base.x,base.y,Math.min(160,innerWidth*.34));
       }
-      if(m.mode==='journey')actor.bodyGroup.visible=!actor.isDead&&!insideCompanion(cam.position,actor.position);
+      if(this.customBattle){
+        const scale=actor.bodyGroup.scale.y, feet=actor.position;
+        const inside=Math.hypot(cam.position.x-feet.x,cam.position.z-feet.z)<.78*scale &&
+          cam.position.y>=feet.y-.1 && cam.position.y<feet.y+2.25*scale;
+        actor.bodyGroup.visible=!inside;
+      }else if(m.mode==='journey')actor.bodyGroup.visible=!actor.isDead&&!insideCompanion(cam.position,actor.position);
     }
     this.renderer.render(this.scene,cam);
   }
   dispose(){
+    this.lastWarning=null;
     for(const a of this.actors.values()){syncCape(a,null);a.dispose();}
     for(const s of this.labels){s.material.map.dispose();s.material.dispose();}
     if(this.avatar){syncCape(this.avatar,null);this.avatar.dispose();}

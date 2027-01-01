@@ -1840,10 +1840,11 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
               room.arcade ??= openArcade({room, saveDir, saveRoom, sendJson, allow:canPlay,
                 detach:c=>removePlayer(c.id,true)});
               player.workshopV1=msg.workshopV1===true;
+              player.workshopV2=player.workshopV1&&msg.workshopV2===true;
               match = room.arcade.identify(player);
               // Previous clients cannot render a series interval, a draft or
               // the thunder arena. Keep their world usable until a refresh.
-              if ((match.workshop && !player.workshopV1) || !msg.arcadeV2 || msg.arcadeP4 !== true || process.env.MC_ARCADE === 'off' && !match.resume) {
+              if ((match.workshopV2 && !player.workshopV2) || (match.workshop && !player.workshopV1) || !msg.arcadeV2 || msg.arcadeP4 !== true || process.env.MC_ARCADE === 'off' && !match.resume) {
                 if (match.resume) {
                   disconnectPlayer(player,{type:'account_end',message:'比赛进行中，请刷新到新版继续'});
                   break;
@@ -1892,7 +1893,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (pruneWildlifeDrops(room.wildlife)) publishWildlife();
 
           sendJson(player.socket, {
-            type: 'init', workshopV1:!!(player.arcId&&player.workshopV1), arcadeV1:!!player.arcId, arcadeV2:!!player.arcId, inArcade:!!match?.resume, restoredArcade:!!match?.restore, worldMode: room.worldMode, capabilities: room.capabilities, toggleSync: true,
+            type: 'init', workshopV2:!!(player.arcId&&player.workshopV2), workshopV1:!!(player.arcId&&player.workshopV1), arcadeV1:!!player.arcId, arcadeV2:!!player.arcId, inArcade:!!match?.resume, restoredArcade:!!match?.restore, worldMode: room.worldMode, capabilities: room.capabilities, toggleSync: true,
             guideStatus: room.guides.get(owner),
             selfId: player.id,
             hostId: room.hostId,

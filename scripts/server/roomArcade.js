@@ -1,3 +1,4 @@
+import {checkCards} from '../sky/workshopCards.js';
 import {checkRules} from '../sky/workshopRules.js';
 import {changeWork,listWorks,loadWork,publicWorkshop} from './workshopStore.js';
 import {createWorkshopModel} from './workshopModel.js';
@@ -67,7 +68,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       try{
         const players=free.filter(q=>q!==c).map(q=>{
           const book=progress(seat(q).progress);
-          return {...describe(q),...(q.workshopV1?{workshop:true}:{}),hallOpen:hallAccess(book).ok,unlocks:{normal:book.unlocked,hard:book.hard.unlocked},endlessStart:floorFor(q.arcId,book),strategyStart:floorFor(q.arcId,book,true)};
+          return {...describe(q),...(q.workshopV1?{workshop:true}:{}),...(q.workshopV2?{workshopV2:true}:{}),hallOpen:hallAccess(book).ok,unlocks:{normal:book.unlocked,hard:book.hard.unlocked},endlessStart:floorFor(q.arcId,book),strategyStart:floorFor(q.arcId,book,true)};
         });
         // Only the owner of this connection can see its progress and results.
         const book=progress(seat(c).progress);
@@ -95,7 +96,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
   function valid(entry){
     return now()<entry.table.until&&entry.table.players.every(q=>{
       const peer=entry.peers.get(q.id);
-      return present(peer)&&peer.arcId===q.id&&allow(peer)&&peer.hp>=q.hp&&invited.get(q.id)===entry;
+      return present(peer)&&(entry.table.workshop?.format!==2||peer.workshopV2)&&peer.arcId===q.id&&allow(peer)&&peer.hp>=q.hp&&invited.get(q.id)===entry;
     });
   }
   const model = db.db && createWorkshopModel(db.db,{now});
@@ -109,16 +110,23 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
     const reply=data=>{
       if(present(c)&&c.grant?.user?.account===owner)send(c,'workshop',{action,requestId,...model.status(owner),...data});
     };
+    const v2=c.workshopV2===true;
+    if(!v2 && Object.hasOwn(a,'cards'))return reply({error:'请刷新到新版后再使用规则卡片。'});
     if(action==='suggest'){
+      if(v2 && !checkCards(a.cards))return reply({error:'请检查规则卡片。'});
       if(!available(c))return reply({error:'当前状态无法生成，请先回到大厅。'});
       const ongoing=pendingGeneration.get(c);
+      const content=JSON.stringify([a.text,a.rules,a.cards]);
       if(ongoing){
-        if(ongoing.requestId===requestId)return;
+        if(ongoing.requestId===requestId){
+          if(ongoing.content!==content)reply({error:'同一请求不能更改内容，请重新生成。'});
+          return;
+        }
         return reply({error:'已有请求正在生成，请稍候。'});
       }
       const controller=new AbortController();
-      pendingGeneration.set(c,{controller,requestId});
-      model.suggest({owner,requestId,text:a.text,rules:a.rules,signal:controller.signal})
+      pendingGeneration.set(c,{controller,requestId,content});
+      model.suggest({owner,requestId,text:a.text,rules:a.rules,cards:a.cards,signal:controller.signal})
         .then(data=>{if(!controller.signal.aborted)reply(data);})
         .catch(()=>{if(!controller.signal.aborted)reply({error:'服务暂不可用，请手动调整。'});})
         .finally(()=>pendingGeneration.delete(c));
@@ -129,16 +137,17 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       if(process.env.WORKSHOP_OPEN==='0')return response(c,'暂时不能新建工坊对局');
       const solo=a.practice==='solo';
       if(['mode','variant','bestOf','mapChoice','mapId','difficulty','workshop','chapter','secret','dojo','endlessStart'].some(k=>Object.hasOwn(a,k)) ||
-        (solo ? a.id!=null || a.size && a.size!==1 || a.others?.length : a.practice || a.rules!==undefined))
+        (solo ? a.id!=null || a.size && a.size!==1 || a.others?.length : a.practice || a.rules!==undefined || a.cards!==undefined))
         return response(c,'仅支持神通单局，好友局请使用已保存的版本。');
-      const work=solo?{name:'草稿试玩',version:0,rules:checkRules(a.rules)}:loadWork(db.db,owner,a.id,a.version);
-      if(!work?.rules)return response(c,'规则或作品版本无效，请重新检查。');
-      const snapshot={...work,format:1,creator:c.arcId,author:describe(c).name};
+      const work=solo?{name:'草稿试玩',version:0,rules:checkRules(a.rules),cards:v2?checkCards(a.cards):[]}:loadWork(db.db,owner,a.id,a.version);
+      if(!work?.rules || !work.cards)return response(c,'规则或作品版本无效，请重新检查。');
+      const {cards,...base}=work;
+      const snapshot={...base,...(cards.length?{format:2,cards}:{format:1}),creator:c.arcId,author:describe(c).name};
       return create(c,{mode:'bed',mapChoice:'palace',variant:'magic',
         ...(solo?{practice:'solo',size:1,difficulty:'normal',others:[]}:{size:a.size,others:a.others})},snapshot);
     }
-    const result=action==='list'?{}:changeWork(db,owner,a);
-    reply(result.error?result:{...result,works:listWorks(db.db,owner)});
+    const result=action==='list'?{}:changeWork(db,owner,a,v2);
+    reply(result.error?result:{...result,works:listWorks(db.db,owner,v2)});
   }
   function create(c,a,workshopSnapshot){
     if(!supported(a.mode))return response(c,'玩法已下线，请更新后再试');
@@ -158,7 +167,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
     if(new Set(ids).size!==ids.length||peers.get(c.arcId)!==c||!ids.every(id=>available(peers.get(id)))){
       return response(c,'人数不符或好友正在忙，请重新选择');
     }
-    if(workshopSnapshot&&ids.some(id=>!peers.get(id).workshopV1))return response(c,'请邀请已更新游戏的好友');
+    if(workshopSnapshot&&ids.some(id=>!peers.get(id).workshopV1||workshopSnapshot.format===2&&!peers.get(id).workshopV2))return response(c,'请邀请已更新游戏的好友');
     const difficulty=a.difficulty??'normal';
     const start=a.endlessStart??0;
     const strategy=a.strategy===true;
@@ -329,7 +338,11 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       if(entry?.peers.get(c.arcId)===c)cancel(entry,'有玩家离线，邀约已取消');
       sessionFor(c.arcId)?.remove(c);
     },
-    attach(c){return !!sessionFor(c.arcId)?.attach(c);},
+    attach(c){
+      const session=sessionFor(c.arcId);
+      if(session?.match.workshop?.format===2 && !c.workshopV2)return false;
+      return !!session?.attach(c);
+    },
     get active(){return !!(tables.size||matches.size);},
     get match(){return matches.values().next().value?.match??null;},
     get matches(){return [...matches].map(s=>s.match);},
@@ -340,7 +353,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       const s=seat(c);
       c.arcId=s.id;c.arcJoin=now();c.arcSynced=false;
       const session=sessionFor(s.id);
-      return {resume:!!session,restore:s.restore,...(session?.match.workshop?{workshop:true}:{})};
+      return {resume:!!session,restore:s.restore,...(session?.match.workshop?{workshop:true}:{}),...(session?.match.workshop?.format===2?{workshopV2:true}:{})};
     },
     restored(c){db.restored(c.arcId||seat(c).id);},
     flush(){for(const session of matches)session.flush();},

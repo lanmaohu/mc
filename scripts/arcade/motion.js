@@ -84,7 +84,8 @@ export function move(p,input,terrain,m,boost) {
   p.yaw=input.yaw;p.pitch=input.pitch;
   const slow=p.crouch=!!input.crouch;
   const h=slow?1.46:1.78;
-  const speed=(slow?1.65:5.5)*.05/norm*(p.slowUntil>m.time ? .5 : 1);
+  const haste=m.ruleState && p.speedUntil>m.time ? 1+p.speedPct/100 : 1;
+  const speed=(slow?1.65:5.5)*.05/norm*(p.slowUntil>m.time ? .5 : 1)*haste;
   const vx=(v.x*input.forward-v.z*input.side)*speed;
   const vz=(v.z*input.forward+v.x*input.side)*speed;
   if(input.jump){

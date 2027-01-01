@@ -1,5 +1,7 @@
 import * as fort from '../sky/bastion.js';
 import { checkRules } from '../sky/workshopRules.js';
+import { checkCards } from '../sky/workshopCards.js';
+import { clearRuleEffects, clearRuleState, initRuleState } from '../sky/ruleEngine.js';
 import * as cache from '../sky/cache.js';
 import {startSeries} from '../sky/series.js';
 import { trainingEvent } from '../sky/training.js';
@@ -26,7 +28,8 @@ export function createGame(settings,people){
   if (settings.workshop !== undefined) {
     const { workshop, mode, variant, mapId, mapChoice, bestOf, practice, difficulty, size } = settings;
     const rules = checkRules(workshop?.rules);
-    if (!rules || workshop.format !== 1 || mode !== 'bed' || variant !== 'magic' ||
+    const cards = checkCards(workshop?.cards === undefined && workshop?.format === 1 ? [] : workshop?.cards);
+    if (!rules || !cards || workshop.format !== (cards.length ? 2 : 1) || mode !== 'bed' || variant !== 'magic' ||
         (mapId !== undefined && mapId !== 'palace') || (mapChoice !== undefined && mapChoice !== 'palace') ||
         (bestOf !== undefined && bestOf !== 1) ||
         (practice && (practice !== 'solo' || size !== 1 || difficulty !== 'normal'))) {
@@ -34,7 +37,8 @@ export function createGame(settings,people){
     }
     // Never retain a mutable reference to the draft or invitation.
     settings = { ...settings, mapId: 'palace', mapChoice: 'palace',
-      workshop: Object.freeze({ ...workshop, rules: Object.freeze(rules) }) };
+      workshop: Object.freeze({ ...workshop, rules: Object.freeze(rules),
+        ...(workshop.cards !== undefined ? {cards: Object.freeze(cards.map(Object.freeze))} : {}) }) };
   }
   if(settings.practice){
     const allies=settings.practice==='ally'?1:0;
@@ -60,6 +64,7 @@ export function createGame(settings,people){
       m.mines=market.makeMines(map.mines);
       cache.initCache(m);
       fort.initBastion(m);
+      initRuleState(m);
       m.players.forEach((p,i)=>{Object.assign(p,{...players[i],...p});market.kit(p);Object.assign(p,board.safeSpawn(m,p));});
       break;
     }
@@ -253,7 +258,7 @@ function swing(m,p,u,solid) {
   if(q){if(magic.melee(m,p,q,true)?.ok)push(q,p,.7);}
   else fort.meleeTower(m,p,solid);
 }
-function excavate(m,p,u,solid) {
+function excavate(m,p,u,solid,ruleEvents) {
   const target=u.dig?facing(p,solid).target:null;
   const team=target&&board.bedAt(m,target.hit);
   // Holding dig across a bed shield must not start a new channel. Digging
@@ -266,6 +271,7 @@ function excavate(m,p,u,solid) {
   }
   const attempt=round.digBed(m,p,team,team?Math.max(target.t,dist(p,target.hit)):Infinity);
   if(attempt.broken){
+    ruleEvents?.push({type:'break',actor:p,lost:attempt.broken});
     fort.clearFallen(m);
     notice(m,attempt.message);
     for(const q of m.players) feedback(q,'bed',q.team===attempt.broken?-1:1,m.time);
@@ -288,6 +294,7 @@ export function readInput(data){
     side:num(data.side,1),crouch:!!data.crouch,jump:!!data.jump,attack:!!data.attack,dig:!!data.dig,bow:!!data.bow};
 }
 export function advance(m,inputs){
+  if(m.ruleState && (m.paused || m.result || m.stage!=='play'))return m.result;
   m.time+=50;
   if(m.mode==='bed'){
     const phase=round.phase(m);
@@ -315,12 +322,13 @@ export function advance(m,inputs){
   }
   switch(m.mode){
     case 'bed':{
+      const ruleEvents=m.ruleState?[]:null;
       updateShots(m,solid);
       round.storm(m,(pos,time)=>board.inZone(pos,time,m));
       for(const team of magic.teamTick(m,(x,z)=>board.ground(x,z,m))||[])notice(m,'敌人进入我方基地！',team);
       for(const p of m.players)if(alive(p)){
         magic.itemTick(m,p,{grounded:p.grounded,spawn:safePearl(m,p)});
-        excavate(m,p,inputs.get(p.id)||{},solid);
+        excavate(m,p,inputs.get(p.id)||{},solid,ruleEvents);
       }
       for(const drop of market.mineTick(m)){
         const recipient=m.players.find(q=>q.id===drop.id);
@@ -328,7 +336,7 @@ export function advance(m,inputs){
         if(recipient&&!recipient.bot)trainingEvent(m,recipient,drop);
       }
       fort.tickBastion(m);
-      const settled=round.settle(m,board.safeSpawn,market.kit);
+      const settled=round.settle(m,board.safeSpawn,market.kit,ruleEvents);
       if(settled.events.length)invalidateOrders(m);
       for(const e of settled.events)notice(m,e);
       if(!settled.result){tickBeacon(m);cache.tickCache(m);}
@@ -350,15 +358,18 @@ export function disconnectGame(m,p){
 }
 export function ownData(m,p){
   return {...p,receipts:undefined,feedbackId:undefined,enemyDamage:undefined,
+    ...(m.ruleState?{speedLayers:undefined}:{}),
     chargeMs:p.charge==null?0:clamp(m.time-p.charge,0,1000),
     feedback:(p.feedback||[]).filter(e=>m.time-e.at<1600)};
 }
 export function verdict(m,p){
+  clearRuleEffects(m,p);
   p.left=true;p.out=true;p.online=false;p.hp=0;p.respawnAt=null;
   if(m.mode==='journey'){p.eligible=false;leader(m);}
   if(m.mode==='bed')invalidateOrders(m);
   if(m.endless)return {reason:'队员离场，无尽挑战结束'};
   const remaining=participants(m);
+  if(m.ruleState&&!remaining.some(q=>q.team===p.team))clearRuleState(m);
   if(!remaining.length&&m.mode==='journey'&&m.players.some(q=>q.earnedStage))return {reason:'已保存通关进度'};
   if(!remaining.length)return {abort:true,reason:'本局已中止'};
   if(m.mode==='bed'){

@@ -2,6 +2,7 @@ import { count, received } from '../arcade/feedback.js';
 import { blockTime, DUTIES } from './defense.js';
 import { rulesFor, workshopStages } from './workshopRules.js';
 import {isShielded} from './bastion.js';
+import { clearRuleEffects, clearRuleState, expireRuleEffects, resolveRules, strikeLightning } from './ruleEngine.js';
 const TEAMS = ['red', 'blue'];
 const LABEL = { red: '红日', blue: '蓝月' };
 const ROLES = ['steve', 'wukong', 'bajie', 'shaseng', 'tangseng'];
@@ -141,7 +142,10 @@ function alive(p) {
 }
 
 function finish(m, winner, reason, aborted = false) {
-  if (!m.result) m.result = { winner, reason, aborted };
+  if (!m.result) {
+    clearRuleState(m);
+    m.result = { winner, reason, aborted };
+  }
   return m.result;
 }
 
@@ -172,6 +176,10 @@ function adjudicate(m, timeout = false) {
 export function phase(m) {
   const events = [];
   if (!m.paused && !m.result) {
+    if (m.ruleState) {
+      if (m.time >= 900000) clearRuleState(m);
+      else expireRuleEffects(m);
+    }
     const stages = workshopStages(rulesFor(m));
     while (m.stageIndex < stages.length && m.time >= stages[m.stageIndex][0]) {
       const [, message, type] = stages[m.stageIndex++];
@@ -239,6 +247,7 @@ export function digBed(m, p, team, visibleDistance = Infinity) {
 }
 
 function die(m, p, kit) {
+  clearRuleEffects(m, p);
   p.deaths++;
   count(p, 'deaths');
   interrupt(p);
@@ -269,13 +278,17 @@ function deathSnapshot(m, p) {
 
 // Resolve ALL deaths before testing victory. A locked respawn survives
 // destruction of its bed, and each respawn reserves its own landing cell.
-export function settle(m, safeSpawn, kit) {
+export function settle(m, safeSpawn, kit, ruleEvents = m.ruleState ? [] : null) {
   const events = [];
   if (m.paused || m.result) return { events, result: m.result };
+  if (m.ruleState) strikeLightning(m);
   const deaths = m.players.filter(p => participating(p) && !p.respawnAt && !alive(p))
     .map(p => deathSnapshot(m, p));
   for (const {p, killer, iron, gold} of deaths) {
-    if (killer) killer.kills++;
+    if (killer) {
+      killer.kills++;
+      if (!killer.left) ruleEvents?.push({ type: 'kill', actor: killer });
+    }
     if (iron || gold) {
       killer.bag.iron += iron;
       killer.bag.gold += gold;
@@ -291,12 +304,16 @@ export function settle(m, safeSpawn, kit) {
     const spawn = safeSpawn(m, p);
     if (!spawn) continue;
     Object.assign(p, spawn, { hp: 100, grounded: true, respawnAt: 0, protectedUntil: m.time + 2000 });
+    ruleEvents?.push({ type: 'respawn', actor: p });
     events.push(p.name + (m.teams[p.team].bed ? ' 已复活' : ' 已复活，最后一命'));
   }
-  return { events, result: adjudicate(m) };
+  const result = adjudicate(m);
+  if (!result && m.ruleState) resolveRules(m, ruleEvents);
+  return { events, result };
 }
 
-function forfeit(p, reason) {
+function forfeit(m, p, reason) {
+  clearRuleEffects(m, p);
   p.left = p.out = true;
   p.leftReason = reason;
   p.respawnAt = 0;
@@ -306,7 +323,7 @@ function forfeit(p, reason) {
 
 export function quit(m, p) {
   if (m.result || !participating(p)) return m.result;
-  forfeit(p, '主动退赛');
+  forfeit(m, p, '主动退赛');
   return adjudicate(m);
 }
 
@@ -335,7 +352,7 @@ export function pauseTick(m, now, allSynced = true) {
     } else {
       for (const p of expired) {
         p.offlineMs = 45000;
-        forfeit(p, '断线超时');
+        forfeit(m, p, '断线超时');
       }
       if (!adjudicate(m)) {
         if (offline.some(participating) || !allSynced) m.resumeAt = null;

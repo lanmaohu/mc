@@ -1,3 +1,4 @@
+import {ruleStatus,ruleAlert,ruleHelp} from './ruleBattle.js';
 import {workshopSummary} from './workshopView.js';
 import {hallResult,hallRules} from './secretPanel.js';
 import {thunderStatus} from './thunderView.js';
@@ -279,14 +280,15 @@ export function playSheet(a){
       btn('exit','返回世界')+(custom?.mine?btn('returnWorkshop','回工坊改下一局'):btn('returnLobby','回大厅'))+(retry?btn('retryPractice',m.votes?.includes(p.id)?'已同意 · 等待好友':'同难度再来','gold',!(m.wait>0)||m.votes?.includes(p.id)):
         m.rematch?btn('again','换边再战 '+m.votes.length+'/'+m.players.length,'gold',m.votes.includes(p.id)):''));
   }
-  if(a.page==='help')return sheet(title(m.mode,m),rules(m.mode,m)+note('WASD 或摇杆移动，拖动画面转向。空格跳跃，Shift 蹲行。按 E 打开功能栏，Esc 返回。')+
+  if(a.page==='help')return sheet(title(m.mode,m),rules(m.mode,m)+ruleHelp(m)+note('WASD 或摇杆移动，拖动画面转向。空格跳跃，Shift 蹲行。按 E 打开功能栏，Esc 返回。')+
     note('长按攻击可连续挥击，切弓后蓄力一秒。V 预览技能，再次点击施放。')+
     (m.journey?note('C 切换第一或第三人称。备战时点就绪，全队就绪后 2 秒开战。'):'' )+
     (m.secret?note(hallRules):m.journey&&!m.endless?note(comboRule):'')+
     (trainingHint(m)?note('走近矿机采 4 铁 → 商人购买 16 云块 → 到桥头预览并长按搭桥。')+
       btn('lesson',a.skipTraining?'重看引导':'跳过引导'):'')+
     (m.mode==='bed'?note('按 M 或点地图、标记查看实时桥路。选目的地查看省料路线，双人点发给队友才下令。求援、敌人偷家可直接呼叫。神通夺旗或夺宝时站在地面圈内，双方争夺会清空进度，隐身不参与。'+(m.workshop?'中岛宝箱按本局时间表出现':'中岛宝箱在 1 分 40 秒、4 分 40 秒、7 分 40 秒出现')+'，站稳 3 秒取宝。爆破箭切到远程蓄力即可使用。')+
-      note('基地一侧是铁金矿，另一侧找肥鱼商人。左键攻击、F 挖掘、右键放置、B 预览搭桥，再按住 B 或搭桥键连续建造。背包可包床、开防坠、存取资源。'):''),close+btn('settings','操作设置'));
+      note('基地一侧是铁金矿，另一侧找肥鱼商人。左键攻击、F 挖掘、右键放置、B 预览搭桥，再按住 B 或搭桥键连续建造。背包可包床、开防坠、存取资源。'):''),
+    close+(m.workshop?.format===2?btn('perspective',a.view?.thirdPerson?'切到第一人称':'切到第三人称'):'')+btn('settings','操作设置'));
   if(m.mode==='bed'){
     if(a.page==='shop')return marketSheet(a,btn);
     return sheet('本局背包',line((MAPS[m.mapId]?.name||'云海天宫')+' · '+(dutyNote[p.duty]||'未选分工'))+line(funds(p))+'<h3>建造材料</h3>'+owned(p.bag,build,'select',a.item)+
@@ -369,7 +371,8 @@ function journeyGuide(a){
 export function controls(a){
   const m=a.m,p=m.me,j=m.journey,t=m.time;
   let top=btn('help','?')+btn('leave','退出'),actions='',gear='',info='',alert=m.news||'';
-  const hp='♥ '+Math.max(0,Math.ceil(p.hp));
+  const health=q=>'♥ '+Math.max(0,Math.ceil(q.hp))+(m.workshop?.format===2?'/'+(q.maxHp??100):'');
+  const hp=health(p);
   let status=clock(t);
   const others=m.players.filter(q=>q.id!==p.id&&!q.left&&q.team===p.team);
   if(m.mode==='bed'){
@@ -379,7 +382,7 @@ export function controls(a){
     const shields=shieldStatus(m).trim(),perk=cacheBuff(m).trim();
     info=(m.practice?levels[m.difficulty]+'练习 ':'')+team(p.team)+' '+hp+'　'+funds(p)+(perk?'　<span class="ca-resource">'+perk+'</span>':'')+
       (shields?'　<span class="ca-resource">'+shields+'</span>':'');
-    if(others.length)info+='<br>队友 '+others.map(q=>'<span class="ca-friend-name">'+esc(q.name)+'</span> '+(q.respawnAt?sec(q.respawnAt-t):q.out?'淘汰':'♥ '+q.hp+' '+['无甲','铁甲','钻甲'][q.armor||0]+(q.sword?' 强剑':' 剑')+(q.bow?' 弓':''))).join(' · ');
+    if(others.length)info+='<br>队友 '+others.map(q=>'<span class="ca-friend-name">'+esc(q.name)+'</span> '+(q.respawnAt?sec(q.respawnAt-t):q.out?'淘汰':health(q)+' '+['无甲','铁甲','钻甲'][q.armor||0]+(q.sword?' 强剑':' 剑')+(q.bow?' 弓':''))).join(' · ');
     const lesson=!a.skipTraining&&trainingHint(m,p,a.yaw);
     if(lesson&&!alert&&!a.preview){
       alert=[lesson.arrow,lesson.text,lesson.distance?lesson.distance+'格':'',lesson.seconds?lesson.seconds+'秒':''].filter(Boolean).join(' ');
@@ -394,6 +397,7 @@ export function controls(a){
     if(rush)alert=rush;
     if(m.tactics?.trigger&&!rush)alert=m.tactics.trigger;
     const debuff=p.slowUntil>t?['冰冻',p.slowUntil]:p.weakUntil>t?['虚弱',p.weakUntil]:m.blind?['失明',p.blindUntil]:null;
+    info+=ruleStatus(m);
     if(debuff)info+='　'+debuff[0]+' '+sec(debuff[1]-t);
     actions+=hold('dig','挖掘')+btn('place',build[a.item]+' '+p.bag[a.item]);
     if(!m.teams[p.team].bed)alert='最后一命';
@@ -467,6 +471,7 @@ export function controls(a){
   }
   if(j?.phase==='fight')alert=m.secret?thunderStatus(m,a.yaw).status:blastHint(m,a.yaw)||warningHint(j,p,a.yaw,t)||alert;
   if(m.threat)alert='⚠ 有人在拆你的床！';
+  alert=ruleAlert(m)||alert;
   const dead=p.out||p.eliminated;
   if(dead)alert=m.follow?'已淘汰 · 跟随队友观战':'已淘汰 · 等待结算';
   if(p.respawnAt||p.reviveAt)alert='即将复活 '+sec((p.respawnAt||p.reviveAt)-t);

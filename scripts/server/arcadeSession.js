@@ -1,3 +1,4 @@
+import {clearRuleState} from '../sky/ruleEngine.js';
 import {publicWorkshop} from './workshopStore.js';
 import {publicBastion} from '../sky/bastion.js';
 import {publicCache,interruptCache} from '../sky/cache.js';
@@ -18,8 +19,8 @@ import {action,advance,createGame,disconnectGame,ownData,participants,readInput,
 const terminal=m=>m.stage==='result';
 const findSeat=(m,id)=>m.players.find(p=>!p.bot&&p.id===id&&!p.left&&!p.returned);
 const keys=(obj,names)=>Object.fromEntries(names.map(k=>[k,obj[k]]));
-function publicSeat(p){
-  return keys(p,['id','bot','team','name','role','duty','x','y','z','yaw','pitch','hp','reviveAt','out','left','online','remaining','respawnAt','eliminated','shieldUntil','cacheShieldUntil','swing','downUntil','relic','armor','crouch','protectedUntil','channel']);
+function publicSeat(p,v2){
+  return keys(p,[...(v2?['maxHp','giantUntil']:[]),'id','bot','team','name','role','duty','x','y','z','yaw','pitch','hp','reviveAt','out','left','online','remaining','respawnAt','eliminated','shieldUntil','cacheShieldUntil','swing','downUntil','relic','armor','crouch','protectedUntil','channel']);
 }
 
 export function visibleGame(m,me){
@@ -27,6 +28,11 @@ export function visibleGame(m,me){
   const v=keys(m,['id','mode','size','variant','leader','practice','difficulty','dojo','secret','time','countdown','stage','resume','result','returnAt','canRetryPractice','rematch','votes','shots','journey','paused']);
   v.me=ownData(m,me);
   if(m.workshop)v.workshop=publicWorkshop(m.workshop,me.id);
+  const v2=m.workshop?.format===2;
+  if(v2){
+    const {warning,log}=m.ruleState;
+    v.ruleState={warning,...(m.practice && v.workshop.mine?{log}:{})};
+  }
   const bed=m.mode==='bed';
   const spectator=bed&&(me.out||me.eliminated);
   const viewer=spectator?m.players.find(q=>q.team===me.team&&q.hp>0&&q.online&&!q.left&&!q.out&&!q.eliminated&&!q.respawnAt):me;
@@ -42,7 +48,7 @@ export function visibleGame(m,me){
     return dx*d.x+dz*d.z>=0&&lineOfSight(viewer,q,solid);
   };
   v.players=m.players.filter(visible).map(q=>q.team===me.team&&bed?
-    {...publicSeat(q),sword:q.sword,bow:q.bow,pick:q.pick}:publicSeat(q));
+    {...publicSeat(q,v2),sword:q.sword,bow:q.bow,pick:q.pick}:publicSeat(q,v2));
   if(bed){
     if(m.series)v.series=seriesView(m,me);
     v.mapId=m.mapId||'palace';
@@ -58,7 +64,7 @@ export function visibleGame(m,me){
     v.teams=Object.fromEntries(Object.entries(m.teams).map(([k,t])=>[k,{bed:t.bed,upgrades:k===me.team?t.upgrades:{}}]));
     v.mines=m.mines.map(site=>keys(site,['kind','x','z','count','nextAt','id']));
     v.blocks=m.blocks;
-    v.tracks=spectator||v.blind?[]:m.players.filter(q=>q.veilUntil>m.time&&q.movedAt>m.time-500).map(q=>({x:Math.round(q.x),y:q.y,z:Math.round(q.z)}));
+    v.tracks=v2||spectator||v.blind?[]:m.players.filter(q=>q.veilUntil>m.time&&q.movedAt>m.time-500).map(q=>({x:Math.round(q.x),y:q.y,z:Math.round(q.z)}));
     v.threat=m.players.some(q=>q.team!==me.team&&q.dig?.team===me.team);
   }
   if(m.journey){
@@ -88,7 +94,7 @@ export function visibleGame(m,me){
 }
 
 function changed(m){
-  return JSON.stringify([m.stage,m.result,m.shots.length,m.teams,m.blocks,m.rush,m.beacon,m.cache,m.bastion?.red,m.bastion?.blue,m.journey?.phase,m.journey?.stage,m.journey?.mirror?.serial,m.endless?.boonUntil,
+  return JSON.stringify([m.stage,m.result,m.ruleState?.warning,m.ruleState?.ticks,m.shots.length,m.teams,m.blocks,m.rush,m.beacon,m.cache,m.bastion?.red,m.bastion?.blue,m.journey?.phase,m.journey?.stage,m.journey?.mirror?.serial,m.endless?.boonUntil,
     m.players.map(p=>[p.hp,p.bag,p.respawnAt,p.out,p.eliminated,p.kills,p.lamp,p.cacheShield,p.blastUntil])]);
 }
 
@@ -173,6 +179,7 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
     if(m.mode==='bed'&&!result.winner&&!result.abort)result.draw=true;
     m.result=result;
     if(m.mode==='bed')clearTactics(m);
+    if(m.workshop?.format===2)clearRuleState(m);
     if(m.strategy)resetBoons(m);
     if(m.endless||m.dojo||m.series)m.reports=[];
     else if(!m.journey||!m.reports?.length)m.reports=results(m,result);

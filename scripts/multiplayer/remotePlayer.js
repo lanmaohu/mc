@@ -63,6 +63,7 @@ export class RemotePlayer extends THREE.Group {
     this.playerId = initialState.id;
     this.name = initialState.name || '队友';
     this.displayName = initialState.displayName;
+    this.opponent = initialState.opponent === true;
     this.role = initialState.role;
     this.armorColor = initialState.color ?? 0xe11d48;
 
@@ -258,7 +259,7 @@ export class RemotePlayer extends THREE.Group {
     ctx.fillStyle = '#fde047';
     ctx.font = 'bold 22px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`★ ${this.guardian ? '南门守护者 · ' : ''}${this.displayName ?? this.name} ${this.teamDamage ? '[友伤开启]' : '[队友]'}`, w / 2, 31, w - 18);
+    ctx.fillText(`★ ${this.guardian ? '南门守护者 · ' : ''}${this.displayName ?? this.name} ${this.opponent ? '[对手]' : this.teamDamage ? '[友伤开启]' : '[队友]'}`, w / 2, 31, w - 18);
 
     if (this.isDead) {
       ctx.fillStyle = '#fca5a5';

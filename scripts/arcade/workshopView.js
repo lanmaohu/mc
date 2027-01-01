@@ -1,23 +1,9 @@
 import { DEFAULT_RULES, FIELDS, changedRules, chestTimes } from '../sky/workshopRules.js';
 
-const art = new URL('./art/sky.svg', import.meta.url).href;
-const keys = Object.keys(DEFAULT_RULES);
-const escape = s => String(s ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
-  .replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-const graphemes = typeof Intl.Segmenter === 'function'
-  ? new Intl.Segmenter('zh', {granularity:'grapheme'}) : null;
-export const count = s => Array.from(graphemes ? graphemes.segment(s) : s).length;
-const button = (key, text, style='', disabled=false, label='') =>
-  `<button type="button" data-k="ws/${escape(key)}" class="${style}"${disabled?' disabled':''}${label?' aria-label="'+escape(label)+'"':''}>${escape(text)}</button>`;
-const row = contents => '<div class="ws-row">'+contents+'</div>';
-const tile = contents => '<div class="ws-tile">'+contents+'</div>';
-const actions = (...buttons) => '<div class="ws-actions">'+buttons.join('')+'</div>';
-const hint = text => '<small>'+escape(text)+'</small>';
-const tag = (text,style='') => '<span class="ws-tag '+style+'">'+escape(text)+'</span>';
-const clock = sec => [Math.floor(sec / 60),sec%60].map(n => String(n).padStart(2,'0')).join(':');
-const number = (key, n) => key.endsWith('Ms') ? n/1000 : n;
-const unit = key => key==='towerDamage'?'点':key==='bedMinute'?'分钟':'秒';
-const value = (key, n) => number(key,n)+' '+unit(key);
+import { art, keys, escape, count, button, row, tile, actions, hint, tag, clock, number, value } from './workshopUI.js';
+import { cardEditor, cardForm, cardList } from './workshopCardView.js';
+export { count } from './workshopUI.js';
+
 const chestLine = rules => '宝箱 '+chestTimes(rules).map(clock).join(' / ');
 const identity = w => escape(w.name)+(w.version?' · v'+w.version:' · 试玩');
 const workLine = r => '第 '+r.bedMinute+' 分钟消床 · '+chestLine(r)+' · 箭塔伤害 '+r.towerDamage;
@@ -37,6 +23,7 @@ export function workshopSummary(w) {
   return `<section class="ws-summary">${row('<b>'+identity(w)+'</b>'+tag('自定义 · 不计榜','ws-sun'))}
     ${hint(who+'神通 · 云海天宫 · 本局规则已锁定')}
     ${changes(from,w.rules) || hint('六项规则均与标准神通一致')}
+    ${cardList(w.cards)}
     ${hint(chestLine(w.rules)+'，共三轮 · 最迟 15:00 决胜')}</section>`;
 }
 
@@ -104,17 +91,19 @@ function manual(s) {
 }
 
 function library(s) {
-  if (!s.works.length) return tile('<b>还没有保存过的玩法</b>'+hint('从示例开始，或直接手调六项规则。')+button('done','回到编辑器'));
+  if (!s.works.length) return tile('<b>还没有保存过的玩法</b>'+hint('从示例开始，或直接手动编辑。')+button('done','回到编辑器'));
   return s.works.map((w,i) => tile(row('<b>'+identity(w)+'</b>'+tag('账号私有'))+
-    hint(workLine(w.rules))+actions(button('pick/'+i,'邀请好友','gold'),button('edit/'+i,'继续编辑'),
-      button('history/'+i,'版本记录'),button('rename/'+i,'改名'),button('delete/'+i,'删除','danger')))).join('');
+    (w.corrupt ? hint('此版本无法读取，请在版本记录中恢复可用版本。') :
+      hint(workLine(w.rules)+(w.cards?.length?' · '+w.cards.length+' 条玩法规则':'')))+
+    actions(button('pick/'+i,'邀请好友','gold',w.corrupt),button('edit/'+i,'继续编辑','',w.corrupt),
+      button('history/'+i,'版本记录'),button('rename/'+i,'改名','',w.corrupt),button('delete/'+i,'删除','danger')))).join('');
 }
 
 function versions(s) {
   return hint('保留最近 10 版。恢复后另存为新版本。')+
     s.target.versions.map((v,i)=>tile(row('<b>'+identity(v)+'</b>'+(v.version===s.target.version
-      ?tag('使用中','ws-mint'):button('restore/'+i,'恢复此版')))+
-      (changes(DEFAULT_RULES,v.rules)||hint('与标准神通一致')))).join('');
+      ?tag('使用中','ws-mint'):button('restore/'+i,'恢复此版','',v.corrupt)))+
+      (v.corrupt?hint('此版本无法读取。'):(changes(DEFAULT_RULES,v.rules)||hint('基础设置与标准神通一致'))+cardList(v.cards)))).join('');
 }
 
 function naming(s) {
@@ -122,7 +111,7 @@ function naming(s) {
   return tile(row('<b>保存到我的玩法</b>'+tag('将生成 v'+next))+
     `<div class="ws-prompt">${row('<label for="ws-name">作品名称</label>'+tag(count(s.name)+' / 16 字','ws-count'))}
       <input id="ws-name" data-ws="name" maxlength="256" value="${escape(s.name)}" placeholder="给玩法取个名字" autocomplete="off"${s.pending?' disabled':''}>
-    </div>`+hint('账号内不可重名。保存后可以邀请同房好友。')+hint(workLine(s.rules)))+
+    </div>`+hint('账号内不可重名。保存后可以邀请同房好友。')+hint(workLine(s.rules))+cardList(s.cards))+
     (s.work&&!s.copy ? actions(button('copy','另存新作品'),button('reload','重新加载')) : '');
 }
 
@@ -132,7 +121,7 @@ function invite(s) {
   return workshopSummary(s.work)+tile(row('<b>选择同房好友 · '+selected.length+' / '+max+'</b>'+
     actions(...[1,2].map(n=>button('size/'+n,n+'V'+n,n===size?'chosen':''))))+
     actions(...players.map(p=>button('friend/'+p.id,p.name,selected.includes(p.id)?'chosen':'',selected.length===max&&!selected.includes(p.id))))+
-    hint(players.length?'发出邀请后，好友有 15 秒接受，随后有 30 秒准备。':'暂无空闲好友。可以先和电脑试一局。'));
+    hint(players.length?'发出邀请后，好友有 15 秒接受，随后有 30 秒准备。':s.cards.length?'暂无支持新规则的空闲好友。请让好友刷新页面再试。':'暂无空闲好友。可以先和电脑试一局。'));
 }
 
 export function workshopSheet(s) {
@@ -144,8 +133,11 @@ export function workshopSheet(s) {
     foot = button('back','取消','',locked)+button('confirm',locked?'处理中…':'确认',s.confirm.danger?'danger':'gold',locked);
     menu = '';
   } else switch (s.page) {
+    case 'card':
+      ({body,foot}=cardForm(s));
+      break;
     case 'manual':
-      body = manual(s);
+      body = manual(s)+(s.v2?timeline(s.rules):'');
       foot = button('try','人机试玩')+button('done','完成调整','gold');
       break;
     case 'library':
@@ -157,7 +149,8 @@ export function workshopSheet(s) {
       break;
     case 'name':
       body = naming(s);
-      foot = button('try','人机试玩','',locked)+button('submit',locked?'保存中…':'保存作品','gold',locked);
+      foot = s.v2 ? button('submit','保存作品','',locked)+button('submitInvite',locked?'保存中…':'保存并邀请','gold',locked) :
+        button('try','人机试玩','',locked)+button('submit',locked?'保存中…':'保存作品','gold',locked);
       break;
     case 'invite': {
       body = invite(s);
@@ -166,12 +159,14 @@ export function workshopSheet(s) {
       break;
     }
     default:
-      body = editor(s);
-      menu = button('back','‹ 大厅')+button('library','我的玩法 '+s.works.length+'/20');
+      body = s.v2?cardEditor(s):editor(s);
+      menu = (s.v2?'<div class="ws-tabs">'+button('done','玩法规则','ws-current')+
+        button('manual','基础设置','ws-quiet')+'</div>':'')+
+        button('back','‹ 大厅','ws-quiet')+button('library','我的玩法 '+s.works.length+'/20');
   }
-  const title = {library:'我的玩法',manual:'调整规则',history:'版本记录',name:'保存作品',invite:'邀请好友'}[s.page] || 'AI 创造工坊';
+  const title = {library:'我的玩法',card:'玩法规则',manual:s.v2?'基础设置':'调整规则',history:'版本记录',name:'保存作品',invite:'邀请好友'}[s.page] || 'AI 创造工坊';
   const note = s.error ? '<div class="ws-issue" role="alert">'+escape(s.error)+
     (s.retry?button('retry','重试'):'')+'</div>' : '';
-  const badge = s.page==='editor'?'<div class="ws-meta">天空守床大战 · 神通 · 云海天宫 · 双方同规则</div>':'';
+  const badge = s.page==='editor'&&!s.v2?'<div class="ws-meta">天空守床大战 · 神通 · 云海天宫 · 双方同规则</div>':'';
   return {title, menu, body:'<div class="ws-body">'+note+badge+body+'</div>', foot};
 }

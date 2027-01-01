@@ -1,4 +1,6 @@
 import { DEFAULT_RULES, FIELDS, checkRules, changedRules } from '../sky/workshopRules.js';
+import { MAX_CARDS, applyEdits, checkCards, cardText } from '../sky/workshopCards.js';
+import { examples, newCard, proposal, selectedProposal, setField } from './workshopDraft.js';
 import { count, workshopSheet } from './workshopView.js';
 export { workshopSummary } from './workshopView.js';
 
@@ -38,17 +40,20 @@ export class Workshop {
     });
   }
 
+  get v2() { return this.a.workshopV2===true; }
+
   get dirty() {
     return this.name!==(this.work?.name||'') ||
+      JSON.stringify(this.cards)!==JSON.stringify(this.work?.cards||[]) ||
       Object.keys(changedRules(this.work?.rules || DEFAULT_RULES,this.rules)).length>0;
   }
 
   get unsaved() {
-    return this.dirty || !!this.text.trim() || !!this.suggestion;
+    return this.dirty || !!this.editing || !!this.text.trim() || !!this.suggestion;
   }
 
   players() {
-    return this.a.lobby.players.filter(p=>p.workshop);
+    return this.a.lobby.players.filter(p=>p.workshop && (!this.cards.length || p.workshopV2));
   }
 
   availableSelection() {
@@ -70,6 +75,9 @@ export class Workshop {
     this.work = work;
     this.name = work?.name || '';
     this.rules = work?.rules || DEFAULT_RULES;
+    this.cards = work?.cards || [];
+    this.editing = this.example = null;
+    this.viewText = this.promptOpen = this.afterSaveInvite = false;
     this.copy = false;
     this.text = '';
     this.selected = [];
@@ -81,12 +89,12 @@ export class Workshop {
   open(snapshot) {
     if (this.a.active) return;
     // Keep local unsaved trials when returning through the main world.
-    if (snapshot?.mine && !this.unsaved) {
+    if (snapshot?.mine && !this.unsaved && !(this.work && !snapshot.id)) {
       if (snapshot.id) this.load(snapshot);
-      else { this.load(null); this.rules = snapshot.rules; }
+      else { this.load(null); this.rules = snapshot.rules; this.cards = snapshot.cards || []; }
     }
     this.error = '';
-    this.page = 'editor';
+    this.page = this.editing ? 'card' : 'editor';
     this.confirm = this.cached = null;
     this.composing = false;
     this.a.setPage('workshop');
@@ -122,6 +130,10 @@ export class Workshop {
     if (this[key]!==el.value) {
       this.revision++;
       this[key] = el.value;
+      if (key==='text' && this.example && this.example.text!==el.value) {
+        this.example=null;
+        this.a.root.querySelector('.ws-samples .chosen')?.classList.remove('chosen');
+      }
       this.suggestion = null;
       this.retry = null;
       this.a.root.querySelector('.ws-issue button[data-k="ws/retry"]')?.setAttribute('hidden','');
@@ -165,16 +177,50 @@ export class Workshop {
     } else accept();
   }
 
-  revise(next,{scroll=false,undo=true}={}) {
-    const clean = checkRules(next);
-    if (!clean) return this.fail('参数超出范围或步长不正确。');
+  revise(next,{scroll=false,undo=true,cards=this.cards}={}) {
+    const clean = checkRules(next), list = checkCards(cards);
+    if (!clean || !list) return this.fail('参数超出范围或步长不正确。');
     this.revision++;
-    this.undo = undo?this.rules:null;
+    this.undo = undo?{rules:this.rules,cards:this.cards}:null;
     this.rules = clean;
+    this.cards = list;
     this.suggestion = null;
     this.error = '';
     this.retry = null;
     this.paint(scroll);
+  }
+
+  openCard(index) {
+    if (index==null && this.cards.length>=MAX_CARDS)
+      return this.fail('已有 5 条规则。请先修改或删除一条，再添加新规则。');
+    this.editing = index==null ? newCard() : this.cards[index];
+    if (!this.editing) return;
+    this.revision++;
+    this.suggestion=null;
+    this.show('card');
+  }
+
+  updateCard(edit) {
+    const change = applyEdits(this.cards,[edit]);
+    if (change.error) return this.fail(change.error);
+    this.page='editor';
+    this.editing=null;
+    this.promptOpen=false;
+    this.revise(this.rules,{scroll:true,cards:change.cards});
+  }
+
+  applySuggestion() {
+    if (!this.suggestion) return;
+    const result = selectedProposal(this.rules,this.cards,this.suggestion);
+    if (result.error || !result.size) return this.fail(result.error||'请至少选中一项建议。');
+    const apply = () => {
+      this.text = '';
+      this.promptOpen = false;
+      this.revise(result.rules,{scroll:true,cards:result.cards});
+    };
+    if (!result.remove.length) return apply();
+    const summary = result.remove.map(e=>cardText(this.cards.find(c=>c.id===e.id))).join('。');
+    this.ask('确定删除 '+result.remove.length+' 条规则？',summary+'。确认后将一起应用选中的改动。',apply,true);
   }
 
   fail(reason,retry=null) {
@@ -189,7 +235,10 @@ export class Workshop {
       clearTimeout(this.timer);
     }
     if (this.pending) return this.a.toast('请等上一次请求完成');
-    const packet = {...data,action,requestId:id};
+    const carriesDraft = ['suggest','save'].includes(action) || (action==='play' && data.practice==='solo');
+    if (carriesDraft && !this.v2 && this.cards.length)
+      return this.fail('服务器尚未支持新规则，请刷新后再试。');
+    const packet = {...(this.v2 && carriesDraft?{cards:this.cards}:{}),...data,action,requestId:id};
     const retry = ()=>this.request(action,data,id);
     this.error = '';
     this.retry = this.suggestion = null;
@@ -198,7 +247,7 @@ export class Workshop {
       this.playId = id;
       return; // Existing invitation and ready flow takes over.
     }
-    this.pending = {action,id,revision:this.revision};
+    this.pending = {action,id,revision:this.revision,invite:action==='save'&&this.afterSaveInvite};
     this.timer = setTimeout(()=>{
       this.pending = this.delayed = null;
       this.fail('未及时收到回复，草稿已保留。可以手调或重试同一请求。',retry);
@@ -221,19 +270,20 @@ export class Workshop {
     if (op.action==='suggest' && (op.revision!==this.revision || this.page!=='editor')) return this.paint();
     if (msg.error) return this.fail(msg.error,op.action==='list' ? ()=>this.request('list') : null);
     if (op.action==='suggest') {
-      const rules = checkRules({...this.rules,...msg.patch});
-      if (!rules) return this.fail('建议中的数值无效，草稿没有变化。');
-      const issues = msg.issues || [];
-      if (!Object.keys(changedRules(this.rules,rules)).length && !issues.length)
+      const suggestion = proposal(this.rules,this.cards,msg);
+      if (!suggestion || (!this.v2 && msg.edits?.length))
+        return this.fail('建议中的数值无效，草稿没有变化。');
+      if (!suggestion.changes.length && !suggestion.issues.length)
         return this.fail('规则没有变化。试试更明确的描述。');
-      this.suggestion = {rules,issues};
+      this.suggestion = suggestion;
+      this.viewText = false;
       return this.paint(true);
     }
     this.works = msg.works;
     if (op.action==='save' || op.action==='delete') {
       const saved = this.works.find(w=>w.id===msg.savedId);
       if (op.action==='save' || this.work?.id===this.target?.id) this.load(saved||null);
-      this.show('library');
+      this.show(op.invite && saved ? 'invite' : 'library');
       if(this.a.page==='workshop')this.a.toast(saved?'已保存「'+saved.name+'」v'+saved.version:'作品已删除');
     } else this.paint();
   }
@@ -248,7 +298,7 @@ export class Workshop {
 
   click(k) {
     if (this.a.page!=='workshop' || this.composing) return;
-    const [,action,arg] = k.split('/');
+    const [,action,arg,value] = k.split('/');
     if (this.pending && !['suggest','list'].includes(this.pending.action)) return;
     if (action==='retry') return this.retry?.();
     if (this.confirm) {
@@ -260,6 +310,7 @@ export class Workshop {
     const item = this.works[Number(arg)];
     switch(action) {
       case 'back':
+        if (this.page==='card') this.editing=null;
         if (this.page==='history') return this.show('library');
         if (this.page!=='editor') return this.show('editor');
         if (this.suggestion) { this.suggestion = null; return this.paint(); }
@@ -268,32 +319,72 @@ export class Workshop {
           this.a.setPage('lobby');
         });
       case 'done': return this.show('editor');
-      case 'manual': this.revision++; this.suggestion = null; return this.show('manual');
+      case 'base': case 'manual': this.revision++; this.suggestion = null; return this.show('manual');
+      case 'prompt':
+        this.promptOpen=!this.promptOpen;
+        return this.paint(true);
+      case 'viewText':
+        this.viewText=!this.viewText;
+        return this.paint();
+      case 'add': case 'card':
+        if (this.v2) return this.openCard(action==='add'?null:Number(arg));
+        return;
+      case 'field':
+        if (!this.editing) return;
+        this.editing=setField(this.editing,arg,value);
+        this.error='';
+        return this.paint();
+      case 'commit': {
+        if (!this.editing) return;
+        const op=this.cards.some(c=>c.id===this.editing.id)?'replace':'add';
+        return this.updateCard({op,card:this.editing});
+      }
+      case 'remove': {
+        if (!this.editing) return;
+        const {id} = this.editing;
+        const original=this.cards.find(c=>c.id===id);
+        if (!original) return;
+        return this.ask('删除这条规则？',cardText(original),
+          ()=>this.updateCard({op:'remove',id}),true);
+      }
+      case 'toggle': {
+        const choice = this.suggestion?.changes[Number(arg)];
+        if (!choice) return;
+        choice.selected=!choice.selected;
+        this.error='';
+        return this.paint();
+      }
       case 'sample':
-        this.text = sample;
+        this.example = this.v2 ? examples[Number(arg||0)] : null;
+        this.text = this.example?.text || sample;
+        this.retry=null;
+        this.error='';
+        this.suggestion=null;
         this.revision++;
         return this.paint();
       case 'generate':
+        this.a.root.querySelector('#ws-text:focus')?.blur();
+        if (!this.enabled || !this.remaining) return this.fail('暂时无法生成，可继续手动调整规则。');
         if (!this.text.trim() || count(this.text)>200) return this.fail('请输入 1 至 200 个可见字符。');
         return this.request('suggest',{text:this.text.trim(),rules:this.rules});
       case 'reject': this.suggestion = null; return this.paint(true);
-      case 'apply':
-        if (this.suggestion) {
-          this.text = '';
-          this.revise(this.suggestion.rules,{scroll:true});
-        }
-        return;
+      case 'apply': return this.applySuggestion();
       case 'less': case 'more':
         if (Object.hasOwn(FIELDS,arg))
           this.revise({...this.rules,[arg]:this.rules[arg]+(action==='less'?-1:1)*FIELDS[arg].step});
         return;
       case 'undo':
-        if (this.undo) this.revise(this.undo,{undo:false});
+        if (this.undo) this.revise(this.undo.rules,{cards:this.undo.cards,undo:false});
         return;
       case 'reset':
         return this.ask('恢复标准值？','六项规则将恢复为神通模板，已保存的版本不变。',()=>this.revise(DEFAULT_RULES));
-      case 'save': this.copy = false; return this.show('name');
-      case 'submit': return this.save();
+      case 'save':
+        this.copy = false;
+        if (!this.work && !this.name && this.example) this.name=this.example.name;
+        return this.show('name');
+      case 'submit': case 'submitInvite':
+        this.afterSaveInvite = action==='submitInvite';
+        return this.save();
       case 'copy':
         this.copy = true;
         this.name = '';
@@ -308,6 +399,7 @@ export class Workshop {
       case 'refresh': return this.request('list');
       case 'history': this.target = item; return this.show('history');
       case 'new': case 'edit': case 'pick': case 'rename':
+        if (item?.corrupt) return this.fail('此版本无法读取，请尝试恢复历史版本。');
         return this.replaceDraft(()=>{
           this.load(item||null);
           this.show(action==='pick'?'invite':action==='rename'?'name':'editor');
@@ -318,11 +410,15 @@ export class Workshop {
           this.request('delete',{id:item.id,version:item.version}),true);
       case 'restore': {
         const work = this.target, v = work.versions[Number(arg)];
+        if (v.corrupt) return this.fail('此版本无法读取，请换一个版本。');
+        this.afterSaveInvite=false;
         return this.ask('恢复到 v'+v.version+'？','将另存为 v'+(work.version+1)+'，作品名称也会恢复。'+(this.unsaved?'当前未保存的草稿会丢失。':''),()=>
-          this.request('save',{id:work.id,version:work.version,name:v.name,rules:v.rules}));
+          this.request('save',{id:work.id,version:work.version,name:v.name,rules:v.rules,...(this.v2?{cards:v.cards||[]}:{})}));
       }
       case 'try': return this.request('play',{practice:'solo',rules:this.rules});
-      case 'invite': return this.show('invite');
+      case 'invite':
+        if (!this.work || this.dirty) return this.fail('请先保存玩法再邀请好友。');
+        return this.show('invite');
       case 'size': this.size = Number(arg); this.selected = []; return this.paint();
       case 'friend': {
         const selected = this.availableSelection();
@@ -332,7 +428,7 @@ export class Workshop {
       }
       case 'send': {
         const others = this.availableSelection();
-        if (!this.work || others.length!==this.size*2-1) return;
+        if (!this.work || this.dirty || others.length!==this.size*2-1) return;
         return this.request('play',{id:this.work.id,version:this.work.version,size:this.size,others});
       }
     }

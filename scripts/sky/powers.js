@@ -75,6 +75,9 @@ export function damage(m, source, target, amount, kind = 'melee') {
   target.lastHurtAt = m.time;
   target.dig = target.channel = null;
   target.veilUntil = 0;
+  if (m.ruleState && kind === 'tnt' && source === target && !target.hp) {
+    target.lastHit = target.enemyDamage = null;
+  }
   if (!environmental && source && source.team !== target.team) {
     target.lastHit = { id: source.id, at: m.time };
     target.enemyDamage = dealt > 0 && alive(source)
@@ -138,9 +141,10 @@ export function cast(m, p, ctx = {}) {
     case 'tangseng': {
       result.heals = [];
       for (const q of m.players) {
-        if (!alive(q) || q.team !== p.team || q.hp >= 100) continue;
+        const limit = m.ruleState ? q.maxHp : 100;
+        if (!alive(q) || q.team !== p.team || q.hp >= limit) continue;
         if (q.id === p.id || (distance(p, q) <= 5 && visible(p, q))) {
-          result.heals.push({ id: q.id, amount: Math.min(30, 100 - q.hp) });
+          result.heals.push({ id: q.id, amount: Math.min(30, limit - q.hp) });
         }
       }
       if (!result.heals.length) return fail('范围内无人需要治疗');
@@ -208,8 +212,8 @@ export function itemTick(m, p, { grounded, spawn } = {}) {
   p.channel = null;
   p.bag[id]--;
   if (id === 'heal') restored(p, 30, m.time);
-  if (id === 'veil') p.veilUntil = m.time + 8000;
-  if (id === 'double') p.doubleUntil = m.time + 20000;
+  if (id === 'veil') p.veilUntil = Math.max(p.veilUntil ?? 0, m.time + 8000);
+  if (id === 'double') p.doubleUntil = Math.max(p.doubleUntil ?? 0, m.time + 20000);
   if (pearl) {
     Object.assign(p, { x: spawn.x, y: spawn.y, z: spawn.z, vx: 0, vy: 0, vz: 0 });
   }

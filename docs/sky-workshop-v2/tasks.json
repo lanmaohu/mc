@@ -1,0 +1,26 @@
+{
+  "rule-contract": {
+    "owner": "gpt",
+    "scope": "规则与校验。原生 GPT gpt-6.3-astra，推理强度 xhigh，无自动备用。先行。scripts/sky/workshopRules.js 与新增规则定义及专项测试。统一触发、条件、目标、效果、冲突、中文摘要、定时时点和 V1 转换，冻结共享接口。 验证方式为枚举合法与非法组合，覆盖边界、重复、乱序输入、五条上限、旧版兼容。 对照 V2-01、03、04。"
+  },
+  "rule-ai": {
+    "owner": "gpt",
+    "scope": "中文生成。原生 GPT gpt-6.3-astra，推理强度 xhigh，无自动备用。依赖规则接口。scripts/server/workshopModel.js 与模型协议测试。保持现有 DeepSeek 服务，按卡生成增改删和基础参数建议，处理追问、歧义、部分有效、限额、隐私和旧回复。 验证方式为模拟畸形与超时、重复扣次保护。由集成负责人使用游戏专用配置实测中文示例与追问。 对照 V2-02、03、04。"
+  },
+  "rule-engine": {
+    "owner": "gpt",
+    "scope": "对局引擎。原生 GPT gpt-6.3-astra，推理强度 xhigh，无自动备用。依赖规则接口。scripts/sky 内对战文件与新增规则执行模块、scripts/server/arcadeGame.js、scripts/arcade/motion.js 及引擎专项测试。事件归属、随机、状态、巨人、雷圈、机器人与结束裁决。 验证方式为人机与真人虚拟时钟、互杀、同刻、巨人生命、治疗、隐身道具、二段跳、圈边界和 2V2 压测。 对照 V2-05、06、07、08。"
+  },
+  "rule-editor": {
+    "owner": "gpt",
+    "scope": "规则编辑器。原生 GPT gpt-6.3-astra，推理强度 xhigh，无自动备用。依赖规则接口，可用样例并行。scripts/arcade/workshop* 和独立编辑器测试。负责桌面和手机界面、旧作品空态、三示例、手调、选择应用、撤销冲突、命名与邀请摘要。 验证方式为交互测试重放三种作品、第五与第六条、网络异常与撤销，检查两种尺寸及键盘。 对照 V2-01、02、03、04、09、10。"
+  },
+  "rule-scene": {
+    "owner": "gpt",
+    "scope": "战斗画面。原生 GPT gpt-6.3-astra，推理强度 xhigh，无自动备用。依赖引擎状态约定。scripts/arcade/view.js 与独立战斗表现模块、样式和测试。负责巨人外观、血条、雷圈、局内倒计时、试玩记录和无障碍反馈。公共入口及可见数据由集成负责人接线。 验证方式为三种视角、隐身敌方、下蹲与角色复原、伤害预警、移动端 HUD 实测和资源释放。 对照 V2-05、07、08、10。"
+  },
+  "integration": {
+    "owner": "gpt",
+    "scope": "联机与发布。原生 GPT gpt-6.3-astra，推理强度 xhigh，无自动备用。贯穿全程，最终依赖前五项。主控负责 roomArcade、arcadeSession、arcadeStore、workshopStore、服务端及多人握手、client.js、panels.js 和跨模块测试。保存迁移、锁版、重连、可见性、故障隔离、评审集成、验收、归档与发布。 验证方式为真实模型、双端浏览器及双人四人联机，回归、构建、差异复核、备份恢复，核验线上提交、CI、资源与原存档。 对照 V2-01–10。"
+  }
+}

@@ -8,6 +8,7 @@ import { marketClick, orderReceipt } from './market.js';
 import { wrapPlan, bridgePlan } from '../sky/construction.js';
 import './cloud.css';
 import './workshop.css';
+import './ruleBattle.css';
 import { Workshop } from './workshop.js';
 import './boons.css';
 import './season.css';
@@ -126,6 +127,7 @@ export class CloudArcade{
       this.returnWorkshop=null;
     }
     this.workshopAvailable=msg.workshopV1===true;
+    this.workshopV2=msg.workshopV2===true;
     this.available=msg.arcadeV1;this.synced=null;
     if(msg.inArcade){
       this.mpClient.accountGame?.showWorld();this.enter();return;
@@ -475,8 +477,10 @@ export class CloudArcade{
       else this.send(cmd,{target:v,role:v});
       this.paint();return;
     }
-    if(cmd==='perspective'&&this.m?.journey){
-      this.view.togglePerspective();this.paint();return;
+    if(cmd==='perspective'&&(this.m?.journey || this.m?.workshop?.format===2)){
+      this.view.togglePerspective();
+      if(this.page==='help'&&this.m.workshop)return this.close();
+      this.paint();return;
     }
     if(cmd==='lesson'){
       this.skipTraining=trainingPreference(!this.skipTraining);
@@ -559,7 +563,7 @@ export class CloudArcade{
     }
     if(down){
       const cmd={KeyM:'market/pings',KeyC:'perspective',KeyE:'gear',Escape:this.preview?'undo':'leave',KeyV:'skill',KeyB:'bridge',KeyQ:'switch'}[key];
-      if(cmd&&(key==='KeyE'||key==='Escape'||this.ui.querySelector('[data-k="'+cmd+'"]:enabled')))return this.click(cmd);
+      if(cmd&&(key==='KeyE'||key==='Escape'||(key==='KeyC'&&this.m.workshop?.format===2)||this.ui.querySelector('[data-k="'+cmd+'"]:enabled')))return this.click(cmd);
       if(key==='Space')this.jump=true;
       this.keys.add(key);
     }else this.keys.delete(key);

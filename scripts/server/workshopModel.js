@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { beijingDay } from './arcadeSeason.js';
 import { chatLength } from '../chatRules.js';
+import { checkCards } from '../sky/workshopCards.js';
+import { cardInstructions, cardIssues, cardSuggestions, modelCards } from './workshopModelCards.js';
 import { FIELDS, checkRules, changedRules } from '../sky/workshopRules.js';
 
 const ENDPOINTS = {
@@ -24,21 +26,28 @@ ${schema}
 示例（当前箭塔伤害为8）：“5分钟消床，第一分钟出宝箱，之后每分钟一次，箭塔伤害翻倍” 输出 {"changes":[["bedMinute",5],["firstChestSec",60],["chestIntervalSec",60],["towerDamage",16]],"issues":[]}。
 “5分钟消床，伤害99，再加落雷” 输出 {"changes":[["bedMinute",5],["towerDamage",99]],"issues":["lightning"]}。`;
 
+const instructionsV2 = cardInstructions(schema);
 const failure = error => ({patch:{}, issues:[], error});
 const invalid = () => failure('生成结果无法核对，草稿未改动。本次已计入额度。');
 const digest = value => createHash('sha256').update(value).digest('hex');
 
-// Each field occurs once in a list, so invalid duplicates cannot be hidden by
-// JSON.parse overwriting an earlier suggestion. Only local text reaches players.
-function suggestions(content, rules) {
-  if (typeof content !== 'string' || content.length > 4096 ||
-      content.match(/"(?:[^"\\]|\\.)*"\s*:/g)?.length !== 2) return invalid();
-  // Avoid accepting a fractional value rounded by JSON.parse to a valid step.
-  const data = JSON.parse(content, (key,value,context) =>
-    typeof value === 'number' && Number.isSafeInteger(value) && context?.source &&
-      !/^-?\d+(?:\.0+)?$/.test(context.source) ? NaN : value);
-  if (!data || Object.keys(data).length !== 2 || !Array.isArray(data.changes) ||
-      data.changes.length > 6 || !Array.isArray(data.issues) || data.issues.length > 6) return invalid();
+// Count object keys before and after decoding to reject duplicate names at
+// any nesting level. Check the original numeric lexeme before accepting an
+// integer: a rounded fractional token could otherwise pass the step checks.
+function suggestions(content, rules, cards) {
+  const v2 = !!cards;
+  if (typeof content!=='string' || content.length>(v2?8192:4096)) return invalid();
+  let keys=0;
+  const data = JSON.parse(content, (key,value,context) => {
+    if (value && typeof value==='object' && !Array.isArray(value)) keys+=Object.keys(value).length;
+    return typeof value === 'number' && Number.isSafeInteger(value) && context?.source &&
+      !/^-?\d+(?:\.0+)?$/.test(context.source) ? NaN : value;
+  });
+  let wireKeys=0;
+  for (const match of content.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?/g)) if (match[1]) wireKeys++;
+  if (wireKeys!==keys || !data || Object.keys(data).length!==(v2?3:2) ||
+      !Array.isArray(data.changes) || data.changes.length>6 ||
+      !Array.isArray(data.issues) || data.issues.length>(v2?10:6)) return invalid();
   const next = {...rules}, seen = new Set(), issues = new Set();
   for (const edit of data.changes) {
     if (!Array.isArray(edit) || edit.length !== 2) return invalid();
@@ -54,16 +63,20 @@ function suggestions(content, rules) {
       issues.add(label+'需在 '+min/scale+'–'+max/scale+' '+unit+'之间，每次调整 '+step/scale+' '+unit+'。');
     }
   }
+  const edits = v2 ? cardSuggestions(data.edits,cards,issues) : [];
+  if (!edits) return invalid();
+  const messages = v2 ? cardIssues : ISSUES;
   for (const issue of data.issues) {
-    if (typeof issue !== 'string' || !Object.hasOwn(ISSUES, issue)) return invalid();
-    issues.add(ISSUES[issue]);
+    if (typeof issue !== 'string' || !Object.hasOwn(messages,issue)) return invalid();
+    issues.add(messages[issue]);
   }
   const patch = changedRules(rules,next);
-  if (!Object.keys(patch).length && !issues.size) issues.add('没有可应用的变化，请换个说法或手动调整。');
-  return {patch,issues:[...issues]};
+  if (!Object.keys(patch).length && !edits.length && !issues.size)
+    issues.add('没有可应用的变化，请换个说法或手动调整。');
+  return {patch,issues:[...issues],...(v2?{edits}:{})};
 }
 
-async function readResult(response, rules) {
+async function readResult(response, rules, cards) {
   if (!response.ok || !response.body || Number(response.headers.get('content-length')) > MAX_RESPONSE) {
     await response.body?.cancel();
     return failure('AI 服务暂时不可用。本次已计入额度，可手动调整。');
@@ -80,22 +93,24 @@ async function readResult(response, rules) {
     const reply = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     const choice = reply.choices?.[0];
     if (choice?.finish_reason !== 'stop' || choice.message?.tool_calls) return invalid();
-    return suggestions(choice.message.content,rules);
+    return suggestions(choice.message.content,rules,cards);
   } catch {
     return invalid();
   }
 }
 
-function modelBody(provider, model, text, rules) {
+function modelBody(provider, model, text, rules, cards) {
+  const budget = cards ? 900 : 384;
+  const draft = cards ? {text,rules,cards:modelCards(cards)} : {text,rules};
   return JSON.stringify({
     model, response_format:{type:'json_object'},
-    ...(provider === 'openai' ? {max_completion_tokens:384, store:false}
-      : {thinking:{type:'disabled'}, max_tokens:384}),
-    messages:[{role:'system',content:instructions}, {role:'user',content:JSON.stringify({text,rules})}]
+    ...(provider === 'openai' ? {max_completion_tokens:budget, store:false}
+      : {thinking:{type:'disabled'}, max_tokens:budget}),
+    messages:[{role:'system',content:cards?instructionsV2:instructions}, {role:'user',content:JSON.stringify(draft)}]
   });
 }
 
-async function generate(fetcher, endpoint, key, body, rules, signal, timeout) {
+async function generate(fetcher, endpoint, key, body, rules, cards, signal, timeout) {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   const timer = setTimeout(cancel,timeout);
@@ -105,7 +120,7 @@ async function generate(fetcher, endpoint, key, body, rules, signal, timeout) {
     return await Promise.race([stopped,fetcher(endpoint,{
       method:'POST',redirect:'error',signal:controller.signal,body,
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+key}
-    }).then(response=>readResult(response,rules))]);
+    }).then(response=>readResult(response,rules,cards))]);
   } catch {
     const why = signal?.aborted ? '已取消生成' : controller.signal.aborted ? '生成超时' : 'AI 服务暂时不可用';
     return failure(why+'，草稿未改动。本次已计入额度。');
@@ -158,7 +173,7 @@ export function createWorkshopModel(db, {
       return {...offline};
     }
   }
-  async function suggest({owner,requestId,text,rules,signal}) {
+  async function suggest({owner,requestId,text,rules,cards,signal}) {
     const error = message => ({...failure(message),...status(owner)});
     if (!configured) return error('AI 生成暂未开放，可以手动调整。');
     if (!(typeof owner === 'string' && owner || Number.isSafeInteger(owner) && owner > 0) ||
@@ -168,9 +183,13 @@ export function createWorkshopModel(db, {
         /[\p{Cs}\u0000]/u.test(text) || chatLength(text)>200) return error('请输入 1–200 个字的玩法描述。');
     const clean = checkRules(rules);
     if (!clean) return error('请检查当前草稿的六项规则。');
+    const cleanCards = cards===undefined ? undefined : checkCards(cards);
+    if (cleanCards===null) return error('请先检查草稿中的规则卡。');
     if (signal && (!(signal instanceof AbortSignal) || signal.aborted)) return error('已取消生成。');
     const account=String(owner), req=digest(requestId), cacheKey=account+':'+req;
-    const body=modelBody(provider,model,text.normalize('NFC').trim(),clean), fingerprint=digest(body);
+    const body=modelBody(provider,model,text.normalize('NFC').trim(),clean,cleanCards);
+    // Two distinct draft cards can share an alias. Bind retries to real IDs as well.
+    const fingerprint=digest(JSON.stringify([body,cleanCards?.map(c=>c.id)]));
     const start=now(), day=beijingDay(start);
     for (const [id,item] of cache) if (item.expires<=start) cache.delete(id);
     try {
@@ -180,7 +199,7 @@ export function createWorkshopModel(db, {
           if (receipt.get(account,req)) return error('此请求已提交，无法恢复建议，请重新生成。');
           return error(status(owner).remaining ? '已有请求正在生成，请稍候。' : '今日生成次数已用完，可继续手动调整。');
         }
-        const result = generate(fetcher,ENDPOINTS[provider],apiKey,body,clean,signal,timeoutMs)
+        const result = generate(fetcher,ENDPOINTS[provider],apiKey,body,clean,cleanCards,signal,timeoutMs)
           .finally(()=>release.run(account,req));
         item={result,fingerprint,expires:start+60000};
         cache.set(cacheKey,item);
