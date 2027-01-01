@@ -102,7 +102,8 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 #world-workshop :is(.stack,.scroll) { display: flex; flex-direction: column; gap: var(--gap); }
 #world-workshop :is(.scroll,.stack) > * { flex-shrink: 0; }
 #world-workshop section:not([data-page=prompt]) .scroll > * { width: min(100%,850px); margin-inline: auto; }
-#world-workshop[data-page=prompt]:has(.preview[hidden]):not(:has(details[open])) { --panel-height: 505px; }
+#world-workshop[data-page=prompt]:has(.preview[hidden]):not(:has(details[open])) { --panel-height: 530px; }
+#world-workshop[data-page=prompt]:has(.preview:not([hidden])) { --panel-height: 768px; }
 #world-workshop[data-page=review] { --panel-height: 536px; width: min(760px, 100vw - var(--edge-r) - var(--edge-l)); }
 #world-workshop [data-page=prompt] .scroll > * { width: min(100%,660px); margin-inline: auto; }
 #world-workshop [data-page=prompt] .preview { padding-top: 10px; border-top: 1px solid var(--line); }
@@ -119,7 +120,7 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 }
 #world-workshop footer > :is(p,#ww-voting), #world-workshop .work > div { flex: 1; }
 #world-workshop footer .primary { min-width: 208px; }
-#world-workshop :is(textarea,input[type=text],select) {
+#world-workshop :is(textarea,input[type=text],input[type=number],input[type=color],select) {
   width: 100%; min-height: 44px; padding: 8px; font: inherit; font-size: 16px;
   color: var(--ink); background: #060f20; border: 2px solid var(--line); border-radius: 0;
   user-select: text; -webkit-user-select: text; touch-action: pan-y;
@@ -131,6 +132,25 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 #world-workshop #ww-prompt[aria-invalid=true] + #ww-count { color: #ffb4bc; }
 #world-workshop .examples { display: grid; grid-template-columns: repeat(3,1fr); gap: 7px; }
 #world-workshop .examples button { padding-inline: 2px; }
+#world-workshop .invent button, #world-workshop .welcome .create {
+  display: flex; align-items: center; justify-content: center; gap: 8px; text-align: left;
+}
+#world-workshop .invent small, #world-workshop .create small {
+  display: block; color: #c5d7f4; font-weight: 500; font-size: 12px;
+}
+#world-workshop .pixel-art, #world-workshop-hud .pixel-art {
+  flex: none; width: 38px; height: 38px; display: block;
+  filter: drop-shadow(0 2px 0 #061327) drop-shadow(0 0 1px #d1edff);
+}
+:is(#world-workshop,#world-workshop-hud) .pixel-art svg { width: 100%; height: 100%; display: block; }
+#world-workshop .pixel-art.block { color: #40bbff; }
+#world-workshop .pixel-art.potion { color: #ed70a8; }
+#world-workshop .pixel-art.combo { color: #ffcd48; }
+#world-workshop .invention .traits { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
+#world-workshop .invention .traits span {
+  font-size: 12px; background: #0a1b34; border: 1px solid #3e597e; padding: 2px 5px; color: #bde4ff;
+}
+#world-workshop .invention .details .note-line { font-size: 12px; color: var(--sub); }
 #world-workshop summary { line-height: 44px; min-height: 44px; cursor: pointer; color: var(--sub); }
 #world-workshop .request button, #world-workshop .row.actions button { flex: 1; }
 #world-workshop .request .primary { flex-grow: 1.5; }
@@ -169,6 +189,15 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 #world-workshop #ww-blocked { border-top: 2px solid var(--line); padding-top: 12px; }
 #world-workshop #ww-blocked::before { content: '以下规则这次不用'; color: var(--sun); }
 #world-workshop #ww-tuner { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#world-workshop .category { grid-column: 1/-1; display: flex; align-items: end; gap: 12px; }
+#world-workshop .category label { flex: 1; }
+#world-workshop .category .pixel-art { width: 48px; height: 48px; }
+#world-workshop .design-fields, #world-workshop .power-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+#world-workshop .power-fields { grid-template-columns: 1.15fr 1fr 1fr; }
+#world-workshop .power-fields + .power-fields { border-top: 1px solid var(--line); padding-top: 8px; }
+#world-workshop .design-fields .name-field { grid-column: 1/-1; }
+#world-workshop [data-invention] input { margin-top: 3px; height: 44px; }
+#world-workshop input[type=color] { cursor: pointer; padding: 2px 4px; }
 #world-workshop fieldset { margin: 0; padding: 12px; border: 2px solid var(--line); background: #0c1932; }
 #world-workshop legend { color: var(--mint); font-weight: 700; }
 #world-workshop fieldset label { display: block; margin-bottom: 9px; color: var(--sub); }
@@ -182,9 +211,24 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 }
 #world-workshop-hud button { padding: 4px 8px; pointer-events: auto; font-size: 12px; }
 #world-workshop-hud .danger { flex: none; }
+#world-workshop-hud:has([data-act=drink]) { display: grid; grid-template-columns: 1fr auto; }
+#world-workshop-hud .bottles { display: flex; gap: 5px; grid-column: 1/-1; }
+#world-workshop-hud .bottles:empty { display: none; }
+#world-workshop-hud [data-act=drink] {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px;
+  background: #101e3af5; border-color: #709ddd; text-align: left; padding: 3px 6px;
+}
+#world-workshop-hud [data-act=drink]:disabled { background: #20283ded; border-color: #515b77; cursor: default; }
+#world-workshop-hud [data-act=drink]:disabled .pixel-art { opacity: .6; }
+#world-workshop-hud .bottles :is(b,small) { display: block; text-overflow: ellipsis; overflow: hidden; }
+#world-workshop-hud .bottles :is(em,small) { color: var(--mint); font-style: normal; font-size: 11px; }
+#world-workshop-hud .bottles :disabled em { color: var(--sun); }
+#world-workshop-hud .bottles .pixel-art { width: 30px; height: 30px; }
+#world-workshop-hud .bottles [data-act=drink]:only-child { flex: none; min-width: 112px; }
 #world-workshop-hud [data-act=inspect] {
   display: block; text-align: left; color: var(--mint); background: #091324ed; border-color: #249e84;
 }
+body:not(.touch-mode) #world-workshop-hud [data-act=inspect] { min-width: min(144px,24vw); }
 #world-workshop-hud :is(strong,span) {
   max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -198,9 +242,26 @@ body.touch-mode #world-workshop-hud {
 body.touch-mode #world-workshop-hud kbd { display: none; }
 body.touch-mode #world-workshop-hud strong { max-width: 100%; }
 body.touch-mode #world-workshop-hud button { font-size: 11px; padding-inline: 5px; }
+body.touch-mode #world-workshop-hud .bottles { max-width: 34vw; }
+body.touch-mode #world-workshop-hud [data-act=drink] { padding-inline: 3px; gap: 3px; }
+body.touch-mode #world-workshop-hud .bottles .pixel-art { width: 25px; height: 25px; }
+body.touch-mode #world-workshop-hud .bottles em { font-size: 10px; }
+@media (orientation: landscape) and (max-height: 510px) {
+  body.touch-mode #world-workshop-hud .bottles {
+    position: fixed; right: var(--edge-r); top: calc(var(--edge-t) + 96px); max-width: 32vw;
+  }
+}
+@media (orientation: landscape) and (max-height: 360px) {
+  body.touch-mode #world-workshop-hud .bottles { top: calc(var(--edge-t) + 50px); }
+}
 @media (max-width: 580px) and (orientation: portrait) {
   body.touch-mode #world-workshop-hud {
     top: calc(var(--edge-t) + 136px); max-width: calc(100vw - var(--edge-l) - var(--edge-r));
+  }
+  body.touch-mode #world-workshop-hud .bottles { max-width: 70vw; }
+  /* The nearby cloud pavilion entrance is centered at 24% of the viewport. */
+  body.touch-mode:has(#ca-near:not([hidden])):not(:has(#event-banner.visible,#lightning-warning:not([hidden]))) #world-workshop-hud {
+    top: max(calc(var(--edge-t) + 136px), 24dvh + 28px);
   }
   body.touch-mode:has(#potion-hud:not([hidden])) #world-workshop-hud { top: calc(var(--edge-t) + 190px); }
   body.touch-mode:has(#event-banner.visible,#lightning-warning:not([hidden])) #world-workshop-hud {
@@ -239,6 +300,11 @@ body.touch-mode #world-workshop-hud button { font-size: 11px; padding-inline: 5p
   #world-workshop footer .primary { min-width: 0; }
   #world-workshop footer button { flex-grow: 1; }
   #world-workshop footer #ww-voting { flex: 1 0 100%; }
+  #world-workshop footer #ww-check { flex: 1 0 100%; }
+  #world-workshop .invent button { gap: 4px; }
+  #world-workshop .invent .pixel-art { width: 28px; height: 28px; }
+  #world-workshop .power-fields label { font-size: 12px; }
+  #world-workshop .power-fields select { padding-inline: 3px; }
   #world-workshop #ww-cards .icon { display: none; }
   #world-workshop #ww-cards .card { display: grid; grid-template-columns: 44px 1fr auto; }
   #world-workshop #ww-cards .actions { grid-area: 1 / 3 / 3 / 4; gap: 4px; }
@@ -247,6 +313,12 @@ body.touch-mode #world-workshop-hud button { font-size: 11px; padding-inline: 5p
   #world-workshop #ww-cards .details { grid-column: 2; }
   #world-workshop #ww-cards .details strong { display: none; }
   #world-workshop #ww-cards .details .warning { display: block; }
+  #world-workshop #ww-cards .card.invention .pixel-art { display: none; }
+  #world-workshop #ww-cards .card.invention .toggle { grid-row: 1; }
+  #world-workshop #ww-cards .card.invention .details { grid-column: 2/-1; }
+  #world-workshop #ww-cards .card.invention strong { display: block; }
+  #world-workshop #ww-cards .card.invention .actions { grid-area: 2 / 3; flex-direction: row; }
+  #world-workshop #ww-cards .card.invention .tag { grid-area: 2 / 2; }
 }
 @media (max-width: 365px) {
   #world-workshop { --pad: 6px; }
@@ -280,6 +352,13 @@ body.touch-mode #world-workshop-hud button { font-size: 11px; padding-inline: 5p
 #world-workshop [data-page=home] .scroll { padding-block: 12px; gap: 16px; }
 #world-workshop section[data-page=home] .scroll > * { width: 100%; }
 #world-workshop #ww-welcome { font-size: 27px; margin-bottom: 3px; }
+#world-workshop .welcome { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+#world-workshop .welcome .create {
+  padding: 8px 14px; background: #103544; border-color: #399c94; font-size: 17px; color: var(--mint);
+}
+#world-workshop .art-group { display: flex; }
+#world-workshop .art-group .pixel-art + .pixel-art { margin-left: -6px; }
+#world-workshop .create b { font-size: 24px; margin-left: 8px; }
 #world-workshop [data-page=home] p { font-size: 14px; }
 #world-workshop .choices {
   display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px;
@@ -328,16 +407,20 @@ body.touch-mode #world-workshop-hud button { font-size: 11px; padding-inline: 5p
   #world-workshop [data-page=home] footer button { min-height: 44px; padding-inline: 8px; font-size: 14px; }
 }
 @media (max-width: 680px) and (orientation: portrait) {
-  #world-workshop[data-page=home] { --panel-height: 626px; }
+  #world-workshop[data-page=home] { --panel-height: 670px; }
+  #world-workshop .welcome { flex-direction: column; align-items: stretch; gap: 6px; }
+  #world-workshop .welcome .create { padding-block: 5px; font-size: 15px; }
   #world-workshop .choices { grid-template-columns: 1fr; }
   #world-workshop .choices button { flex-direction: row; align-items: center; min-height: 104px; }
   #world-workshop .choices .scene { width: min(35%,120px); aspect-ratio: 5/4; }
   #world-workshop .choices button[aria-pressed=true]::after { right: auto; left: 4px; top: 4px; }
-  #world-workshop [data-page=home] [data-act=play] { flex-basis: 100%; }
   #world-workshop [data-page=home] footer button { flex: 1; }
   #world-workshop footer #ww-preview-hint { flex-basis: 100%; max-width: none; }
 }
 @media (max-height: 510px) and (orientation: landscape) {
+  #world-workshop .welcome .create { padding: 4px 10px; font-size: 14px; }
+  #world-workshop .art-group .pixel-art { width: 28px; height: 28px; }
+  #world-workshop .create b { display: none; }
   #world-workshop[data-page=home] { --pad: 9px; }
   #world-workshop[data-page=home] header { padding-top: 4px; }
   #world-workshop [data-page=home] .scroll { gap: 6px; padding-block: 4px; }
@@ -352,10 +435,22 @@ body.touch-mode #world-workshop-hud button { font-size: 11px; padding-inline: 5p
   #world-workshop [data-page=home] [data-act=play] { min-width: 0; font-size: 16px; }
 }
 @media (max-height: 615px) and (orientation: portrait) {
+  #world-workshop[data-page=home] .scroll { gap: 6px; padding-block: 5px; }
+  #world-workshop .welcome .create { padding-block: 1px; }
+  #world-workshop .welcome .art-group .pixel-art { width: 30px; height: 30px; }
+  #world-workshop #ww-welcome { font-size: 18px; margin-bottom: 0; }
   #world-workshop .choices .scene { width: 32%; aspect-ratio: 5/4; }
   #world-workshop .choices button { padding: 4px; gap: 6px; min-height: 80px; }
   #world-workshop .caption { line-height: 1.3; }
   #world-workshop .caption strong { font-size: 15px; margin-bottom: 2px; }
   #world-workshop .caption span { font-size: 12px; }
-  #world-workshop .choices { gap: 7px; }
+  #world-workshop .choices { gap: 6px; }
+}
+@media (max-height: 350px) and (orientation: landscape) {
+  #world-workshop[data-page=home] header, #world-workshop [data-page=home] footer { padding-block: 0; }
+  #world-workshop .welcome .create { flex: none; padding: 1px 7px; }
+  #world-workshop .welcome .create small { font-size: 11px; }
+  #world-workshop [data-page=home] .scroll { padding-block: 4px; }
+  #world-workshop .choices .scene { height: 14dvh; }
+  #world-workshop .caption { line-height: 1.2; }
 }

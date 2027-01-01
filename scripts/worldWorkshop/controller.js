@@ -12,15 +12,17 @@ export class WorldWorkshop {
   state = idle();
   room = {};
   drops = [];
+  aura = [];
   serial = 0;
 
-  constructor({ player, dayNight, mpClient, touchControls, createPanel, encounters, drawDrops }) {
+  constructor({ player, dayNight, mpClient, touchControls, createPanel, encounters, drawDrops, drawObjects }) {
     this.player = player;
     this.dayNight = dayNight;
     this.mp = mpClient;
     this.touch = touchControls;
     this.encounters = encounters;
     this.drawDrops = drawDrops;
+    this.drawObjects = drawObjects;
     this.panel = createPanel({
       scope: () => this.scope(),
       online: () => Boolean(mpClient.accountGame && mpClient.connected),
@@ -28,14 +30,22 @@ export class WorldWorkshop {
       send: payload => mpClient.sendWorldWorkshop(payload),
       onStart: (cards,name) => this.start(cards,name),
       onStop: () => this.stop(),
+      onDrink: index => this.drink(index),
       onStopShared: runId => this.send('stop',{runId}),
       onVote: (proposalId,agree) => this.send('vote',{proposalId,agree}),
       onInspect: () => this.open(true),
       onClose: () => this.close(true)
     });
     globalThis.window?.addEventListener('keydown', e => {
-      if (e.code !== 'F8' || e.repeat || e.isComposing || e.keyCode === 229 ||
+      if ((e.code !== 'F8' && e.code !== 'F7') || e.repeat || e.isComposing || e.keyCode === 229 ||
           e.target?.closest?.('input, textarea, [contenteditable]') || !this.allowed()) return;
+      if (e.code === 'F7') {
+        const bottle = this.state.potions?.[e.shiftKey ? 1 : 0];
+        if (!bottle || e.metaKey || e.ctrlKey || e.altKey || this.paused()) return;
+        e.preventDefault();
+        this.drink(bottle.index);
+        return;
+      }
       e.preventDefault();
       this.open(true);
     });
@@ -144,12 +154,22 @@ export class WorldWorkshop {
         return {ok:true,amount:this.player.health-previous};
       }
       if (effect.kind === 'drop') return loot.roll(effect,event);
-      return this.encounters?.apply(effect,{runId});
+      return this.encounters?.apply(effect,{runId,event});
     }});
     if (!rules.start(cards, this.sample())) return false;
     this.clearRun();
     Object.assign(this,{running:this.editing,runId,rules,loot,cards:structuredClone(cards)});
     this.apply(rules.state());
+    return true;
+  }
+
+  drink(index) {
+    if (this.running !== this.scope() || !this.allowed() || this.paused()) return false;
+    const bottle = this.state.potions?.find(p => p.index === index);
+    if (!bottle || bottle.remaining) return false;
+    if (this.mp.worldRulesV2) return this.send('drink',{runId:this.runId,index});
+    if (!this.rules?.drink(index,this.sample())) return false;
+    this.apply({...this.rules.state(), encounters:this.encounters?.state()});
     return true;
   }
 
@@ -166,13 +186,18 @@ export class WorldWorkshop {
     this.clearRun();
   }
 
-  reset() {
+  reset({death = false} = {}) {
     this.close(false);
     if (this.running) this.stop();
+    this.claim = null;
+    // A guest respawns into the same shared run. Its hazards and stop button
+    // must remain visible even when their own, private effects have ended.
+    if (death && this.mp.connected && this.room.shared && !this.room.shared.own) return;
+    this.drawObjects?.([]);
+    this.setAura([]);
     this.room = {};
     this.messageUntil = null;
     this.panel.roomState?.(this.room);
-    this.claim = null;
   }
 
   paused() {
@@ -246,17 +271,33 @@ export class WorldWorkshop {
     if (this.drops.length && !this.claim) this.pickup();
   }
 
-  apply(state) {
-    if (!state.running) this.running = null;
+  setAura(effects) {
+    const fresh = effects.filter(next => !this.aura.some(previous => previous.effect === next.effect &&
+      previous.percent === next.percent && previous.remaining >= next.remaining));
+    if (fresh.length) {
+      const names = {vision:'夜视',speed:'加速',jump:'高跳'};
+      const labels = fresh.map(b => names[b.effect] + (b.percent ? ' ' + b.percent + '%' : '') + ' · ' + b.remaining + ' 秒');
+      this.player.hud?.showToast?.(labels.join('，'),1800);
+    }
+    this.aura = effects;
+    this.applyBuffs(this.state.effects);
+  }
+
+  applyBuffs(personal) {
     let speed = 1, jump = 1, vision = false;
-    for (const buff of state.effects) {
-      if (buff.effect === 'speed') speed += buff.percent / 100;
-      if (buff.effect === 'jump') jump += buff.percent / 100;
+    for (const buff of [...personal, ...this.aura]) {
+      if (buff.effect === 'speed') speed = Math.max(speed, 1 + buff.percent / 100);
+      if (buff.effect === 'jump') jump = Math.max(jump, 1 + buff.percent / 100);
       if (buff.effect === 'vision') vision = true;
     }
     this.player.workshopSpeed = speed;
     this.player.workshopJump = jump;
     this.dayNight.workshopVision = vision;
+  }
+
+  apply(state) {
+    if (!state.running) this.running = null;
+    this.applyBuffs(state.effects);
     this.state = !this.cards?.some(c=>c.format === 2) ? state : {...state,details:this.cards?.map((card,index) =>
       ({card,notice:state.results?.find(r=>r.index===index)?.message}))};
     this.panel.update(this.state);

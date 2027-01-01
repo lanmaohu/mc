@@ -1,9 +1,15 @@
+import { missingPotion } from '../worldWorkshop/runtime.js';
 import { randomUUID } from 'node:crypto';
 import { workName } from '../worldWorkshop/draft.js';
-import { checkCards, isShared, restriction } from '../worldWorkshop/rules.js';
+import { checkCards, isShared, restriction, isInvention } from '../worldWorkshop/rules.js';
 
 const validId = id => typeof id === 'string' && /^[\w.:-]{1,128}$/.test(id);
 const supported = p => p.worldRulesV2 === true;
+// A vote is meaningful only when everyone can preview every effect.
+function compatible(members, cards) {
+  return members.every(supported) && (!cards.some(isInvention) ||
+    members.every(p => p.worldInventions === true));
+}
 const ownerKey = p => p.grant?.user?.account ?? p.id;
 
 // Keep only gameplay fields in a request receipt. Transport metadata such as
@@ -16,6 +22,10 @@ function command(msg) {
     for (const card of cards) {
       if (card.format === 2) {
         Object.freeze(card.trigger);
+        if (card.effect.effects) {
+          for (const effect of card.effect.effects) Object.freeze(effect);
+          Object.freeze(card.effect.effects);
+        }
         Object.freeze(card.effect);
       }
       Object.freeze(card);
@@ -104,12 +114,13 @@ export function createWorldRuleRoom(room, {
       const reason = restriction(card, room.worldMode);
       if (reason) return { message: reason };
     }
+    if (missingPotion(cmd.cards)) return { message:'请同时勾选一瓶工坊药水。' };
     if (shared?.owner === p || proposal?.owner === p)
       return { message: '请先停止自己的共享作品或取消提案。' };
     if (!cmd.cards.some(isShared)) return activate(p, cmd);
     if (shared || proposal) return { message: '房间已有共享作品或待表决的提案。' };
     const online = members();
-    if (!online.every(supported)) return { message: '有成员尚未更新工坊版本，无法发起共享。' };
+    if (!compatible(online, cmd.cards)) return { message: '有成员尚未更新工坊版本，无法发起共享。' };
     if (!online.every(canUse)) return { message: '请等待所有成员都回到主世界再试。' };
     const time = now(), key = ownerKey(p);
     const wait = (nextProposal.get(key) ?? 0) - time;
@@ -160,7 +171,7 @@ export function createWorldRuleRoom(room, {
     const online = members();
     if (consent.members.size !== online.length || !online.every(p => consent.members.has(p)))
       return '房间成员已变更';
-    if (!online.every(supported)) return '有成员尚未更新工坊版本';
+    if (!compatible(online, consent.cards)) return '有成员尚未更新工坊版本';
     if (!canUse(consent.owner)) return '发起人已死亡或离开主世界';
     if (!online.every(proposal ? canUse : canStay)) return '有成员无法参与主世界玩法';
     if (proposal && time >= proposal.deadline) return '20 秒表决时间已到';

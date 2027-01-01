@@ -185,3 +185,42 @@ test('a late pickup receipt after a retry or stop reconciles inventory exactly o
   workshop.receive(result);
   assert.equal(player.inventory.iron,4);
 });
+
+test('IN-4 a guest retains visible objects and the shared stop action across respawn', t => {
+  const { player, mpClient, workshop, panel } = game(t, false);
+  const sent = [], draws = [];
+  Object.assign(mpClient, {worldRulesV2:true, sendWorldWorkshop: msg => sent.push(msg)});
+  workshop.drawObjects = objects => draws.push(objects);
+  panel.roomState = state => { panel.room = state; };
+  const shared = {runId:'garden',own:false,cards:parseLocal('入夜时下雨 15 秒').cards};
+  workshop.receive({action:'room',revision:1,shared,ownRun:{runId:'private',cards}});
+  player.isDead = true;
+  workshop.reset({death:true});
+  assert.equal(sent[0].runId,'private');
+  assert.equal(workshop.running,null);
+  assert.equal(panel.room.shared.runId,'garden');
+  assert.deepEqual(draws,[]);
+  player.isDead = false;
+  panel.onStopShared(panel.room.shared.runId);
+  assert.deepEqual([sent[1].action,sent[1].runId],['stop','garden']);
+  workshop.reset();
+  assert.deepEqual(draws,[[]]);
+  assert.equal(panel.room.shared,undefined);
+});
+
+test('IN-4 the best source wins and ending either source preserves the other', t => {
+  const g=game(t);
+  activate(g);
+  const {workshop,player,dayNight}=g;
+  workshop.setAura([{effect:'speed',percent:10,remaining:7},{effect:'jump',percent:45,remaining:3}]);
+  assert.equal(player.workshopSpeed,1.2);
+  assert.equal(player.workshopJump,1.45);
+  workshop.setAura([]);
+  assert.equal(player.workshopJump,1.25);
+  workshop.setAura([{effect:'vision',percent:0,remaining:5}]);
+  workshop.stop();
+  assert.equal(player.workshopSpeed,1);
+  assert.equal(dayNight.workshopVision,true);
+  workshop.reset();
+  assert.equal(dayNight.workshopVision,false);
+});

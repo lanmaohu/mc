@@ -1,14 +1,30 @@
-import { describeCard, isShared, restriction, toRule } from './rules.js';
+import { describeCard, isInvention, isShared, restriction, toRule } from './rules.js';
+import { baseNames, describeEffects, inventionExamples, shapeNames } from './inventions.js';
+import { paintShape, shapeMarkup } from './panelArt.js';
 import { examples, v2Examples } from './draft.js';
 import { tunerMarkup } from './panelTune.js';
 import { presets } from './playOptions.js';
 
 export const samples = [
+  ...inventionExamples,
   {name:'天黑能看清', text:'天黑时夜视 20 秒。'},
   {name:'受伤跑得快', text:'受伤时加速 30% 持续 5 秒。'},
   {name:'打怪回血', text:presets[1].text},
   ...v2Examples, ...examples,
 ];
+export function previewName(cards, text) {
+  if (cards.length === 1 && isInvention(cards[0])) return cards[0].effect.name;
+  return samples.find(item => item.text === text)?.name ?? '';
+}
+const illustrations = [
+  {kind:'block',title:'方块',shape:'crystal'},
+  {kind:'potion',title:'药水',shape:'round'},
+  {kind:'combo',title:'玩法',shape:'combo'},
+];
+const artwork = ({kind,shape}) => '<span class="pixel-art ' + kind + '">' + shapeMarkup(shape) + '</span>';
+const inventionButtons = illustrations.map((item,i) =>
+  '<button data-act="sample" data-index="' + i + '">' + artwork(item) +
+  '<span>' + item.title + '<small>' + inventionExamples[i].name + '</small></span></button>').join('');
 const sampleButtons = (start,end) => samples.slice(start,end).map(({name},i) =>
   '<button data-act="sample" data-index="' + (i+start) + '">' + name + '</button>').join('');
 export const modeNames = {solo:'单机',freeplay:'自由试玩',survival:'生存房'};
@@ -38,16 +54,18 @@ export const markup = `
  <div class="panes">
   <section data-page="home" aria-labelledby="ww-welcome">
    <div class="scroll">
-    <div>
-     <h3 id="ww-welcome">今天想怎么玩？</h3>
-     <p>选好就能玩，不用打字。游戏还在继续哦。</p>
+    <div class="welcome">
+     <div><h3 id="ww-welcome">今天想怎么玩？</h3><p>先选一张体验卡，或自己创造。游戏仍在继续。</p></div>
+     <button data-act="prompt" class="create">
+       <span class="art-group">${illustrations.map(artwork).join('')}</span>
+       <span>用一句话创造<small>方块、药水和玩法</small></span> <b aria-hidden="true">›</b>
+     </button>
     </div>
     <div class="choices" role="group" aria-label="选一个玩法">${choices}</div>
    </div>
    <footer>
     <p id="ww-home-hint" role="status"></p>
     <button data-act="play" class="primary">开始玩</button>
-    <button data-act="prompt">用一句话创造</button>
     <button data-act="settings">更多设置</button>
    </footer>
   </section>
@@ -55,14 +73,14 @@ export const markup = `
    <div class="scroll">
     <div class="compose stack">
      <div class="row">
-       <h3><label for="ww-prompt">你想怎么玩？</label></h3>
+       <h3><label for="ww-prompt">你想创造什么？</label></h3>
        <span id="ww-quota"></span>
      </div>
      <div class="prompt-box">
        <textarea id="ww-prompt" rows="3" maxlength="2048" spellcheck="false" autocomplete="off" aria-describedby="ww-help ww-count"></textarea>
        <span id="ww-count"></span>
      </div>
-     <div class="examples" aria-label="点一个例子填入上方">${sampleButtons(0,3)}</div>
+     <div class="examples invent" aria-label="免费创作例句">${inventionButtons}</div>
      <details><summary>更多例子</summary><div class="examples">${sampleButtons(3)}</div></details>
      <div class="row request">
        <button data-act="generate" class="primary">请 AI 生成</button>
@@ -92,8 +110,8 @@ export const markup = `
      <h3>当前草稿</h3><span id="ww-name"></span><span class="tag mint" id="ww-total"></span>
     </div>
     <div id="ww-empty" class="empty">
-      <h4>你还没加规则</h4>
-      <p>点「写玩法」选个例子，或自己添加第一条规则。</p>
+      <h4>把想法组合起来</h4>
+      <p>点「写玩法」描述方块、药水或玩法，也可以点「加规则」自己设置。</p>
     </div>
     <div id="ww-cards" class="stack"></div>
     <div class="row actions">
@@ -101,7 +119,7 @@ export const markup = `
       <button data-act="add">＋ 添加规则</button>
       <button data-act="works" id="ww-save-open">存到本机</button>
     </div>
-    <p>同样的效果只取最强的。死亡、断线或离开探索时停止。修改草稿不影响正在玩的玩法。</p>
+    <p>可以混搭 5 张卡，每种底座限一个方块，药水最多两瓶。修改草稿不影响当前玩法。</p>
    </div>
    <footer>
     <p id="ww-state" role="status"></p>
@@ -180,12 +198,16 @@ export const markup = `
 const effects = { speed:'加速', jump:'高跳', vision:'夜视', heal:'回血', drop:'额外掉落', spawn:'召唤敌怪', weather:'天气' };
 const phases = {clear:'晴天',rain:'下雨',storm:'雷暴'};
 export function effectLabel(card) {
+  if (isInvention(card)) return card.effect.name;
   const e = typeof card.effect === 'string' ? {...card,kind:card.effect} : card.effect;
   return phases[e.phase] || effects[e.kind] + (e.percent ? ' +' + e.percent + '%' : '');
 }
 
 export function impact(card, mode, guest = false) {
   const {effect:e, trigger:t} = toRule(card);
+  if (e.kind === 'block') return e.effects.some(p=>p.kind === 'damage') ? '范围内的玩家会受伤' : '对进入范围的玩家生效';
+  if (e.kind === 'potion') return guest ? '只有发起人能饮用' : '只有你能饮用';
+  if (e.kind === 'combo') return guest ? '只对发起人生效' : '只对你生效';
   if (guest && !isShared(card)) return '仅发起人受益';
   if (e.kind === 'weather') return e.phase === 'storm' ? '落雷可能伤人，提前 3 秒预警' : '覆盖当前世界的自然天气';
   if (e.kind === 'spawn') return mode === 'solo' ? '怪物会攻击你' : '怪物会攻击所有人';
@@ -209,24 +231,58 @@ function action(key, text, index, label) {
   return button;
 }
 
+function inventionDetails(main, rule, text, scope, guest) {
+  const {effect:e,trigger:t} = rule;
+  const kind = {block:'方块',potion:'药水',combo:'玩法'}[e.kind];
+  main.append(node('strong',e.name + ' · ' + kind));
+  const who = guest ? '发起人' : '你';
+  if (e.kind === 'combo') {
+    main.append(node('p',text.replace('玩法「'+e.name+'」，','')),node('p',scope,'note-line'));
+    return;
+  }
+  const info = node('div','','traits');
+  info.append(node('span',shapeNames[e.shape] + ' ' + e.color));
+  if (e.kind === 'block') {
+    info.append(node('span',e.delay ? '等待 ' + e.delay + ' 秒' : '立即激活'));
+    if (e.duration) info.append(node('span','激活 ' + e.duration + ' 秒'),node('span','休眠 ' + e.rest + ' 秒后再激活'));
+    else info.append(node('span','常开'));
+    main.append(info,
+      node('p',who + '放 1 块' + baseNames[t.target] + '，上方留空 1 格。限 20 个，停用保留底座。同格 60 秒计一次，每 10 秒最多 10 块。'),
+      node('p','进入 ' + e.radius + ' 格内，' + describeEffects(e.effects) + '。',e.effects.some(p=>p.kind==='damage') ? 'warning' : 'result'),
+      node('p','每人进入时' + (e.duration ? '或重新激活时' : '') + '触发一次。保护区无效。','note-line'));
+  } else {
+    info.append(node('span','冷却 ' + e.cooldown + ' 秒'));
+    main.append(info,node('p','喝下' + describeEffects(e.effects) + '。','result'),
+      node('p',guest ? scope : '点局内药瓶饮用，或按 F7。第二瓶按 Shift + F7。','note-line'));
+  }
+}
+
 export function cardNode(card, mode, {index, selected, preview, guest, notice} = {}) {
   const item = node(preview ? 'label' : 'article', '', 'card');
   const main = node('div', '', 'details');
   const rule = toRule(card);
   if (!rule) return node('p', '无法识别的卡片。', 'warning');
   const shared = isShared(card);
+  const invented = isInvention(rule);
   const blocked = restriction(card,mode);
-  const scope = shared ? (mode === 'solo' ? '本世界' : '全房') : (guest ? '仅发起人' : '仅自己');
+  const personal = !shared || (invented && rule.effect.kind !== 'block');
+  const scope = personal ? (guest ? '仅发起人' : '仅自己') : (mode === 'solo' ? '本世界' : '全房');
   const badge = node('span',blocked ? '受限' : scope,'tag ' + (blocked || shared ? 'gold' : 'mint'));
-  const title = node('strong',impact(card,mode,guest));
-  const icon = node('span','','icon ' + (rule.trigger.kind === 'build' ? 'build' : rule.effect.kind));
+  const title = impact(card,mode,guest);
+  const icon = node('span','',invented ? 'pixel-art' : 'icon ' + (rule.trigger.kind === 'build' ? 'build' : rule.effect.kind));
   icon.setAttribute('aria-hidden','true');
   const text = describeCard(card)
     .replace('在我附近',guest ? '在发起人附近' : '在我附近')
     .replace('每击杀','每打败').replace('每放置','每放')
     .replace('入夜时','下次天黑时').replace('夜视，持续','能看清黑暗中的东西，持续');
-  if (!preview || shared) main.append(title);
-  main.append(node('p',text));
+  if (invented) {
+    item.classList.add('invention');
+    paintShape(icon,rule.effect);
+    inventionDetails(main,rule,text,title,guest);
+  } else {
+    if (!preview || shared) main.append(node('strong',title));
+    main.append(node('p',text));
+  }
   if (blocked) main.append(node('p',blocked,'warning'));
   if (notice) main.append(node('p',notice,'result'));
   if (index != null) {

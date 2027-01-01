@@ -1,8 +1,9 @@
 import { chatLength } from '../chatRules.js';
-import { describeCard, restriction } from './rules.js';
+import { describeCard, isInvention, restriction } from './rules.js';
+import { paintShape } from './panelArt.js';
 import { openLibrary, workName, WorldDraft } from './draft.js';
 import { Suggestions } from './suggestions.js';
-import { cardNode, markup, modeNames, samples, workNode } from './panelView.js';
+import { cardNode, markup, modeNames, previewName, samples, workNode } from './panelView.js';
 import { presets, presetCards, playPlan } from './playOptions.js';
 import { batchIssue, checkEdit, fillTuner, readTuner } from './panelTune.js';
 import { createStatus } from './panelStatus.js';
@@ -17,7 +18,7 @@ function containEvents(root) {
 }
 
 export function createWorldPanel({
-  onStart, onStop, onClose, onInspect, onVote, onStopShared,
+  onStart, onStop, onClose, onInspect, onVote, onStopShared, onDrink,
   send, scope, online, mode = () => online() ? 'survival' : 'solo',
 }) {
   const dialog = document.createElement('dialog');
@@ -40,7 +41,7 @@ export function createWorldPanel({
   const confirmBar = $('section[data-page="works"] footer');
   const choices = [...dialog.querySelectorAll('[data-act="choose"]')];
   const proposals = new Suggestions({ online, send, scope }, renderPrompt);
-  const status = createStatus({ dialog, hud, field, button, mode, onInspect, onStopShared, onVote, onStop });
+  const status = createStatus({ dialog, hud, field, button, mode, onInspect, onStopShared, onVote, onStop, onDrink });
   let draft, owner, library, confirmation, editIndex, review, composing = false, previousPage;
 
   let choice = 0;
@@ -98,9 +99,9 @@ export function createWorldPanel({
     field('quota').textContent = online() ? proposals.status : '单机 · 免费';
     field('count').textContent = count + ' / 200';
     prompt.setAttribute('aria-invalid',count > 200);
-    prompt.placeholder = available ? '比如，我想天黑后也能看清路。' : '点下面的例子，再试着改改数字。';
-    dialog.querySelectorAll('[data-act="sample"]').forEach((el, i) =>
-      el.setAttribute('aria-pressed',prompt.value === samples[i].text));
+    prompt.placeholder = '写下新方块、药水或玩法的名字、触发条件和效果。也可以点下面的例句。';
+    dialog.querySelectorAll('[data-act="sample"]').forEach(el =>
+      el.setAttribute('aria-pressed',prompt.value === samples[el.dataset.index].text));
     button('generate').hidden = !available;
     button('generate').disabled = busy || invalid;
     button('generate').classList.toggle('primary',!preview);
@@ -108,7 +109,8 @@ export function createWorldPanel({
     button('local').disabled = invalid;
     button('local').classList.toggle('primary',!available && !preview);
     field('help').textContent = available ? '请 AI 生成会用 1 次，只发送这段话和草稿里的规则。'
-      : '照着例子写，每句写一种效果。可以改数字，也可以直接试试。';
+      : '按例句免费生成。先看预览，再决定要不要玩。';
+    field('help').hidden = !!preview && !available;
     field('feedback').classList.toggle('warning',!!message || count > 200);
     const feedback = message.replaceAll('本地解析','按示例生成').replaceAll('手调','自己编辑')
       .replace(/第 (\d+) 条的句式不支持，请参照示例或手动调整。/, '没看懂第 $1 句。点上面的例子，改改数字再试。');
@@ -195,7 +197,11 @@ export function createWorldPanel({
   }
 
   function checkTune() {
-    const {card,issue} = checkEdit(readTuner(form,mode()),draft.current.cards,editIndex);
+    const rule = readTuner(form,mode());
+    const art = field('art');
+    art.hidden = !isInvention(rule);
+    if (!art.hidden) paintShape(art,rule.effect);
+    const {card,issue} = checkEdit(rule,draft.current.cards,editIndex);
     const reason = !issue && restriction(card,mode());
     field('restriction').textContent = reason ? reason + ' 可先保存到本机。' : '';
     field('check').classList.toggle('warning',!!issue);
@@ -257,7 +263,7 @@ export function createWorldPanel({
     const preset = presets[choice];
     const cards = from === 'home' ? presetCards(choice) : from === 'prompt' ? picked() : draft.playable();
     const name = from === 'home' ? preset.name : from === 'prompt'
-      ? samples.find(item => item.text === prompt.value)?.name || '我的新玩法'
+      ? previewName(cards,prompt.value) || '我的新玩法'
       : draft.current.name || '未命名作品';
     return { from, name, cards, mode:mode(), running:status.running,
       proposal:status.room.proposal?.proposalId, sharedId:status.room.shared?.runId,
@@ -335,8 +341,7 @@ export function createWorldPanel({
     generate: () => proposals.generate(prompt.value, draft.current.cards),
     apply() {
       const cards = picked();
-      const sample = samples.find(example => example.text === prompt.value);
-      if (cards.length && draft.append(cards, sample?.name)) commitDraft();
+      if (cards.length && draft.append(cards,previewName(cards,prompt.value))) commitDraft();
     },
     undo() { draft.undo(); commitDraft(); },
     add: () => tune(null),
@@ -396,6 +401,7 @@ export function createWorldPanel({
   dialog.addEventListener('cancel', e => { e.preventDefault(); if (!composing) onClose(); });
   prompt.addEventListener('input', describe);
   form.addEventListener('input', checkTune);
+  form.addEventListener('submit', e => e.preventDefault());
   workInput.addEventListener('input', actions.cancel);
 
   function viewport() {

@@ -1,3 +1,4 @@
+import { createObjectView } from './worldWorkshop/objectView.js';
 import { createDropView } from './worldWorkshop/dropView.js';
 import { createSoloEncounters } from './worldWorkshop/soloEncounters.js';
 import { WorldWorkshop } from './worldWorkshop/controller.js';
@@ -266,10 +267,14 @@ mpClient.community=new CommunityView({mp:mpClient,scene,player,world,hud,touch:t
 mpClient.team=new TeamView(mpClient,scene,saveManager,touchControls);
 const arcade=mpClient.arcade=new CloudArcade({mpClient,player,sound,renderer,scene,saveManager,touchControls,hud,world});
 
+const drawObjects = createObjectView(scene, player);
 const workshop = mpClient.worldWorkshop = new WorldWorkshop({
   player, dayNight, mpClient, touchControls, createPanel: createWorldPanel,
-  drawDrops: createDropView(dropManager),
-  encounters: mpClient.solo ? createSoloEncounters({mobManager,weather,player,dayNight}) : null
+  drawDrops: createDropView(dropManager), drawObjects,
+  encounters: mpClient.solo ? createSoloEncounters({
+    mobManager, weather, player, dayNight, mpClient, drawObjects,
+    onAura: effects => workshop.setAura(effects)
+  }) : null
 });
 for (const id of ['btn-world-workshop', 'btn-touch-workshop']) {
   document.getElementById(id).addEventListener('click', () => workshop.open());
@@ -505,7 +510,7 @@ mobManager.onMobKilled = (mob, attackerName, fist) => {
 };
 
 player.onDeath = (killerName) => {
-  workshop.reset();
+  workshop.reset({death:true});
   quests.onDeath();
   snowPark.close();
   snowPark.exit();
@@ -698,6 +703,7 @@ function animate() {
   let weatherState = weather.update(dt, weatherActive && !weatherTest);
   workshop.encounters?.tick();
   workshop.update(dt);
+  drawObjects.update?.(dt);
   if (weatherTest) {
     const testState = weatherTest.controller.update(dt, weatherActive);
     if (testState.phase === weatherTest.phase) weatherState = testState;

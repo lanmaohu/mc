@@ -35,6 +35,8 @@ export function playPlan(cards, { mode, running, room, partial = false }) {
   else if (proposal && (proposal.own || shared)) issue = '正在投票，请等待结果。';
   else if (blocked.length && (partial !== true || !allowed.length)) {
     issue = [...new Set(blocked.map(card => restriction(card, mode)))].join('');
+  } else if (allowed.some(card => card.trigger?.kind === 'drink') && !allowed.some(card => card.effect.kind === 'potion')) {
+    issue = '饮用玩法需要搭配工坊药水。请在草稿里添加并勾选一瓶药水。';
   }
   return {
     allowed, blocked, shared, issue,

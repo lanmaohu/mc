@@ -40,6 +40,11 @@ function firstReceipt(limits, {kind, id}) {
   return true;
 }
 
+// A drink trigger can be drafted alone, but cannot ever fire without a bottle.
+export function missingPotion(cards) {
+  return cards.some(c => c.trigger?.kind === 'drink') && !cards.some(c => c.effect.kind === 'potion');
+}
+
 export class WorldRules {
   #entries = [];
   #night;
@@ -62,14 +67,16 @@ export class WorldRules {
 
   start(cards, snapshot) {
     const clean = checkCards(cards);
-    if (!clean?.length || typeof snapshot?.night !== 'boolean' || !alive(snapshot.health) ||
+    if (!clean?.length || missingPotion(clean) || typeof snapshot?.night !== 'boolean' || !alive(snapshot.health) ||
         !['solo','freeplay','survival'].includes(this.#mode) ||
         clean.some(card => restriction(card, this.#mode))) return false;
     this.stop();
     this.#v2 = clean.some(card => card.format === 2);
+    let slot = 0;
     this.#entries = clean.map((value, index) => {
       const card = toRule(value);
-      return { index, card, next: card.trigger.interval ?? 0, remaining: 0, count: 0, message: '' };
+      const bottle = card.effect.kind === 'potion' ? slot++ : null;
+      return { index, card, bottle, next: card.trigger.interval ?? 0, active: new Map(), count: 0, message: '' };
     });
     this.sync(snapshot);
     return true;
@@ -96,7 +103,7 @@ export class WorldRules {
     this.#noticeTime = 4;
   }
 
-  #heal(entry, event, {health, maxHealth}) {
+  #heal(entry, effect, event, {health, maxHealth}) {
     const survival = this.#mode === 'survival';
     const now = this.#now();
     const heals = this.#limits.heals = (this.#limits.heals ?? []).filter(h => now - h.at < 60_000);
@@ -104,7 +111,7 @@ export class WorldRules {
     if (heals.length && now - heals.at(-1).at < (survival ? 3000 : 2000)) return '回血冷却中';
     const available = (survival ? 30 : 60) - heals.reduce((sum, h) => sum + h.amount, 0);
     if (available <= 0) return '已达每分钟回血上限';
-    const amount = Math.min(entry.card.effect.amount, available, maxHealth - health);
+    const amount = Math.min(effect.amount, available, maxHealth - health);
     const result = this.#apply?.({kind: 'heal', amount}, event, entry.index);
     if (!result?.ok) return result?.message || '本次未能回血';
     const actual = Math.min(amount, result.amount ?? amount);
@@ -113,45 +120,87 @@ export class WorldRules {
     return result.message || '回复 ' + actual + ' 点生命';
   }
 
-  #resolve(due, {health, maxHealth}) {
-    // Decide on all conditions before any callback changes the player's health.
+  #resolve(due, snapshot) {
+    // All conditions and the single largest heal use the pre-trigger snapshot.
+    const actions = [];
     let bestHeal;
     for (const item of due) {
-      const {condition, effect} = item.entry.card;
-      if (condition === 'half' && health > maxHealth / 2) {
-        item.skip = '生命高于一半，本次跳过';
-      } else if (effect.kind === 'heal' && (!bestHeal || effect.amount > bestHeal.entry.card.effect.amount)) {
-        bestHeal = item;
+      const {entry} = item;
+      const {condition, effect} = entry.card;
+      if (condition === 'half' && snapshot.health > snapshot.maxHealth / 2) {
+        this.#report(entry,'生命高于一半，本次跳过');
+        continue;
+      }
+      if ((condition === 'night' && !snapshot.night) || (condition === 'day' && snapshot.night)) {
+        this.#report(entry,condition === 'night' ? '只在夜间触发' : '只在白天触发');
+        continue;
+      }
+      // A block's payload belongs to whoever enters its radius later.
+      const parts = effect.kind === 'combo' || effect.kind === 'potion' ? effect.effects : [effect];
+      item.messages = [];
+      for (const part of parts) {
+        const action = {item, part};
+        actions.push(action);
+        if (part.kind === 'heal' && (!bestHeal || part.amount > bestHeal.part.amount)) bestHeal = action;
       }
     }
 
-    for (const item of due) {
-      const {entry, event, age = 0, skip} = item;
-      const {effect} = entry.card;
-      if (skip) this.#report(entry, skip);
-      else if (Object.hasOwn(buffs, effect.kind)) {
-        entry.remaining = Math.max(0, effect.duration - age);
-        if (entry.remaining) this.#report(entry, buffs[effect.kind] + '已生效');
-      } else if (effect.kind === 'heal') {
-        this.#report(entry, item === bestHeal
-          ? this.#heal(entry, event, {health, maxHealth}) : '同时触发多次回血，仅取最高值');
+    for (const action of actions) {
+      const {part, item} = action;
+      const {entry, event, age = 0, messages} = item;
+      if (Object.hasOwn(buffs, part.kind)) {
+        const remaining = Math.max(0, part.duration - age);
+        if (remaining) {
+          entry.active.set(part.kind, {percent:part.percent ?? 0, remaining});
+          messages.push(buffs[part.kind] + '已生效');
+        }
+      } else if (part.kind === 'heal') {
+        messages.push(action === bestHeal
+          ? this.#heal(entry, part, event, snapshot) : '同时触发多次回血，仅取最高值');
       } else {
-        // Drop odds and room-wide cooldowns are owned by their settlement
-        // systems. They must run exactly once, never again on the receiving UI.
-        const result = this.#apply?.({...effect}, event, entry.index);
-        this.#report(entry, result?.message || (result?.ok ? completed[effect.kind] : '当前无法执行，本次跳过'));
+        const result = this.#apply?.({...part}, event, entry.index);
+        messages.push(result?.message || (result?.ok ? completed[part.kind] : '当前无法执行，本次跳过'));
       }
+    }
+    for (const {entry,messages} of due) {
+      if (!messages?.length) continue;
+      const {effect} = entry.card;
+      const label = effect.kind === 'potion' ? '喝下' + effect.name : effect.kind === 'combo' ? effect.name : '';
+      this.#report(entry, [label,...messages].filter(Boolean).join(' · '));
     }
   }
 
-  event(event, snapshot) {
+  drink(index, snapshot) {
+    if (!Number.isSafeInteger(index) || !alive(snapshot?.health) || !alive(snapshot.maxHealth) ||
+        typeof snapshot.night !== 'boolean') return false;
+    const entry = this.#entries[index];
+    if (entry?.card.effect.kind !== 'potion') return false;
+    const time = this.#now();
+    // Per-owner slots survive renames and restarts without an unbounded name cache.
+    const until = this.#limits.bottles ??= [];
+    if (until[entry.bottle] > time) return false;
+    until[entry.bottle] = time + entry.card.effect.cooldown * 1000;
+    const event = {kind:'drink'};
+    const due = [{entry,event}];
+    for (const other of this.#entries) {
+      const {trigger} = other.card;
+      if (trigger.kind !== 'drink' || ++other.count < trigger.count) continue;
+      other.count = 0;
+      due.push({entry:other, event});
+    }
+    this.#resolve(due, snapshot);
+    return true;
+  }
+
+  event(event, snapshot, {paused = false} = {}) {
     if (!this.#entries.length) return false;
     if (!alive(snapshot?.health) || !alive(snapshot.maxHealth)) {
       this.stop();
       return false;
     }
     if (!validEvent(event) || !firstReceipt(this.#limits, event)) return false;
-    const entries = this.#entries.filter(entry => matchesEvent(entry.card, event));
+    const entries = this.#entries.filter(({card}) =>
+      (!paused || card.effect.kind === 'block') && matchesEvent(card, event));
     if (!entries.length) return false;
     if (event.kind === 'build') {
       const reason = countBuild(this.#limits, event, this.#now());
@@ -189,7 +238,10 @@ export class WorldRules {
     const due = [];
     for (const entry of this.#entries) {
       const {kind, interval} = entry.card.trigger;
-      entry.remaining = Math.max(0, seconds(entry.remaining - dt));
+      for (const [kind,buff] of entry.active) {
+        buff.remaining = seconds(buff.remaining - dt);
+        if (buff.remaining <= 0) entry.active.delete(kind);
+      }
       let age = 0;
       if (kind === 'every') {
         entry.next = seconds(entry.next - dt);
@@ -209,19 +261,28 @@ export class WorldRules {
   state() {
     let next = null;
     const active = new Map();
-    const progress = [], results = [];
-    for (const { card, index, message, count, next: due, remaining } of this.#entries) {
-      if (card.trigger.count) progress.push({label: progressLabel(card.trigger), count, total: card.trigger.count});
+    const progress = [], results = [], potions = [];
+    for (const { card, index, message, count, next: due, bottle, active: effects } of this.#entries) {
+      if (bottle !== null) {
+        const {name,color,shape} = card.effect;
+        const until = this.#limits.bottles?.[bottle] ?? 0;
+        potions.push({index,name,color,shape,remaining:Math.max(0, Math.ceil((until-this.#now()) / 1000))});
+      }
+      if (card.trigger.count && card.effect.kind !== 'block') {
+        const label = card.trigger.kind === 'drink' ? '饮药' : progressLabel(card.trigger);
+        progress.push({label, count, total:card.trigger.count});
+      }
       if (message) results.push({index, message});
       if (due > 0 && (next === null || due < next)) next = Math.ceil(due);
-      if (remaining <= 0) continue;
-      const {kind: effect, percent = 0} = card.effect;
-      const current = active.get(effect);
-      if (!current || percent > current.percent || (percent === current.percent && remaining > current.remaining)) {
-        active.set(effect, { effect, percent, remaining: Math.ceil(remaining) });
+      for (const [effect,{percent,remaining}] of effects) {
+        const current = active.get(effect);
+        if (!current || percent > current.percent || (percent === current.percent && remaining > current.remaining)) {
+          active.set(effect, { effect, percent, remaining: Math.ceil(remaining) });
+        }
       }
     }
     const state = { running: this.#entries.length > 0, next, effects: [...active.values()] };
+    if (potions.length) state.potions = potions;
     if (progress.length) state.progress = progress;
     if (results.length) state.results = results;
     if (this.#noticeTime > 0) state.notice = this.#notice;
