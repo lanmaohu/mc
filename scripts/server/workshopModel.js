@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { beijingDay } from './arcadeSeason.js';
 import { chatLength } from '../chatRules.js';
 import { checkCards } from '../sky/workshopCards.js';
-import { checkCards as checkWorldCards } from '../worldWorkshop/rules.js';
-import { worldInstructions, worldInstructionsV2, worldSuggestions } from './worldWorkshopModel.js';
+import { checkCards as checkWorldCards, isInvention } from '../worldWorkshop/rules.js';
+import { worldInstructions, worldInstructionsV2, worldInstructionsInventions, worldSuggestions } from './worldWorkshopModel.js';
+import { inventionRemixInstructions, remixInstructions, remixRequest, remixSuggestions, validWorkshopId } from './worldRemixModel.js';
 import { cardInstructions, cardIssues, cardSuggestions, modelCards } from './workshopModelCards.js';
 import { FIELDS, checkRules, changedRules } from '../sky/workshopRules.js';
 
@@ -184,32 +185,61 @@ export function createWorkshopModel(db, {
       return {...offline};
     }
   }
-  async function request({owner,requestId,text,rules,cards,signal,worldRulesV2}, world) {
+  async function request(input, mode) {
+    const {owner,requestId,text,rules,cards,signal,worldRulesV2,worldInventions} = input;
+    const revise = mode === 'revise', world = revise || mode === 'suggestWorld';
     const extended=world && worldRulesV2===true;
+    const inventions=extended && worldInventions===true;
     const error = message => ({...failure(message),...status(owner)});
     if (!configured) return error('AI 生成暂未开放，可以手动调整。');
     if (!(typeof owner === 'string' && owner || Number.isSafeInteger(owner) && owner > 0) ||
-        typeof requestId !== 'string' || !/^[\w.:-]{1,128}$/.test(requestId)) return error('生成请求无效。');
+        !validWorkshopId(requestId)) return error('生成请求无效。');
     if (typeof text !== 'string' || Buffer.byteLength(text)>4096 ||
         !text.replace(/[\p{Cc}\p{Default_Ignorable_Code_Point}\s\p{Mn}\p{Me}\u2800]/gu,'') ||
         /[\p{Cs}\u0000]/u.test(text) || chatLength(text)>200) return error('请输入 1–200 个字的玩法描述。');
-    const clean = world ? null : checkRules(rules);
-    if (!world && !clean) return error('请检查当前草稿的六项规则。');
-    const cleanCards = world ? checkWorldCards(cards) : cards===undefined ? undefined : checkCards(cards);
-    if (cleanCards===null || (world && !extended && cards.some(c=>c.format===2))) return error('请先检查草稿中的规则卡。');
-    if (world && cleanCards.length===5) return error('草稿已有 5 张规则卡，请先删除部分规则再生成。');
     if (signal && (!(signal instanceof AbortSignal) || signal.aborted)) return error('已取消生成。');
     const account=String(owner), req=digest(requestId), cacheKey=account+':'+req;
     const description = text.normalize('NFC').trim();
-    const draft = world ? {text:description,cards:cleanCards} :
-      {text:description,rules:clean,...(cleanCards ? {cards:modelCards(cleanCards)} : {})};
-    const system = world ? (extended ? worldInstructionsV2 : worldInstructions) : cleanCards ? instructionsV2 : instructions;
-    const body = modelBody(provider,model,system,draft,extended?1400:cleanCards?900:384);
-    const decode = world
-      ? content => worldSuggestions(parseContent(content,extended?8192:4096),cleanCards,extended) ?? invalid()
-      : content => suggestions(content,clean,cleanCards);
-    // Two distinct draft cards can share an alias. Bind retries to real IDs as well.
-    const fingerprint=world ? digest(body) : digest(JSON.stringify([body,cleanCards?.map(c=>c.id)]));
+    let body, decode, fingerprint;
+    if (revise) {
+      const remix = extended && remixRequest(input,description);
+      if (!remix) return error('修改会话、规则或目标无效，请重新选择玩法。');
+      let prompt = remix.rows.some(({card}) => isInvention(card))
+        ? remixInstructions + inventionRemixInstructions : remixInstructions;
+      // Reiterate a known half of the player's answer after the generic
+      // examples. Only validated numbers and trigger enums go in this prompt.
+      const context = remix.draft.context;
+      if (context?.reason === 'vision' && (context.duration || context.trigger)) {
+        const known = context.duration ? '持续时间是 ' + context.duration + ' 秒'
+          : '触发条件是 ' + JSON.stringify(context.trigger);
+        prompt += '\n本轮正在追问新增夜视，已确认' + known +
+          '。如果 text 补上缺项，输出一条 add，沿用已确认值。不要套用示例中的矿种或秒数，不要修改现有条目。';
+      }
+      body = modelBody(provider,model,prompt,remix.draft,1400);
+      decode = content => remixSuggestions(parseContent(content,8192),remix) ?? invalid();
+      // Session/version and the caller's original card formats stay server-side.
+      fingerprint = digest(JSON.stringify([mode,body,input.sessionId,input.baseRevision,remix.nextId,remix.rows]));
+    } else if (world) {
+      const cleanCards = checkWorldCards(cards);
+      if (!cleanCards || (!extended && cards.some(c=>c.format===2)) ||
+          (!inventions && cleanCards.some(isInvention))) return error('请先检查草稿中的规则卡。');
+      if (cleanCards.length===5) return error('草稿已有 5 张规则卡，请先删除部分规则再生成。');
+      const worldPrompt = inventions ? worldInstructionsInventions : extended ? worldInstructionsV2 : worldInstructions;
+      body = modelBody(provider,model,worldPrompt,
+        {text:description,cards:cleanCards},extended?1400:900);
+      decode = content => worldSuggestions(parseContent(content,extended?8192:4096),cleanCards,extended,inventions) ?? invalid();
+      fingerprint = digest(body);
+    } else {
+      const clean = checkRules(rules);
+      if (!clean) return error('请检查当前草稿的六项规则。');
+      const cleanCards = cards===undefined ? undefined : checkCards(cards);
+      if (cleanCards===null) return error('请先检查草稿中的规则卡。');
+      const draft = {text:description,rules:clean,...(cleanCards ? {cards:modelCards(cleanCards)} : {})};
+      body = modelBody(provider,model,cleanCards ? instructionsV2 : instructions,draft,cleanCards?900:384);
+      decode = content => suggestions(content,clean,cleanCards);
+      // Two distinct draft cards can share an alias. Bind retries to real IDs as well.
+      fingerprint = digest(JSON.stringify([body,cleanCards?.map(c=>c.id)]));
+    }
     const start=now(), day=beijingDay(start);
     for (const [id,item] of cache) if (item.expires<=start) cache.delete(id);
     try {
@@ -232,8 +262,13 @@ export function createWorkshopModel(db, {
     }
   }
   async function suggestWorld(input) {
-    const {error,cards,issues,enabled,remaining} = await request(input,true);
+    const {error,cards,issues,enabled,remaining} = await request(input,'suggestWorld');
     return error ? {error,enabled,remaining} : {cards,issues,enabled,remaining};
   }
-  return {status,suggest:input=>request(input,false),suggestWorld};
+  async function reviseWorld(input) {
+    const result = await request(input,'revise');
+    const {error,enabled,remaining} = result;
+    return error ? {error,enabled,remaining} : result;
+  }
+  return {status,suggest:input=>request(input),suggestWorld,reviseWorld};
 }

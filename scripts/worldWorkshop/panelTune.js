@@ -1,28 +1,20 @@
-import { cardIssue, checkCard, checkCards, isShared, restriction, toRule } from './rules.js';
-
-const mobs = { patrolZombie:'亡灵巡逻兵', boneArcher:'暗影骨弓手', ironWarden:'铁甲重盾亡灵' };
-const targets = {
-  kill: { any:'任意普通敌怪', ...mobs },
-  mine: { any:'任意天然矿', coalOre:'天然煤矿', ironOre:'天然铁矿', diamondOre:'天然钻石矿' },
-  build: { any:'任意基础建材', stone:'石头', tree:'原木', dirt:'泥土', sand:'沙子' },
-};
-const triggers = { every:'每隔一段时间', night:'入夜', dawn:'天亮', hurt:'受伤', kill:'击杀敌怪', mine:'挖天然矿', build:'放置建材' };
+import { cardIssue, checkCard, checkCards, inventionConflict, isInvention, isShared, restriction, toRule } from './rules.js';
+import { mobs, ranges, select, setChoices, targets, triggers } from './panelFields.js';
+import { fillInvention, inventionFields, readInvention } from './panelInventionTune.js';
 const effects = { speed:'加速', jump:'高跳', vision:'夜视', heal:'回血', drop:'额外掉落', spawn:'生成怪物', weather:'控制天气' };
 const items = { coal:'煤炭', iron:'铁矿', tree:'原木', stone:'石头' };
-const ranges = (lo, hi, step, suffix) => Object.fromEntries(
-  Array.from({ length:(hi-lo)/step + 1 }, (_, i) => [lo+i*step, (lo+i*step) + suffix]));
-const options = values => Object.entries(values).map(([key,text]) => '<option value="' + key + '">' + text + '</option>').join('');
-const select = (name,title,values) => '<label>' + title + '<select name="' + name + '">' + options(values) + '</select></label>';
 
 export const tunerMarkup =
-  '<fieldset><legend>1. 什么时候？</legend>' +
+  '<div class="category">' + select('category','想添加什么？',{rule:'普通规则',block:'新方块',potion:'新药水',combo:'组合玩法'}) +
+  '<span class="pixel-art" id="ww-art" hidden></span></div>' + inventionFields +
+  '<fieldset data-rule><legend>1. 什么时候？</legend>' +
   select('when','选择时机',triggers) +
   select('interval','每隔多久',ranges(5,120,5,' 秒')) +
   select('target','指定目标',{}) +
   select('count','每满多少次',ranges(1,50,1,' 次')) +
   select('condition','需要检查血量吗？',{ any:'不限', half:'生命不高于一半' }) +
   '<p id="ww-when-tip"></p></fieldset>' +
-  '<fieldset><legend>2. 会发生什么？</legend>' +
+  '<fieldset data-rule><legend>2. 会发生什么？</legend>' +
   select('effect','选择效果',effects) +
   select('percent','提升幅度',ranges(10,50,5,'%')) +
   select('duration','持续时间',ranges(1,30,1,' 秒')) +
@@ -56,18 +48,17 @@ export function effectTip(kind, mode) {
   }
 }
 
-function setTargets(form, when) {
-  const target = form.elements.target;
-  if (target.dataset.when === when) return;
-  target.dataset.when = when;
-  target.innerHTML = options(targets[when] || {});
-}
-
 export function fillTuner(form, card) {
-  const {trigger:t,condition,effect:e} = toRule(card) ?? {
+  const rule = toRule(card);
+  const invented = isInvention(rule);
+  form.elements.namedItem('category').value = invented ? rule.effect.kind : 'rule';
+  fillInvention(form,invented ? rule : {
+    trigger:{kind:'every',interval:10},condition:'any',effect:{kind:'combo',effects:[{kind:'speed'}]},
+  });
+  const {trigger:t,condition,effect:e} = !invented && rule ? rule : {
     trigger:{kind:'every',interval:10}, condition:'any', effect:{kind:'speed',percent:20,duration:4},
   };
-  setTargets(form, t.kind);
+  setChoices(form.elements.target,t.kind,targets[t.kind] || {});
   const values = {
     when:t.kind, condition, interval:t.interval ?? 10, count:t.count ?? 1, target:t.target ?? 'any',
     effect:e.kind, percent:e.percent ?? 20, duration:e.kind === 'weather' ? 4 : e.duration ?? 4,
@@ -98,8 +89,12 @@ export function allowedEffects(when, target) {
 // Keep invalid selections visible after a trigger change. Only the player changes a value.
 export function readTuner(form, mode) {
   const f = form.elements;
+  const invented = f.category.value !== 'rule';
+  for (const field of form.querySelectorAll('[data-rule]')) field.hidden = invented;
+  for (const field of form.querySelectorAll('[data-invention]')) field.hidden = !invented;
+  if (invented) return readInvention(form);
   const when = f.when.value;
-  setTargets(form, when);
+  setChoices(f.target,when,targets[when] || {});
   const target = f.target.value;
   const allowed = allowedEffects(when,target);
   const eligible = eligibleItems(when,target);
@@ -113,7 +108,7 @@ export function readTuner(form, mode) {
   const visible = ['when','condition','effect',...fields];
   if (when === 'every') visible.push('interval');
   if (targets[when]) visible.push('target','count');
-  for (const el of form.querySelectorAll('select')) el.parentElement.hidden = !visible.includes(el.name);
+  for (const el of form.querySelectorAll('[data-rule] select')) el.parentElement.hidden = !visible.includes(el.name);
   form.querySelector('#ww-when-tip').textContent = triggerTips[when];
   form.querySelector('#ww-effect-tip').textContent = effectTip(kind, mode);
   const trigger = {kind:when};
@@ -132,7 +127,7 @@ export function batchIssue(cards) {
   if (cards.length > 5) return '最多 5 条，请减少选择。';
   if (checkCards(cards)) return '';
   if (cards.filter(card => toRule(card)?.effect.kind === 'weather').length > 1) return '每件作品限一张天气卡，请移除或取消选择。';
-  return '规则重复，请修改参数或取消选择。';
+  return inventionConflict(cards) || '规则重复，请修改参数或取消选择。';
 }
 
 export function checkEdit(rule, cards, index) {

@@ -1797,7 +1797,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
 
       if (msg.type === 'world_workshop') {
-        if (player.worldRulesV2 && ['start','stop','vote','pickup'].includes(msg.action)) {
+        if (player.worldRulesV2 && ['start','stop','vote','pickup','drink'].includes(msg.action)) {
           worldRules.request(player,msg);
           return;
         }
@@ -1936,6 +1936,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (Number.isFinite(msg.yaw)) player.yaw = msg.yaw;
           if (Number.isFinite(msg.pitch)) player.pitch = msg.pitch;
           player.worldRulesV2 = !!player.grant && player.combatSupported && msg.worldRulesV2 === true;
+          player.worldInventions = player.worldRulesV2 && msg.worldInventions === true;
           worldRules.join(player);
           player.joined = true;
           player.publishAppearance = () => publishPlayer(player);

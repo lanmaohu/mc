@@ -1,3 +1,6 @@
+import { baseNames, describeInvention } from './inventions.js';
+import { readInvention } from './inventionText.js';
+
 // Shared by the local editor, model response validator and simulation.
 const fields = ['when', 'interval', 'half', 'effect', 'percent', 'duration'];
 const events = { night: '入夜时', dawn: '天亮时', hurt: '受伤时' };
@@ -26,7 +29,7 @@ const mobNames = {patrolZombie:'亡灵巡逻兵', boneArcher:'暗影骨弓手', 
 const targets = {
   kill: {any:'怪', ...mobNames},
   mine: {any:'矿', coalOre:'煤矿', ironOre:'铁矿', diamondOre:'钻石矿'},
-  build: {any:'基础建材', stone:'石头', tree:'原木', dirt:'泥土', sand:'沙子'}
+  build: {any:'基础建材', ...baseNames}
 };
 const materials = {coal:'煤炭', iron:'铁矿', tree:'原木', stone:'石头'};
 const phases = {clear:'晴天', rain:'下雨', storm:'雷暴'};
@@ -39,7 +42,63 @@ function exact(v, ...keys) {
     keys.every(k => Object.hasOwn(Object.getOwnPropertyDescriptor(v,k) ?? {},'value'));
 }
 
-function issue(trigger, effect) {
+export function isInvention(card) {
+  return ['block','potion','combo'].includes(card?.effect?.kind);
+}
+
+function inventionIssue({trigger,condition,effect:e}) {
+  if (e.kind === 'block') {
+    if (trigger.kind!=='build' || trigger.target==='any' || trigger.count!==1 || condition!=='any')
+      return '方块要指定一种底材，每放置 1 块触发，不可加条件。';
+    if (!exact(e,'kind','name','color','shape','delay','duration','rest','radius','effects') ||
+        !['cube','crystal','plant','pillar','ring'].includes(e.shape)) return '请选择有效的方块造型和参数。';
+    if (!inRange(e.radius,1,4)) return '方块范围限 1–4 整格。';
+    if (!inRange(e.delay,0,60) || !(e.duration===0 && e.rest===0 ||
+        inRange(e.duration,1,120) && inRange(e.rest,1,60)))
+      return '等待 0–60 秒，激活 1–120 秒，休眠 1–60 秒。常开时激活和休眠均填 0。';
+  } else if (e.kind === 'potion') {
+    if (trigger.kind!=='use' || condition!=='any') return '药水只能主动饮用，不可加条件。';
+    if (!exact(e,'kind','name','color','shape','cooldown','effects') ||
+        !['round','flask','tall'].includes(e.shape)) return '请选择有效的药瓶和参数。';
+    if (!inRange(e.cooldown,5,60)) return '药水冷却限 5–60 整秒。';
+  } else if (!exact(e,'kind','name','effects') || trigger.kind==='use' ||
+      !['any','half','night','day'].includes(condition)) return '请检查玩法的触发事件、条件和效果。';
+  if (typeof e.name!=='string' || !/^[\p{Script=Han}a-zA-Z0-9 _·-]+$/u.test(e.name) ||
+      !inRange(Array.from(e.name.trim()).length,1,16))
+    return '名字限 1–16 个中英文、数字、空格、下划线、中点或短横线。';
+  if (e.kind!=='combo' && (typeof e.color!=='string' || !/^#[a-fA-F0-9]{6}$/.test(e.color)))
+    return '请用六位十六进制颜色，例如 #278CFF。';
+  const list=e.effects, seen=new Set();
+  if (!Array.isArray(list) || !inRange(list.length,1,3) || Reflect.ownKeys(list).length!==list.length+1)
+    return '请选择 1–3 种效果。';
+  for (let i=0; i<list.length; i++) {
+    const part=own(list,i);
+    if (!plain(part) || typeof own(part,'kind')!=='string') return '效果格式有误。';
+    if (seen.has(part.kind)) return '同一张卡的效果不能重复。';
+    seen.add(part.kind);
+    if (part.kind==='damage' && e.kind==='block') {
+      if (!exact(part,'kind','amount') || !inRange(part.amount,1,20)) return '扣血限 1–20 点。';
+    } else if (part.kind==='heal') {
+      if (!exact(part,'kind','amount') || !inRange(part.amount,5,20,5)) return '回血限 5、10、15 或 20 点。';
+    } else if (named(effects,part.kind)) {
+      const error=buffIssue(part);
+      if (error) return error;
+    } else return '支持加速、跳高、夜视和回血。只有方块能扣血。';
+  }
+  return seen.has('damage') && seen.has('heal') ? '不能同时回血和扣血。' : '';
+}
+
+function buffIssue(effect, interval) {
+  const vision=effect.kind==='vision';
+  if (!exact(effect,...(vision ? ['kind','duration'] : ['kind','duration','percent']))) return '请检查个人增益的参数。';
+  if (!vision && !inRange(effect.percent,10,50,5)) return '提升幅度限 10%–50%，每档 5%。';
+  if (!inRange(effect.duration,1,30) || (interval && effect.duration>=interval))
+    return interval ? '持续时间须为 1–30 整秒，且短于触发间隔。' : '持续时间须为 1–30 整秒。';
+  return '';
+}
+
+function issue(card) {
+  const {trigger,effect}=card;
   const t = trigger.kind;
   if (named(targets,t)) {
     if (!exact(trigger,'kind','target','count') || !named(targets[t],trigger.target))
@@ -48,14 +107,15 @@ function issue(trigger, effect) {
   } else if (t==='every') {
     if (!exact(trigger,'kind','interval') || !inRange(trigger.interval,5,120,5))
       return '触发间隔须为 5–120 秒，每档 5 秒。';
-  } else if (!exact(trigger,'kind') || !named(events,t)) return '请选择有效的触发事件。';
+  } else if (t==='drink' && effect.kind==='combo') {
+    if (!exact(trigger,'kind','count') || !inRange(trigger.count,1,5)) return '每喝 1–5 瓶工坊药水触发一次。';
+  } else if (!exact(trigger,'kind') || !(named(events,t) || t==='use' && effect.kind==='potion'))
+    return '请选择有效的触发事件。';
+  if (isInvention(card)) return inventionIssue(card);
+  if (!['any','half'].includes(card.condition)) return '规则格式或条件不支持，请重新选择。';
   const e=effect.kind;
   if (named(effects,e)) {
-    const keys=e==='vision' ? ['kind','duration'] : ['kind','duration','percent'];
-    if (!exact(effect,...keys)) return '请检查个人增益的参数。';
-    if (e!=='vision' && !inRange(effect.percent,10,50,5)) return '提升幅度限 10%–50%，每档 5%。';
-    if (!inRange(effect.duration,1,30) || (t==='every' && effect.duration>=trigger.interval))
-      return '持续时间须为 1–30 整秒，且短于触发间隔。';
+    return buffIssue(effect,t==='every' ? trigger.interval : undefined);
   } else if (e==='heal') {
     if (!['kill','night','dawn'].includes(t)) return '只有击杀敌怪、入夜和天亮能回血。';
     if (!exact(effect,'kind','amount') || !inRange(effect.amount,5,20,5))
@@ -93,10 +153,18 @@ function legacyRule(card) {
 export function cardIssue(card) {
   if (legacyCard(card)) return '';
   if (!exact(card,'format','trigger','condition','effect') || card.format!==2 ||
-      !['any','half'].includes(card.condition) || !plain(card.trigger) || !plain(card.effect) ||
+      !plain(card.trigger) || !plain(card.effect) ||
       typeof own(card.trigger,'kind')!=='string' || typeof own(card.effect,'kind')!=='string')
     return '规则格式或条件不支持，请重新选择。';
-  return issue(card.trigger,card.effect);
+  return issue(card);
+}
+
+function copyEffect(e) {
+  const effect={kind:e.kind};
+  for (const k of ['name','color','shape','delay','percent','duration','rest','radius','cooldown','mob','phase','item','amount','chance'])
+    if (Object.hasOwn(e,k)) effect[k]=k==='name' ? e[k].trim() : e[k];
+  if (Object.hasOwn(e,'effects')) effect.effects=Array.from({length:e.effects.length},(_,i)=>copyEffect(e.effects[i]));
+  return effect;
 }
 
 export function toRule(card) {
@@ -104,13 +172,12 @@ export function toRule(card) {
   if (legacy) return legacyRule(legacy);
   if (cardIssue(card)) return null;
   // Emit only known keys, in stable order regardless of model output ordering.
-  const t=card.trigger, e=card.effect;
-  const trigger={kind:t.kind}, effect={kind:e.kind};
+  const t=card.trigger;
+  const trigger={kind:t.kind};
   if (t.kind==='every') trigger.interval=t.interval;
+  if (t.kind==='drink') trigger.count=t.count;
   if (named(targets,t.kind)) Object.assign(trigger,{target:t.target,count:t.count});
-  for (const k of ['percent','duration','mob','phase','item','amount','chance'])
-    if (Object.hasOwn(e,k)) effect[k]=e[k];
-  return {format:2,trigger,condition:card.condition,effect};
+  return {format:2,trigger,condition:card.condition,effect:copyEffect(card.effect)};
 }
 
 export function checkCard(value) {
@@ -127,7 +194,8 @@ export function checkCard(value) {
 }
 
 export function isShared(card) {
-  return ['weather','drop','spawn'].includes(toRule(card)?.effect.kind);
+  const rule=toRule(card);
+  return isInvention(rule) || ['weather','drop','spawn'].includes(rule?.effect.kind);
 }
 
 export function restriction(card,mode) {
@@ -135,9 +203,27 @@ export function restriction(card,mode) {
   if (!rule) return cardIssue(card);
   if (mode==='solo' || mode==='freeplay') return '';
   if (mode!=='survival') return '正在确认房间模式。';
+  if (isInvention(rule)) return '自创方块、药水和玩法在生存房可预览保存，请在单机或自由试玩中启用。';
   const e=rule.effect;
   if (e.kind==='heal' && e.amount>10) return '生存房每次最多回复 10 点，请调低数值。';
   return ({drop:'生存房不开放额外掉落。',spawn:'生存房不能用工坊召唤怪物。',weather:'生存房沿用自然天气。'})[e.kind] ?? '';
+}
+
+export function inventionConflict(cards) {
+  const names=new Set(), bases=new Set();
+  let potions=0;
+  for (const card of cards) {
+    if (!isInvention(card)) continue;
+    const {kind,name}=card.effect;
+    if (names.has(name)) return '一件作品里的方块、药水和玩法不能重名。';
+    names.add(name);
+    if (kind==='potion' && ++potions>2) return '一件作品最多两瓶自创药水。';
+    if (kind==='block') {
+      if (bases.has(card.trigger.target)) return '同一种底材只能放置一种自创方块。';
+      bases.add(card.trigger.target);
+    }
+  }
+  return '';
 }
 
 export function checkCards(value) {
@@ -156,7 +242,7 @@ export function checkCards(value) {
     seen.add(key);
     cards.push(card);
   }
-  return cards;
+  return inventionConflict(cards) ? null : cards;
 }
 
 export function describeCard(card) {
@@ -169,6 +255,7 @@ export function describeCard(card) {
     const [verb,unit]={kill:['每击杀','只'],mine:['每挖','块天然'],build:['每放置','块']}[t.kind];
     label=verb+' '+t.count+' '+unit+targets[t.kind][t.target];
   }
+  if (isInvention(rule)) return describeInvention(rule,label);
   const prefix=label+(condition==='half'?'，若生命不高于一半':'')+'，';
   if (e.kind==='heal') return prefix+'回复 '+e.amount+' 点生命。';
   if (e.kind==='drop') return prefix+'有 '+e.chance+'% 概率额外掉落 '+e.amount+' 个'+materials[e.item]+'。';
@@ -251,16 +338,26 @@ function parseClause(text) {
 export function parseLocal(text) {
   const fail=issue=>({cards:[],issues:[issue]});
   if (typeof text!=='string' || !text.trim()) return fail('请先写下想要的规则，或选择一个示例。');
-  const clauses=text.split(/[；;。\n\r]+/).map(s=>s.trim()).filter(Boolean);
+  const clauses=[];
+  for (const part of text.split(/[；;。\n\r]+/)) {
+    const clause=part.trim();
+    if (!clause) continue;
+    if (clauses.length && /方块|药水|玩法/.test(clauses.at(-1)) &&
+        /^(?:它|过|再过|靠近|你离|挨着|成熟|激活|休眠|喝下后|冷却|\d+\s*秒后)/.test(clause))
+      clauses[clauses.length-1]+='，'+clause;
+    else clauses.push(clause);
+  }
   if (!clauses.length || clauses.length>5) return fail('每次请写 1 至 5 条规则，每句一条。');
   const cards=[];
   for (const clause of clauses) {
     const normalized=clause.replace(/\s+/g,'').replace(/[０-９％＋]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xfee0));
-    const proposal=parseClause(normalized);
+    const proposal=parseClause(normalized) ?? readInvention(clause,readTrigger,halfHealth);
     const card=checkCard(proposal);
     if (!card) return fail('第 '+(cards.length+1)+' 条'+(proposal?' '+cardIssue(proposal):'的句式不支持，请参照示例或手动调整。'));
     cards.push(card);
   }
   if (cards.filter(c=>c.effect.kind==='weather').length>1) return fail('一件作品只能有一张天气卡。');
+  const conflict=inventionConflict(cards);
+  if (conflict) return fail(conflict);
   return checkCards(cards) ? {cards,issues:[]} : fail('规则重复了，请合并相同的描述。');
 }

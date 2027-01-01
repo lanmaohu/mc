@@ -1,4 +1,6 @@
 import { cardNode, effectLabel } from './panelView.js';
+import { paintShape } from './panelArt.js';
+import { baseNames } from './inventions.js';
 
 export function liveSummary(state, room) {
   const {running,next,effects = [],progress = [],notice,encounters} = state;
@@ -7,6 +9,12 @@ export function liveSummary(state, room) {
   const title = proposal ? (proposal.voted ? '等待全员同意' : '邀请投票') + ' · ' + proposal.agreed + '/' + proposal.total + ' · ' + proposal.remaining + ' 秒'
     : shared ? shared.name + ' · 共享中' : running ? '工坊运行中' : '工坊动态';
   const activity = [];
+  if (running && !notice) {
+    for (const {card,notice:result} of state.details ?? []) {
+      if (card.effect.kind === 'block' && !result)
+        activity.push('放' + baseNames[card.trigger.target] + '造' + card.effect.name);
+    }
+  }
   if (weather) activity.push(({storm:'雷暴',rain:'下雨',clear:'晴天'})[weather.phase] + '还剩 ' + weather.remaining + ' 秒');
   if (mobs) activity.push('敌怪 ' + mobs + ' 只');
   for (const item of progress) activity.push(item.label + ' ' + item.count + '/' + item.total);
@@ -19,15 +27,53 @@ const setText = (el,value) => {
   if (el.textContent !== value) el.textContent = value;
 };
 
+// Keep the same touch target under the player's finger while runtime snapshots arrive.
+export function potionBar(root, onDrink) {
+  const slots = [];
+  function addSlot() {
+    const button = document.createElement('button');
+    button.dataset.act = 'drink';
+    const key = slots.length ? 'Shift+F7' : 'F7';
+    button.setAttribute('aria-keyshortcuts',key);
+    button.innerHTML = '<i class="pixel-art"></i><span><b></b><small><kbd>' + key + ' · </kbd><em></em></small></span>';
+    const slot = {button,icon:button.querySelector('i'),title:button.querySelector('b'),time:button.querySelector('em')};
+    button.addEventListener('click', () => {
+      if (!button.disabled && button.parentNode === root) onDrink(slot.index);
+    });
+    slots.push(slot);
+    root.append(button);
+    return slot;
+  }
+  return (potions = []) => {
+    while (slots.length > potions.length) slots.pop().button.remove();
+    for (const [i,potion] of potions.entries()) {
+      const slot = slots[i] ?? addSlot();
+      const {index,name,remaining} = potion;
+      const cooling = remaining > 0;
+      if (slot.index !== index) slot.button.dataset.index = slot.index = index;
+      if (slot.button.disabled !== cooling) slot.button.disabled = cooling;
+      if (slot.name !== name || slot.color !== potion.color || slot.shape !== potion.shape) {
+        setText(slot.title,name);
+        slot.button.title = name;
+        paintShape(slot.icon,potion);
+        Object.assign(slot,{name,color:potion.color,shape:potion.shape});
+      }
+      setText(slot.time,cooling ? '冷却 ' + remaining + ' 秒' : '饮用');
+    }
+  };
+}
+
 // A proposal belongs to a single server-issued id. UI actions never promote it to a running game.
-export function createStatus({ dialog, hud, field, button, mode, onInspect, onStopShared, onVote, onStop }) {
+export function createStatus({ dialog, hud, field, button, mode, onInspect, onStopShared, onVote, onStop, onDrink }) {
   let room = {}, state = {running:false}, submitted, detailsKey, roomKey;
   hud.innerHTML = `
     <button data-act="inspect">
       <strong></strong> <kbd>F8</kbd><span></span><span class="result"></span>
     </button>
     <button data-act="stop-shared" class="danger">停止共享玩法</button>
-    <button data-act="stop" class="danger">停用</button>`;
+    <button data-act="stop" class="danger">停用</button>
+    <div class="bottles" role="group" aria-label="工坊药水"></div>`;
+  const showPotions = potionBar(hud.querySelector('.bottles'),onDrink);
   const inspect = hud.querySelector('[data-act=inspect]');
   const title = inspect.querySelector('strong');
   const activity = inspect.querySelector('span');
@@ -92,6 +138,7 @@ export function createStatus({ dialog, hud, field, button, mode, onInspect, onSt
 
   function renderHud() {
     const {proposal,shared,message} = room;
+    showPotions(state.running ? state.potions : undefined);
     const visible = !!(state.running || proposal || shared || message || state.notice);
     if (hud.hidden === visible) hud.hidden = !visible;
     const trigger = button('status');

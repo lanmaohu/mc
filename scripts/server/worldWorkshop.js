@@ -1,5 +1,7 @@
+import { isDeepStrictEqual } from 'node:util';
 import { openArcadeDatabase } from './arcadeStore.js';
 import { createWorkshopModel } from './workshopModel.js';
+import { validWorkshopId, validRevision } from './worldRemixModel.js';
 
 const offline = { enabled: false, remaining: 0 };
 const unavailable = 'AI 生成记录暂时不可用，请使用本地解析或手动调整。';
@@ -10,16 +12,24 @@ export function createWorldWorkshop({ saveDir, sendJson }) {
   let db, model, closed = false;
   const pending = new Map();
 
-  async function handle(player, { action, requestId, text, cards }, canUse, stillLoggedIn) {
-    if (closed || typeof requestId !== 'string' || !/^[\w.:-]{1,128}$/.test(requestId)) return;
-    const owner = player.grant?.user?.account;
-    const reply = data => sendJson(player.socket, { type: 'world_workshop', action, requestId, ...data });
-    if (action !== 'status' && action !== 'suggest')
+  async function handle(player, message, canUse, stillLoggedIn) {
+    const { action, requestId, text, cards, sessionId, baseRevision, rows, nextId, context } = message;
+    if (closed || !validWorkshopId(requestId)) return;
+    const { grant, socket, worldRulesV2, worldInventions } = player;
+    const owner = grant?.user?.account, room = grant?.user?.room;
+    const revise = action === 'revise';
+    const version = revise && validRevision(sessionId,baseRevision) ? {sessionId,baseRevision} : null;
+    const reply = data => sendJson(socket, { type: 'world_workshop', action, requestId, ...version, ...data });
+    if (action !== 'status' && action !== 'suggest' && !revise)
       return reply({ ...offline, action: undefined, error: '不支持这项工坊操作。' });
-    if (!owner || !player.joined)
+    if (!owner || !player.joined || !stillLoggedIn())
       return reply({ ...offline, error: '请先登录并进入主世界。' });
     if (!canUse())
       return reply({ ...offline, error: '请回到主世界探索时再使用 AI 生成。' });
+    if (revise && worldRulesV2 !== true)
+      return reply({ ...offline, error: '当前版本不支持 AI 修改，请手动调整。' });
+    if (revise && !version)
+      return reply({ ...offline, error: '修改会话或版本无效。' });
     if (!model) {
       try {
         db = openArcadeDatabase(saveDir);
@@ -32,21 +42,30 @@ export function createWorldWorkshop({ saveDir, sendJson }) {
     }
     if (action === 'status') {
       const status = model.status(owner);
+      if (worldRulesV2 === true) status.reviseV1 = true;
       if (!status.enabled) status.error = 'AI 服务暂未开放，请使用本地解析或手动调整。';
       return reply(status);
     }
+    const input = { owner, requestId, text, worldRulesV2, worldInventions,
+      ...(revise ? {sessionId,baseRevision,rows,nextId,context} : {cards}) };
     const ongoing = pending.get(player);
     if (ongoing) {
-      if (ongoing.requestId !== requestId)
+      if (ongoing.input.requestId !== requestId)
         reply({ ...model.status(owner), error: '已有请求正在生成，请稍候。' });
+      else if (!isDeepStrictEqual(ongoing.input,input))
+        reply({ ...model.status(owner), error: '草稿已变更，请重新生成。' });
       return;
     }
     const controller = new AbortController();
-    pending.set(player, { requestId, controller });
+    pending.set(player, { input, controller });
     try {
-      const result = await model.suggestWorld({ owner, requestId, text, cards, worldRulesV2:player.worldRulesV2, signal: controller.signal })
+      const generate = revise ? model.reviseWorld : model.suggestWorld;
+      const result = await generate({ ...input, signal: controller.signal })
         .catch(() => ({ ...offline, error: unavailable }));
-      if (!controller.signal.aborted && player.grant?.user?.account === owner && canUse() && stillLoggedIn())
+      if (!controller.signal.aborted && player.joined && player.socket === socket && player.grant === grant &&
+          grant.user.account === owner && grant.user.room === room && player.worldRulesV2 === worldRulesV2 &&
+          player.worldInventions === worldInventions &&
+          canUse() && stillLoggedIn())
         reply(result);
     } finally {
       pending.delete(player);
@@ -58,6 +77,7 @@ export function createWorldWorkshop({ saveDir, sendJson }) {
     handle,
     remove(player) { pending.get(player)?.controller.abort(); },
     close() {
+      if (closed) return;
       closed = true;
       for (const {controller} of pending.values()) controller.abort();
       if (!pending.size) db?.close();

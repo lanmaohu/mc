@@ -1344,6 +1344,8 @@ export class Player {
       return;
     }
     const { volleyId, arrowIndex } = hitMeta ?? {};
+    // Workshop objects independently gate hits by entry and activation.
+    const workshop = hitMeta?.kind === 'workshop';
     const isVolley = typeof volleyId === 'string' && volleyId.length > 0 &&
       Number.isInteger(arrowIndex) && arrowIndex >= 0 && arrowIndex < 3;
     const now = performance.now();
@@ -1352,7 +1354,7 @@ export class Player {
     }
     const previous = isVolley ? this.#receivedVolleys.get(volleyId) : null;
     const arrow = isVolley ? 1 << arrowIndex : 0;
-    if (previous ? (previous.hits & arrow) !== 0 : this.hurtCooldown > 0) return;
+    if (!workshop && (previous ? (previous.hits & arrow) !== 0 : this.hurtCooldown > 0)) return;
     if (isVolley) this.#receivedVolleys.set(volleyId, { hits: (previous?.hits ?? 0) | arrow, expiresAt: now + 5000 });
 
     const damage = damageAfterResistance(armorDamage(amount, this.armor), this.potions.effects);
@@ -1361,9 +1363,10 @@ export class Player {
     this.health = Math.max(0, this.health - damage);
     const kind = sourceName === 'TNT 爆炸' ? 'tnt' : sourceName === '床爆炸' ? 'bed' :
       sourceName === '雷击' ? 'lightning' : 'monster';
-    this.hud?.showHit?.({ kind, amount: beforeHit - this.health }, this.health <= 0);
+    const source = workshop ? { kind: 'workshop', name: sourceName } : { kind };
+    this.hud?.showHit?.({ ...source, amount: beforeHit - this.health }, this.health <= 0);
     if (!previous) {
-      this.hurtCooldown = 0.45;
+      if (!workshop) this.hurtCooldown = 0.45;
       this.sound?.playPlayerHurt();
       let hitAngle = null;
       if (knockbackDir && (Math.abs(knockbackDir.x) > 0.001 || Math.abs(knockbackDir.z) > 0.001)) {

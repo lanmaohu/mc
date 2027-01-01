@@ -59,11 +59,11 @@ export function createWorldRuleSession(context, {canStay, limits, now = Date.now
           return {ok:room.combatRuntime.healPlayer(p,effect.amount), amount:p.hp-hp};
         }
         if (effect.kind === 'drop') return drops.roll(effect,event);
-        return room.encounters.apply(effect,{player:p,runId});
+        return room.encounters.apply(effect,{player:p,runId,event});
       }
     });
     if (!rules.start(cards,sample(p))) return false;
-    sessions.set(p,{runId,rules,drops,at:now()});
+    sessions.set(p,{runId,rules,drops,at:now(),drinks:new Set()});
     return true;
   }
 
@@ -87,12 +87,31 @@ export function createWorldRuleSession(context, {canStay, limits, now = Date.now
 
   function event(p,runId,event) {
     const s = sessions.get(p);
-    if (!event || !s || s.runId !== runId || !playing(p)) return;
-    s.rules.event(event,sample(p));
+    if (!event || !s || s.runId !== runId) return;
+    const paused = !playing(p);
+    // A valid placement can finish saving after the player opens a menu.
+    // Only its temporary block belongs to the world. Personal counters must stay paused.
+    if (paused && (event.kind !== 'build' || !canUse(p))) return;
+    s.rules.event(event,sample(p),{paused});
     publish(p,s);
   }
 
   function request(p,msg) {
+    if (msg.action === 'drink') {
+      // The client only nominates a slot. The owner, cooldown, effects and
+      // any follow-up rules come from the active, approved room snapshot.
+      votes.tick();
+      const session = sessions.get(p);
+      if (!session || session.runId !== msg.runId || !playing(p) ||
+          typeof msg.requestId !== 'string' || !/^[\w.:-]{1,128}$/.test(msg.requestId) ||
+          session.drinks.has(msg.requestId)) return;
+      if (session.rules.drink(msg.index,sample(p))) {
+        if (session.drinks.size >= 128) session.drinks.delete(session.drinks.values().next().value);
+        session.drinks.add(msg.requestId);
+      }
+      publish(p,session);
+      return;
+    }
     if (msg.action !== 'pickup') return votes.request(p,msg);
     const s = sessions.get(p);
     if (!p.joined || typeof msg.dropId !== 'string' ||
@@ -106,7 +125,7 @@ export function createWorldRuleSession(context, {canStay, limits, now = Date.now
   }
 
   return {
-    ...votes, tick, request,
+    ...votes, tick, request, playing,
     block(p,runId,change) { event(p,runId,blockEvent(change)); },
     kill(p,mob,runId = sessions.get(p)?.runId) {
       if (p && mob) event(p,runId,killEvent({...mob,target:mob.typeKey,source:mob.workshopSource}));

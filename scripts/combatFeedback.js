@@ -19,6 +19,7 @@ const HIT_LABELS = Object.freeze({
   poison: '中毒',
   counter: '钻石胸甲反击',
   monster: '怪物',
+  workshop: '工坊方块',
   tnt: 'TNT',
   bed: '床爆炸',
   lightning: '雷击'
@@ -90,9 +91,10 @@ export function updateFeedback(previous, hit, nowMs) {
 
   if (usableHit) {
     const key = mergeKey(hit.kind);
+    const title = hit.kind === 'workshop' && hit.name ? hit.name : HIT_LABELS[hit.kind];
     const row = {
       kind: hit.kind,
-      text: `${HIT_LABELS[hit.kind]} −${hit.amount}`,
+      text: `${title} −${hit.amount}`,
       expiresAt: now + HIT_ROW_MS
     };
     const existing = rows.findIndex((item) => mergeKey(item.kind) === key);

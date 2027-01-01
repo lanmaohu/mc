@@ -146,11 +146,20 @@ export function createRoomCombat({
     }
   }
 
-  function damagePlayer(attacker, victim, damage, arenaRound, kind = 'direct', origin = 'melee', velocity) {
-    const attackerKey = activeOwner(attacker);
+  // An environmental hit has a display name but no player, counter or score.
+  // Reuse the normal durable HP transaction, protection and respawn logic.
+  function workshopDamage(victim, amount, name) {
+    if (!eligible(victim) || victim.pvpDead || arenaSpace(victim) || room.team?.duelPlayer(victim) ||
+        !Number.isInteger(amount) || amount < 1 || amount > 20) return false;
+    return damagePlayer(null, victim, amount, undefined, 'workshop', 'workshop', undefined, name);
+  }
+
+  function damagePlayer(attacker, victim, damage, arenaRound, kind = 'direct', origin = 'melee', velocity, objectName) {
+    const attackerKey = attacker && activeOwner(attacker);
     const victimKey = activeOwner(victim);
-    if (!attackerKey || !victimKey || attackerKey === victimKey || victim.isDead || room.team?.canHit(attacker,victim)===false) return;
-    const direction = !['poison', 'burn'].includes(origin) && arena?.inArena(victim) && arena.inArena(attacker)
+    if (!victimKey || victim.isDead) return;
+    if (kind !== 'workshop' && (!attackerKey || attackerKey === victimKey || room.team?.canHit(attacker,victim)===false)) return;
+    const direction = attacker && !['poison', 'burn'].includes(origin) && arena?.inArena(victim) && arena.inArena(attacker)
       ? impactDirection(victim, attacker, velocity) : undefined;
     const victimProfile = room.profiles.get(victimKey);
     const armor = victimProfile?.armor;
@@ -159,7 +168,7 @@ export function createRoomCombat({
       if (origin === 'burn' || origin === 'poison') return true;
       sendJson(victim.socket, { type: 'combat_notice', shield: 'self' });
       // Don't turn splash damage into a detector for invisible players.
-      if (!(victimProfile.potionEffects.invisibilityPotion > Date.now()) && !victim.isInvisible) {
+      if (attacker && !(victimProfile.potionEffects.invisibilityPotion > Date.now()) && !victim.isInvisible) {
         sendJson(attacker.socket, { type: 'combat_notice', shield: 'target' });
       }
       return false;
@@ -181,15 +190,17 @@ export function createRoomCombat({
       }, target.name);
       const received = kind === 'potion' ? amount : damageAfterResistance(amount, profile.potionEffects);
       const hp = Math.max(0, target.hp - received);
-      const points = hp === 0 ? Math.min(scoreTransfer(scores.get(key) ?? 0),
+      const points = hp === 0 && sourceKey ? Math.min(scoreTransfer(scores.get(key) ?? 0),
         Number.MAX_SAFE_INTEGER - (scores.get(sourceKey) ?? 0)) : 0;
+      const cause = source ? source.displayName ?? source.name : objectName;
       Object.assign(target, { hp, isDead: hp === 0, pvpDead: hp === 0, combatVersion: previous.combatVersion + 1 });
       room.profiles.set(key, { ...profile, health: hp || target.maxHp,
-        ...(hp === 0 ? { potionEffects: {} } : {}), pvpDeath: hp === 0 ? (source.displayName ?? source.name) : null });
-      hits.push({ target, key, source, sourceKey, previous, before, points, impulse, received });
+        ...(hp === 0 ? { potionEffects: {} } : {}), pvpDeath: hp === 0 ? cause : null });
+      hits.push({ target, key, source, sourceKey, cause, previous, before, points, impulse, received });
     }
 
-    stage(victim, victimKey, attacker, attackerKey, kind === 'direct' ? armorDamage(damage, armor) : damage);
+    stage(victim, victimKey, attacker, attackerKey,
+      kind === 'direct' || kind === 'workshop' ? armorDamage(damage, armor) : damage);
     if (counter) {
       const dx = attacker.x - victim.x;
       const dz = attacker.z - victim.z;
@@ -212,7 +223,7 @@ export function createRoomCombat({
       }
       room.personalScores = next;
     }
-    const cleanup = deaths.length ? arena?.stageDeath(deaths[0].target, arenaRound) : null;
+    const cleanup = attacker && deaths.length ? arena?.stageDeath(deaths[0].target, arenaRound) : null;
     const journal = room.questRuntime?.stage(hits,origin,!!cleanup);
     if (saveRoom(room) === null) {
       journal?.rollback();
@@ -223,7 +234,7 @@ export function createRoomCombat({
         if (before) room.profiles.set(key, before);
         else room.profiles.delete(key);
       }
-      sendJson(attacker.socket, { type: 'combat_notice', reason: 'save_failed' });
+      sendJson((attacker ?? victim).socket, { type: 'combat_notice', reason: 'save_failed' });
       return;
     }
     journal?.commit();
@@ -233,7 +244,7 @@ export function createRoomCombat({
       if (changed) publishScores();
       return true;
     }
-    for (const { target, source, points, impulse, received, previous } of hits) {
+    for (const { target, source, cause, points, impulse, received, previous } of hits) {
       if (target.isDead) {
         burns.delete(target);
         poisons.delete(target);
@@ -242,13 +253,15 @@ export function createRoomCombat({
       }
       const amount = previous.hp - target.hp;
       const hit = { kind: impulse ? 'counter' : origin, amount };
+      if (objectName) hit.name = objectName;
       if (!impulse && direction) hit.direction = direction;
       sendState(target, { hit: amount > 0 ? hit : undefined,
-        source: target.isDead ? (source.displayName ?? source.name) : undefined, points: target.isDead ? -points : undefined,
+        source: target.isDead ? cause : undefined, points: target.isDead && source ? -points : undefined,
         ...(impulse && !target.isDead ? { counter: impulse, counterDamage: received } : {}) });
       publishPlayer(target);
     }
     for (const { target, source, points } of deaths) {
+      if (!source) continue;
       sendJson(source.socket, { type: 'combat_notice', points, victim: target.displayName ?? target.name });
     }
     if (changed) publishScores();
@@ -568,5 +581,5 @@ export function createRoomCombat({
     burns.delete(player);poisons.delete(player);
     for(const [id,shot] of projectiles) if (shot.player===player) projectiles.delete(id);
   }
-  return { handle, tick, loadPlayer, clearDraw, clearRound, updateMobs, healPlayer, upgradeHealth, teamDamageEnabled };
+  return { handle, tick, loadPlayer, clearDraw, clearRound, updateMobs, healPlayer, workshopDamage, upgradeHealth, teamDamageEnabled };
 }

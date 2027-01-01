@@ -1,5 +1,7 @@
 import { ROLES } from '../roles.js';
 import { canManual } from '../worldModeRules.js';
+import { checkRows } from '../worldWorkshop/remixRules.js';
+import { validRemixContext } from '../worldWorkshop/remixSession.js';
 import * as THREE from 'three';
 import { getDoorPlacement, isDoorBlock, isWithinDoorDropReach } from '../doorRules.js';
 import { isPollutionPosition } from '../pollutionRules.js';
@@ -1778,7 +1780,7 @@ export class MultiplayerClient {
       this.onConnectionChange?.(true);
       const { yaw, pitch } = this.#getCameraLookAngles();
       this.#send({
-        type: 'join', worldRulesV2:true, community:true, worldModesSupported: true, arcadeV1:true, arcadeV2:true, arcadeP4:true, workshopV1:true, workshopV2:true,
+        type: 'join', worldRulesV2:true, worldInventions:true, community:true, worldModesSupported: true, arcadeV1:true, arcadeV2:true, arcadeP4:true, workshopV1:true, workshopV2:true,
         ticket: this.accountGame?.ticket,
         name: this.player.playerName,
         profileSaveSessions: true,
@@ -1912,9 +1914,19 @@ export class MultiplayerClient {
   sendWorldWorkshop(payload) {
     if (!this.connected || !this.accountGame || this.accountGame.ended || !payload) return false;
     const {action,requestId,text,cards} = payload;
-    if (this.worldRulesV2 && ['start','stop','vote','pickup'].includes(action)) {
+    if (this.worldRulesV2 && ['start','stop','vote','pickup','drink'].includes(action)) {
       this.#sendPlayerUpdate();
       return !!this.#send({...payload,type:'world_workshop'});
+    }
+    if (this.worldRulesV2 && action === 'revise') {
+      const {sessionId,baseRevision,nextId,context} = payload;
+      if (!Array.isArray(payload.rows) || payload.rows.length > 5) return false;
+      const rows = payload.rows.map(row => ({id:row?.id,card:row?.card}));
+      if (!checkRows(rows) || (context !== undefined && !validRemixContext(context,rows))) return false;
+      return !!this.#send({
+        type:'world_workshop',action,requestId,sessionId,baseRevision,text,rows,nextId,
+        ...(context && {context})
+      });
     }
     if (action !== 'status' && action !== 'suggest') return false;
     return !!this.#send({type:'world_workshop',action,requestId,...(action==='suggest' ? {text,cards} : {})});
@@ -2687,6 +2699,13 @@ export class MultiplayerClient {
         break;
       }
 
+      case 'workshop_objects':
+      case 'workshop_aura':
+        if (this.connected && this.worldRulesV2 && !this.accountGame?.ended) {
+          if (msg.type === 'workshop_objects') this.worldWorkshop?.drawObjects?.(msg.objects);
+          else this.worldWorkshop?.setAura?.(msg.effects);
+        }
+        break;
       case 'workshop_mobs':
         if (this.worldRulesV2) this.mobManager.syncWorkshop(msg);
         break;

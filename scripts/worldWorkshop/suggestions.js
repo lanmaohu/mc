@@ -16,6 +16,13 @@ export class Suggestions {
 
   open() {
     this.close();
+    this.refresh();
+  }
+
+  // A capability check for the copy must preserve the preview it came from.
+  refresh() {
+    if (this.owner !== this.scope()) this.close();
+    this.cancel();
     this.owner = this.scope();
     this.enabled = false;
     this.remaining = 0;
@@ -66,21 +73,31 @@ export class Suggestions {
   request(action, params = {}) {
     const requestId = crypto.getRandomValues(new Uint32Array(4)).join('-');
     const timer = setTimeout(() => this.fail('AI 请求超时，请重试，或按示例免费生成。'), 12000);
-    this.pending = { action, requestId, timer };
-    if (!this.send({ action, requestId, ...params })) this.fail('连接中断，请按示例免费生成。');
+    this.pending = { action, requestId, timer, edited: !!(this.preview || this.message) };
+    let sent;
+    try { sent = this.send({ action, requestId, ...params }); } catch { sent = false; }
+    if (!sent) this.fail('连接中断，请按示例免费生成。');
     else this.repaint();
   }
 
+  matches(msg) {
+    return !!this.pending && msg?.requestId === this.pending.requestId &&
+      msg.type === 'world_workshop' && msg.action === this.pending.action &&
+      this.online() && this.owner === this.scope();
+  }
+
+  setQuota({enabled, remaining}) {
+    this.enabled = enabled;
+    this.remaining = remaining;
+    this.status = !enabled ? 'AI 暂不可用' : 'AI 今日剩余 ' + remaining + ' 次';
+  }
+
   receive(msg) {
-    if (!this.pending || msg?.requestId !== this.pending.requestId ||
-        msg.type !== 'world_workshop' || msg.action !== this.pending.action ||
-        !this.online() || this.owner !== this.scope()) return;
+    if (!this.matches(msg)) return;
     if (typeof msg.enabled !== 'boolean' || !Number.isSafeInteger(msg.remaining) || msg.remaining < 0) {
       return this.fail('AI 返回异常，请按示例免费生成或自己添加规则。');
     }
-    this.enabled = msg.enabled;
-    this.remaining = msg.remaining;
-    this.status = !msg.enabled ? 'AI 暂不可用' : 'AI 今日剩余 ' + msg.remaining + ' 次';
+    this.setQuota(msg);
     if (msg.action === 'status' && msg.enabled && !msg.remaining) {
       this.cancel();
       this.repaint();

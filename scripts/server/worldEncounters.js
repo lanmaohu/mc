@@ -6,16 +6,25 @@ import { naturalBlockId } from './combatTerrain.js';
 
 export function createRoomEncounters(room, { sendJson, now, random, weatherChanged, limits = {} }) {
   const players = () => [...room.players.values()].filter(p => p.joined);
+  const editAt = (x, y, z) => room.blockChanges.get(blockEditKey({ x, y, z }));
   let ordinary = new Map();
   const encounters = createEncounters({
     world: {
       chunkSize: { height: 32 },
+      editAt,
       getTerrainBlockId(x, y, z) {
-        return room.blockChanges.get(blockEditKey({ x, y, z }))?.blockId ??
-          naturalBlockId(x, y, z, room.blockChanges.wildPreserve);
+        return editAt(x, y, z)?.blockId ?? naturalBlockId(x, y, z, room.blockChanges.wildPreserve);
       }
     },
     getPlayers: players,
+    playing: p => room.worldRules.playing(p),
+    damage: (p, amount, name) => room.combatRuntime.workshopDamage(p, amount, name),
+    heal(p, amount) {
+      const before = p.hp;
+      room.combatRuntime.healPlayer(p, amount);
+      return p.hp - before;
+    },
+    aura: (p, effects) => sendJson(p.socket, { type: 'workshop_aura', effects }),
     getDay: () => room.dayNight.dayCount,
     getZones: () => encounterZones(room),
     getWeather: () => room.weather?.schedule,
