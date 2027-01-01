@@ -143,7 +143,12 @@ test('HTTP, WS and leave saves enforce room, account, origin and session on both
   left.send({type:'request_sync',name:'HYF'});
   assert.equal(left.latest('sync_snapshot').savedProfile.inventory.iron,90);
   assert.deepEqual(JSON.parse(fs.readFileSync(file)).profiles.HB,dormant);
-  await a.post('logout',{});
+  const loggingOut = a.post('logout',{});
+  const last = await waitForFrame(left,'account_save',0);
+  left.send({type:'save_progress',name:'HYF',manual:true,handover:last.nonce,
+    saveSession:init.saveSession,saveSequence:101,inventory:{iron:89},health:79});
+  await loggingOut;
+  assert.equal(JSON.parse(fs.readFileSync(file)).profiles.HYF.inventory.iron,89);
   assert.ok(left.latest('account_end'));
   assert.equal((await a.beacon(first,init)).status,403);
 });

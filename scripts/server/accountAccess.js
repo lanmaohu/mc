@@ -1,3 +1,4 @@
+import { privateParties } from './privatePartyAccess.js';
 import { AccountError, check, secret, digest, fold } from './accounts.js';
 
 function cookie(req, name) {
@@ -29,18 +30,28 @@ async function parse(req) {
   throw new AccountError('请求格式错误');
 }
 
-// One live game lease per account. Only an acknowledged final save can replace a reachable game.
-export function accountAccess(accounts, send, savedTime) {
+// One live game lease per identity, with an explicit authorized world per lease.
+export function accountAccess(accounts, send, savedTime, {saveDir} = {}) {
   const leases = new Map(), limits = new Map();
   const csrfSalt = secret();
   let busy = 0;
-  const session = req => digest(cookie(req, 'mc_sid'));
+  const parties = privateParties({accounts, saveDir, leases, send, finishGuests});
+  const {guestEnabled, bindEnabled} = parties.flags;
+  const session = req => digest(cookie(req,'mc_sid') || (guestEnabled && cookie(req,'mc_guest')) || '');
   const csrf = req => digest(csrfSalt + cookie(req, 'mc_nonce') + session(req));
   const sameOrigin = req => req.headers.origin === origin(req);
   const get = key => accounts.identity(key);
+  function wakeGuest(req) {
+    const raw = guestEnabled && cookie(req,'mc_guest');
+    if (!raw || !accounts.one("SELECT 1 FROM guest_devices WHERE token=? AND expires>? AND state='sleeping'",
+      digest(raw),accounts.now())) return;
+    return accounts.private.start(raw);
+  }
   const profile = user => user ? {
     nickname: user.nickname, role: user.role, legacy: !!user.legacy,
-    savedAt: savedTime(user)
+    guest: !!user.guest, hasOriginal: user.hasOriginal ?? !user.privateWorld,
+    hasHome: !!user.hasHome, privateWorld: !!user.privateWorld, host: !!user.host,
+    savedAt: user.room ? savedTime(user) : null
   } : null;
   function limit(key, maximum) {
     let item = limits.get(key);
@@ -50,17 +61,41 @@ export function accountAccess(accounts, send, savedTime) {
     }
     check(++item.count <= maximum, '尝试过于频繁，请稍后再试', 429);
   }
-  function retire(lease, message = '账号已在另一台设备进入游戏') {
+  // Only an authenticated WS join commits a move to another invitation.
+  // Until then the old player is paused and can resume without their old link.
+  function cancelMove(source) {
+    const next = source.next;
+    if (!next) return;
+    source.next = null;
+    parties.leave(next);
+    resumeOld(source);
+  }
+
+  function retire(lease, message = '账号已在另一台设备进入游戏', keepSeat = false) {
+    if (leases.get(lease.account) !== lease) return;
     leases.delete(lease.account);
+    cancelMove(lease);
+    if (!keepSeat) parties.leave(lease);
     lease.finish?.('failed');
     if (lease.player) {
-      send(lease.player.socket, { type: 'account_end', message });
+      send(lease.player.socket, { type: lease.closing ? 'private_end' : 'account_end', message });
       lease.player.socket.end();
     }
   }
   function sweep() {
+    parties.sweep();
     for (const lease of leases.values()) {
+      if (lease.next) {
+        try {
+          if (lease.next.deadline <= Date.now() || !get(lease.next.key)) cancelMove(lease);
+          else parties.checkReservation(lease.next.hold);
+        } catch { cancelMove(lease); }
+      }
+      if (lease.closing || lease.binding) continue;
       if (!get(lease.key)) retire(lease, '登录已失效，请重新登录');
+      else if (!parties.active(lease) || (!lease.seated && lease.user.privateWorld && lease.deadline <= Date.now())) {
+        retire(lease, '位置已释放，请重新进入');
+      }
     }
     for (const [key, item] of limits) if (item.end < Date.now()) limits.delete(key);
   }
@@ -69,7 +104,7 @@ export function accountAccess(accounts, send, savedTime) {
     catch {
       for (const lease of leases.values()) retire(lease, '账号服务暂时不可用，请重新登录');
     }
-  }, 3000);
+  }, 1000);
   timer.unref();
 
   function requestSave(lease) {
@@ -81,45 +116,95 @@ export function accountAccess(accounts, send, savedTime) {
         clearTimeout(timeout);
         lease.finish = null;
         lease.nonce = null;
-        if (result !== 'ok' && lease.player) send(lease.player.socket, {type:'account_resume', nonce});
+        if (result !== 'ok' && lease.player && !lease.closing) send(lease.player.socket, {type:'account_resume', nonce});
         resolve(result);
       };
       send(lease.player.socket, { type: 'account_save', nonce });
     });
   }
 
+  async function finishGuests(lease) {
+    // A revoked guest may only send a final, nonce-bound snapshot.
+    if (lease.finish) lease.finish('failed');
+    const saved = lease.player && !lease.ending ? await requestSave(lease) : 'offline';
+    retire(lease, saved === 'ok' ? '房主已结束邀请，进度已保存' : '房主已结束邀请，进度以最近一次保存为准');
+  }
+
+  function resumeOld(old) {
+    if (old?.ending && !old.next && !old.closing && leases.get(old.account) === old) {
+      old.ending = false;
+      if (old.player) send(old.player.socket, {type:'account_resume'});
+    }
+  }
+  function activeLease(user,key,ticket) {
+    const lease = leases.get(user.account);
+    check(lease?.key === key && lease.ticket === digest(ticket) && lease.player?.joined &&
+      !lease.player.inGame && !lease.player.arcLock && !lease.finish && !lease.ending &&
+      !lease.closing && !lease.binding, '游戏连接已改变，请回到游戏重试', 409);
+    return lease;
+  }
+
   async function enter(user, data) {
     const old = leases.get(user.account);
+    const home = data.target === 'home', friend = data.target === 'friend';
+    if (home || friend) check(guestEnabled,'私人世界暂时不可用',409);
+    else check(user.hasOriginal ?? !user.privateWorld, '请选择自己的世界', 409);
+    const challenge = () => digest(old.ticket + user.token + old.generation + JSON.stringify([data.target,data.token]));
+    const conflict = kind => ({ conflict:kind, challenge:challenge(), savedAt:old.user.room ? savedTime(old.user) : null,
+      hosting: old.user.host && parties.status(old.user.room).count > 1 });
     if (old) {
-      check(!old.finish && !old.ending, '其他设备正在交接，请稍后再试', 409);
-      // A challenge authorizes one attempt against this particular connection.
-      const challenge = () => digest(old.ticket + user.token + old.generation);
-      const conflict = kind => ({ conflict: kind, challenge: challenge(), savedAt: savedTime(user) });
+      check(!old.finish && !old.ending && !old.binding && !old.closing, '其他设备正在交接，请稍后再试', 409);
       if (data.confirm !== challenge() || !!old.player === !!data.fallback) {
         return conflict(old.player ? 'online' : 'offline');
       }
-      old.generation = secret();
-      if (old.player) {
-        const result = await requestSave(old);
-        check(old === leases.get(user.account), '游戏状态已改变，请重新进入', 409);
-        if (!old.player) return conflict('offline');
-        if (result === 'timeout') return conflict('timeout');
-        check(result === 'ok', '保存失败，原设备可继续游戏', 409);
-      }
     }
-    let chosen;
-    try { chosen = accounts.choose(user.token, data); }
-    catch (e) {
-      if (old?.ending) {
-        old.ending = false;
-        send(old.player.socket, {type:'account_resume'});
+    let hold;
+    try {
+      if (friend) hold = parties.reserve(user,data.token);
+      if (old) {
+        old.generation = secret();
+        if (old.player) {
+          const result = await requestSave(old);
+          check(old === leases.get(user.account) && !old.closing, '游戏状态已改变，请重新进入', 409);
+          if (!old.player) return conflict('offline');
+          if (result === 'timeout') return conflict('timeout');
+          check(result === 'ok', '保存失败，原设备可继续游戏', 409);
+        }
       }
-      throw e;
+      check(get(user.token)?.account === user.account, '请重新登录',401);
+      if (hold) parties.checkReservation(hold);
+      const chosen = home ? accounts.private.home(user) :
+        hold ? accounts.private.member(user,hold.room) : accounts.choose(user.token, data);
+      const info = profile(chosen);
+      const sameSeat = !!(old?.seated && old.user.room === chosen.room && parties.active(old));
+      const ticket = secret();
+      const lease = {account:user.account, ticket:digest(ticket), key:user.token, generation:secret(),
+        user:chosen, hold, seated:sameSeat, deadline:Date.now()+30000};
+      const party = chosen.privateWorld ? parties.status(chosen.room) : undefined;
+      if (sameSeat) {
+        // Already seated. Reuse the entire 90-second grace period, even
+        // if a shorter-lived invitation is rotated during this transfer.
+        if (lease.hold) {
+          parties.cancel(lease.hold,user.account);
+          lease.hold = null;
+        }
+        parties.disconnect(old);
+      }
+      if (old && lease.hold) {
+        old.next = lease;
+        old.ending = true;
+        lease.deadline = Date.now() + 8000;
+      } else {
+        if (old) retire(old,undefined,sameSeat);
+        leases.set(user.account,lease);
+      }
+      hold = null;
+      return { ...info, ticket, room:chosen.room, owner:chosen.owner, party,
+        hostNickname:chosen.host ? chosen.nickname : lease.hold?.nickname };
+    } finally {
+      if (hold) parties.cancel(hold,user.account);
+      resumeOld(old);
     }
-    if (old) retire(old);
-    const ticket = secret();
-    leases.set(user.account, { account: user.account, ticket: digest(ticket), key: user.token, generation: secret() });
-    return { ...profile(chosen), ticket, room: chosen.room, owner: chosen.owner };
   }
 
   async function http(req, res, action) {
@@ -127,31 +212,64 @@ export function accountAccess(accounts, send, savedTime) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.removeHeader('Access-Control-Allow-Origin');
     const sendBody = body => res.end(JSON.stringify(body));
+    const sid = login => cookieValue(req,'mc_sid',login.token,login.remember ? 2592000 : null);
+    const guestCookie = token => cookieValue(req,'mc_guest',token,token ? 90*86400 : 0);
     let counted = false;
     try {
       const key = session(req);
-      const user = get(key);
+      let user = get(key);
       if (action === 'state' && req.method === 'GET') {
         check(!req.headers.origin || sameOrigin(req), '请求来源不符', 403);
-        if (!cookie(req, 'mc_nonce')) {
-          const nonce = secret();
-          res.setHeader('Set-Cookie', cookieValue(req, 'mc_nonce', nonce));
-          return sendBody({ csrf: digest(csrfSalt + nonce + key), user: profile(user) });
+        const nonce = cookie(req,'mc_nonce') || secret();
+        const cookies = [];
+        if (!cookie(req,'mc_nonce')) cookies.push(cookieValue(req,'mc_nonce',nonce));
+        if (!user) {
+          user = wakeGuest(req);
+          if (cookie(req,'mc_sid')) cookies.push(cookieValue(req,'mc_sid','',0));
         }
-        return sendBody({ csrf: csrf(req), user: profile(user) });
+        if (cookies.length) res.setHeader('Set-Cookie',cookies);
+        const guestAvailable = !!(guestEnabled && cookie(req,'mc_guest') &&
+          (user?.guest || accounts.one("SELECT 1 FROM guest_devices WHERE token=? AND expires>? AND state IN ('active','sleeping')",
+            digest(cookie(req,'mc_guest')),accounts.now())));
+        return sendBody({ csrf:digest(csrfSalt + nonce + (user?.token || digest(guestEnabled && cookie(req,'mc_guest') || ''))), user:profile(user), ...parties.flags, guestAvailable });
       }
       check(req.method === 'POST' && sameOrigin(req) && cookie(req, 'mc_nonce') &&
         req.headers['x-mc-csrf'] === csrf(req), '请刷新页面后再试', 403);
       const ip = req.socket.remoteAddress;
       const source = ['127.0.0.1','::ffff:127.0.0.1','::1'].includes(ip) ? req.headers['x-real-ip'] || ip : ip;
-      limit('ip:' + source, 80);
+      limit('ip:' + source, 160);
       req.setEncoding('utf8');
       const data = await parse(req);
+      check(data && typeof data === 'object' && !Array.isArray(data), '请求格式错误');
       if (action === 'preview') {
         limit('preview:' + source, 20);
         return sendBody(accounts.preview(data.code));
       }
-      if (['register','login','reset'].includes(action)) {
+      if (action === 'invite-preview') {
+        limit('card:' + source, 45);
+        limit('cards', 1800);
+        return sendBody(parties.preview(data.token,user?.account));
+      }
+      if (action === 'guest-start') {
+        check(guestEnabled,'游客入口暂时关闭',409);
+        if (user) return sendBody({ok:true});
+        limit('start:' + source, 24);
+        limit('starts',300);
+        // The HttpOnly nonce survives a lost response. A client-provided device
+        // identifier by itself must never recover an existing guest identity.
+        const raw = digest('guest-v1:' + cookie(req,'mc_nonce') + ':' + String(data.device ?? ''));
+        accounts.private.start(raw);
+        res.setHeader('Set-Cookie',[guestCookie(raw),cookieValue(req,'mc_sid','',0)]);
+        return sendBody({ok:true});
+      }
+      if (action === 'forget-guest') {
+        check(guestEnabled && user?.guest && !leases.get(user.account)?.player,'请先保存并退出游戏',409);
+        accounts.private.forget(key);
+        sweep();
+        res.setHeader('Set-Cookie',[guestCookie(''),cookieValue(req,'mc_nonce',secret())]);
+        return sendBody({ok:true});
+      }
+      if (['register','login','reset','bind'].includes(action)) {
         limit('auth:' + source, 30);
         if (action === 'login') limit('user:' + fold(String(data.username)), 12);
         check(busy < 4, '服务器繁忙，请稍后再试', 429);
@@ -162,34 +280,93 @@ export function accountAccess(accounts, send, savedTime) {
           sweep();
           return sendBody({ok:true});
         }
+        if (action === 'bind') {
+          check(bindEnabled && user?.guest, '请用游客身份创建新账号',409);
+          limit('bind:' + source,10);
+          limit('binds',90);
+          const lease = leases.get(user.account);
+          if (lease) {
+            check(lease.user.host && activeLease(user,key,data.ticket) === lease, '请回自己的世界绑定',409);
+            lease.binding = true;
+          }
+          try {
+            const login = await accounts.private.bind(user,data);
+            if (lease && leases.get(user.account) === lease) {
+              lease.user.guest = false;
+              lease.key = lease.user.token = digest(login.token);
+              lease.generation = secret();
+            }
+            res.setHeader('Set-Cookie',[sid(login),guestCookie(''),cookieValue(req,'mc_nonce',secret())]);
+            return sendBody({ok:true});
+          } finally {
+            if (lease) lease.binding = false;
+          }
+        }
+        const old = user && leases.get(user.account);
+        check(!old?.player || old.key !== key, '请先在游戏中保存并退出',409);
         const login = await accounts[action](data);
         accounts.logout(key);
+        if (old?.key === key) retire(old);
         sweep();
-        res.setHeader('Set-Cookie', cookieValue(req, 'mc_sid', login.token, login.remember ? 2592000 : null));
+        res.setHeader('Set-Cookie',sid(login));
         return sendBody({ok:true});
       }
       if (action === 'logout') {
-        accounts.logout(key);
+        if (user?.guest) {
+          const old = leases.get(user.account);
+          check(!old?.player, '请先在游戏中保存并退出',409);
+          if (old) retire(old);
+        } else {
+          const old = user && leases.get(user.account);
+          if (old?.key === key && old.player) {
+            check(!old.finish && !old.ending && !old.binding && !old.closing, '正在保存，请稍后再试', 409);
+            const result = await requestSave(old);
+            if (result !== 'ok' || old !== leases.get(user.account) || old.closing) {
+              resumeOld(old);
+              throw new AccountError('保存失败，请回到游戏重试',409);
+            }
+          }
+          try { accounts.logout(key); }
+          catch (error) { resumeOld(old); throw error; }
+          if (old?.key === key) retire(old,'已退出账号，进度已保存');
+          wakeGuest(req);
+        }
         sweep();
-        res.setHeader('Set-Cookie', cookieValue(req, 'mc_sid', '', 0));
+        res.setHeader('Set-Cookie',cookieValue(req,'mc_sid','',0));
         return sendBody({ok:true});
       }
       check(user && get(key), '登录已失效，请重新登录', 401);
-      if (action === 'enter') return sendBody(await enter(user, data));
+      if (action === 'enter') {
+        limit('enter:' + user.account,30);
+        if (data.target) {
+          limit('private:' + source,60);
+          limit('private',600);
+        }
+        const result = await enter(user,data);
+        if (user.guest && result.ticket) {
+          accounts.private.renew(key);
+          res.setHeader('Set-Cookie',guestCookie(cookie(req,'mc_guest')));
+        }
+        return sendBody(result);
+      }
+      if (['invite-copy','invite-rotate','invite-stop'].includes(action)) {
+        limit('invite:' + user.account,20);
+        return sendBody(parties.manage(action,activeLease(user,key,data.ticket)));
+      }
       if (action === 'appearance') {
-        const lease = leases.get(user.account);
-        check(lease?.key === key && lease.ticket === digest(data.ticket) && lease.player?.joined &&
-          !lease.player.inGame && !lease.player.arcLock && !lease.finish && !lease.ending, '游戏连接已改变，请重新登录', 409);
+        const lease = activeLease(user,key,data.ticket);
         limit('appearance:' + user.account, 20);
-        const chosen = accounts.choose(key, data);
-        Object.assign(lease.player.grant.user, chosen);
+        const chosen = lease.user.privateWorld ? accounts.private.choose(lease.user, data) : accounts.choose(key, data);
+        Object.assign(lease.user, chosen);
+        parties.renamed(lease);
         lease.player.displayName = chosen.nickname;
         lease.player.publishAppearance();
         return sendBody(profile(chosen));
       }
       if (action === 'check') {
-        const lease = leases.get(user.account);
-        return sendBody({ok: lease?.key === key && lease.ticket === digest(data.ticket)});
+        const source = leases.get(user.account);
+        const lease = source?.next?.ticket === digest(data.ticket) ? source.next : source;
+        return sendBody({ok: lease?.key === key && lease.ticket === digest(data.ticket) && !lease.closing && parties.active(lease)});
       }
       throw new AccountError('没有该操作', 404);
     } catch (e) {
@@ -199,34 +376,78 @@ export function accountAccess(accounts, send, savedTime) {
       if (counted) busy--;
     }
   }
+
   function allow(req, room) {
     if (!sameOrigin(req)) return null;
-    const user = get(session(req));
-    if (!user || user.room !== room) return null;
-    const lease = leases.get(user.account);
-    if (lease?.key !== user.token) return null;
-    return {user, lease};
+    const principal = get(session(req));
+    const current = principal && leases.get(principal.account);
+    const lease = current?.next?.user.room === room ? current.next : current;
+    if (!lease || lease.key !== principal.token || lease.user.room !== room ||
+        lease.closing || !parties.active(lease) || (lease.user.privateWorld && !lease.seated && lease.deadline <= Date.now())) return null;
+    return {user:lease.user, lease};
   }
   return {
-    http, allow,
+    http, allow, held:parties.held, paused:parties.paused,
+    requireBuildProfiles:true,
+    checkOriginal(room) { accounts.originalCatalog(room); },
+    recordOriginal(room) {
+      accounts.run('INSERT OR IGNORE INTO original_rooms VALUES(?)',room);
+    },
+    joined(player) { parties.joined(player.grant.lease); },
     close() { clearInterval(timer); accounts.db.close(); },
     beacon(req, data) {
       const grant = allow(req, data.room);
       return grant && csrf(req) === data.csrf && data.name === grant.user.owner &&
-        grant.lease.ticket === digest(data.ticket) && !grant.lease.finish && !grant.lease.ending;
+        grant.lease.ticket === digest(data.ticket) && !grant.lease.finish && !grant.lease.ending &&
+        (!grant.user.privateWorld || !parties.paused(data.room));
     },
     verify(player, msg) {
       const {user, lease} = player.grant;
-      if (leases.get(user.account) !== lease || !get(user.token)) return false;
+      const source = leases.get(user.account);
+      if (!get(lease.key)) return false;
+      if (source !== lease) {
+        if (source?.next !== lease || player.joined || msg.type !== 'join' ||
+            digest(msg.ticket) !== lease.ticket || msg.name !== user.owner || msg.profileSaveSessions !== true) return false;
+        try {
+          if (source.closing || !get(source.key) || Date.now() >= lease.deadline) {
+            cancelMove(source);
+            return false;
+          }
+          parties.join(lease);
+        } catch { cancelMove(source); return false; }
+        source.next = null;
+        retire(source);
+        leases.set(user.account,lease);
+        lease.player = player;
+        lease.generation = secret();
+        return true;
+      }
+      if (lease.next && !lease.closing) {
+        if (player === lease.player) return null;
+        // A dropped source may reconnect before the destination has joined.
+        // Only its authenticated ticket can cancel the in-flight move.
+        if (player.joined || msg.type !== 'join' || msg.profileSaveSessions !== true ||
+            msg.name !== user.owner || digest(msg.ticket) !== lease.ticket) return false;
+        // If the old socket is still present the seat is active. Its late
+        // close cannot release the replacement, which takes ownership below.
+        cancelMove(lease);
+      }
+      if (lease.closing) return lease.player === player && lease.nonce && msg.type === 'save_progress' &&
+        msg.handover === lease.nonce && msg.manual === true ? true : null;
       if (!player.joined) {
         if (msg.type !== 'join' || msg.profileSaveSessions !== true || lease.finish ||
             digest(msg.ticket) !== lease.ticket || msg.name !== user.owner) return false;
-        if (lease.player && lease.player !== player) lease.player.socket.destroy();
+        try { parties.join(lease); } catch { return false; }
+        const previous = lease.player;
         lease.player = player;
         lease.generation = secret();
+        if (previous && previous !== player) previous.socket.destroy();
       }
-      if (lease.player !== player || lease.ending) return false;
-      if (msg.type === 'save_progress' && msg.handover && msg.handover !== lease.nonce) return null; // Ignore a late response without kicking the live player.
+      if (lease.player !== player) return false;
+      if (lease.ending) return null;
+      if (lease.seated && parties.paused(user.room) && !user.host &&
+        !['join','request_sync','save_progress'].includes(msg.type)) return null;
+      if (msg.type === 'save_progress' && msg.handover && msg.handover !== lease.nonce) return null;
       return true;
     },
     complete(player, msg, ok) {
@@ -238,10 +459,10 @@ export function accountAccess(accounts, send, savedTime) {
       if (msg.handover && msg.handover === lease.nonce) {
         lease.ending = true;
         lease.finish?.('ok');
-      }
-      else if (msg.leave && !lease.finish) {
+      } else if (msg.leave && !lease.finish) {
         send(player.socket, {type:'account_left'});
         leases.delete(lease.account);
+        parties.leave(lease);
         setImmediate(() => player.socket.end());
       }
     },
@@ -251,6 +472,7 @@ export function accountAccess(accounts, send, savedTime) {
         lease.player = null;
         lease.generation = secret();
         lease.finish?.('timeout');
+        if (leases.get(lease.account) === lease) parties.disconnect(lease);
       }
     }
   };

@@ -634,6 +634,10 @@ function updateFeiyuCompanions(dt) {
 
 function animate() {
   requestAnimationFrame(animate);
+  if (mpClient.partyPaused) {
+    previousTime = performance.now();
+    return;
+  }
   if (mpClient.accountGame?.paused || arcade.active) workshop.reset();
   if (mpClient.accountGame?.paused) return;
   if (arcade.frame()) { previousTime = performance.now(); return; }
@@ -667,7 +671,7 @@ function animate() {
     saveManager.ensureSafePosition();
     account.showWorld();
     if (!player.isDead && !player.interactionModalOpen) {
-      if (touchControls.enabled) player.startPlaying(false);
+      if (touchControls.enabled || account.privateWorld) player.startPlaying(false);
       else {
         const overlay = document.getElementById('overlay');
         overlay.classList.add('first-entry');

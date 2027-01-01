@@ -265,8 +265,9 @@ export class Workshop {
     clearTimeout(this.timer);
     if (this.composing) { this.delayed = msg; return; }
     this.delayed = this.pending = null;
-    if (typeof msg.enabled==='boolean') this.enabled = msg.enabled;
-    if (Number.isInteger(msg.remaining)) this.remaining = msg.remaining;
+    const guest = this.a.mpClient?.accountGame?.guest;
+    if (typeof msg.enabled==='boolean') this.enabled = !guest && msg.enabled;
+    if (Number.isInteger(msg.remaining)) this.remaining = guest ? 0 : msg.remaining;
     if (op.action==='suggest' && (op.revision!==this.revision || this.page!=='editor')) return this.paint();
     if (msg.error) return this.fail(msg.error,op.action==='list' ? ()=>this.request('list') : null);
     if (op.action==='suggest') {
@@ -364,7 +365,8 @@ export class Workshop {
         return this.paint();
       case 'generate':
         this.a.root.querySelector('#ws-text:focus')?.blur();
-        if (!this.enabled || !this.remaining) return this.fail('暂时无法生成，可继续手动调整规则。');
+        if (this.a.mpClient?.accountGame?.guest || !this.enabled || !this.remaining)
+          return this.fail('暂时无法生成，可继续手动调整规则。');
         if (!this.text.trim() || count(this.text)>200) return this.fail('请输入 1 至 200 个可见字符。');
         return this.request('suggest',{text:this.text.trim(),rules:this.rules});
       case 'reject': this.suggestion = null; return this.paint(true);

@@ -144,3 +144,224 @@
   #account-screen .pick .bar p {display:none}
   #account-screen .role-picker {padding:7px 0}
 }
+
+/* Guest entry and the private-world menu share the same pixel palette. */
+#account-screen {
+  background-color:#0e142b;
+  background-image:linear-gradient(#4a5ca814 1px, transparent 1px),linear-gradient(90deg,#4a5ca814 1px,transparent 1px);
+  background-size:20px 20px;
+  -webkit-text-size-adjust:100%;
+  -webkit-touch-callout:default;
+  touch-action:pan-y pinch-zoom;
+}
+#account-screen.in-world {background:#090c1cbf}
+#account-screen .wrap {min-width:0; outline:none; padding-block:max(14px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-bottom))}
+#account-screen .wrap:has(.g-hero) {width:min(100%,1240px); padding-inline:22px}
+#account-screen .wrap[aria-busy=true] {cursor:wait}
+#account-screen input, #account-screen textarea {user-select:text; -webkit-user-select:text; -webkit-touch-callout:default}
+#account-screen .wrap:has(.pick) {overflow-wrap:anywhere}
+#account-screen .error {overflow-wrap:anywhere}
+#account-screen .error:empty {display:none}
+.guest-view {
+  --ink:#090c1c; --muted:#aeb9e6; --mint:#4be3a8; --honey:#ffd147; --line:#3d4b8c;
+  font:16px/1.5 "PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  color:#f4f6ff; overflow-wrap:anywhere; min-width:0;
+}
+.guest-view *, .guest-view {box-sizing:border-box}
+.guest-view [hidden] {display:none}
+#account-screen .guest-view p, #account-screen .guest-view small {margin:0; color:var(--muted); font-size:14px; line-height:1.65}
+#account-screen .guest-view h2 {font-size:19px; font-weight:700; margin:0}
+.g-stack, #account-screen .g-panel, .g-card {display:flex; flex-direction:column; gap:12px; min-width:0}
+.g-row {display:flex; flex-wrap:wrap; align-items:center; gap:10px}
+.g-row.spread {justify-content:space-between}
+.g-row > * {min-width:0}
+.g-duo {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:4px}
+#account-screen .g-panel {
+  background:#1d2449; border:3px solid var(--line); padding:20px; overflow:visible;
+  box-shadow:0 0 0 2px var(--ink),6px 6px var(--ink); border-radius:0;
+}
+#account-screen .g-hero {
+  display:grid; grid-template-columns:minmax(0,1.55fr) minmax(290px,.9fr);
+  background:#1d2449; border:3px solid #5264b5; border-radius:0; box-shadow:0 0 0 2px var(--ink),8px 8px var(--ink);
+}
+.g-art {display:flex; flex-direction:column; min-width:0; background:#233275; border-right:3px solid var(--ink)}
+.g-art > svg, .g-scene > svg {display:block; width:100%; height:auto; pointer-events:none}
+.g-art > svg {flex:1 0 auto; min-height:0}
+.g-caption {
+  display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px;
+  font-size:12px; padding:12px 18px; background:#0e1228; color:var(--muted); border-top:2px solid #2f3b75;
+}
+.g-entry {
+  background:linear-gradient(#212954,#192042); padding:clamp(20px,2.4vw,38px);
+  display:flex; flex-direction:column; gap:26px; justify-content:center; min-width:0;
+}
+.g-online {display:flex; align-items:center; gap:10px; font-size:14px; color:var(--mint)}
+.g-dot {display:inline-block; width:9px; height:9px; background:currentColor; border:1px solid var(--ink)}
+#account-screen .g-hero h1 {
+  color:var(--honey); text-shadow:0 3px #9e5c2a,0 6px var(--ink);
+  font-size:clamp(28px,2.85vw,42px); font-weight:900; letter-spacing:2px; line-height:1.15; margin:14px 0 9px;
+}
+#account-screen .g-hero .g-sub {font-size:16px}
+#account-screen .guest-view .g-small, #account-screen .guest-view small {font-size:13px}
+#account-screen .guest-view .g-btn, .guest-view button.g-btn {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  min-width:44px; min-height:46px; padding:10px 16px; margin:0;
+  background:#2b356b; color:#f4f6ff; border:2px solid #5b6ec4; border-radius:0;
+  box-shadow:inset 0 -3px #1b224a,4px 4px var(--ink);
+  font:inherit; font-size:15px; font-weight:700; line-height:1.4; text-align:center;
+  overflow-wrap:anywhere; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent;
+}
+#account-screen .guest-view .g-btn.primary, .guest-view button.g-btn.primary {
+  background:var(--honey); color:#141830; border-color:var(--ink);
+  box-shadow:inset 0 -4px #dfa316,inset 0 2px #fff2b2,4px 4px var(--ink);
+}
+#account-screen .g-hero .g-btn.primary {height:60px; font-size:21px; letter-spacing:2px}
+#account-screen .guest-view .g-btn.danger {
+  background:#401c2d; color:#ffc2cb; border-color:#ff7084; box-shadow:inset 0 -3px #260f1a,3px 3px var(--ink);
+}
+#account-screen .guest-view .g-btn.quiet {font-size:14px; padding-inline:4px; border:none; box-shadow:none; color:var(--muted); background:none}
+#account-screen .guest-view .g-btn.mint {
+  background:#1a4d43; color:var(--mint); border-color:var(--mint); box-shadow:inset 0 -3px #0e2e28,3px 3px var(--ink);
+}
+@media (hover:hover) {
+  .guest-view .g-btn:hover {filter:brightness(1.13)}
+}
+.guest-view .g-btn:active {transform:translate(2px,2px)}
+.guest-view .g-btn:disabled {opacity:.65}
+#account-screen .guest-view :focus-visible, .guest-view button:focus-visible {outline:3px solid var(--honey); outline-offset:3px}
+.g-card {background:#131833; border:2px solid var(--line); padding:12px; gap:10px; box-shadow:4px 4px var(--ink)}
+.g-card.featured {border-color:var(--mint)}
+.g-tag, .g-save {
+  display:inline-flex; align-items:center; gap:6px; padding:4px 9px; font-size:13px; font-weight:700;
+  border:2px solid var(--line); background:#131833; color:var(--muted);
+}
+.g-tag.mint, .g-save[data-state=saved] {background:#143c36; border-color:var(--mint); color:var(--mint)}
+.g-tag.mint::before, .g-save::before {content:""; display:block; width:8px; height:8px; flex:none; background:currentColor}
+.g-tag.sky {background:#13314a; border-color:#6ac8ff; color:#b7e4ff}
+.g-tag.warn, .g-save[data-state=saving] {background:#3d2c15; border-color:#ffb84d; color:#ffd894}
+.g-save[data-state=failed], .g-save[data-state=offline] {background:#401c2d; border-color:#ff7084; color:#ffb8c2}
+.g-note {padding:10px 12px; border-left:4px solid #ffb84d; background:#2d251b; color:#ffe3b0; font-size:14px; line-height:1.6}
+.g-note.good {background:#143c36; color:#d6fff0; border-color:var(--mint)}
+#account-screen .g-note.good p {color:inherit; margin-top:6px}
+#account-screen article.g-preview {max-width:416px; gap:14px}
+.g-scene {border:3px solid var(--ink); background:#141c3d}
+.g-preview .g-card {gap:5px}
+#account-screen .g-panel form {gap:8px}
+#account-screen .g-panel label {font-weight:700; margin:0; color:var(--muted)}
+#account-screen .g-panel .field, #account-screen .g-panel input[name=username] {
+  background:#0e1229; border:2px solid #49599e; border-radius:0; width:100%;
+}
+#account-screen .g-panel .field input {background:transparent}
+#account-screen .g-panel #username-error {color:#ffb8c2}
+#account-screen .g-panel #username-error:empty {display:none}
+#account-screen .g-panel input[aria-invalid=true], #account-screen .g-panel .field:has([aria-invalid=true]) {border-color:#ff7084}
+#account-screen .g-panel .field:focus-within {border-color:var(--mint)}
+#account-screen .g-panel button[data-show] {flex:none}
+#account-screen .g-link {
+  width:100%; min-height:72px; resize:vertical; padding:10px 12px; border:2px dashed var(--mint);
+  font:16px/1.5 ui-monospace,Menlo,monospace; word-break:break-all; background:#0d1126; color:#dffef2; touch-action:auto;
+}
+#account-screen .g-link:focus {background:#193b5c; border-style:solid; border-color:var(--honey)}
+.g-panel progress {width:100%; height:16px; accent-color:#ffb84d}
+
+@media (min-width:861px) and (max-width:1120px) {
+  #account-screen .g-hero {grid-template-columns:1.25fr 1fr}
+  #account-screen .g-hero .g-sub {font-size:14px}
+  .g-entry {padding:18px; gap:12px}
+}
+@media (max-width:860px) {
+  #account-screen .wrap:has(.g-hero) {padding-inline:14px}
+  #account-screen .g-hero {grid-template-columns:minmax(0,1fr); max-width:560px; margin:auto}
+  #account-screen .g-hero h1 {font-size:32px; margin:12px 0}
+  #account-screen .g-hero .g-btn.primary {height:52px; font-size:19px}
+  .g-entry {gap:18px}
+  .g-art {border-right:0; border-bottom:3px solid var(--ink)}
+  .g-caption {padding:8px 10px}
+  #account-screen .g-panel {padding:14px}
+}
+@media (max-width:520px) {
+  .g-caption {display:none}
+  .g-entry {padding:18px; gap:16px}
+  .g-stack {gap:10px}
+  #account-screen .g-hero h1 {font-size:29px}
+  #account-screen .g-hero .g-sub {font-size:14px}
+  #account-screen .guest-view p {font-size:13px}
+  #account-screen .guest-view .g-btn {font-size:14px; padding:8px 12px}
+  #account-screen .g-duo .g-btn {padding:8px}
+}
+@media (max-width:365px) {
+  #account-screen .g-entry, #account-screen .g-panel {padding:12px}
+  #account-screen .g-hero h1 {font-size:26px}
+  #account-screen .wrap:has(.g-hero) {padding-inline:11px}
+  .g-duo {gap:7px}
+  .g-card {padding:8px}
+  #account-screen .g-preview {gap:10px}
+}
+@media (orientation:landscape) and (max-height:540px) and (min-width:570px) {
+  #account-screen .wrap {padding-block:8px 12px}
+  #account-screen .g-hero {grid-template-columns:1.12fr 1fr; max-width:980px}
+  .g-art {border-bottom:0; border-right:3px solid var(--ink)}
+  .g-caption {display:none}
+  .g-entry {gap:8px; padding:12px 16px}
+  #account-screen .g-hero h1 {font-size:26px; margin:5px 0 7px}
+  #account-screen .g-hero p, #account-screen .g-hero .g-sub {font-size:13px}
+  #account-screen .g-hero .g-stack {gap:8px}
+  #account-screen .g-hero .g-btn.primary {height:48px}
+  #account-screen .g-preview {max-width:720px; display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:10px 16px}
+  .g-preview .g-scene {grid-column:1; grid-row:2/5}
+  .g-preview .g-card {grid-column:2; grid-row:2/4}
+  .g-preview .g-small {grid-column:2; grid-row:4}
+}
+@media (max-height:460px) {
+  #account-screen .g-panel form:focus-within [type=submit] {position:sticky; bottom:5px; z-index:1}
+  #account-screen input {scroll-margin:8px 0 64px}
+}
+
+/* Play HUD lives in the survival header. The pause menu always has all actions. */
+#guest-hud, .g-menu {display:flex; flex-wrap:wrap; gap:8px; align-items:center; font-size:13px; pointer-events:auto}
+#guest-hud {align-self:flex-end; max-width:100%; padding:4px 6px; background:#11152ce8; border:2px solid #2e3a73}
+#guest-hud button.g-btn, .g-menu button.g-btn {min-height:44px; font-size:14px; padding:6px 12px}
+#guest-hud [data-count], .g-menu [data-count] {white-space:nowrap; font-weight:700}
+.g-menu {width:100%; justify-content:center}
+.g-menu strong {width:100%; color:#b7e4ff}
+.g-menu [data-last]:empty {display:none}
+.online-game .mp-name-bar > button {min-height:44px; min-width:44px}
+.online-game .mp-name-bar b {overflow-wrap:anywhere}
+.online-game #instructions {touch-action:pan-y; overscroll-behavior:contain}
+body:has(#touch-more-drawer:not([hidden])) #guest-hud,
+body.aiming-throw #guest-hud {visibility:hidden}
+body.touch-mode #guest-hud {gap:6px; padding:2px 4px; font-size:12px}
+body.touch-mode #guest-hud .g-save {font-size:12px; padding:3px 6px}
+body.touch-mode #guest-hud button {font-size:13px; padding-inline:8px}
+@media (max-width:700px), (max-height:540px) {
+  #guest-hud [data-bind] {display:none}
+  #guest-hud {gap:5px; padding:2px; font-size:12px}
+  #guest-hud .g-save {font-size:12px; padding:3px 4px}
+  #guest-hud button.g-btn {font-size:13px; padding-inline:7px}
+}
+@media (max-width:580px) {
+  body.touch-mode #guest-hud {width:min(100%,320px); justify-content:space-between; gap:4px}
+  body.touch-mode #guest-hud .g-save {flex:1; min-width:0; padding-inline:4px; justify-content:center}
+  body.touch-mode:has(#guest-hud) #compass-bar {top:calc(var(--edge-t) + 108px)}
+  body.touch-mode:has(#guest-hud) #nearby-mobs:not([hidden]) {top:calc(var(--edge-t) + 108px)}
+  body.touch-mode:has(#guest-hud) #play-objective:not([hidden]) {margin-top:28px}
+}
+@media (min-width:581px) {
+  body.touch-mode:has(#guest-hud) #boss-hp-bar {top:calc(var(--edge-t) + 108px)}
+  body.touch-mode:has(#guest-hud) #compass-bar {left:40%; width:min(20vw,180px)}
+  body.touch-mode:has(#guest-hud) #play-objective:not([hidden]) {position:absolute; top:50px; left:0; max-width:28vw}
+}
+#guest-hud .g-host {display:grid; min-width:0; flex:1; grid-template-columns:1fr auto; gap:2px 6px; align-items:center}
+#guest-hud .g-host strong {grid-column:1/-1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:18em; color:#b7e4ff}
+#guest-hud .g-host .g-save {border:0; padding:0 4px; min-width:0}
+@media (min-width:960px) and (pointer:fine) {
+  #guest-hud [data-share]::after {content:"Alt+I"; font:700 11px system-ui; opacity:.72}
+}
+#account-screen .error.positive:not(:empty) {background:#143c36; color:#d6fff0}
+body:has(#overlay[style*="visible"]) #guest-hud {visibility:hidden}
+
+@media (max-width:580px) {
+  body.touch-mode:has(#guest-hud) #snow-entry:has(#snow-go:not([hidden])) {
+    top:calc(var(--edge-t) + 112px);
+  }
+}

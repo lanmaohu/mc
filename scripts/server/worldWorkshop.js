@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { openArcadeDatabase } from './arcadeStore.js';
-import { createWorkshopModel } from './workshopModel.js';
+import { canUseWorkshopAI, createWorkshopModel, guestWorkshopMessage } from './workshopModel.js';
 import { validWorkshopId, validRevision } from './worldRemixModel.js';
 
 const offline = { enabled: false, remaining: 0 };
@@ -26,6 +26,8 @@ export function createWorldWorkshop({ saveDir, sendJson }) {
       return reply({ ...offline, error: '请先登录并进入主世界。' });
     if (!canUse())
       return reply({ ...offline, error: '请回到主世界探索时再使用 AI 生成。' });
+    if (!canUseWorkshopAI(grant.user))
+      return reply({ ...offline, ...(action === 'status' ? {} : {error:guestWorkshopMessage}) });
     if (revise && worldRulesV2 !== true)
       return reply({ ...offline, error: '当前版本不支持 AI 修改，请手动调整。' });
     if (revise && !version)
@@ -60,12 +62,12 @@ export function createWorldWorkshop({ saveDir, sendJson }) {
     pending.set(player, { input, controller });
     try {
       const generate = revise ? model.reviseWorld : model.suggestWorld;
-      const result = await generate({ ...input, signal: controller.signal })
+      const result = await generate({ ...input, user:grant.user, signal: controller.signal })
         .catch(() => ({ ...offline, error: unavailable }));
       if (!controller.signal.aborted && player.joined && player.socket === socket && player.grant === grant &&
           grant.user.account === owner && grant.user.room === room && player.worldRulesV2 === worldRulesV2 &&
           player.worldInventions === worldInventions && player.worldPowers === worldPowers &&
-          canUse() && stillLoggedIn())
+          canUse() && stillLoggedIn() && canUseWorkshopAI(grant.user))
         reply(result);
     } finally {
       pending.delete(player);

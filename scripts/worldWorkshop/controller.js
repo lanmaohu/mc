@@ -32,7 +32,10 @@ export class WorldWorkshop {
     this.drawObjects = drawObjects;
     this.panel = createPanel({
       scope: () => this.scope(),
-      online: () => Boolean(mpClient.accountGame && !mpClient.accountGame.ended && mpClient.connected),
+      // The studio uses this transport only for AI. Local generation and
+      // multiplayer play/votes use the same panel with their own permissions.
+      online: () => Boolean(mpClient.accountGame && !mpClient.accountGame.guest &&
+        !mpClient.accountGame.ended && !mpClient.partyPaused && mpClient.connected),
       mode: () => mpClient.solo ? 'solo' : mpClient.worldMode ?? 'survival',
       send: payload => mpClient.sendWorldWorkshop(payload),
       onStart: (cards,name) => this.start(cards,name),
@@ -87,7 +90,7 @@ export class WorldWorkshop {
     const { player, mp } = this;
     const game = mp.accountGame;
     return !player.isDead && !player.arenaRestricted && !player.snowRide &&
-      !mp.arcade?.active && !mp.arcade?.page && !game?.paused && !game?.selecting && !game?.ended &&
+      !mp.arcade?.active && !mp.arcade?.page && !game?.paused && !mp.partyPaused && !game?.selecting && !game?.ended &&
       (mp.solo || mp.connected);
   }
 

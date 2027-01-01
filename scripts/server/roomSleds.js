@@ -3,7 +3,7 @@ import { PARK, inPark } from '../snow/layout.js';
 import { advanceRide, sledSeat, startRide } from '../snow/rides.js';
 
 // A seat belongs to a live connection in this room, never to a saved profile.
-export function createRoomSleds({ sendJson, publishPlayer, height, tandem, now = () => performance.now() }) {
+export function createRoomSleds({ sendJson, publishPlayer, height, tandem, now = () => performance.now(), paused = () => false }) {
   const rides = new Map();
   const seats = new Map();
   let sequence = 0, timer;
@@ -125,6 +125,7 @@ export function createRoomSleds({ sendJson, publishPlayer, height, tandem, now =
   }
 
   function tick() {
+    if (paused()) return;
     const time = now();
     for (const s of rides.values()) {
       const gone = members(s).find(p => !eligible(p) || time - s.seen.get(p) > 5000);

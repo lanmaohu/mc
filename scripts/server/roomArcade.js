@@ -1,7 +1,7 @@
 import {checkCards} from '../sky/workshopCards.js';
 import {checkRules} from '../sky/workshopRules.js';
 import {changeWork,listWorks,loadWork,publicWorkshop} from './workshopStore.js';
-import {createWorkshopModel} from './workshopModel.js';
+import {canUseWorkshopAI,createWorkshopModel,guestWorkshopMessage} from './workshopModel.js';
 import {hallAccess} from '../arcade/secret.js';
 import { validDojo } from '../arcade/dojo.js';
 import { MAP_IDS, pickMap } from '../sky/maps.js';
@@ -23,8 +23,10 @@ const unavailable=e=>e.global===true||e.code==='ERR_INVALID_STATE'||[8,10,11,13,
 
 // One coordinator per world. Invitations hold the actual authenticated clients,
 // never just the account or the socket id supplied by another device.
-export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date.now,storage,manual=false}){
-  const db=storage||new ArcadeStore(saveDir,now), key=room.key;
+export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date.now,storage,manual=false,
+  paused=()=>false, stillAuthorized=()=>true}){
+  const wallTime = room.privateWorld ? Date.now : now;
+  const db=storage||new ArcadeStore(saveDir,wallTime), key=room.key;
   const tables=new Map(), invited=new Map(), matches=new Set();
   const send=(c,what,data={})=>sendJson(c.socket,{type:'arcade',what,...data});
   const response=(c,message)=>send(c,'notice',{message});
@@ -99,20 +101,26 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       return present(peer)&&(entry.table.workshop?.format!==2||peer.workshopV2)&&peer.arcId===q.id&&allow(peer)&&peer.hp>=q.hp&&invited.get(q.id)===entry;
     });
   }
-  const model = db.db && createWorkshopModel(db.db,{now});
+  const model = db.db && createWorkshopModel(db.db,{now:wallTime});
   const pendingGeneration = new Map();
   function workshop(c,a){
-    const owner=c.grant?.user?.account, {action,requestId}=a;
+    const user=c.grant?.user, owner=user?.account, {action,requestId}=a;
+    // Original-world work keys are unchanged. Binding a guest keeps both
+    // account and room, while visiting another world opens a separate library.
+    const library=room.privateWorld ? JSON.stringify([key,owner]) : owner;
     if(!model || !owner || !c.workshopV1 || typeof requestId!=='string' ||
       !/^[a-zA-Z0-9_-]{8,64}$/.test(requestId) ||
       !['list','save','delete','suggest','play'].includes(action))
       return response(c,'请刷新到新版再使用工坊');
     const reply=data=>{
-      if(present(c)&&c.grant?.user?.account===owner)send(c,'workshop',{action,requestId,...model.status(owner),...data});
+      if(!present(c)||c.grant?.user?.account!==owner)return;
+      const quota=canUseWorkshopAI(c.grant.user) ? model.status(owner) : {enabled:false,remaining:0};
+      send(c,'workshop',{action,requestId,...data,...quota});
     };
     const v2=c.workshopV2===true;
     if(!v2 && Object.hasOwn(a,'cards'))return reply({error:'请刷新到新版后再使用规则卡片。'});
     if(action==='suggest'){
+      if(!canUseWorkshopAI(user))return reply({error:guestWorkshopMessage});
       if(v2 && !checkCards(a.cards))return reply({error:'请检查规则卡片。'});
       if(!available(c))return reply({error:'当前状态无法生成，请先回到大厅。'});
       const ongoing=pendingGeneration.get(c);
@@ -126,9 +134,14 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       }
       const controller=new AbortController();
       pendingGeneration.set(c,{controller,requestId,content});
-      model.suggest({owner,requestId,text:a.text,rules:a.rules,cards:a.cards,signal:controller.signal})
-        .then(data=>{if(!controller.signal.aborted)reply(data);})
-        .catch(()=>{if(!controller.signal.aborted)reply({error:'服务暂不可用，请手动调整。'});})
+      const deliver = data => {
+        if(controller.signal.aborted || !present(c))return;
+        try { if(!stillAuthorized(c,a))return; } catch { return; }
+        const current=c.grant.user;
+        if(canUseWorkshopAI(current) && (!room.privateWorld || current.room===key))reply(data);
+      };
+      model.suggest({owner,user,requestId,text:a.text,rules:a.rules,cards:a.cards,signal:controller.signal})
+        .then(deliver,()=>deliver({error:'服务暂不可用，请手动调整。'}))
         .finally(()=>pendingGeneration.delete(c));
       return;
     }
@@ -139,15 +152,15 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       if(['mode','variant','bestOf','mapChoice','mapId','difficulty','workshop','chapter','secret','dojo','endlessStart'].some(k=>Object.hasOwn(a,k)) ||
         (solo ? a.id!=null || a.size && a.size!==1 || a.others?.length : a.practice || a.rules!==undefined || a.cards!==undefined))
         return response(c,'仅支持神通单局，好友局请使用已保存的版本。');
-      const work=solo?{name:'草稿试玩',version:0,rules:checkRules(a.rules),cards:v2?checkCards(a.cards):[]}:loadWork(db.db,owner,a.id,a.version);
+      const work=solo?{name:'草稿试玩',version:0,rules:checkRules(a.rules),cards:v2?checkCards(a.cards):[]}:loadWork(db.db,library,a.id,a.version);
       if(!work?.rules || !work.cards)return response(c,'规则或作品版本无效，请重新检查。');
       const {cards,...base}=work;
       const snapshot={...base,...(cards.length?{format:2,cards}:{format:1}),creator:c.arcId,author:describe(c).name};
       return create(c,{mode:'bed',mapChoice:'palace',variant:'magic',
         ...(solo?{practice:'solo',size:1,difficulty:'normal',others:[]}:{size:a.size,others:a.others})},snapshot);
     }
-    const result=action==='list'?{}:changeWork(db,owner,a,v2);
-    reply(result.error?result:{...result,works:listWorks(db.db,owner,v2)});
+    const result=action==='list'?{}:changeWork(db,library,a,v2);
+    reply(result.error?result:{...result,works:listWorks(db.db,library,v2)});
   }
   function create(c,a,workshopSnapshot){
     if(!supported(a.mode))return response(c,'玩法已下线，请更新后再试');
@@ -323,6 +336,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
     }
   }
   function tick(){
+    if(paused())return;
     for(const entry of tables.values()){
       if(!valid(entry))cancel(entry,'邀请到期或入场条件已改变');
     }

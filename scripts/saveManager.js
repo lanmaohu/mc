@@ -1,6 +1,7 @@
 import { MIN_BUILD_Y } from './worldBounds.js';
 import { transferSave } from './transferSave.js';
-import { blocks, isSolidBlockId } from './blocks';
+import { PrivateProgress, blockFence } from './privateProgress.js';
+import { blocks, isSolidBlockId } from './blocks.js';
 import { DEFAULT_HOTBAR, normalizeHotbar } from './inventoryModel.js';
 import {
   getOfflineWorldScope, readOfflineWorld, restoreOfflineDoors, restoreOfflineFists
@@ -81,6 +82,7 @@ export class SaveManager {
   #resetConfirming = false;
   #lastButtonTouchTime = 0;
   #stagingOfflineTntPickup = false;
+  #privateProgress;
 
   get profileHydrated() {
     return this.#profileHydrated;
@@ -100,16 +102,38 @@ export class SaveManager {
     this.btnResetSave = document.getElementById('btn-reset-save');
     this.btnStartGame = document.getElementById('btn-start-game');
 
-    this.account = mpClient.accountGame;
+    const privateGame = !mpClient.solo && globalThis.mcGame?.privateWorld === true ? globalThis.mcGame : null;
+    this.account = privateGame ?? mpClient.accountGame;
+    if (privateGame) {
+      // The legacy reset path mutates the client before any cloud receipt.
+      if (this.btnResetSave) this.btnResetSave.hidden = true;
+      this.#privateProgress = new PrivateProgress({
+        game: privateGame, mpClient, player,
+        render: ({ state, savedAt }) => {
+          if (!this.statusEl) return;
+          const time = formatTimeLabel(savedAt).slice(0, 5);
+          const labels = { saving: '保存中…', failed: '还没存好，正在重试', offline: '连接断了，正在重连' };
+          this.statusEl.textContent = state === 'saved' ? '已保存 ' + time :
+            labels[state] + (time ? ' · 上次保存 ' + time : '');
+        }
+      });
+    }
     if (this.account) {
       const account = this.account;
-      const save = flags => {
+      const save = (flags = {}) => {
+        if (this.#privateProgress && !this.#privateProgress.ready) return false;
+        if (this.#privateProgress && !flags.handover && !flags.leave && !flags.select && !flags.arcadeEntry) {
+          return this.#privateProgress.save();
+        }
         if (mpClient.arcade?.active && flags.handover) return mpClient.sendArcadeHandover(flags.handover);
         if (!this.#profileHydrated || !mpClient.connected || mpClient.isBlockInventoryActionPending() ||
             mpClient.isWeaponUpgradePending() || mpClient.isDoorActionPending() || mpClient.guidePending) return false;
         mpClient.flushPendingBlockEdits();
         return mpClient.sendSaveProgress({
           ...player.serializeProgress(), name: player.playerName, updatedAt: Date.now(),
+          ...(this.#privateProgress ? {
+            privateProgress:true, room:account.room, blockFence:blockFence(mpClient.privateBlockBatches())
+          } : {}),
           manual: true, ...flags
         });
       };
@@ -262,6 +286,7 @@ export class SaveManager {
   }
 
   #writeLocalProfile(name, payload, edits) {
+    if (this.#privateProgress) return false;
     if (this.account) return this.mpClient.connected;
     if (this.mpClient.isProfileSaveBlocked(name)) return false;
     if (this.mpClient.solo && this.#profileHydrated) return this.#saveSolo(name, payload, edits);
@@ -394,6 +419,31 @@ export class SaveManager {
   #bindMultiplayerHooks() {
     this.mpClient.onInitReceived = (msg, { isReconnect = false } = {}) => {
       clearTimeout(this.#offlineFallbackTimer);
+      if (this.#privateProgress) {
+        const progress = this.#privateProgress;
+        if (!progress.accepts(msg) || !msg.saveSession ||
+            msg.saveSession !== this.mpClient.getProfileSaveSessionToken(this.player.playerName)) {
+          return { restoredPosition: true };
+        }
+        // Restore can synchronously fire inventory listeners.
+        this.#profileHydrated = false;
+        // The server snapshot precedes any in-flight edits replayed on this
+        // same session. Never refund their cost on the following autosave.
+        let profile = msg.savedProfile;
+        let sequence = msg.saveSessionSequence ?? 0;
+        for (const { progress: pending } of this.mpClient.privateBlockBatches?.() ?? []) {
+          if (pending?.saveSession === msg.saveSession && pending.name === msg.profileName &&
+              pending.room === this.account.room && pending.saveSequence > sequence) {
+            sequence = pending.saveSequence;
+            profile = { ...(profile ?? pending), inventory:pending.inventory };
+          }
+        }
+        this.hasRestoredPosition = profile ? this.#restoreCloudProgress(profile, { restorePosition: true }) : false;
+        this.ensureSafePosition();
+        this.#profileHydrated = true;
+        progress.init(msg);
+        return { restoredPosition: this.hasRestoredPosition };
+      }
       const profileName = msg.profileName || msg.savedProfile?.name;
       if (profileName && !belongsToProfile(profileName, this.player.playerName)) {
         return { restoredPosition: true };
@@ -466,6 +516,7 @@ export class SaveManager {
     };
 
     this.mpClient.onPlayerNameWillChange = (oldName) => {
+      if (this.#privateProgress) return false;
       if (this.#profileHydrated) {
         const saved = this.#saveProfileForName(oldName, false);
         if (this.mpClient.solo && !saved) {
@@ -485,6 +536,7 @@ export class SaveManager {
     };
 
     this.mpClient.onPlayerNameChanged = (newName) => {
+      if (this.#privateProgress) return;
       if (this.mpClient.connected) {
         this.mpClient.requestProfile(newName);
       } else {
@@ -505,6 +557,7 @@ export class SaveManager {
     };
 
     this.mpClient.onProfileData = (msg) => {
+      if (this.#privateProgress) return;
       if (normalizeProfileKey(msg.name) !== normalizeProfileKey(this.player.playerName)) {
         return;
       }
@@ -550,6 +603,7 @@ export class SaveManager {
     };
 
     this.mpClient.onSaveAck = (msg) => {
+      if (this.#privateProgress) return this.#privateProgress.acknowledge(msg);
       if (msg.profileName && !belongsToProfile(msg.profileName, this.player.playerName)) return;
       const savedAt = savedTimestamp(msg.savedAt);
       if (msg.ok === true && savedAt !== null) {
@@ -565,6 +619,8 @@ export class SaveManager {
     };
 
     this.mpClient.onSyncSnapshot = (msg) => {
+      if (this.#privateProgress && (!this.#privateProgress.ready || this.#privateProgress.busy ||
+          !msg.savedProfile || !this.#privateProgress.accepts(msg))) return;
       const profileName = msg.profileName || msg.savedProfile?.name;
       if (profileName && !belongsToProfile(profileName, this.player.playerName)) return;
       this.world.dataStore.clear();
@@ -597,6 +653,7 @@ export class SaveManager {
       }
 
       if (msg.savedProfile) {
+        if (this.#privateProgress) this.#profileHydrated = false;
         this.#clearTabProfile(this.player.playerName);
         this.#restoreCloudProgress(msg.savedProfile, { restorePosition: true });
         this.#writeLocalProfile(this.player.playerName, {
@@ -606,7 +663,7 @@ export class SaveManager {
         });
       }
 
-      this.#lastCloudSavedAt = savedTimestamp(msg.worldSavedAt);
+      if (!this.#privateProgress) this.#lastCloudSavedAt = savedTimestamp(msg.worldSavedAt);
       this.#profileHydrated = true;
       this.ensureSafePosition();
       this.#updateStatusText();
@@ -614,6 +671,7 @@ export class SaveManager {
     };
 
     this.mpClient.onProfileResetAck = (msg) => {
+      if (this.#privateProgress) return;
       if (!belongsToProfile(msg.name, this.player.playerName)) return;
       const savedAt = savedTimestamp(msg.savedAt);
       if (msg.ok === true && savedAt !== null) {
@@ -625,7 +683,15 @@ export class SaveManager {
       }
     };
 
-    this.mpClient.onConnectionChange = () => {
+    this.mpClient.onConnectionChange = (connected) => {
+      if (this.#privateProgress) {
+        if (!(connected ?? this.mpClient.connected)) {
+          this.#profileHydrated = false;
+          this.account.paused = true;
+          this.#privateProgress.disconnect();
+        }
+        return;
+      }
       this.#updateStatusText();
     };
 
@@ -655,11 +721,16 @@ export class SaveManager {
     this.player.addInventoryListener(() => {
       if (!this.#profileHydrated) return;
       if (this.#stagingOfflineTntPickup) return;
+      if (this.#privateProgress) return this.#privateProgress.changed();
       schedule();
     });
 
     // 2. 世界方块变更后防抖备份至本地（防止离线时丢失）
-    this.world.addBlockChangeListener(() => {
+    this.world.addBlockChangeListener((_x, _y, _z, _blockId, notify) => {
+      if (this.#privateProgress) {
+        if (notify && this.#profileHydrated) this.#privateProgress.changed(true);
+        return;
+      }
       if (this.mpClient.solo) return schedule();
       clearTimeout(this.#worldSaveTimer);
       this.#worldSaveTimer = setTimeout(() => {
@@ -668,7 +739,7 @@ export class SaveManager {
     });
 
     // 3. 游玩中每 30 秒静默同步一次坐标与背包
-    setInterval(() => {
+    if (!this.#privateProgress) setInterval(() => {
       if (this.player.isActive && this.#profileHydrated) {
         this.saveNow(false);
       }
@@ -758,6 +829,7 @@ export class SaveManager {
   }
 
   #saveProfileForName(name, manual = false) {
+    if (this.#privateProgress) return name === this.player.playerName && this.#privateProgress.save();
     if (this.mpClient.isProfileSaveBlocked(name)) return false;
     const payload = {
       ...this.player.serializeProgress(),
@@ -896,6 +968,7 @@ export class SaveManager {
   }
 
   saveNow(manual = true) {
+    if (this.#privateProgress) return this.#privateProgress.save();
     if (this.mpClient.arcade?.active) return false;
     if (this.mpClient.salvageController?.actionPending) {
       this.hud?.showToast?.('正在确认工作台操作，请稍候', 1800);
@@ -933,6 +1006,7 @@ export class SaveManager {
   }
 
   loadNow() {
+    if (this.#privateProgress && (!this.#privateProgress.ready || this.#privateProgress.busy)) return;
     if (this.mpClient.salvageController?.actionPending) {
       this.hud?.showToast?.('正在确认工作台操作，请稍候', 1800);
       return;
@@ -974,6 +1048,7 @@ export class SaveManager {
   }
 
   resetCurrentProfile() {
+    if (this.#privateProgress) return;
     if (this.mpClient.salvageController?.actionPending) {
       this.hud?.showToast?.('正在确认工作台操作，请稍候', 1800);
       return;
@@ -1021,6 +1096,7 @@ export class SaveManager {
   }
 
   #flushOnLeave() {
+    if (this.#privateProgress) return this.#privateProgress.save({ leave: true });
     if (this.mpClient.arcade?.active) return;
     this.mpClient.flushPendingBlockEdits();
     if (!this.#profileHydrated || this.mpClient.isProfileSaveBlocked(this.player.playerName)) return;
@@ -1088,6 +1164,7 @@ export class SaveManager {
   }
 
   #updateStatusText() {
+    if (this.#privateProgress) return;
     const warning = document.getElementById('save-warning');
     if (warning) warning.hidden = !this.#localSaveFailed;
     if (!this.statusEl) return;

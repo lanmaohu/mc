@@ -37,6 +37,9 @@ export class BlockEditOutbox {
     this.#storage = storage;
     this.#prefix = `mc_world_edits_${room}:`;
     this.#writerId = writerId;
+    // Private leases reconnect in memory. Another tab or a new entry must
+    // never replay this lease's unsaved edits against a newer room snapshot.
+    if (!storage) return;
     try {
       const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
       const batches = [];
@@ -70,7 +73,7 @@ export class BlockEditOutbox {
   #setSharedWorld(shared) {
     this.hasSharedWorld = shared;
     try {
-      this.#storage.setItem(this.#prefix + 'shared', shared ? '1' : '0');
+      this.#storage?.setItem(this.#prefix + 'shared', shared ? '1' : '0');
     } catch {
       // Keep the current world mode in memory if storage is unavailable.
     }
@@ -102,7 +105,7 @@ export class BlockEditOutbox {
       const key = blockBatchKey(batch);
       this.#batches.set(key, batch);
       try {
-        this.#storage.setItem(this.#prefix + key, JSON.stringify(batch));
+        this.#storage?.setItem(this.#prefix + key, JSON.stringify(batch));
       } catch {
         stored = false;
       }
@@ -135,7 +138,7 @@ export class BlockEditOutbox {
     const key = blockBatchKey(batchId);
     if (!this.#batches.delete(key)) return false;
     try {
-      this.#storage.removeItem(this.#prefix + key);
+      this.#storage?.removeItem(this.#prefix + key);
     } catch {
       // Retrying a stored batch after reload is safe.
     }

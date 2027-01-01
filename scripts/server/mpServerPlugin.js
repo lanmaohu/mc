@@ -2,12 +2,13 @@ import { BASE_HEALTH, readMaxHealth } from '../healthRules.js';
 import { BEDROCK_Y, BEDROCK_ID } from '../worldBounds.js';
 import { roomTeam } from './roomTeam.js';
 import { lineAction } from './roomLine.js';
-import { rallyRequest } from './roomRally.js';
+import { rallyRequest, rallySpot } from './roomRally.js';
 import { inPark, protectedSnowCell } from '../snow/layout.js';
 import { parseWorldModes, resolveWorldMode, worldCapabilities } from '../worldModeRules.js';
 import { resetClock, acceptHeartbeat } from './worldClock.js';
 import { RoomBlocks, blockCache } from './roomBlocks.js';
 import { accountAccess } from './accountAccess.js';
+import { privateRoomPath } from './privateAccounts.js';
 import { openAccounts } from './legacy.js';
 import { armorAppearance } from '../armorAppearance.js';
 import { terrainBlocks } from '../voxelTerrain.js';
@@ -135,12 +136,38 @@ function normalizeProfileKey(name) {
   return String(name ?? '').trim().toUpperCase().slice(0, 16) || 'PLAYER';
 }
 
-function sanitizeRoomKey(roomKey) {
-  return String(roomKey || 'default').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'default';
+function validRoomKey(key) {
+  return typeof key === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(key);
 }
 
-function roomSavePath(saveDir, roomKey) {
-  return path.join(saveDir, `room_${sanitizeRoomKey(roomKey)}.json`);
+function roomStorage(saveDir, key) {
+  if (!validRoomKey(key)) throw new Error('房间名无效');
+  const file = privateRoomPath(saveDir, key);
+  return { file: file ?? path.join(saveDir, `room_${key}.json`), privateWorld: !!file };
+}
+
+// A registered world is created by the identity layer. Never replace a missing,
+// externally changed or malformed private file with the in-memory defaults.
+function privateFileStamp(file) {
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile()) throw new Error('私人世界存档不可用');
+  return [stat.dev,stat.ino,stat.size,stat.mtimeMs].join(':');
+}
+
+function readRoomFile({file, privateWorld}) {
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const record = v => v && typeof v === 'object' && !Array.isArray(v);
+  if (!record(raw)) throw new Error('房间存档格式错误');
+  if (privateWorld && (raw.worldMode !== 'survival' ||
+      (raw.version !== undefined && raw.version !== 1) ||
+      (raw.blocks !== undefined && !Array.isArray(raw.blocks)) ||
+      ['profiles','profileSaveSessions','blockEditSequences'].some(k => raw[k] !== undefined && !record(raw[k])) ||
+      Object.entries(raw.profiles ?? {}).some(([key,p]) => !record(p) || !key || key.length > 16 ||
+        (p.name !== undefined && normalizeProfileKey(p.name) !== normalizeProfileKey(key)) ||
+        (p.inventory !== undefined && !record(p.inventory))))) {
+    throw new Error('私人世界存档格式错误');
+  }
+  return raw;
 }
 
 function saveSessionTokenHash(token) {
@@ -258,9 +285,8 @@ function reconcileSavedCastleInventory(room, profileKey, progress, payload) {
   }, { legacy: !Object.hasOwn(payload, 'castleRewardId') });
 }
 
-function loadRoomFromDisk(saveDir, roomKey, override) {
+function loadRoomFromDisk(storage, override) {
   let worldMode;
-  const filePath = roomSavePath(saveDir, roomKey);
   const blockChanges = new RoomBlocks();
   const blockEditSequences = new Map();
   const profileSaveSessions = new Map();
@@ -289,16 +315,15 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
   let castleGuardDirty = false;
 
   try {
-    if (!fs.existsSync(filePath)) {
+    if (!storage.privateWorld && !fs.existsSync(storage.file)) {
       return {
         worldMode: resolveWorldMode({ exists: false, override }),
         blockChanges, blockEditSequences, profileSaveSessions, guides, profiles, originals, dayNight, sharedScore, wildlife, castle,
         personalScores, feiyuCompanions, feiyuPurchaseReceipts, scoredMobIds, savedAt, tnt, doorDrops, pollution, largeCastle, beds, arena, notice, homes, quests
       };
     }
-    const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('房间存档格式错误');
-    worldMode = resolveWorldMode({ exists: true, stored: raw.worldMode, override });
+    const raw = readRoomFile(storage);
+    worldMode = storage.privateWorld ? 'survival' : resolveWorldMode({ exists: true, stored: raw.worldMode, override });
     if (typeof raw?.feiyuLandmarksVersion === 'string') feiyuLandmarksVersion = raw.feiyuLandmarksVersion;
     wildlife = createWildlifeState(raw?.wildlife);
     castle = createCastleState(raw?.castle);
@@ -314,6 +339,7 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
     pollution = readPollutionState(raw?.pollution);
     for (const [writerId, sequence] of Object.entries(raw?.blockEditSequences ?? {})) {
       if (isBlockBatchId({ writerId, sequence })) blockEditSequences.set(writerId, sequence);
+      else if (storage.privateWorld) throw new Error('方块批次存档损坏');
     }
     if (raw?.guides?.version === 1) {
       for (const [owner, status] of Object.entries(raw.guides.entries ?? {})) {
@@ -323,9 +349,14 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
     for (const [profileKey, session] of Object.entries(raw?.profileSaveSessions ?? {})) {
       if (profileKey !== normalizeProfileKey(profileKey) || typeof session?.tokenHash !== 'string' ||
           !/^[0-9a-f]{64}$/.test(session.tokenHash) ||
-          !Number.isSafeInteger(session.savedSequence) || session.savedSequence < 0) continue;
+          !Number.isSafeInteger(session.savedSequence) || session.savedSequence < 0) {
+        if (storage.privateWorld) throw new Error('个人保存序号损坏');
+        continue;
+      }
       const { tokenHash, savedSequence, weaponUpgradeReceipt } = session;
       const loaded = { profileKey, tokenHash, savedSequence };
+      if (storage.privateWorld && savedSequence > 0 && session.progressSequence === savedSequence)
+        loaded.progressSequence = savedSequence;
       loaded.combatReceipt = readCombatReceipt(session.combatReceipt, savedSequence);
       const bedReceipt = session.bedReceipt;
       if (bedReceipt && typeof bedReceipt.id === 'string' && bedReceipt.id.length <= 64 &&
@@ -377,6 +408,8 @@ function loadRoomFromDisk(saveDir, roomKey, override) {
           bz = item.z;
           blockId = item.blockId;
         }
+        if (storage.privateWorld && (![bx,by,bz,blockId].every(Number.isSafeInteger) ||
+            by <= BEDROCK_Y || blockId === BEDROCK_ID)) throw new Error('私人世界方块存档损坏');
         bx = Math.round(Number(bx));
         by = Math.round(Number(by));
         bz = Math.round(Number(bz));
@@ -511,7 +544,9 @@ function persistRoomNow(saveDir, room, scores = room) {
 
   try {
     fs.mkdirSync(saveDir, { recursive: true });
-    const filePath = roomSavePath(saveDir, room.key);
+    const filePath = room.file;
+    if (room.privateWorld && privateFileStamp(filePath) !== room.fileStamp)
+      throw new Error('私人世界存档已被替换，已暂停写入');
     const started = room.saveMetrics && performance.now();
     const prepared = blockCache.prepare(room);
     const savedAt = Date.now();
@@ -555,6 +590,7 @@ function persistRoomNow(saveDir, room, scores = room) {
     const encoded = prepared.encode(payload);
     const serialized = room.saveMetrics && performance.now();
     writeRoomSaveAtomic(filePath, encoded);
+    if (room.privateWorld) room.fileStamp = privateFileStamp(filePath);
     prepared.commit();
     if (room.saveMetrics) {
       // Optional local benchmark observer. A failing observer must not roll back a committed action.
@@ -653,21 +689,26 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   }
   const modes = parseWorldModes(options.worldModes ?? process.env.MC_WORLD_MODES);
   for (const key of modes.keys()) {
-    if (sanitizeRoomKey(key) !== key) throw new Error('Invalid room key in MC_WORLD_MODES');
+    if (!validRoomKey(key)) throw new Error('Invalid room key in MC_WORLD_MODES');
   }
   const rooms = new Map();
   const ruleLimits = createRuleLimits();
   const worldWorkshop = createWorldWorkshop({ saveDir, sendJson });
   let nextPlayerSeq = 1;
+  const savedTime = user => {
+    if (!user?.room || !user.owner) return null;
+    const room = rooms.get(user.room);
+    if (room) return room.confirmedTimes.get(user.owner) ?? null;
+    const storage = roomStorage(saveDir, user.room);
+    if (!storage.privateWorld && !fs.existsSync(storage.file)) return null;
+    const entries = Object.entries(readRoomFile(storage).profiles ?? {});
+    return entries.find(([k]) => normalizeProfileKey(k) === user.owner)?.[1]?.updatedAt ?? null;
+  };
   const access = options.accessFactory ? options.accessFactory() :
-    accountAccess(openAccounts(saveDir), sendJson, user => {
-      const room = rooms.get(user.room);
-      if (room) return room.confirmedTimes.get(user.owner) ?? null;
-      const file = roomSavePath(saveDir, user.room);
-      if (!fs.existsSync(file)) return null;
-      const entries = Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')).profiles ?? {});
-      return entries.find(([k]) => normalizeProfileKey(k) === user.owner)?.[1]?.updatedAt ?? null;
-    });
+    accountAccess(openAccounts(saveDir), sendJson, savedTime, {saveDir});
+  const held = room => room.privateWorld && !!access?.held?.(room.key);
+  const paused = room => room.privateWorld && !!access?.paused?.(room.key) && (room.players.size > 0 || held(room));
+  let closing = false;
 
   const ownsProfile = (room, player, profileKey) => player.joined &&
     room.players.get(player.id) === player &&
@@ -766,21 +807,69 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const sanitized = readProfileForSave(room, profileKey, payload, fallbackName);
     room.profiles.set(profileKey, sanitized);
     if (payload.saveSequence !== undefined) session.savedSequence = payload.saveSequence;
+    if (room.privateWorld) {
+      sanitized.updatedAt = Date.now();
+      session.progressSequence = session.savedSequence;
+    }
     return sanitized;
   };
 
   const scheduleRoomSave = (room, delayMs = 2500) => {
     if (!room) return;
     room.dirty = true;
-    if (room.saveTimer) {
-      clearTimeout(room.saveTimer);
-    }
+    if (closing) return;
+    // A second edit may bring the deadline forward, never postpone the first one.
+    const due = performance.now() + delayMs;
+    if (room.saveTimer && room.saveDue <= due) return;
+    clearTimeout(room.saveTimer);
+    room.saveDue = due;
     room.saveTimer = setTimeout(() => {
       saveRoom(room);
     }, delayMs);
     if (typeof room.saveTimer.unref === 'function') {
       room.saveTimer.unref();
     }
+  };
+
+  const releaseRoom = room => {
+    clearTimeout(room.saveTimer);
+    clearTimeout(room.blockSaveTimer);
+    room.arcade?.close();
+    room.worldRules?.close();
+    room.sleds?.close();
+    blockCache.discard(room);
+    ruleLimits.release(room.key);
+    rooms.delete(room.key);
+  };
+
+  const unloadEmpty = room => {
+    if (closing || room.key === 'default' || room.players.size || room.connecting.size ||
+        room.dirty || room.saveTimer || room.blockAcks.length || room.pendingMobSettlements.size ||
+        room.arcade?.active || held(room) || rooms.get(room.key) !== room) return;
+    const game = room.questRuntime?.game;
+    if (game?.pending || (!room.privateWorld && (game?.run || game?.escort.run))) return;
+    releaseRoom(room);
+  };
+
+  const writerKey = (owner, id) => crypto.createHash('sha256').update(owner + ':' + id).digest('hex').slice(0,32);
+
+  function coversEdits(room, owner, payload) {
+    if (!payload.privateProgress) return true;
+    const fence = payload.blockFence;
+    if (!room.privateWorld || payload.room !== room.key || !fence || typeof fence !== 'object' ||
+        Array.isArray(fence) || Object.keys(fence).length > 64) return false;
+    return Object.entries(fence).every(([writerId, sequence]) => isBlockBatchId({ writerId, sequence }) &&
+      room.blockEditSequences.get(writerKey(owner, writerId)) >= sequence);
+  }
+
+  const saveAck = (room, player, {manual, saveSequence, saveSession, blockFence}, savedAt, reason) => {
+    if (player.removed || (room.privateWorld && (player.saveSessionToken !== saveSession ||
+        !ownsProfile(room,player,player.grant.user.owner)))) return;
+    sendJson(player.socket, {
+      type: 'save_ack', manual: !!manual, ok: savedAt != null, savedAt,
+      ...(room.privateWorld ? {room:room.key, blockFence:savedAt ? blockFence : undefined, reason} : {}),
+      saveSession, saveSequence, profileName: player.name, blockCount: room.blockChanges.size
+    });
   };
 
   const saveRoom = (room, additionalSettlements = []) => {
@@ -791,9 +880,16 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       scoredMobIds: new Set(room.scoredMobIds)
     } : room;
     for (const { kill } of settlements) addMobScores(scores, kill);
+    // Mark first creation before letting a successful save escape. A new
+    // original created by a regular code must never fall back to a blank map.
+    if (!room.privateWorld && !room.recorded && access?.recordOriginal) {
+      try { access.recordOriginal(room.key); room.recorded = true; }
+      catch { scheduleRoomSave(room, 2000); return null; }
+    }
     const savedAt = persistRoomNow(saveDir, room, scores);
+    const pending = room.profileAcks.splice(0);
     if (savedAt === null) {
-      scheduleRoomSave(room, 10000);
+      scheduleRoomSave(room, room.privateWorld ? 2000 : 10000);
     } else {
       if (settlements.length) {
         Object.assign(room, scores);
@@ -816,13 +912,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             room.worldRules.block(player,runId,change);
         }
       }
-      if (room.players.size === 0 && room.key !== 'default' && !room.arcade?.active && !room.questRuntime?.game.run && !room.questRuntime?.game.escort.run && !room.questRuntime?.game.pending) {
-        blockCache.discard(room);
-        room.arcade?.close();
-        ruleLimits.release(room.key);
-        rooms.delete(room.key);
-      }
+      unloadEmpty(room);
     }
+    for (const ack of pending) saveAck(room, ack.player, ack, savedAt);
     return savedAt;
   };
 
@@ -987,6 +1079,28 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     ruleLimits.prune();
 
     for (const room of rooms.values()) {
+      if (room.privateWorld) {
+        // A held seat can expire without another socket event. Keep storage
+        // retries independent of simulation while the owner is away.
+        if (!room.players.size && !held(room) && !room.arcade?.active) {
+          if (!room.saveTimer) room.questRuntime?.game.retry();
+          unloadEmpty(room);
+          continue;
+        }
+        if (paused(room)) {
+          room.frozenAt ??= now;
+          continue;
+        }
+        if (room.frozenAt != null) {
+          room.frozenMs += now - room.frozenAt;
+          room.frozenAt = null;
+          resetClock(room);
+          room.largeCastleRuntime?.resetClock();
+          for (const p of room.players.values()) {
+            p.carpetCheckedAt = p.springSince = null;
+          }
+        }
+      }
       updateFeiyuTimers(room, Date.now());
       room.bedRuntime?.tick(Date.now());
       room.team?.tick();
@@ -1058,29 +1172,29 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   process.once('SIGINT', onSigInt);
 
   httpServer.once('close', () => {
+    closing = true;
     worldWorkshop.close();
-    access?.close();
     clearInterval(logInterval);
     clearInterval(weatherInterval);
     process.removeListener('SIGTERM', onSigTerm);
     process.removeListener('SIGINT', onSigInt);
     flushAll();
-    for (const room of rooms.values()) {
-      room.arcade?.close();
-      room.worldRules?.close();
-      room.sleds?.close();
-      blockCache.discard(room);
-    }
+    for (const room of rooms.values()) releaseRoom(room);
+    access?.close();
   });
 
-  const getRoom = (roomKey, { existingOnly = false } = {}) => {
-    const cleanKey = sanitizeRoomKey(roomKey);
-    let room = rooms.get(cleanKey);
+  const getRoom = (key, { existingOnly = false, storage = roomStorage(saveDir,key) } = {}) => {
+    let room = rooms.get(key);
+    if (!storage.privateWorld && !fs.existsSync(storage.file)) access?.checkOriginal?.(key);
+    if (room?.privateWorld && privateFileStamp(room.file) !== room.fileStamp)
+      throw new Error('私人世界存档已被替换，已暂停进入');
     if (!room) {
-      if (existingOnly && !fs.existsSync(roomSavePath(saveDir, cleanKey))) return null;
-      const loaded = loadRoomFromDisk(saveDir, cleanKey, modes.get(cleanKey) ?? options.defaultMode);
+      if (existingOnly && !fs.existsSync(storage.file)) return null;
+      const fileStamp = storage.privateWorld ? privateFileStamp(storage.file) : null;
+      const loaded = loadRoomFromDisk(storage, modes.get(key) ?? options.defaultMode);
       room = {
-        key: cleanKey,
+        key, ...storage, fileStamp, frozenMs: 0,
+        connecting: new Set(), profileAcks: [],
         worldMode: loaded.worldMode,
         capabilities: worldCapabilities(loaded.worldMode),
         saveMetrics: options.saveMetrics,
@@ -1123,7 +1237,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         saveTimer: null,
         hostId: null
       };
-      rooms.set(cleanKey, room);
+      rooms.set(key, room);
       if (room.castleGuardDirty) scheduleRoomSave(room);
     }
     return room;
@@ -1164,6 +1278,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   });
 
   const createRoomHandlers = (room) => {
+    const simulationNow = (clock = () => performance.now()) => () =>
+      clock() - room.frozenMs - (room.frozenAt == null ? 0 : performance.now() - room.frozenAt);
+    const worldRuleNow = simulationNow(options.worldRuleNow ?? Date.now);
     const broadcast = (payload, excludeId = null) => {
       for (const [pid, client] of room.players.entries()) {
         if (pid !== excludeId) {
@@ -1182,13 +1299,14 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       readProfileForSave: (key, payload, name) => readProfileForSave(room, key, payload, name)
     };
     const quests = room.questRuntime ??= roomQuests({
-      ...inventoryContext, now: options.questNow,
+      ...inventoryContext, now: simulationNow(options.questNow),
       read: (x,y,z) => authoritativeEdit(room,{x,y,z}).blockId
     });
     const notice = createRoomNotice({ room, sendJson, saveRoom, activeOwner: inventoryContext.activeOwner });
     const salvage = createSalvageActions(inventoryContext);
     const publishPlayer = player => broadcast({ type: 'player_state', player: serializePlayer(room, player) }, player.id);
-    const sleds = room.sleds ??= createRoomSleds({ sendJson, publishPlayer, height: PLAYER_HEIGHT, tandem:quests.tandem });
+    const sleds = room.sleds ??= createRoomSleds({ sendJson, publishPlayer, height: PLAYER_HEIGHT, tandem:quests.tandem,
+      paused: () => paused(room), now: simulationNow() });
     const armorAction = createArmorActions({
       publishArmor: publishPlayer,
       inArena: player => arena.inArena(player) || team.duelPlayer(player),
@@ -1204,9 +1322,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
     });
     const largeCastle = room.largeCastleRuntime ??= createRoomLargeCastle({
-      room, sendJson, saveRoom, now: options.largeCastleNow ?? (() => performance.now())
+      room, sendJson, saveRoom, now: simulationNow(options.largeCastleNow)
     });
-    const team=room.team??=roomTeam({...inventoryContext,arena,now:options.teamNow,
+    const team=room.team??=roomTeam({...inventoryContext,arena,now:simulationNow(options.teamNow ?? Date.now),
       read:(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId});
     const community = room.community ??= createCommunity({
       ...inventoryContext,
@@ -1224,7 +1342,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       canEdit, canSpread: canAffect });
     const monsterBlocks = createMonsterBlockActions({ room, sendJson, saveRoom, ownsProfileWrite, readProfileForSave, canEdit });
     const combat = room.combatRuntime ??= createRoomCombat({
-      room, sendJson, broadcast, arena, now: options.combatNow,
+      room, sendJson, broadcast, arena, now: simulationNow(options.combatNow),
       saveRoom: () => saveRoom(room),
       activeOwner: (player) => getActiveOwnerKey(room, player),
       ownsProfileWrite: (player, key, payload) => ownsProfileWrite(room, player, key, payload),
@@ -1235,14 +1353,14 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const limits = ruleLimits.forRoom(room.key);
     room.encounters ??= createRoomEncounters(room, {
       onRewind: p => room.worldRules.syncHealth(p),
-      sendJson, publishPlayer, limits:limits.encounters, now:options.worldRuleNow, random:options.worldRuleRandom,
+      sendJson, publishPlayer, limits:limits.encounters, now:worldRuleNow, random:options.worldRuleRandom,
       weatherChanged: () => broadcast({ type:'weather_sync', weather:weatherSnapshot(room.weather) })
     });
     const inWorld = p => !!access && !!p.grant && p.joined && !p.workshopSelecting && !p.removed && !p.inGame &&
       !p.arcLock && !p.arcReturning && !p.snowRide && !arena.inArena(p) && !team.duelPlayer(p) &&
       !p.grant.lease?.ending && !p.grant.lease?.finish && getActiveOwnerKey(room,p) === p.grant.user.owner;
     const worldRules = room.worldRules ??= createWorldRuleSession(inventoryContext,{
-      canStay:inWorld,limits,now:options.worldRuleNow,random:options.worldRuleRandom
+      canStay:inWorld,limits,now:worldRuleNow,random:options.worldRuleRandom
     });
     const combatSnapshot = (player) => player.combatSupported ? {
       version: player.combatVersion, hp: player.hp, maxHp: player.maxHp, dead: player.pvpDead,
@@ -1661,6 +1779,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const removePlayer = (id, forMatch = false, connection) => {
       const player = room.players.get(id) ?? connection;
       if (!player || player.removed) return;
+      if (room.connecting.delete(player)) {
+        player.removed = true;
+        access?.disconnect(player);
+        unloadEmpty(room);
+        return;
+      }
       worldRules.leave(player);
       worldWorkshop.remove(player);
       if (!forMatch) {
@@ -1680,7 +1804,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       for (const [key, request] of room.placementRequests) {
         if (request.targetId === id) room.placementRequests.delete(key);
       }
-      if (player.joined && !Array.from(room.players.values()).some((member) => member.joined)) {
+      if (player.joined && !held(room) && !Array.from(room.players.values()).some((member) => member.joined)) {
         room.weather = null;
       }
       broadcast({ type: 'player_leave', id, name: player.displayName ?? player.name });
@@ -1703,14 +1827,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       console.log(`[MP-LEAVE] ${player.id} -> ${formatRoomSummary(room)}`);
 
       if (!forMatch && room.players.size === 0) {
-        if (room.dirty || room.saveTimer) {
-          saveRoom(room);
-        } else if (room.key !== 'default' && !room.arcade?.active && !room.questRuntime?.game.run && !room.questRuntime?.game.escort.run && !room.questRuntime?.game.pending) {
-          blockCache.discard(room);
-          room.arcade?.close();
-          ruleLimits.release(room.key);
-          rooms.delete(room.key);
-        }
+        if (room.dirty || room.saveTimer) saveRoom(room);
+        else unloadEmpty(room);
       }
     };
 
@@ -1744,7 +1862,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       const oldSession = player.saveSession;
       const releasesOldProfile = oldSession && ownsProfile(room, player, oldSession.profileKey);
 
-      if (session !== previous || releasesOldProfile) {
+      if (session !== previous || releasesOldProfile || (room.privateWorld && room.dirty)) {
         if (releasesOldProfile) sessions.delete(oldSession.profileKey);
         sessions.set(profileKey, session);
         if (saveRoom(room) === null) {
@@ -1786,24 +1904,39 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
 
     const handleMessage = (player, msg) => {
       if (!msg || typeof msg.type !== 'string' || player.removed || player.arcReturning ||
-        (room.players.get(player.id) !== player && !room.arcade?.owns(player))) return;
+        (room.players.get(player.id) !== player && !room.connecting.has(player) && !room.arcade?.owns(player))) return;
+      if (room.connecting.has(player) && (msg.type !== 'join' || msg.privateWorldV1 !== true ||
+          msg.worldModesSupported !== true || msg.profileSaveSessions !== true)) {
+        return disconnectPlayer(player, {type:'account_end', message:'私人世界需要新版客户端，请刷新页面后重新加入'});
+      }
       if (access) {
-        const authorized = access.verify(player, msg);
+        let authorized;
+        try { authorized = access.verify(player, msg); }
+        catch { return disconnectPlayer(player, {type:'account_end', message:'暂时无法验证身份，请稍后再试'}); }
         if (authorized === null) return;
-        if (!authorized) {
+        const user = player.grant.user;
+        if (!authorized || user.room !== room.key || !!user.privateWorld !== room.privateWorld ||
+            (player.joined && player.saveSession?.profileKey !== user.owner)) {
           disconnectPlayer(player, {type:'account_end', message:'登录已失效，请重新登录'});
           return;
         }
         if (msg.name !== undefined && msg.name !== player.grant.user.owner &&
             ['request_profile','save_progress','request_sync','reset_profile','weapon_upgrade','weapon_awaken'].includes(msg.type)) return;
       }
+      if (room.connecting.has(player)) {
+        if (msg.name !== player.grant.user.owner) return disconnectPlayer(player);
+        room.connecting.delete(player);
+        room.players.set(player.id, player);
+        room.hostId ??= player.id;
+      }
+      if (paused(room) && msg.type !== 'join' && msg.type !== 'save_progress') return;
 
       if (msg.type === 'world_workshop') {
         if (player.worldRulesV2 && ['start','stop','vote','pickup','drink'].includes(msg.action)) {
           worldRules.request(player,msg);
           return;
         }
-        const canUse = () => inWorld(player);
+        const canUse = () => !paused(room) && inWorld(player);
         // The account lease or owning socket may have changed while the model was responding.
         worldWorkshop.handle(player, msg, canUse, () => access.verify(player, msg))
           .catch(() => {}); // Fail closed if the account service cannot revalidate the connection.
@@ -1881,7 +2014,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           player.armorSupported = player.usesSaveSessions && msg.armorSupported === true;
           player.crouchSupported = msg.crouchSupported === true;
           player.retrySafeSaveSessions = player.usesSaveSessions && msg.retrySafeSaveSessions === true;
-          if (player.grant?.user.legacy && !room.profiles.has(player.grant.user.owner)) {
+          if (!room.privateWorld && player.grant?.user.legacy && !room.profiles.has(player.grant.user.owner)) {
             disconnectPlayer(player, {type:'account_end', message:'原存档无法读取，请联系管理员'});
             break;
           }
@@ -1894,6 +2027,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
               fs.existsSync(path.join(saveDir,'.arcade','arcade.sqlite')))) {
             try {
               room.arcade ??= openArcade({room, saveDir, saveRoom, sendJson, allow:canPlay,
+                paused:()=>paused(room), now:simulationNow(Date.now),
+                stillAuthorized:(p,m)=>!paused(room) && access.verify(p,m),
                 detach:c=>removePlayer(c.id,true)});
               player.workshopV1=msg.workshopV1===true;
               player.workshopV2=player.workshopV1&&msg.workshopV2===true;
@@ -1943,10 +2078,28 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           worldRules.join(player);
           player.joined = true;
           player.publishAppearance = () => publishPlayer(player);
+          try { access?.joined?.(player); }
+          catch { return disconnectPlayer(player, {type:'account_end', message:'未能确认入场，请重试'}); }
           room.weather ??= { schedule: new WeatherSchedule(), running: false, nextTarget: 0 };
 
           largeCastle.upgrade();
           const savedProfile = room.profiles.get(claim.session.profileKey) || null;
+          let visitorSpawn;
+          if (room.privateWorld && !player.grant.user.host && !savedProfile && !match?.resume) {
+            // The simulator may be a friend after a host migration.
+            const target = [...room.players.values()].find(p => p.joined && p.grant?.user.host && !p.isDead);
+            if (target) {
+              const spot = rallySpot({ room, source:player, target,
+                read:(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId,
+                blocked:p=>!canBuild(landAt(room,p),owner) || team.blocked(p) ||
+                  authoritativeEdit(room,{x:p.x,y:p.y-PLAYER_HEIGHT-.5,z:p.z}).blockId === terrainBlocks.cactus.id });
+              if (spot && !spot.risk.arena && !spot.risk.ids.length) {
+                const {x,y,z} = spot;
+                visitorSpawn = {x,y,z};
+                Object.assign(player, visitorSpawn);
+              }
+            }
+          }
           combat.loadPlayer(player, savedProfile);
           if (!match?.resume) { arena.ensure(player); arena.updatePresence(player); }
 
@@ -1957,7 +2110,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             guideStatus: room.guides.get(owner),
             selfId: player.id,
             hostId: room.hostId,
+            visitorSpawn,
             profileName: cleanName,
+            privateSavedAt: room.privateWorld ? room.confirmedTimes.get(owner) : undefined,
             saveSession: claim.token,
             saveSessionSequence: claim.session.savedSequence,
             saveSessionResumed: claim.resumed,
@@ -2250,6 +2405,25 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const importing = !previousProfile;
           const previousInvisibility = room.profiles.get(profileKey)?.potionEffects?.invisibilityPotion;
           const previousSequence = player.saveSession.savedSequence;
+          if (!coversEdits(room,profileKey,msg)) {
+            saveAck(room,player,msg,null,'blocks');
+            if (msg.handover) access?.complete(player,msg,false);
+            break;
+          }
+          if (msg.privateProgress && (msg.saveSequence < previousSequence ||
+              msg.saveSequence === previousSequence && player.saveSession.progressSequence !== previousSequence)) {
+            saveAck(room,player,msg,null,'stale');
+            break;
+          }
+          // A beacon can beat its WS frame to disk. A lost reply can also be
+          // retried, but never reapply the inventory or repeat a handover.
+          if (room.privateWorld && msg.saveSequence === previousSequence &&
+              player.saveSession.progressSequence === previousSequence) {
+            const savedAt = room.dirty ? saveRoom(room) : room.savedAt;
+            saveAck(room, player, msg, savedAt);
+            break;
+          }
+          const previousProgress = player.saveSession.progressSequence;
           const sanitized = applyProfileSave(room, profileKey, player.saveSession, msg, targetName);
           if (!sanitized) break;
           // A legacy player's first save may bring equipped iron pieces.
@@ -2257,10 +2431,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const importsArmor = importing && Object.values(sanitized.armor).some(Boolean);
           const savedAt = msg.manual || importsArmor ? saveRoom(room) : undefined;
           if (msg.arcadeEntry && msg.manual) room.arcade?.saved(player,msg.arcadeEntry,savedAt!==null);
-          if (savedAt === null && (importsArmor || msg.handover)) {
+          const leavingParty = player.grant?.lease?.closing && msg.handover && msg.manual;
+          if (savedAt === null && !leavingParty && (importsArmor || msg.handover)) {
             if (previousProfile) room.profiles.set(profileKey, previousProfile);
             else room.profiles.delete(profileKey);
             player.saveSession.savedSequence = previousSequence;
+            player.saveSession.progressSequence = previousProgress;
           } else {
             player.weaponTier = sanitized.weaponTier;
             if (importsArmor || previousInvisibility !== sanitized.potionEffects.invisibilityPotion) publishPlayer(player);
@@ -2272,19 +2448,23 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             }
             sendJson(player.socket, {type:'account_menu',ok:savedAt !== null,savedAt});
           }
-          if (msg.manual && (msg.handover || msg.leave)) access?.complete(player, msg, savedAt !== null);
-          if (msg.manual) {
-            sendJson(player.socket, {
-              type: 'save_ack',
-              manual: true,
-              ok: savedAt !== null,
-              savedAt,
-              profileName: targetName,
-              blockCount: room.blockChanges.size
-            });
+          if (msg.manual || (importsArmor && room.privateWorld)) {
+            saveAck(room, player, msg, savedAt);
           } else if (!importsArmor) {
-            scheduleRoomSave(room, 2500);
+            if (room.privateWorld) {
+              room.profileAcks.push({player, saveSession:msg.saveSession, saveSequence:msg.saveSequence});
+            }
+            scheduleRoomSave(room, room.privateWorld ? 250 : 2500);
           }
+          if (leavingParty && savedAt === null) {
+            // Keep the new snapshot dirty. A late retry can persist it, but
+            // must never replace another player's newer write or reapply loot.
+            const lease = player.grant.lease;
+            setTimeout(() => {
+              if (closing || lease.player !== player || lease.nonce !== msg.handover) return;
+              access.complete(player, msg, !room.dirty || saveRoom(room) !== null);
+            }, 500).unref();
+          } else if (msg.manual && (msg.handover || msg.leave)) access?.complete(player, msg, savedAt !== null);
           break;
         }
 
@@ -2454,6 +2634,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         }
 
         case 'block_change': {
+          if (room.privateWorld) break;
           if (!player.joined || room.players.get(player.id) !== player) break;
           const bx = Math.round(msg.x);
           const by = Math.round(msg.y);
@@ -2476,9 +2657,19 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           const { writerId, sequence } = msg;
           const edits = msg.edits.map(({ x, y, z, blockId }) => ({ x, y, z, blockId }));
           const batch = { writerId, sequence, edits };
-          const lastSequence = room.blockEditSequences.get(writerId) ?? 0;
+          const writer = room.privateWorld
+            ? writerKey(player.grant.user.owner, writerId)
+            : writerId;
+          const lastSequence = room.blockEditSequences.get(writer) ?? 0;
           if (sequence > lastSequence) {
-            room.blockEditSequences.set(writerId, sequence);
+            if (room.privateWorld && access?.requireBuildProfiles) {
+              const owner = player.grant.user.owner;
+              const progress = msg.progress;
+              if (progress?.room !== room.key || progress.name !== owner || !progress.inventory ||
+                  !ownsProfileWrite(room,player,owner,progress) ||
+                  !applyProfileSave(room,owner,player.saveSession,progress,owner)) break;
+            }
+            room.blockEditSequences.set(writer, sequence);
             room.dirty = true;
             const touched = new Set();
             for (const [index, edit] of edits.entries()) {
@@ -3130,25 +3321,31 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   httpServer.on('upgrade', (req, socket, head) => {
     if (!req.url || !req.url.startsWith('/mp-ws')) return;
 
-    let roomKey = 'default';
+    let roomKey;
     try {
-      roomKey = new URL(req.url, 'http://localhost').searchParams.get('room') || 'default';
+      const {pathname,searchParams} = new URL(req.url, 'http://localhost');
+      roomKey = searchParams.get('room') ?? 'default';
+      if (pathname !== '/mp-ws' || searchParams.getAll('room').length > 1 || !validRoomKey(roomKey))
+        throw new Error('房间名无效');
     } catch {
-      roomKey = 'default';
+      return socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
     }
 
-    let grant;
-    try { grant = access?.allow(req, roomKey); }
-    catch { return socket.end('HTTP/1.1 503 Unavailable\r\nConnection: close\r\n\r\n'); }
-    if (access && !grant) return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-    let room;
-    try { room = getRoom(roomKey); }
-    catch { return socket.end('HTTP/1.1 503 Unavailable\r\nConnection: close\r\n\r\n'); }
     const key = req.headers['sec-websocket-key'];
-    if (!key) {
-      socket.destroy();
-      return;
+    if (!key) return socket.destroy();
+    let grant, storage;
+    try {
+      grant = access?.allow(req, roomKey);
+      storage = roomStorage(saveDir, roomKey);
     }
+    catch { return socket.end('HTTP/1.1 503 Unavailable\r\nConnection: close\r\n\r\n'); }
+    const user = grant?.user;
+    if ((access && (!user || user.room !== roomKey)) || storage.privateWorld !== !!user?.privateWorld ||
+        (!storage.privateWorld && (user?.guest || user?.hasOriginal === false)))
+      return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+    let room;
+    try { room = getRoom(roomKey, {storage}); }
+    catch { return socket.end('HTTP/1.1 503 Unavailable\r\nConnection: close\r\n\r\n'); }
 
     const accept = crypto.createHash('sha1').update(key + WS_GUID).digest('base64');
     socket.write(
@@ -3199,8 +3396,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       joinTimeout.unref();
       socket.once('close', () => clearTimeout(joinTimeout));
     }
-    room.players.set(id, player);
-    if (!room.hostId) room.hostId = id;
+    // Never put an unverified private socket in a broadcast or simulation roster.
+    if (room.privateWorld) room.connecting.add(player);
+    else {
+      room.players.set(id, player);
+      if (!room.hostId) room.hostId = id;
+    }
 
     let rxBuffer = head && head.length > 0 ? Buffer.from(head) : Buffer.alloc(0);
     let fragmentChunks = [];
@@ -3347,7 +3548,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           res.end('Invalid payload');
           return;
         }
-        if (access && !access.beacon(req, parsed)) {
+        if (!validRoomKey(parsed.room) || (access && !access.beacon(req, parsed)) ||
+            (!access && privateRoomPath(saveDir, parsed.room))) {
           res.writeHead(403).end();
           return;
         }
@@ -3360,8 +3562,17 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           res.end('Save session replaced');
           return;
         }
+        if (!coversEdits(room,profileKey,parsed)) {
+          res.writeHead(409).end();
+          return;
+        }
         if (applyProfileSave(room, profileKey, session, parsed, parsed.name)) {
-          scheduleRoomSave(room, 500);
+          if (room.privateWorld) {
+            if (saveRoom(room) === null) return res.writeHead(503).end('Save failed');
+          } else scheduleRoomSave(room, 500);
+        } else if (room.privateWorld && parsed.saveSequence === session.progressSequence &&
+                   room.dirty && saveRoom(room) === null) {
+          return res.writeHead(503).end('Save failed');
         }
         res.writeHead(204);
         res.end();

@@ -4,12 +4,18 @@ import { ARMOR_ITEMS } from '../armorRules.js';
 import { Accounts, check, fold, digest } from './accounts.js';
 import { getSkinType } from '../roles.js';
 
+export { privateRoomPath } from './privateAccounts.js';
+
 export function inventoryOf(saveDir, room) {
-  check(/^[A-Za-z0-9_-]{1,48}$/.test(room), '房间名无效');
+  check(typeof room === 'string' && /^[A-Za-z0-9_-]{1,48}$/.test(room), '房间名无效');
   const file = path.join(saveDir, 'room_' + room + '.json');
-  const raw = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '{}';
+  const stat = fs.lstatSync(file, {throwIfNoEntry:false});
+  check(!stat || stat.isFile(), '房间文件异常');
+  const raw = stat ? fs.readFileSync(file, 'utf8') : '{}';
   const data = JSON.parse(raw);
   check(data && typeof data === 'object' && !Array.isArray(data), '房间文件异常');
+  check(data.profiles === undefined || (data.profiles && typeof data.profiles === 'object' &&
+    !Array.isArray(data.profiles)), '房间存档异常，请联系管理员');
   const profiles = new Map(), aliases = new Map(), conflicts = new Set(), references = new Set();
   const keyOf = value => String(value).trim().toUpperCase().slice(0, 16);
   function reserve(value, owner) {
@@ -46,7 +52,7 @@ export function inventoryOf(saveDir, room) {
   }
   scan(data);
   return {
-    room, sha256: digest(raw), profiles, conflicts,
+    room, exists:!!stat, sha256: digest(raw), profiles, conflicts,
     orphaned: [...references].filter(id => !profiles.has(id)),
     reserved(alias, except) { return [...(aliases.get(alias) ?? [])].some(id => id !== except); },
     lookup(owner) {

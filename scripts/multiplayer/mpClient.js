@@ -104,6 +104,8 @@ function readWeatherSnapshot(snapshot) {
 export class MultiplayerClient {
   socket = null;
   connected = false;
+  partyPaused = false;
+  #partyInputLock = false;
   selfId = null;
   hostId = null;
   isHost = true;
@@ -200,7 +202,8 @@ export class MultiplayerClient {
     this.accountGame = game?.ticket ? game : null;
     this.solo = game?.offline === true;
     const scope = this.accountGame ? 'account:' + game.room + ':' + game.owner : this.solo ? 'solo' : 'default';
-    this.#blockEdits = new BlockEditOutbox(localStorage, scope, writerId);
+    if (this.accountGame) this.#gameplayRoomKey = game.room;
+    this.#blockEdits = new BlockEditOutbox(this.accountGame?.privateWorld ? null : localStorage, scope, writerId);
     if (this.accountGame) this.#blockEdits.markSharedWorld();
     this.arenaController = new ArenaController(world, player, this, hud);
     player.arenaController = this.arenaController;
@@ -480,7 +483,7 @@ export class MultiplayerClient {
         this.arenaController.recordOffline(edit);
         return;
       }
-      if (this.#kickedDuplicate) return;
+      if (this.#kickedDuplicate || this.partyPaused || this.accountGame?.ended) return;
       this.#blockEdits.record(this.arenaController.stampEdit(edit));
       if (this.#blockFlushScheduled) return;
       this.#blockFlushScheduled = true;
@@ -1593,6 +1596,10 @@ export class MultiplayerClient {
     this.guidePending = this.#send({type:'guide_action', action});
   }
 
+  privateBlockBatches() {
+    return this.#blockEdits.batches();
+  }
+
   sendSaveProgress(payload) {
     const name = payload.name ?? this.player.playerName;
     if (this.#readyProfileKey !== normalizeProfileKey(name) || this.isWeaponUpgradePending(name) ||
@@ -1748,7 +1755,7 @@ export class MultiplayerClient {
   }
 
   reconnectIfNeeded() {
-    if (this.connected) return;
+    if (this.connected || this.accountGame?.ended) return;
     if (this.socket && this.socket.readyState === WebSocket.CONNECTING) return;
     this.#kickedDuplicate = false;
     this.#waitingVisibilityReconnect = false;
@@ -1774,15 +1781,19 @@ export class MultiplayerClient {
       return;
     }
 
+    let disconnected = false;
     sock.addEventListener('open', () => {
-      if (sock !== this.socket) return;
-      this.connected = true;
+      if (sock !== this.socket || disconnected || this.accountGame?.ended) return;
+      // Opening the transport doesn't authorize gameplay. Private saves and
+      // simulation must wait for the matching room snapshot.
+      this.connected = !this.accountGame?.privateWorld;
       this.#kickedDuplicate = false;
-      this.onConnectionChange?.(true);
+      if (this.connected) this.onConnectionChange?.(true);
       const { yaw, pitch } = this.#getCameraLookAngles();
       this.#send({
         type: 'join', worldRulesV2:true, worldInventions:true, worldPowers:true, community:true, worldModesSupported: true, arcadeV1:true, arcadeV2:true, arcadeP4:true, workshopV1:true, workshopV2:true,
         ticket: this.accountGame?.ticket,
+        privateWorldV1: true,
         name: this.player.playerName,
         profileSaveSessions: true,
         atomicCastleGeneration: true,
@@ -1814,7 +1825,7 @@ export class MultiplayerClient {
     });
 
     sock.addEventListener('message', (event) => {
-      if (sock !== this.socket) return;
+      if (sock !== this.socket || disconnected || this.accountGame?.ended) return;
       let msg;
       try {
         msg = JSON.parse(event.data);
@@ -1829,9 +1840,15 @@ export class MultiplayerClient {
     });
 
     const onDisconnect = () => {
-      if (sock !== this.socket) return;
+      if (sock !== this.socket || disconnected) return;
+      disconnected = true;
       const resetWorkshop = this.connected && !this.accountGame?.ended;
       this.connected = false;
+      if (this.accountGame?.privateWorld && !this.accountGame.ended) {
+        this.accountGame.paused = true;
+        this.player.clearHeldInputs?.();
+        globalThis.window?.__GAME__?.touchControls?.cancelInput?.();
+      }
       if (resetWorkshop) this.worldWorkshop?.reset();
       this.mobManager.clearWorkshopMobs?.();
       this.sharedSled?.disconnect();
@@ -1868,7 +1885,7 @@ export class MultiplayerClient {
       this.mobManager.animalsAuthoritative = false;
       this.onConnectionChange?.(false);
       this.accountGame?.transfer?.stop();
-      this.accountGame?.disconnected();
+      if (!this.accountGame?.ended) this.accountGame?.disconnected?.();
       this.#updateStatusBadge();
       if (!this.#kickedDuplicate) {
         this.#scheduleReconnect();
@@ -1880,7 +1897,7 @@ export class MultiplayerClient {
 
   #scheduleReconnect() {
     clearTimeout(this.#reconnectTimer);
-    if (this.#kickedDuplicate) return;
+    if (this.#kickedDuplicate || this.accountGame?.ended) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
       if (!this.#waitingVisibilityReconnect) {
         this.#waitingVisibilityReconnect = true;
@@ -1915,6 +1932,7 @@ export class MultiplayerClient {
   sendWorldWorkshop(payload) {
     if (!this.connected || !this.accountGame || this.accountGame.ended || !payload) return false;
     const {action,requestId,text,cards} = payload;
+    if (this.accountGame.guest && ['status','suggest','revise'].includes(action)) return false;
     if (this.worldRulesV2 && ['start','stop','vote','pickup','drink'].includes(action)) {
       this.#sendPlayerUpdate();
       return !!this.#send({...payload,type:'world_workshop'});
@@ -1934,6 +1952,12 @@ export class MultiplayerClient {
   }
 
   #send(payload) {
+    if (this.accountGame?.ended) return false;
+    if (this.accountGame?.privateWorld && payload.type !== 'join') {
+      if (!this.connected || (this.partyPaused && payload.type !== 'save_progress')) return false;
+      if (this.accountGame.guest && payload.type === 'arcade' && payload.op === 'workshop' &&
+          payload.action === 'suggest') return false;
+    }
     if (this.arcade?.active && !['arcade','join'].includes(payload.type) && !payload.handover) return false;
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
       if (this.arenaController.round !== undefined && !Object.hasOwn(payload, 'arenaRound') &&
@@ -1959,8 +1983,18 @@ export class MultiplayerClient {
       if (this.#sentBlockBatches.has(key)) continue;
       this.community?.bindBatch(batch);
       const { writerId, sequence, edits } = batch;
-      this.#send({ type: 'block_changes', writerId, sequence, edits });
-      this.#sentBlockBatches.add(key);
+      // The placement handler has finished charging inventory by this
+      // microtask. Bind its snapshot to the batch, including on reconnect.
+      if (this.accountGame?.privateWorld && !batch.progress) {
+        const progress = this.prepareProfileSave({
+          ...this.player.serializeProgress(), name:this.accountGame.owner, room:this.accountGame.room
+        });
+        if (!progress.saveSession) return;
+        batch.progress = progress;
+      }
+      if (this.#send({ type: 'block_changes', writerId, sequence, edits, progress:batch.progress })) {
+        this.#sentBlockBatches.add(key);
+      }
     }
   }
 
@@ -2130,26 +2164,64 @@ export class MultiplayerClient {
       case 'account_resume':
         this.accountGame?.transfer?.stop(msg.nonce);
         break;
+      case 'private_party': {
+        const game = this.accountGame;
+        if (!game?.privateWorld || typeof msg.online !== 'boolean') break;
+        const resume = this.partyPaused && msg.online;
+        this.partyPaused = !msg.online;
+        game.party = msg;
+        // Let the waiting dialog remember the input state before applying
+        // the network fallback lock. Otherwise closing it relocks the player.
+        if (this.partyPaused) game.partyStatus?.(msg);
+        if (this.partyPaused && !this.player.interactionModalOpen) {
+          this.#partyInputLock = true;
+          this.player.setInteractionModalOpen?.(true);
+          globalThis.window?.__GAME__?.touchControls?.cancelInput?.();
+        } else if (resume && this.#partyInputLock) {
+          this.#partyInputLock = false;
+          this.player.setInteractionModalOpen?.(false);
+        }
+        if (!this.partyPaused) game.partyStatus?.(msg);
+        if (resume && this.connected) {
+          // Edits concurrent with the host disconnect may have been ignored.
+          this.#sentBlockBatches.clear();
+          this.flushPendingBlockEdits();
+        }
+        break;
+      }
       case 'guide_state':
         this.guideStatus = msg.status;
         this.guidePending = false;
         if (!msg.ok) this.hud.showToast('引导保存失败，请重试', 2200);
         break;
+      case 'private_end':
       case 'account_left':
       case 'account_end':
+        clearTimeout(this.#reconnectTimer);
+        if (this.accountGame) {
+          this.accountGame.ended = true;
+          this.accountGame.paused = true;
+        }
         this.mobManager.clearWorkshopMobs?.();
         this.worldWorkshop?.reset();
         this.arcade?.workshop?.clear();
         this.sharedSled?.disconnect();
         if (this.accountGame) {
           this.community?.clear();
-          this.accountGame.ended = true;
           this.accountGame.transfer?.stop();
-          this.accountGame.paused = true;
-          this.accountGame.reload(msg.message);
+          if (msg.type === 'private_end') {
+            this.socket?.close();
+            if (this.accountGame.kicked) this.accountGame.kicked(msg.message);
+            else if (this.accountGame.reload) this.accountGame.reload(msg.message);
+            else window.location.reload();
+          } else this.accountGame.reload(msg.message);
         }
         break;
       case 'init': {
+        if (this.accountGame?.privateWorld && !this.connected) {
+          this.connected = true;
+          this.onConnectionChange?.(true);
+        }
         this.mobManager.clearWorkshopMobs?.();
         this.worldRulesV2 = msg.worldRulesV2 === true;
         this.worldPowers = msg.worldPowers === true;
@@ -2236,9 +2308,20 @@ export class MultiplayerClient {
           this.#upsertRemotePlayer(p);
         }
 
-        // 仅在首次进入、玩家尚未开始操作且未恢复个人存档坐标时，才自动站到队友正前方 2.5 格
+        // In a private world only the server can identify the owner and
+        // validate the landing against terrain, claims and live hazards.
+        if (this.accountGame?.privateWorld && !this.accountGame.host && !msg.savedProfile &&
+            !initRes?.restoredPosition && msg.visitorSpawn) {
+          const {x,y,z} = msg.visitorSpawn;
+          if ([x,y,z].every(Number.isFinite)) {
+            this.player.position.set(x,y,z);
+            this.player.velocity?.set(0,0,0);
+            this.world.update?.(this.player);
+            this.#sendPlayerUpdate();
+          }
+        }
         if (
-          !isReconnect &&
+          !this.accountGame?.privateWorld && !isReconnect &&
           !initRes?.restoredPosition &&
           !this.player.isActive &&
           this.remotePlayersMap.size > 0 &&
@@ -2307,6 +2390,8 @@ export class MultiplayerClient {
       }
 
       case 'save_ack': {
+        if (this.accountGame?.privateWorld && (!this.#saveSession ||
+            msg.saveSession !== this.#saveSession.token || !Number.isSafeInteger(msg.saveSequence))) break;
         this.onSaveAck?.(msg);
         break;
       }

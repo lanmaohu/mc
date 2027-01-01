@@ -1,37 +1,21 @@
-import { ROLES } from '../roles.js';
-import { MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH, PASSWORD_LENGTH_ERROR } from '../passwordRules.js';
 import { createRequire } from 'node:module';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { hash, verify, Algorithm } from '@node-rs/argon2';
+import { hash, verify } from '@node-rs/argon2';
+import { check, digest, fold, validName, password, roles, DAY, pwConfig } from './privateAccountRules.js';
+import { PrivateAccounts } from './privateAccounts.js';
+import { isOriginalRoom } from './privateWorlds.js';
+
+export { AccountError, check, digest, fold } from './privateAccountRules.js';
+export { privateRoomPath } from './privateWorlds.js';
 
 const require = createRequire(import.meta.url);
 export const secret = () => randomBytes(24).toString('base64url');
-export const digest = value => createHash('sha256').update(String(value)).digest('hex');
-const pwConfig = { algorithm: Algorithm.Argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 };
-const DAY = 86400000;
-const roles = ROLES.map(role => role.id);
-export const fold = name => name.trim().normalize('NFKC').toUpperCase();
-export class AccountError extends Error {
-  constructor(message, status = 400) { super(message); this.status = status; }
-}
-export function check(ok, message = '操作未完成，请重试', status) {
-  if (!ok) throw new AccountError(message, status);
-}
-function validName(name) {
-  const value = String(name ?? '').trim();
-  check(/^[\p{Script=Han}A-Za-z0-9_]{2,16}$/u.test(value) && value.length <= 16,
-    '请输入 2–16 个汉字、字母、数字或下划线');
-  return value;
-}
-function password(value) {
-  const length = typeof value === 'string' ? [...value].length : 0;
-  check(length >= MIN_PASSWORD_LENGTH && length <= MAX_PASSWORD_LENGTH, PASSWORD_LENGTH_ERROR);
-  return hash(value, pwConfig);
-}
 const invalid = '此码无效或已过期，请联系管理员重新领取';
 const duplicate = '昵称已保留或已使用，请另填游戏昵称';
+const loginAccount = `SELECT a.* FROM accounts a WHERE a.disabled=0 AND NOT EXISTS
+  (SELECT 1 FROM private_identities i WHERE i.account=a.id AND i.kind='guest')`;
 
 export class Accounts {
   constructor(directory, catalog, now = Date.now) {
@@ -57,7 +41,9 @@ export class Accounts {
       CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, account INTEGER REFERENCES accounts,
         expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS audit(at INTEGER, action TEXT, subject INTEGER);
+      CREATE TABLE IF NOT EXISTS original_rooms(room TEXT PRIMARY KEY NOT NULL);
     `);
+    this.private = new PrivateAccounts(this, path.dirname(directory));
   }
   one(sql, ...params) { return this.db.prepare(sql).get(...params); }
   run(sql, ...params) { return this.db.prepare(sql).run(...params); }
@@ -81,9 +67,9 @@ export class Accounts {
         ({ room, owner, target: reset } = old);
         this.revoke(old.id);
       }
-      check(/^[a-zA-Z0-9_-]{1,48}$/.test(room) && !(reset && owner), '发码参数有误');
+      check(isOriginalRoom(room) && !(reset !== null && owner !== null), '发码参数有误');
       if (reset !== null) {
-        check(this.one('SELECT id FROM accounts WHERE id=? AND disabled=0', reset), '账号不可用');
+        check(this.one(loginAccount + ' AND a.id=?', reset), '账号不可用');
         this.run("UPDATE codes SET state='revoked' WHERE target=? AND state='open'", reset);
       } else if (owner !== null) {
         this.catalog(room).lookup(owner);
@@ -108,6 +94,7 @@ export class Accounts {
     this.atomic(() => {
       check(this.run('UPDATE accounts SET disabled=1 WHERE id=?', account).changes, '找不到账号');
       this.run('DELETE FROM sessions WHERE account=?', account);
+      this.run("UPDATE guest_devices SET state='forgotten' WHERE account=? AND state IN ('active','sleeping')", account);
       this.run("UPDATE codes SET state='revoked' WHERE target=? AND state='open'", account);
       this.audit('disable', account);
     });
@@ -115,13 +102,26 @@ export class Accounts {
   code(value, reset = false) {
     const row = this.one("SELECT * FROM codes WHERE token=? AND state='open' AND expires>?",
       digest(String(value ?? '').trim()), this.now());
-    check(row && (row.kind === 'reset') === reset, invalid);
+    check(row && isOriginalRoom(row.room) && (row.kind === 'reset') === reset, invalid);
+    if (reset) check(this.one(loginAccount + ' AND a.id=?', row.target), invalid);
     return row;
   }
   preview(code) {
     const row = this.code(code);
     const summary = row.owner ? this.catalog(row.room).lookup(row.owner) : null;
     return { kind: row.kind, summary, preview: digest(JSON.stringify([row.id, row.token, summary])) };
+  }
+  originalCatalog(room) {
+    const catalog = this.catalog(room);
+    // A new invitation may legitimately precede the first room write. Once we
+    // have seen a save, its disappearance must never look like a fresh room.
+    if (catalog.exists) this.run('INSERT OR IGNORE INTO original_rooms VALUES(?)', room);
+    else if (catalog.exists === false) {
+      check(!this.one(`SELECT 1 FROM original_rooms WHERE room=?
+        UNION ALL SELECT 1 FROM bindings WHERE room=? AND legacy=1`, room, room),
+        '原存档无法读取，请联系管理员', 503);
+    }
+    return catalog;
   }
   nickname(room, owner, value, catalog, original) {
     const name = value === original ? original : validName(value);
@@ -140,7 +140,7 @@ export class Accounts {
       const {summary, preview} = this.preview(data.code);
       check(data.preview === preview, '存档有变化，请重新核对');
       check(!this.one('SELECT id FROM accounts WHERE username=?', fold(username)), '用户名已使用，请换一个');
-      const catalog = this.catalog(row.room);
+      const catalog = this.originalCatalog(row.room);
       let owner = row.owner;
       if (!owner) {
         do { owner = '~' + randomBytes(7).toString('hex').toUpperCase(); }
@@ -168,33 +168,41 @@ export class Accounts {
   }
   async login(data) {
     const failed = '用户名或密码错误';
-    const user = this.one('SELECT * FROM accounts WHERE username=? AND disabled=0', fold(String(data.username ?? '')));
+    const user = this.one(loginAccount + ' AND a.username=?', fold(String(data.username ?? '')));
     const input = String(data.password ?? '').slice(0, 512);
     const matches = user ? await verify(user.password, input) : await hash(input, pwConfig).then(() => false);
     return this.atomic(() => {
-      check(matches && this.one('SELECT id FROM accounts WHERE id=? AND password=? AND disabled=0',
+      check(matches && this.one(loginAccount + ' AND a.id=? AND a.password=?',
         user.id, user.password), failed, 401);
       return this.session(user.id, data.remember === true);
     });
   }
   session(id, remember) {
+    check(this.one(loginAccount + ' AND a.id=?', id), '账号不可用', 401);
     const token = secret();
+    check(!this.one('SELECT 1 FROM guest_devices WHERE token=?', digest(token)));
     this.run('DELETE FROM sessions WHERE expires<=?', this.now());
     this.run('INSERT INTO sessions VALUES(?,?,?)', digest(token), id, this.now() + (remember ? 30 : 0.5) * DAY);
     this.audit('login', id);
     return { token, remember };
   }
   identity(key) {
-    return this.one(`SELECT b.*,s.token,s.expires FROM sessions s JOIN accounts a ON a.id=s.account
-      JOIN bindings b ON b.account=a.id WHERE s.token=? AND s.expires>? AND a.disabled=0`, key, this.now());
+    return this.private.identity(key);
   }
-  logout(key) { this.run('DELETE FROM sessions WHERE token=?', key); }
+  logout(key) {
+    this.atomic(() => {
+      this.run('DELETE FROM sessions WHERE token=?', key);
+      this.run(`UPDATE guest_devices SET state='sleeping',generation=generation+1
+        WHERE token=? AND state='active'`, key);
+    });
+  }
   choose(key, { nickname, role }) {
     return this.atomic(() => {
       const user = this.identity(key);
       check(user, '请重新登录', 401);
+      check(user.hasOriginal, '请从私人世界入口进入', 403);
       check(roles.includes(role), '请选择角色');
-      const catalog = this.catalog(user.room);
+      const catalog = this.originalCatalog(user.room);
       if (user.legacy) catalog.lookup(user.owner);
       const name = this.nickname(user.room, user.owner, nickname || user.nickname, catalog, user.nickname);
       this.run('UPDATE bindings SET nickname=?, alias=?, role=? WHERE account=? AND room=?',

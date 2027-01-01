@@ -14,6 +14,12 @@ const ENDPOINTS = {
 };
 const TIMEOUT = 8000, MAX_RESPONSE = 32768;
 const PER_ACCOUNT = 10, PER_SERVER = 200;
+// Only trusted grant data reaches this check. Older original-world grants
+// predate the guest field. Private grants must explicitly identify an account.
+export function canUseWorkshopAI(user) {
+  return !!user?.account && (user.guest === false || (!user.privateWorld && user.guest === undefined));
+}
+export const guestWorkshopMessage = '游客可免费生成和手动修改，绑定账号后可使用联网 AI。';
 const ISSUES = {
   lightning: '目前无法添加落雷。',
   unsupported: '只能调整面板中的六项规则，暂不支持其他玩法。',
@@ -187,6 +193,9 @@ export function createWorkshopModel(db, {
   }
   async function request(input, mode) {
     const {owner,requestId,text,rules,cards,signal,worldRulesV2,worldInventions,worldPowers} = input;
+    const {user} = input;
+    if (user !== undefined && (!canUseWorkshopAI(user) || user.account !== owner))
+      return {...failure(guestWorkshopMessage), ...offline};
     const revise = mode === 'revise', world = revise || mode === 'suggestWorld';
     const extended=world && worldRulesV2===true;
     const inventions=extended && worldInventions===true;
@@ -199,7 +208,8 @@ export function createWorkshopModel(db, {
         !text.replace(/[\p{Cc}\p{Default_Ignorable_Code_Point}\s\p{Mn}\p{Me}\u2800]/gu,'') ||
         /[\p{Cs}\u0000]/u.test(text) || chatLength(text)>200) return error('请输入 1–200 个字的玩法描述。');
     if (signal && (!(signal instanceof AbortSignal) || signal.aborted)) return error('已取消生成。');
-    const account=String(owner), req=digest(requestId), cacheKey=account+':'+req;
+    // Receipts and budgets remain account-wide. Suggestions are room-private.
+    const account=String(owner), req=digest(requestId), cacheKey=JSON.stringify([account,user?.room,req]);
     const description = text.normalize('NFC').trim();
     let body, decode, fingerprint;
     if (revise) {
