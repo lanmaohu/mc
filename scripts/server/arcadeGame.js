@@ -1,4 +1,5 @@
 import * as fort from '../sky/bastion.js';
+import { checkRules } from '../sky/workshopRules.js';
 import * as cache from '../sky/cache.js';
 import {startSeries} from '../sky/series.js';
 import { trainingEvent } from '../sky/training.js';
@@ -22,6 +23,19 @@ const alive=p=>p.online&&!p.left&&!p.out&&!p.eliminated&&!p.respawnAt&&p.hp>0;
 export const participants=m=>m.players.filter(p=>!p.bot&&!p.left&&(m.series||(!p.out||m.mode==='journey')&&!p.eliminated));
 const notice=(m,text,team)=>{if(text)m.news={at:m.time,text,team};};
 export function createGame(settings,people){
+  if (settings.workshop !== undefined) {
+    const { workshop, mode, variant, mapId, mapChoice, bestOf, practice, difficulty, size } = settings;
+    const rules = checkRules(workshop?.rules);
+    if (!rules || workshop.format !== 1 || mode !== 'bed' || variant !== 'magic' ||
+        (mapId !== undefined && mapId !== 'palace') || (mapChoice !== undefined && mapChoice !== 'palace') ||
+        (bestOf !== undefined && bestOf !== 1) ||
+        (practice && (practice !== 'solo' || size !== 1 || difficulty !== 'normal'))) {
+      throw new RangeError('工坊规则或对局设置无效');
+    }
+    // Never retain a mutable reference to the draft or invitation.
+    settings = { ...settings, mapId: 'palace', mapChoice: 'palace',
+      workshop: Object.freeze({ ...workshop, rules: Object.freeze(rules) }) };
+  }
   if(settings.practice){
     const allies=settings.practice==='ally'?1:0;
     if(settings.mode!=='bed'||people.length!==settings.size-allies||people.some(p=>p.team!=='red'))
@@ -279,7 +293,7 @@ export function advance(m,inputs){
     const phase=round.phase(m);
     fort.clearFallen(m);
     if(phase.result)return phase.result;
-    for(const e of phase.events)notice(m,e);
+    if (phase.events.length) notice(m, phase.events.join(' · '));
     tickTactics(m);
     if(m.practice)botTick(m,inputs,(p,cmd)=>action(m,p,{...cmd,seq:p.seq+1}));
   }

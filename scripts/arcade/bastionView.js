@@ -1,3 +1,4 @@
+import { rulesFor } from '../sky/workshopRules.js';
 import { BASES } from '../sky/board.js';
 import { bastionQuote, DEFENSE_COST, isShielded, TOWER_HP, TOWER_RANGE, WINGS } from '../sky/bastion.js';
 import { trapQuote, TRAPS } from '../sky/tactics.js';
@@ -13,6 +14,7 @@ const shieldArt = art('<path fill="#7190ec" d="M3 3h6V1h6v2h6v11h-3v4h-3v3h-2v2h
   '<path fill="#8aeaff" d="M5 5h5V3h4v2h5v8h-3v3h-2v2h-4v-2H8v-3H5z"/><path fill="#fff" d="M7 6h4v2H9v4H7z"/>');
 
 export function bastionPanel(a, btn) {
+  const rules = rulesFor(a.m);
   const { m } = a, p = m.me, base = m.bastion[p.team], t = base.tower;
   const waiting = !!a.pending || !!a.hold || m.paused || m.stage !== 'play';
   const ready = base.towerAt > m.time ? seconds(base.towerAt - m.time) : '';
@@ -41,13 +43,13 @@ export function bastionPanel(a, btn) {
     '<div class="ca-fort-title"><b>选择箭塔位置　' + (t ? 1 : 0) + ' / 1</b><strong>持有 ' + p.bag.diamond + ' 钻石</strong></div>' +
     '<div class="ca-fort-sites"><div>' + towerArt + '<b>自动箭塔</b><small>射程 ' + TOWER_RANGE + ' 格</small></div>' +
     '<div>' + positions + (hint ? '<small>' + hint + '</small>' : '') + '</div></div>' +
-    '<small>60 生命 · 每 1.5 秒射击一次 · 伤害 8 点。用方块挡箭，绕到另一翼用近战或弓拆塔。</small></div>' +
+    '<small>60 生命 · 每 ' + rules.towerIntervalMs/1000 + ' 秒射击一次 · 伤害 ' + rules.towerDamage + ' 点。用方块挡箭，绕到另一翼用近战或弓拆塔。</small></div>' +
     result + (status ? '<strong role="status">' + status + '</strong>' : '') +
     '<div class="ca-fort-pair"><div><b>' + iceArt + '冰冻陷阱</b><span>移动减速 50%<br>持续 4 秒</span>' +
     btn('market/trap/ice', iceText, '', !ice.ok || waiting) + '</div><div><b>' + shieldArt +
     '床盾</b><span>阻止拆床 8 秒<br>冷却 60 秒</span>' +
     btn('market/bastion/shield', shieldText, '', !shield.ok || waiting) + '</div></div>' +
-    '<div class="ca-fort-tip">箭塔看不见隐身者。床盾只保护床，护床方块仍能拆。10 分钟时床照常消失，箭塔同时停机。</div>' +
+    '<div class="ca-fort-tip">箭塔看不见隐身者。床盾只保护床，护床方块仍能拆。' + rules.bedMinute + ' 分钟时床照常消失，箭塔同时停机。</div>' +
     '<div class="ca-fort-queue">基地陷阱 ' + slots.length + ' / 3　' + queue +
     '<small>按顺序触发。进入「团队」还能布置失明与虚弱陷阱。</small></div></section>';
   return { title: '神通商店 · 基地防御', body,

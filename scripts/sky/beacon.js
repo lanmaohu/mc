@@ -1,4 +1,5 @@
 import { mapFor } from './maps.js';
+import { rulesFor } from './workshopRules.js';
 import { count } from '../arcade/feedback.js';
 
 // Offset the side objective from the 90 s emerald rush. Each full window
@@ -19,7 +20,7 @@ export function onFlag(p,site) {
 export function tickBeacon(m) {
   if(m.variant!=='magic'||m.result||m.paused)return;
   const n=Math.floor((m.time+lead-first)/interval), opens=first+n*interval;
-  if(n<0 || opens+duration>600000 || (!m.teams.red.bed&&!m.teams.blue.bed)){
+  if(n<0 || opens+duration>rulesFor(m).bedMinute*60000 || (!m.teams.red.bed&&!m.teams.blue.bed)){
     delete m.beacon;
     return;
   }

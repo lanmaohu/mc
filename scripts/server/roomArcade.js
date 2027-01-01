@@ -1,3 +1,6 @@
+import {checkRules} from '../sky/workshopRules.js';
+import {changeWork,listWorks,loadWork,publicWorkshop} from './workshopStore.js';
+import {createWorkshopModel} from './workshopModel.js';
 import {hallAccess} from '../arcade/secret.js';
 import { validDojo } from '../arcade/dojo.js';
 import { MAP_IDS, pickMap } from '../sky/maps.js';
@@ -64,13 +67,13 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       try{
         const players=free.filter(q=>q!==c).map(q=>{
           const book=progress(seat(q).progress);
-          return {...describe(q),hallOpen:hallAccess(book).ok,unlocks:{normal:book.unlocked,hard:book.hard.unlocked},endlessStart:floorFor(q.arcId,book),strategyStart:floorFor(q.arcId,book,true)};
+          return {...describe(q),...(q.workshopV1?{workshop:true}:{}),hallOpen:hallAccess(book).ok,unlocks:{normal:book.unlocked,hard:book.hard.unlocked},endlessStart:floorFor(q.arcId,book),strategyStart:floorFor(q.arcId,book,true)};
         });
         // Only the owner of this connection can see its progress and results.
         const book=progress(seat(c).progress);
         const wins=db.wins?.(key,c.arcId)??db.stats?.(key,c.arcId).wins??0;
         send(c,'lobby',{id:c.arcId,players,progress:book,honor:db.honor?.(key,c.arcId),growth:db.growth?.(key,c.arcId),endlessStart:floorFor(c.arcId,book),strategyStart:floorFor(c.arcId,book,true),roomBusy:false,activeGames,wins,firstEasy:!db.introPlayed?.(c.arcId),
-          table:t?{...t,deadline:Math.max(0,t.until-now())}:null});
+          table:t?{...t,...(t.workshop?{workshop:publicWorkshop(t.workshop,c.arcId)}:{}),deadline:Math.max(0,t.until-now())}:null});
       }catch(e){
         storageIssue(e);
         response(c,'比赛数据暂时不可用，请重试');
@@ -95,7 +98,49 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       return present(peer)&&peer.arcId===q.id&&allow(peer)&&peer.hp>=q.hp&&invited.get(q.id)===entry;
     });
   }
-  function create(c,a){
+  const model = db.db && createWorkshopModel(db.db,{now});
+  const pendingGeneration = new Map();
+  function workshop(c,a){
+    const owner=c.grant?.user?.account, {action,requestId}=a;
+    if(!model || !owner || !c.workshopV1 || typeof requestId!=='string' ||
+      !/^[a-zA-Z0-9_-]{8,64}$/.test(requestId) ||
+      !['list','save','delete','suggest','play'].includes(action))
+      return response(c,'请刷新到新版再使用工坊');
+    const reply=data=>{
+      if(present(c)&&c.grant?.user?.account===owner)send(c,'workshop',{action,requestId,...model.status(owner),...data});
+    };
+    if(action==='suggest'){
+      if(!available(c))return reply({error:'当前状态无法生成，请先回到大厅。'});
+      const ongoing=pendingGeneration.get(c);
+      if(ongoing){
+        if(ongoing.requestId===requestId)return;
+        return reply({error:'已有请求正在生成，请稍候。'});
+      }
+      const controller=new AbortController();
+      pendingGeneration.set(c,{controller,requestId});
+      model.suggest({owner,requestId,text:a.text,rules:a.rules,signal:controller.signal})
+        .then(data=>{if(!controller.signal.aborted)reply(data);})
+        .catch(()=>{if(!controller.signal.aborted)reply({error:'服务暂不可用，请手动调整。'});})
+        .finally(()=>pendingGeneration.delete(c));
+      return;
+    }
+    if(action==='play'){
+      if(!available(c))return response(c,'请先退出战斗、下蹲或其他活动，再重新开局。');
+      if(process.env.WORKSHOP_OPEN==='0')return response(c,'暂时不能新建工坊对局');
+      const solo=a.practice==='solo';
+      if(['mode','variant','bestOf','mapChoice','mapId','difficulty','workshop','chapter','secret','dojo','endlessStart'].some(k=>Object.hasOwn(a,k)) ||
+        (solo ? a.id!=null || a.size && a.size!==1 || a.others?.length : a.practice || a.rules!==undefined))
+        return response(c,'仅支持神通单局，好友局请使用已保存的版本。');
+      const work=solo?{name:'草稿试玩',version:0,rules:checkRules(a.rules)}:loadWork(db.db,owner,a.id,a.version);
+      if(!work?.rules)return response(c,'规则或作品版本无效，请重新检查。');
+      const snapshot={...work,format:1,creator:c.arcId,author:describe(c).name};
+      return create(c,{mode:'bed',mapChoice:'palace',variant:'magic',
+        ...(solo?{practice:'solo',size:1,difficulty:'normal',others:[]}:{size:a.size,others:a.others})},snapshot);
+    }
+    const result=action==='list'?{}:changeWork(db,owner,a);
+    reply(result.error?result:{...result,works:listWorks(db.db,owner)});
+  }
+  function create(c,a,workshopSnapshot){
     if(!supported(a.mode))return response(c,'玩法已下线，请更新后再试');
     const practice=a.practice||'';
     const bestOf=a.bestOf??1;
@@ -113,6 +158,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
     if(new Set(ids).size!==ids.length||peers.get(c.arcId)!==c||!ids.every(id=>available(peers.get(id)))){
       return response(c,'人数不符或好友正在忙，请重新选择');
     }
+    if(workshopSnapshot&&ids.some(id=>!peers.get(id).workshopV1))return response(c,'请邀请已更新游戏的好友');
     const difficulty=a.difficulty??'normal';
     const start=a.endlessStart??0;
     const strategy=a.strategy===true;
@@ -148,7 +194,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       bed.mapId=pickMap(bed.mapChoice);
       bed.mapVersion=1;
     }
-    const table={...bed,id:randomUUID(),mode:a.mode,size:a.mode==='bed'?a.size:1,
+    const table={...bed,...(workshopSnapshot?{workshop:workshopSnapshot}:{}),id:randomUUID(),mode:a.mode,size:a.mode==='bed'?a.size:1,
       ...(practice?{practice,difficulty:a.difficulty}:{}),
       variant:a.mode==='bed'&&a.variant==='magic'?'magic':'classic',
       chapter,...(secret?{secret:true}:{}),...(dojo?{dojo}:{}),...(start?{endlessStart:start,...(strategy?{strategy:true}:{})}:{}),...(a.mode==='journey'?{difficulty}:{}),
@@ -163,6 +209,8 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
     broadcastLobby();
   }
   function waiting(c,a){
+    if(a.op==='workshop')return workshop(c,a);
+    if(a.op==='create'&&Object.hasOwn(a,'workshop'))return response(c,'请通过工坊选择玩法');
     if(a.op==='lobby'){c.lobbyWatch=true;broadcastLobby(c);return;}
     if(a.op==='hide'){c.lobbyWatch=false;return;}
     if(a.op==='history')return send(c,'history',db.stats(key,c.arcId));
@@ -231,6 +279,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
       const {mode,size,variant,chapter,practice,difficulty}=table;
       if(mode==='journey'&&chapter>commonStage(people,difficulty))return cancel(entry,'队伍进度变化，请重新选择共同关');
       const bed=mode==='bed'?{...(table.bestOf===3?{bestOf:3}:{}),mapId:table.mapId,mapChoice:table.mapChoice,mapVersion:table.mapVersion,intro:table.intro}:{};
+      if(table.workshop)bed.workshop=table.workshop;
       const start=table.endlessStart,strategy=table.strategy;
       if(table.secret&&people.some(p=>!hallAccess(p.progress).ok))return cancel(entry,'听雷殿资格已变化，请全员解锁后再战');
       if(start&&people.some(p=>floorFor(p.id,p.progress,strategy)<start))return cancel(entry,'队伍无尽资格变化，请重新选择');
@@ -275,6 +324,7 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
   return {
     handle,saved,tick,
     remove(c){
+      pendingGeneration.get(c)?.controller.abort();
       const entry=invited.get(c.arcId);
       if(entry?.peers.get(c.arcId)===c)cancel(entry,'有玩家离线，邀约已取消');
       sessionFor(c.arcId)?.remove(c);
@@ -289,10 +339,15 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
     identify(c){
       const s=seat(c);
       c.arcId=s.id;c.arcJoin=now();c.arcSynced=false;
-      return {resume:!!sessionFor(s.id),restore:s.restore};
+      const session=sessionFor(s.id);
+      return {resume:!!session,restore:s.restore,...(session?.match.workshop?{workshop:true}:{})};
     },
     restored(c){db.restored(c.arcId||seat(c).id);},
     flush(){for(const session of matches)session.flush();},
-    close(){clearInterval(interval);db.close();}
+    close(){
+      clearInterval(interval);
+      for(const {controller} of pendingGeneration.values())controller.abort();
+      db.close();
+    }
   };
 }

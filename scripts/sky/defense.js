@@ -1,5 +1,6 @@
 import { key, solid } from './board.js';
 import { layers } from './construction.js';
+import { rulesFor } from './workshopRules.js';
 
 export const DUTIES = Object.freeze({builder:'建筑师',raider:'突击手',guard:'守卫'});
 const materials = ['cloud', 'wood', 'stone'];
@@ -24,7 +25,7 @@ export function wrapStrength(m, p, item) {
 }
 
 export function blockTime(m, p, kind, cell) {
-  if (kind === 'bed') return 2500;
+  if (kind === 'bed') return rulesFor(m).digMs;
   const index = materials.indexOf(kind);
   if (index < 0) return Infinity;
   const owner = cell && shellTeam.get(key(cell));

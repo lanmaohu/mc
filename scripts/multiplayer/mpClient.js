@@ -1770,7 +1770,7 @@ export class MultiplayerClient {
       this.onConnectionChange?.(true);
       const { yaw, pitch } = this.#getCameraLookAngles();
       this.#send({
-        type: 'join', community:true, worldModesSupported: true, arcadeV1:true, arcadeV2:true, arcadeP4:true,
+        type: 'join', community:true, worldModesSupported: true, arcadeV1:true, arcadeV2:true, arcadeP4:true, workshopV1:true,
         ticket: this.accountGame?.ticket,
         name: this.player.playerName,
         profileSaveSessions: true,
@@ -2091,6 +2091,7 @@ export class MultiplayerClient {
         break;
       case 'account_left':
       case 'account_end':
+        this.arcade?.workshop?.clear();
         this.sharedSled?.disconnect();
         if (this.accountGame) {
           this.community?.clear();

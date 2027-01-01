@@ -1,3 +1,4 @@
+import {migrateWorkshop, validSnapshot} from './workshopStore.js';
 import {equipCape,hallHistory,honorFor,migrateThunder,recordHall} from './thunderRecords.js';
 import {friendlyReport} from '../sky/series.js';
 import {migrateJourney, growth, improve, paySand, unlockedFloor, saveFloor, endlessBoards} from './arcadeJourneyRecords.js';
@@ -66,7 +67,7 @@ export function results(m, finish) {
       if(p.starResult)report.starResult=p.starResult;
       if(!finish.abort)report.label=p.earnedStage?'通关':s.phase==='cleared'?'本关未获进度':p.left?'已离开':'挑战失败';
     }
-    if (finish.abort) return report;
+    if (finish.abort || m.workshop) return report;
     if (m.mode === 'bed') {
       report.points = Number(winner);
       report.secondary = report.beds;
@@ -94,6 +95,7 @@ export class ArcadeStore {
       db.exec('PRAGMA busy_timeout=800; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;');
       this.seasonStart = this.atomic(() => {
         this.migrate();
+        migrateWorkshop(db);
         migrateJourney(db);
         migrateThunder(db);
         return initializeSeasons(db, this.clock());
@@ -229,7 +231,7 @@ export class ArcadeStore {
       if (enter) {
         const mark = this.db.prepare('UPDATE seats SET restore=1 WHERE room=? AND id=?');
         for (const p of active) mark.run(room,p.id);
-        if(m.mode==='bed'&&m.practice&&m.difficulty==='easy'){
+        if(!m.workshop&&m.mode==='bed'&&m.practice&&m.difficulty==='easy'){
           const started=this.db.prepare('INSERT OR IGNORE INTO practice_intro(id) VALUES(?)');
           for(const p of active)started.run(p.id);
         }
@@ -249,7 +251,7 @@ export class ArcadeStore {
           const first=m.reports[0].game;
           this.record(room,{...m,id:first,result:m.result||{abort:false}});
         }
-      }else if (finish&&!m.endless&&!m.dojo) this.record(room,m);
+      }else if (finish&&!m.workshop&&!m.endless&&!m.dojo) this.record(room,m);
       const data = JSON.stringify(m), payload=JSON.stringify({data,check:digest(data)});
       this.db.prepare(`INSERT INTO live(room,game,version,payload) VALUES(?,?,?,?)
         ON CONFLICT(room,game) DO UPDATE SET version=excluded.version,payload=excluded.payload`)
@@ -291,6 +293,7 @@ export class ArcadeStore {
   }
 
   record(room,m) {
+    if(m.workshop)return;
     if (!supported(m.mode)) throw new RangeError('玩法已下线');
     if(m.secret)return;
     if(m.series){
@@ -366,6 +369,7 @@ function decode(row,seats) {
         !Array.isArray(m.players) || !m.players.length || m.players.length > 4 ||
         !m.players.every(p => p.id && [p.x,p.y,p.z,p.hp].every(Number.isFinite)) ||
         new Set(m.players.map(p => p.id)).size !== m.players.length) return null;
+    if(!validSnapshot(m))return null;
     const active = m.players.filter(ownsSeat);
     if (active.length !== seats.length || !seats.every(s => active.some(p => p.id === s.id))) return null;
     return m;

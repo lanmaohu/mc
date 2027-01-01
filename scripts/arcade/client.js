@@ -7,6 +7,8 @@ import './market.css';
 import { marketClick, orderReceipt } from './market.js';
 import { wrapPlan, bridgePlan } from '../sky/construction.js';
 import './cloud.css';
+import './workshop.css';
+import { Workshop } from './workshop.js';
 import './boons.css';
 import './season.css';
 import './battleStrip.css';
@@ -61,6 +63,7 @@ export class CloudArcade{
     const el=k=>this.root.querySelector(k);
     this.el=el;this.dim=el('.ca-dim');this.near=el('#ca-near');this.ui=el('.ca-hud');
     this.active=false;this.lobby=empty();this.opts=initial();this.selected=[];this.page='';
+    this.workshop=new Workshop(this);
     this.editor=new ControlEditor(this);
     this.feedback=new BattleFeedback();
     this.n=0;this.pointers=new Map();this.resetInput();
@@ -115,6 +118,14 @@ export class CloudArcade{
     this.paint();
   }
   joined(msg){
+    const account=this.mpClient.accountGame;
+    const scope=account&&JSON.stringify([account.room,account.owner]);
+    if(scope!==this.workshopScope){
+      this.workshop.clear();
+      this.workshopScope=scope;
+      this.returnWorkshop=null;
+    }
+    this.workshopAvailable=msg.workshopV1===true;
     this.available=msg.arcadeV1;this.synced=null;
     if(msg.inArcade){
       this.mpClient.accountGame?.showWorld();this.enter();return;
@@ -128,7 +139,13 @@ export class CloudArcade{
       this.active=false;this.view?.dispose();this.view=this.m=null;
       this.lobby=empty();this.pending=null;this.hold=null;
       document.body.classList.remove('ca-playing');this.ui.hidden=true;
-      if(this.returnLobby){
+      if(this.returnWorkshop && this.workshopAvailable){
+        const snapshot=this.returnWorkshop;
+        this.returnWorkshop=null;
+        this.returnLobby=false;
+        this.open();
+        if(this.page==='lobby')this.workshop.open(snapshot);
+      }else if(this.returnLobby){
         this.returnLobby=false;this.open();
       }else{
         this.close();
@@ -160,6 +177,7 @@ export class CloudArcade{
     this.paint(true);
   }
   receive(msg){
+    if(msg.what==='workshop')return this.workshop.receive(msg);
     if(this.waitFor===msg.what){this.waitFor=null;this.requestError=false;}
     switch(msg.what){
       case 'lobby':
@@ -402,6 +420,8 @@ export class CloudArcade{
     this.view.preview=cells;this.paint();
   }
   click(k){
+    if(k==='workshop'&&!this.active&&this.workshopAvailable)return this.workshop.open();
+    if(k.startsWith('ws/'))return this.workshop.click(k);
     if(this.active&&this.m.mode==='bed'&&marketClick(this,k))return;
     const [cmd,v]=k.split('/');
     if(this.editor.click(cmd,v))return;
@@ -477,6 +497,10 @@ export class CloudArcade{
     if(cmd==='ultimate'&&this.m.me.role==='tangseng')return this.setPage('rescue');
     if(cmd==='revive'){this.action('ultimate',{target:v});return this.close();}
     if(cmd==='leave')return this.setPage('exit');
+    if(cmd==='returnWorkshop'&&this.m.workshop?.mine){
+      this.returnWorkshop=this.m.workshop;
+      return this.send('exit');
+    }
     if(cmd==='returnLobby'){this.returnLobby=true;return this.send('exit',{lobby:true});}
     if(cmd==='again'||cmd==='exit'){this.returnLobby=false;return this.send(cmd);}
     if(cmd==='gear')return this.setPage(this.m.mode==='bed'?'shop':'gear');
@@ -507,6 +531,7 @@ export class CloudArcade{
       return;
     }
     e.stopImmediatePropagation();
+    if(this.page==='workshop')return this.workshop.keyboard(e);
     if(this.page){
       if(key==='Escape'&&down&&!e.repeat){
         e.preventDefault();

@@ -1,3 +1,4 @@
+import {publicWorkshop} from './workshopStore.js';
 import {publicBastion} from '../sky/bastion.js';
 import {publicCache,interruptCache} from '../sky/cache.js';
 import {finishRound, nextSeries, readySeries, resignSeries, seriesView} from '../sky/series.js';
@@ -25,6 +26,7 @@ export function visibleGame(m,me){
   // No account/profile data, stored receipts, or enemy loadouts.
   const v=keys(m,['id','mode','size','variant','leader','practice','difficulty','dojo','secret','time','countdown','stage','resume','result','returnAt','canRetryPractice','rematch','votes','shots','journey','paused']);
   v.me=ownData(m,me);
+  if(m.workshop)v.workshop=publicWorkshop(m.workshop,me.id);
   const bed=m.mode==='bed';
   const spectator=bed&&(me.out||me.eliminated);
   const viewer=spectator?m.players.find(q=>q.team===me.team&&q.hp>0&&q.online&&!q.left&&!q.out&&!q.eliminated&&!q.respawnAt):me;
@@ -209,7 +211,7 @@ export function openSession({game,recovering,db,key,now,send,detach,erase,storag
       people.push({id:p.id,name:p.name,role:p.role,duty:p.duty||'',team:m.practice?'red':p.team==='red'?'blue':'red',progress:s.progress});
     }
     const mapChoice=m.mapChoice||m.mapId||'palace';
-    const next=createGame({mapChoice,mapId:pickMap(mapChoice),mapVersion:1,id:randomUUID(),mode:'bed',size:m.size,variant:m.variant,practice:m.practice,difficulty:m.difficulty,
+    const next=createGame({...(m.workshop?{workshop:m.workshop}:{}),mapChoice,mapId:pickMap(mapChoice),mapVersion:1,id:randomUUID(),mode:'bed',size:m.size,variant:m.variant,practice:m.practice,difficulty:m.difficulty,
       seed:Math.floor(Math.random()*2147483647)},people);
     replaceMatch(next);
   }

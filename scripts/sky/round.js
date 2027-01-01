@@ -1,18 +1,11 @@
 import { count, received } from '../arcade/feedback.js';
-import { DUTIES } from './defense.js';
+import { blockTime, DUTIES } from './defense.js';
+import { rulesFor, workshopStages } from './workshopRules.js';
 import {isShielded} from './bastion.js';
 const TEAMS = ['red', 'blue'];
 const LABEL = { red: '红日', blue: '蓝月' };
 const ROLES = ['steve', 'wukong', 'bajie', 'shaseng', 'tangseng'];
 const VARIANTS = ['classic', 'magic'];
-const STAGES = [
-  [180000, '钻石矿加速'],
-  [360000, '绿宝石矿加速'],
-  [570000, '30 秒后所有守护床消失'],
-  [600000, '所有守护床已消失，最后一命'],
-  [720000, '云雾开始收缩'],
-  [840000, '仅天宫安全'],
-];
 
 function validRoster({ size, variant, players }) {
   return [1, 2].includes(size) && VARIANTS.includes(variant)
@@ -179,10 +172,11 @@ function adjudicate(m, timeout = false) {
 export function phase(m) {
   const events = [];
   if (!m.paused && !m.result) {
-    while (m.stageIndex < STAGES.length && m.time >= STAGES[m.stageIndex][0]) {
-      const [at, message] = STAGES[m.stageIndex++];
+    const stages = workshopStages(rulesFor(m));
+    while (m.stageIndex < stages.length && m.time >= stages[m.stageIndex][0]) {
+      const [, message, type] = stages[m.stageIndex++];
       events.push(message);
-      if (at === 600000) {
+      if (type === 'bed') {
         for (const t of TEAMS) m.teams[t].bed = false;
         for (const p of m.players) p.dig = null;
       }
@@ -229,12 +223,13 @@ export function digBed(m, p, team, visibleDistance = Infinity) {
     return { ok: false, reason: '拆床已中断' };
   }
   p.protectedUntil = p.veilUntil = 0;
+  const duration = blockTime(m, p, 'bed');
   if (p.dig?.team !== team) {
-    p.dig = { team, start: m.time };
+    p.dig = { team, start: m.time, duration };
     return { ok: true, alarm: team, progress: 0 };
   }
   const elapsed = m.time - p.dig.start;
-  if (elapsed < 2500) return { ok: true, progress: elapsed / 2500 };
+  if (elapsed < duration) return { ok: true, progress: elapsed / duration };
   m.teams[team].bed = false;
   if(m.practice&&!m.teams.red.bed&&!m.teams.blue.bed)m.duelAt=m.time;
   for (const q of m.players) if (q.dig?.team === team) q.dig = null;

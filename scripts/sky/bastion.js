@@ -2,15 +2,18 @@ import { add, dist, eye, look, ray } from '../arcade/motion.js';
 import { feedback } from '../arcade/feedback.js';
 import { BASES, key, occupied, solid } from './board.js';
 import { damage } from './powers.js';
+import { DEFAULT_RULES, rulesFor } from './workshopRules.js';
 
-export const TOWER_HP = 60, TOWER_RANGE = 7, TOWER_PERIOD = 1500, TOWER_DAMAGE = 8;
+export const TOWER_HP = 60, TOWER_RANGE = 7;
+export const TOWER_PERIOD = DEFAULT_RULES.towerIntervalMs, TOWER_DAMAGE = DEFAULT_RULES.towerDamage;
 export const WINGS = Object.freeze({ north: '北翼', south: '南翼' });
 export const DEFENSE_COST = Object.freeze({ north: 4, south: 4, shield: 3 });
 const teams = ['red', 'blue'];
 const enabled = m => m.mode === 'bed' && m.variant === 'magic' && !!m.bastion;
 const running = m => enabled(m) && m.stage === 'play' && !m.result && !m.paused;
 const alive = p => p.online && !p.out && !p.left && !p.eliminated && !p.respawnAt && p.hp > 0 && p.y >= -8;
-const defendable = (m, team) => m.time < 600000 && !!m.teams[team]?.bed;
+const deadline = m => rulesFor(m).bedMinute * 60000;
+const defendable = (m, team) => m.time < deadline(m) && !!m.teams[team]?.bed;
 const deny = reason => ({ ok: false, reason });
 
 // New matches only. A checkpoint with no bastion field keeps the old shop.
@@ -62,7 +65,7 @@ export function bastionAction(m, p, a) {
   const base = m.bastion[p.team];
   p.bag.diamond -= offer.cost;
   if (a.item === 'shield') {
-    base.shieldUntil = Math.min(600000, m.time + 8000);
+    base.shieldUntil = Math.min(deadline(m), m.time + 8000);
     base.shieldAt = m.time + 60000;
     for (const q of m.players) {
       if (q.dig?.team !== p.team) continue;
@@ -72,7 +75,7 @@ export function bastionAction(m, p, a) {
     }
     return { ok: true, message: '床盾已开启' };
   }
-  base.tower = { ...towerSite(p.team, a.item), wing: a.item, hp: TOWER_HP, readyAt: m.time + TOWER_PERIOD };
+  base.tower = { ...towerSite(p.team, a.item), wing: a.item, hp: TOWER_HP, readyAt: m.time + rulesFor(m).towerIntervalMs };
   // The reserved material is solid to walking, building, sight and shots.
   // It is outside the board's destructible material whitelist.
   for (const c of cells(base.tower)) m.blocks[key(c)] = 'tower';
@@ -151,7 +154,7 @@ function fire(m, team, t) {
     if (ray(muzzle, aim, len, cover(m, t))) continue;
     // A fixed direction, not a homing target or a player identifier.
     m.bastion.arrows.push({ ...muzzle, team, aim, at: m.time, range: Math.max(TOWER_RANGE, len) });
-    t.readyAt = m.time + TOWER_PERIOD;
+    t.readyAt = m.time + rulesFor(m).towerIntervalMs;
     return;
   }
 }
@@ -191,7 +194,7 @@ function fly(m, s) {
   if (hit) {
     // A tower is a team structure. Never apply the builder's personal
     // modifiers, reveal them, or credit player-only damage, kills or loot.
-    damage(m, { id: null, team: s.team, x: t.x, z: t.z, hp: 0 }, hit, TOWER_DAMAGE, 'arrow');
+    damage(m, { id: null, team: s.team, x: t.x, z: t.z, hp: 0 }, hit, rulesFor(m).towerDamage, 'arrow');
     return false;
   }
   if (wall || step >= s.range) return false;

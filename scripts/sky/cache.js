@@ -2,6 +2,7 @@ import { add, cell, dist, ray } from '../arcade/motion.js';
 import { breakBlock, ground, key } from './board.js';
 import { boostMines } from './economy.js';
 import { damage } from './powers.js';
+import { chestTimes, rulesFor } from './workshopRules.js';
 
 // This lane is reserved on all three maps. The chest is a marker, never a
 // solid voxel, and the central emerald generator at (0,0) stays accessible.
@@ -19,7 +20,8 @@ export function initCache(m) {
   if (m.mode !== 'bed' || m.variant !== 'magic' || m.cache || m.time > 0) return;
   const deck = ['blast', 'shield', 'boost'];
   let roll = (m.seed ^ (m.seed >>> 16)) >>> 0;
-  const rounds = [100000, 280000, 460000].map(opens => {
+  const rounds = chestTimes(rulesFor(m)).map(seconds => {
+    const opens = seconds * 1000;
     const index = roll % deck.length;
     roll = Math.floor(roll / deck.length);
     return { opens, closes: opens + duration, prize: deck.splice(index, 1)[0] };

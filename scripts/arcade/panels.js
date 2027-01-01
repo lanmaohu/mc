@@ -1,3 +1,4 @@
+import {workshopSummary} from './workshopView.js';
 import {hallResult,hallRules} from './secretPanel.js';
 import {thunderStatus} from './thunderView.js';
 import {shieldStatus} from './bastionView.js';
@@ -59,6 +60,7 @@ const practiceModes={solo:'单挑电脑',ally:'电脑做队友',duo:'好友组�
 const levels={easy:'简单',normal:'普通',hard:'困难'};
 const training=o=>practiceModes[o.practice]+' · '+levels[o.difficulty];
 function rules(mode,o){
+  if(o.workshop)return workshopSummary(o.workshop)+note('长按挖掘 '+o.workshop.rules.digMs/1000+' 秒拆床，淘汰对方全队获胜。');
   if(o.secret)return line('听雷殿 · 隐藏挑战　1–4 人')+note('全员同意后出发。180 秒内降伏鸣雷大王，每人 2 次复活。失败保留主线进度。');
   if(o.dojo)return line('练习 · '+dojoName(o.dojo)+' · 30 秒')+note('这次只练一招，不扣正式复活次数，不改变进度或奖励。');
   if(o.endlessStart)return note((o.strategy?'奇策无尽 · ':'无尽挑战 · ')+(o.endlessStart===1?'正式计榜':'练习不计榜')+' · 从第 '+o.endlessStart+' 层出发。每人有 2 次基础复活，任一队员退出即全队结算。');
@@ -85,6 +87,7 @@ export function lobbySheet(a){
     const t=l.table, mine=t.players.find(p=>p.id===l.id);
     const invite=t.phase==='invite',ready=t.phase==='ready';
     let h=(!t.secret&&!t.endlessStart&&t.mode==='journey'&&t.chapter?line((t.difficulty==='hard'?'困难':'普通')+' · '+STAGES[t.chapter-1].name):'')+(t.mode==='bed'&&t.mapId?'':rules(t.mode,t));
+    if(t.workshop)h=rules(t.mode,t);
     if(t.mode==='bed'&&t.mapId){
       h+=line((t.intro?'首次简单练习 · ':t.mapChoice==='random'?'随机抽中 · ':'指定地图 · ')+MAPS[t.mapId].name+(t.practice?' · '+training(t):''));
       if(t.bestOf===3)h+=line('好友三局两胜 · 逐局换边')+note(seriesRules);
@@ -101,10 +104,11 @@ export function lobbySheet(a){
       h+=note(SKILLS[mine.role].name+' · '+SKILLS[mine.role].description);
       if(t.mode==='journey')h+=line(talent[mine.role]);
     }
-    if(t.mode==='bed'&&t.mapId)h+=mapPreview(t.mapId)+rules(t.mode,t);
+    if(t.mode==='bed'&&t.mapId)h+=mapPreview(t.mapId)+(t.workshop?'':rules(t.mode,t));
     const action=invite?mine.accepted?'等待好友…':btn('accept','接受邀请','gold'):ready?btn('ready',mine.ready?'取消准备':'准备','gold'):'正在保存原世界…';
     return sheet(title(t.mode,t),h,btn('cancel',invite&&!mine.accepted?'拒绝':'取消')+'<strong data-time></strong>'+action);
   }
+  if(page==='workshop')return a.workshop.sheet();
   if(page==='stats'){
     const data=a.history;
     if(a.requestError)return sheet('战绩榜',line('读取失败，请检查网络后再试。'),back+btn('stats','重试','gold'));
@@ -173,7 +177,7 @@ export function lobbySheet(a){
     return '<div class="ca-card '+id+'"><div class="ca-art"><img alt="" src="'+art[id]+'">'+
       '<b>'+(bed?'对战':'合作')+'　·　'+count+'</b></div><div class="ca-copy"><div class="ca-row"><b>'+name+'</b>'+
       '<strong>'+progress+'</strong></div>'+note(text)+'<div class="ca-choose">'+(n?invite+train:train+invite)+
-      '</div></div></div>';
+      '</div>'+(bed&&a.workshopAvailable?btn('workshop','AI 创造工坊','',pending):'')+'</div></div>';
   });
   return {title:'云阙游乐场',menu:stats+btn('settings','操作设置')+close,
     body:line(info+(offline?btn('login','返回登录'):a.requestError?btn('refresh','重试','gold'):''))+
@@ -254,7 +258,7 @@ function starRows(m){
 
 export function playSheet(a){
   const m=a.m,p=m.me,close=btn('close','继续游戏');
-  if(a.page==='exit')return sheet('离开这场比赛？',note(m.series?'退出将判我方整场系列赛负，不能重新加入。':m.endless?'退出将为所有队员结算。未完成的层不计入成绩。':'离开后不能再加入本局，原世界进度会保留。'),close+btn('exit','退出并返回世界','danger'));
+  if(a.page==='exit')return sheet('离开这场比赛？',note(m.series?'退出将判我方整场系列赛负，不能重新加入。':m.endless?'退出将为所有队员结算。未完成的层不计入成绩。':'离开后不能再加入本局，原世界进度会保留。'),close+(m.workshop?.mine?btn('returnWorkshop','退出并回工坊'):'')+btn('exit','退出并返回世界','danger'));
   if(m.series&&(m.result||m.stage==='interval'))return seriesPanel(m,btn);
   if(m.dojo)return dojoPanel(a,btn);
   if(m.result&&m.endless){
@@ -269,8 +273,10 @@ export function playSheet(a){
     const retry=m.mode==='bed'&&m.practice&&m.canRetryPractice!==false&&!m.result.abort;
     const info=retry?line(training(m)+' · '+(m.variant==='magic'?'神通':'经典')+' '+m.size+'V'+m.size+
       ' · 同配置重试还剩 '+sec(m.wait)+(m.practice==='duo'?'，需好友重新同意':'')):'';
-    return sheet((m.secret?'听雷殿':modes[m.mode][0])+' · '+resultLabel(r),info+report(r)+note('原世界进度已保留。'+sec(m.wait)+' 后自动返回。'),
-      btn('exit','返回世界')+btn('returnLobby','回大厅')+(retry?btn('retryPractice',m.votes?.includes(p.id)?'已同意 · 等待好友':'同难度再来','gold',!(m.wait>0)||m.votes?.includes(p.id)):
+    const custom=m.workshop;
+    const heading=custom?custom.name+(custom.version?' v'+custom.version:'')+' · 自定义 · 不计榜':m.secret?'听雷殿':modes[m.mode][0];
+    return sheet(heading+' · '+resultLabel(r),info+report(r)+note('原世界进度已保留。'+sec(m.wait)+' 后自动返回。'),
+      btn('exit','返回世界')+(custom?.mine?btn('returnWorkshop','回工坊改下一局'):btn('returnLobby','回大厅'))+(retry?btn('retryPractice',m.votes?.includes(p.id)?'已同意 · 等待好友':'同难度再来','gold',!(m.wait>0)||m.votes?.includes(p.id)):
         m.rematch?btn('again','换边再战 '+m.votes.length+'/'+m.players.length,'gold',m.votes.includes(p.id)):''));
   }
   if(a.page==='help')return sheet(title(m.mode,m),rules(m.mode,m)+note('WASD 或摇杆移动，拖动画面转向。空格跳跃，Shift 蹲行。按 E 打开功能栏，Esc 返回。')+
@@ -279,7 +285,7 @@ export function playSheet(a){
     (m.secret?note(hallRules):m.journey&&!m.endless?note(comboRule):'')+
     (trainingHint(m)?note('走近矿机采 4 铁 → 商人购买 16 云块 → 到桥头预览并长按搭桥。')+
       btn('lesson',a.skipTraining?'重看引导':'跳过引导'):'')+
-    (m.mode==='bed'?note('按 M 或点地图、标记查看实时桥路。选目的地查看省料路线，双人点发给队友才下令。求援、敌人偷家可直接呼叫。神通夺旗或夺宝时站在地面圈内，双方争夺会清空进度，隐身不参与。中岛宝箱在 1 分 40 秒、4 分 40 秒、7 分 40 秒出现，站稳 3 秒取宝。爆破箭切到远程蓄力即可使用。')+
+    (m.mode==='bed'?note('按 M 或点地图、标记查看实时桥路。选目的地查看省料路线，双人点发给队友才下令。求援、敌人偷家可直接呼叫。神通夺旗或夺宝时站在地面圈内，双方争夺会清空进度，隐身不参与。'+(m.workshop?'中岛宝箱按本局时间表出现':'中岛宝箱在 1 分 40 秒、4 分 40 秒、7 分 40 秒出现')+'，站稳 3 秒取宝。爆破箭切到远程蓄力即可使用。')+
       note('基地一侧是铁金矿，另一侧找肥鱼商人。左键攻击、F 挖掘、右键放置、B 预览搭桥，再按住 B 或搭桥键连续建造。背包可包床、开防坠、存取资源。'):''),close+btn('settings','操作设置'));
   if(m.mode==='bed'){
     if(a.page==='shop')return marketSheet(a,btn);
@@ -369,6 +375,7 @@ export function controls(a){
   if(m.mode==='bed'){
     const bed=k=>team(k)+(m.teams[k].bed?' ✓':' ✕');
     status=m.series?seriesHud(m,status):status+'　'+bed('red')+'　'+bed('blue');
+    if(m.workshop)status+='<span class="ca-custom"> · 自定义 · 不计榜 · '+esc(m.workshop.name)+(m.workshop.version?' v'+m.workshop.version:'')+'</span>';
     const shields=shieldStatus(m).trim(),perk=cacheBuff(m).trim();
     info=(m.practice?levels[m.difficulty]+'练习 ':'')+team(p.team)+' '+hp+'　'+funds(p)+(perk?'　<span class="ca-resource">'+perk+'</span>':'')+
       (shields?'　<span class="ca-resource">'+shields+'</span>':'');

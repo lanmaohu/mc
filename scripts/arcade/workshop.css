@@ -1,0 +1,129 @@
+#cloud-arcade [data-page=workshop] {
+  top:var(--ws-top,0); bottom:auto; height:var(--ws-height,100%);
+  background:radial-gradient(ellipse at top,#173059a0,#071122dd);
+}
+#cloud-arcade [data-page=workshop] article {
+  width:min(1050px,100%); border-radius:16px; border:1px solid #41618b;
+  background:linear-gradient(#1a2d4a,#172740); box-shadow:0 22px 48px #03091499;
+}
+#cloud-arcade [data-page=workshop] header {
+  border-bottom:1px solid #31496d; background:transparent; padding:12px 20px;
+}
+#cloud-arcade :is([data-page=workshop],.ws-summary) button,
+#cloud-arcade button[data-k=workshop] {
+  min-width:44px; min-height:44px; padding:8px 14px; border-radius:9px;
+  border:1px solid #456997; border-bottom:3px solid #0a192c;
+  color:#f3f8ff; background:#203654; font-size:14px;
+}
+#cloud-arcade [data-page=workshop] button.gold {
+  border-color:#ffe8ab; border-bottom:4px solid #b6801e; color:#2e1c05;
+  background:linear-gradient(#ffe08d,#ffcf68); font-weight:800;
+}
+#cloud-arcade [data-page=workshop] button.danger {
+  border-color:#a85467; border-bottom-color:#26121e; background:#3b2030; color:#ffc6c6;
+}
+#cloud-arcade [data-page=workshop] button.ws-link,
+#cloud-arcade button[data-k=workshop] {
+  background:#14304f; border:1px solid #7fe0fb; color:#a8efff;
+}
+#cloud-arcade button[data-k=workshop] { margin-top:10px; }
+#cloud-arcade [data-page=workshop] button.chosen {
+  color:#eafff9; background:#18565a; outline:2px solid #49ecc7;
+}
+#cloud-arcade [data-page=workshop] button:focus-visible {
+  outline:3px solid #91e7ff; outline-offset:1px;
+}
+#cloud-arcade .ws-body, #cloud-arcade .ws-summary {
+  width:100%; min-width:0; line-height:1.45; overflow-wrap:anywhere;
+  display:flex; flex-direction:column; gap:14px; font-variant-numeric:tabular-nums;
+}
+#cloud-arcade .ws-body small, #cloud-arcade .ws-summary small {
+  margin:0; color:#b4cbe8; font-weight:500; font-size:13px;
+}
+#cloud-arcade .ws-meta { color:#bad1ef; font-size:14px; }
+#cloud-arcade .ws-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.06fr); gap:20px; }
+#cloud-arcade .ws-stack { display:flex; flex-direction:column; gap:14px; min-width:0; }
+#cloud-arcade .ws-stack>.ws-row:last-child { margin-top:auto; }
+#cloud-arcade .ws-art { width:100%; height:176px; object-fit:cover; border-radius:12px; border:1px solid #345278; }
+#cloud-arcade .ws-tile, #cloud-arcade .ws-prompt, #cloud-arcade .ws-summary {
+  display:flex; flex-direction:column; gap:10px; align-items:stretch;
+  min-width:0; border:1px solid #26466e; border-radius:12px; background:#0e1f36; padding:14px;
+}
+#cloud-arcade .ws-summary { margin-bottom:12px; }
+#cloud-arcade .ws-prompt { background:#0a172b; border-color:#5280a9; }
+#cloud-arcade .ws-prompt:focus-within {
+  border-color:#7fe0fb; box-shadow:0 0 0 2px #7fe0fb38,0 0 18px #7fe0fb29;
+}
+#cloud-arcade .ws-prompt :is(textarea,input) {
+  display:block; width:100%; min-width:0; min-height:44px; padding:6px; color:#f4f9ff;
+  background:#0a172b; border:0; border-radius:4px; resize:none; font:500 16px/1.45 system-ui,"PingFang SC",sans-serif;
+  user-select:text; -webkit-user-select:text; pointer-events:auto; touch-action:pan-y;
+  caret-color:#7fe0fb;
+}
+#cloud-arcade .ws-prompt :is(textarea,input)::placeholder { color:#a2b8d8; }
+#cloud-arcade .ws-prompt :is(textarea,input):focus-visible { outline:1px solid #7fe0fb; }
+#cloud-arcade .ws-prompt [aria-invalid=true] { outline:2px solid #ff95a2; }
+#cloud-arcade .ws-prompt .ws-link { align-self:flex-start; }
+#cloud-arcade .ws-row,#cloud-arcade .ws-actions,#cloud-arcade .ws-rule {
+  display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0;
+}
+#cloud-arcade .ws-row,#cloud-arcade .ws-rule { justify-content:space-between; }
+#cloud-arcade .ws-row b { font-size:17px; }
+#cloud-arcade .ws-tag {
+  display:inline-flex; padding:4px 10px; align-items:center; font-size:13px; font-weight:700;
+  background:#132b49; border-radius:20px; color:#aeeeff; border:1px solid #446789;
+}
+#cloud-arcade .ws-sun { color:#ffda82; border-color:#e7bb59; background:#393327; }
+#cloud-arcade .ws-mint { color:#49ecc7; border-color:#45c9b3; background:#103d44; }
+#cloud-arcade .ws-rule {
+  padding:10px 12px; background:#132540; border-radius:9px; border:1px solid #26436b;
+}
+#cloud-arcade .ws-values { white-space:nowrap; color:#8bdaf6; }
+#cloud-arcade .ws-values s { color:#adc4e1; }
+#cloud-arcade .ws-values b, #cloud-arcade .ws-changed { color:#49ecc7; }
+#cloud-arcade .ws-time, #cloud-arcade .ws-defaults { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:5px; }
+#cloud-arcade .ws-defaults { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+#cloud-arcade .ws-time span, #cloud-arcade .ws-defaults div {
+  display:flex; flex-direction:column; justify-content:center; align-items:center; gap:4px;
+  text-align:center; border:1px solid #29466f; border-radius:8px; color:#d4e4fa;
+  background:#152946; font-size:12px; padding:9px 2px;
+}
+#cloud-arcade .ws-defaults div { font-size:14px; padding:9px; flex-direction:row; justify-content:space-between; }
+#cloud-arcade .ws-time b, #cloud-arcade .ws-defaults b { color:#49ecc7; font-size:15px; white-space:nowrap; }
+#cloud-arcade .ws-time .ws-hot { border-color:#ffcf68; background:#24314a; }
+#cloud-arcade .ws-time .ws-hot b { color:#ffcf68; }
+#cloud-arcade .ws-time .ws-end { border-color:#7fe0fb; background:#14304f; }
+#cloud-arcade .ws-time .ws-end b { color:#7fe0fb; }
+#cloud-arcade .ws-step { padding:7px 12px; }
+#cloud-arcade .ws-step .ws-actions { margin-left:auto; flex-wrap:nowrap; }
+#cloud-arcade .ws-step b { width:65px; text-align:center; }
+#cloud-arcade .ws-issue { border-left:3px solid #fb8b91; padding:8px 12px; background:#3b263a; color:#ffd2d5; }
+#cloud-arcade .ws-issue button { margin-left:8px; }
+@media (max-width:900px) {
+  #cloud-arcade .ws-grid { grid-template-columns:minmax(0,1fr); gap:12px; }
+  #cloud-arcade .ws-art { height:120px; }
+  #cloud-arcade .ws-preview .ws-entry, #cloud-arcade .ws-compact { display:none; }
+  #cloud-arcade .ws-preview .ws-actions { flex:1; }
+  #cloud-arcade .ws-preview .ws-actions button { flex:1; }
+  #cloud-arcade .ws-preview .ws-row:last-child small { flex-basis:100%; }
+}
+@media (max-width:590px), (max-height:500px) {
+  #cloud-arcade [data-page=workshop] header { padding:7px 10px; gap:6px; }
+  #cloud-arcade [data-page=workshop] .ca-menu { flex:none; }
+  #cloud-arcade [data-page=workshop] button { padding:7px 9px; }
+  #cloud-arcade .ws-grid, #cloud-arcade .ws-stack, #cloud-arcade .ws-body { gap:10px; }
+  #cloud-arcade .ws-tile, #cloud-arcade .ws-summary, #cloud-arcade .ws-prompt { padding:10px; gap:8px; }
+  #cloud-arcade .ws-rule { padding:8px; font-size:14px; }
+  #cloud-arcade .ws-row b { font-size:15px; }
+  #cloud-arcade .ws-meta { font-size:13px; }
+  #cloud-arcade .ws-tag { font-size:12px; padding:4px 8px; }
+  #cloud-arcade .ws-time { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  #cloud-arcade .ws-defaults div { flex-direction:column; }
+  #cloud-arcade .ws-step .ws-actions { gap:4px; }
+  #cloud-arcade .ws-step b { width:54px; }
+  #cloud-arcade [data-page=workshop].ws-keyboard .ws-art,
+  #cloud-arcade [data-page=workshop].ws-keyboard .ws-link { display:none; }
+}
+@media (max-height:500px) {
+  #cloud-arcade .ws-art { display:none; }
+}
