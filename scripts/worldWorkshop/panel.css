@@ -167,7 +167,7 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 #world-workshop fieldset { margin: 0; padding: 12px; border: 2px solid var(--line); background: #0c1932; }
 #world-workshop legend { color: var(--mint); font-weight: 700; }
 #world-workshop fieldset label { display: block; margin-bottom: 9px; color: var(--sub); }
-#world-workshop select { margin-top: 3px; }
+#world-workshop select { margin-top: 3px; height: 44px; }
 #world-workshop progress { display: block; width: 100%; height: 12px; margin: 6px 0; accent-color: var(--mint); }
 #world-workshop #ww-room-name { max-width: 55%; }
 

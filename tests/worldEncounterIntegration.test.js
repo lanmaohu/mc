@@ -84,7 +84,8 @@ test('MW2-03/08/09 | two authenticated players share one wave and storm; kill, b
   const refresh = setInterval(() => owner.send({ type: 'player_update', ...meadow, isActive: true, weatherActive: true }), 400);
   t.after(() => clearInterval(refresh));
   const warning = await until(() => weather(owner)?.warning, 'full storm warning');
-  assert.equal(warning.impactInMs, 3000);
+  // Subtracting two fractional performance timestamps can leave a sub-nanosecond residue.
+  assert.ok(Math.abs(warning.impactInMs - 3000) < 1e-6);
   clearInterval(refresh);
   host.send({ type: 'world_workshop', action: 'stop', requestId: 'stop1', runId });
   await until(() => !roomState(owner)?.shared && monsters(owner)?.length === 0 &&
