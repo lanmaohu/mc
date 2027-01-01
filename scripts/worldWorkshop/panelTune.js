@@ -15,15 +15,15 @@ const options = values => Object.entries(values).map(([key,text]) => '<option va
 const select = (name,title,values) => '<label>' + title + '<select name="' + name + '">' + options(values) + '</select></label>';
 
 export const tunerMarkup =
-  '<fieldset><legend>01　触发时机</legend>' +
-  select('when','当我',triggers) +
-  select('interval','触发间隔',ranges(5,120,5,' 秒')) +
+  '<fieldset><legend>1. 什么时候？</legend>' +
+  select('when','选择时机',triggers) +
+  select('interval','每隔多久',ranges(5,120,5,' 秒')) +
   select('target','指定目标',{}) +
   select('count','每满多少次',ranges(1,50,1,' 次')) +
-  select('condition','触发时的生命条件',{ any:'不限', half:'生命不高于一半' }) +
+  select('condition','需要检查血量吗？',{ any:'不限', half:'生命不高于一半' }) +
   '<p id="ww-when-tip"></p></fieldset>' +
-  '<fieldset><legend>02　效果</legend>' +
-  select('effect','触发后',effects) +
+  '<fieldset><legend>2. 会发生什么？</legend>' +
+  select('effect','选择效果',effects) +
   select('percent','提升幅度',ranges(10,50,5,'%')) +
   select('duration','持续时间',ranges(1,30,1,' 秒')) +
   select('heal','回复生命',ranges(5,20,5,' 点')) +
@@ -129,7 +129,7 @@ export function readTuner(form, mode) {
 }
 
 export function batchIssue(cards) {
-  if (cards.length > 5) return '最多 5 张，请减少选择。';
+  if (cards.length > 5) return '最多 5 条，请减少选择。';
   if (checkCards(cards)) return '';
   if (cards.filter(card => toRule(card)?.effect.kind === 'weather').length > 1) return '每件作品限一张天气卡，请移除或取消选择。';
   return '规则重复，请修改参数或取消选择。';

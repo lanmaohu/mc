@@ -76,11 +76,6 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 
 #world-workshop :is(.row,.actions,nav,footer) { display: flex; align-items: center; gap: 8px; }
 #world-workshop .row { justify-content: space-between; }
-#world-workshop .village {
-  display: none; flex: none; width: 100%; aspect-ratio: 540 / 74;
-  background: url('./panelVillage.svg') no-repeat center / 100% 100%; image-rendering: pixelated;
-}
-#world-workshop[data-page=prompt]:not(.short) .village { display: block; }
 #world-workshop header {
   padding: 8px var(--pad); border-bottom: 2px solid var(--line);
   background: #0f1c34;
@@ -107,8 +102,18 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 #world-workshop :is(.stack,.scroll) { display: flex; flex-direction: column; gap: var(--gap); }
 #world-workshop :is(.scroll,.stack) > * { flex-shrink: 0; }
 #world-workshop section:not([data-page=prompt]) .scroll > * { width: min(100%,850px); margin-inline: auto; }
-#world-workshop .preview { grid-area: 1 / 2 / 3 / 3; }
-#world-workshop [data-page=prompt] .scroll { display: grid; grid-template-columns: 1fr 1.08fr; align-items: start; gap: 16px; }
+#world-workshop[data-page=prompt]:has(.preview[hidden]):not(:has(details[open])) { --panel-height: 505px; }
+#world-workshop[data-page=review] { --panel-height: 536px; width: min(760px, 100vw - var(--edge-r) - var(--edge-l)); }
+#world-workshop [data-page=prompt] .scroll > * { width: min(100%,660px); margin-inline: auto; }
+#world-workshop [data-page=prompt] .preview { padding-top: 10px; border-top: 1px solid var(--line); }
+#world-workshop [data-page=prompt] footer { justify-content: center; }
+#world-workshop [data-page=prompt] footer p { max-width: 340px; }
+#world-workshop #ww-add-hint { color: var(--sun); }
+#world-workshop [data-page=prompt] h3 { font-size: 19px; }
+#world-workshop section:focus { outline: none; }
+#world-workshop .preview .card .details strong { color: var(--sun); font-size: 13px; }
+#world-workshop .preview .card .details p:first-of-type { margin-top: 0; }
+#world-workshop [data-page=prompt] summary { width: fit-content; }
 #world-workshop footer {
   justify-content: flex-end; border-top: 2px solid var(--line); padding: 10px var(--pad); background: #0f1d35;
 }
@@ -162,7 +167,7 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 #world-workshop .toggle { display: grid; align-self: center; place-items: center; min-width: 44px; height: 44px; }
 #world-workshop input[type=checkbox] { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--mint); cursor: pointer; }
 #world-workshop #ww-blocked { border-top: 2px solid var(--line); padding-top: 12px; }
-#world-workshop #ww-blocked::before { content: '以下卡片不启用'; color: var(--sun); }
+#world-workshop #ww-blocked::before { content: '以下规则这次不用'; color: var(--sun); }
 #world-workshop #ww-tuner { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 #world-workshop fieldset { margin: 0; padding: 12px; border: 2px solid var(--line); background: #0c1932; }
 #world-workshop legend { color: var(--mint); font-weight: 700; }
@@ -225,11 +230,8 @@ body.touch-mode #world-workshop-hud button { font-size: 11px; padding-inline: 5p
 }
 @media (max-width: 760px) {
   #world-workshop { --panel-height: 840px; }
-  #world-workshop [data-page=prompt] .scroll { display: flex; gap: 9px; }
-  #world-workshop [data-page=prompt]:has(#ww-suggestions > *) #ww-help { display: none; }
   #world-workshop textarea { height: 100px; }
-  #world-workshop header:has([data-act=status][hidden]) .wide { display: inline-block; }
-  #world-workshop [data-page=prompt] .stack { width: 100%; }
+  #world-workshop header:has([data-act=status]:not([hidden])) [data-act=home]:not([hidden]) ~ h2 { display: none; }
   #world-workshop nav { display: grid; grid-template-columns: 1.2fr 1.2fr .8fr 1.2fr; gap: 4px; }
   #world-workshop nav button { padding: 3px; white-space: nowrap; }
   #world-workshop #ww-tuner { grid-template-columns: 1fr; }
@@ -249,7 +251,7 @@ body.touch-mode #world-workshop-hud button { font-size: 11px; padding-inline: 5p
 @media (max-width: 365px) {
   #world-workshop { --pad: 6px; }
   #world-workshop .row { gap: 5px; }
-  #world-workshop header:has([data-act=status][hidden]) .wide { display: none; }
+  #world-workshop header:has([data-act=home]:not([hidden])) h2 { display: none; }
   #world-workshop h2 { font-size: 15px; }
   #world-workshop h3 { font-size: 14px; }
   #world-workshop button { font-size: 12px; padding-inline: 4px; }
@@ -262,3 +264,98 @@ body.touch-mode #world-workshop-hud button { font-size: 11px; padding-inline: 5p
 #world-workshop.short header { position: sticky; top: 0; z-index: 1; }
 #world-workshop.short footer { padding-block: 6px; }
 #world-workshop.short :is(input,textarea,select) { scroll-margin-top: 66px; }
+
+/* The start page has just one selection and one row of actions. */
+#world-workshop[data-page=home], #world-workshop[data-page=prompt] {
+  width: min(940px, 100vw - var(--edge-r) - var(--edge-l));
+  --panel-height: 542px;
+}
+#world-workshop[data-page=prompt] { width: min(720px, 100vw - var(--edge-r) - var(--edge-l)); --panel-height: 672px; }
+#world-workshop[data-page=home] {
+  --pad: 22px;
+  background: #111e3b;
+  border-color: #4869a3;
+}
+#world-workshop[data-page=home] header { border: 0; background: transparent; padding-block: 14px 0; }
+#world-workshop [data-page=home] .scroll { padding-block: 12px; gap: 16px; }
+#world-workshop section[data-page=home] .scroll > * { width: 100%; }
+#world-workshop #ww-welcome { font-size: 27px; margin-bottom: 3px; }
+#world-workshop [data-page=home] p { font-size: 14px; }
+#world-workshop .choices {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px;
+}
+#world-workshop .choices button {
+  display: flex; flex-direction: column; position: relative; gap: 10px;
+  padding: 10px; border: 3px solid #344e82; background: #192d53; color: var(--ink);
+  text-align: left; line-height: 1.5;
+}
+#world-workshop .choices button[aria-pressed=true] {
+  background: #1e3861; border-color: var(--sun); box-shadow: 0 0 0 2px #ffdc7226;
+}
+#world-workshop .choices button[aria-pressed=true]::after {
+  content: '✓'; position: absolute; right: 6px; top: 6px;
+  display: grid; place-items: center; width: 25px; height: 25px; background: var(--sun);
+  color: #152039; font-size: 18px; font-weight: 900; border: 2px solid #101c30;
+}
+#world-workshop .choices button:focus-visible { outline: 1px dashed #ffe8a4; outline-offset: 3px; }
+#world-workshop .choices .scene {
+  width: 100%; aspect-ratio: 16 / 9; background: #071229 center / cover no-repeat;
+  image-rendering: pixelated; box-shadow: 0 0 0 2px #0a152a; flex: none;
+}
+#world-workshop [data-index="0"] .scene { background-image: url('./jump.svg'); }
+#world-workshop [data-index="1"] .scene { background-image: url('./heal.svg'); }
+#world-workshop [data-index="2"] .scene { background-image: url('./storm.svg'); }
+#world-workshop .caption strong { display: block; font-size: 18px; margin-bottom: 3px; }
+#world-workshop .caption span { color: #d6e4fc; font-size: 14px; font-weight: 500; }
+#world-workshop [data-page=home] footer {
+  flex-wrap: wrap; padding: 6px var(--pad) var(--pad); gap: 12px;
+  border: 0; background: transparent;
+}
+#world-workshop footer #ww-home-hint { flex-basis: 100%; }
+#world-workshop [data-page=home] footer button { min-height: 50px; font-size: 16px; padding-inline: 22px; }
+#world-workshop [data-page=home] [data-act=play] { flex: 1; font-size: 19px; }
+
+@media (max-width: 760px), (max-height: 590px) {
+  #world-workshop[data-page=home] { --pad: 12px; }
+  #world-workshop[data-page=home] header { padding-top: 8px; }
+  #world-workshop [data-page=home] .scroll { gap: 10px; padding-block: 8px; }
+  #world-workshop .choices { gap: 9px; }
+  #world-workshop .choices button { padding: 7px; }
+  #world-workshop .caption strong { font-size: 16px; }
+  #world-workshop .caption span, #world-workshop [data-page=home] p { font-size: 13px; }
+  #world-workshop #ww-welcome { font-size: 22px; }
+  #world-workshop [data-page=home] footer { gap: 8px; }
+  #world-workshop [data-page=home] footer button { min-height: 44px; padding-inline: 8px; font-size: 14px; }
+}
+@media (max-width: 680px) and (orientation: portrait) {
+  #world-workshop[data-page=home] { --panel-height: 626px; }
+  #world-workshop .choices { grid-template-columns: 1fr; }
+  #world-workshop .choices button { flex-direction: row; align-items: center; min-height: 104px; }
+  #world-workshop .choices .scene { width: min(35%,120px); aspect-ratio: 5/4; }
+  #world-workshop .choices button[aria-pressed=true]::after { right: auto; left: 4px; top: 4px; }
+  #world-workshop [data-page=home] [data-act=play] { flex-basis: 100%; }
+  #world-workshop [data-page=home] footer button { flex: 1; }
+  #world-workshop footer #ww-preview-hint { flex-basis: 100%; max-width: none; }
+}
+@media (max-height: 510px) and (orientation: landscape) {
+  #world-workshop[data-page=home] { --pad: 9px; }
+  #world-workshop[data-page=home] header { padding-top: 4px; }
+  #world-workshop [data-page=home] .scroll { gap: 6px; padding-block: 4px; }
+  #world-workshop #ww-welcome { display: inline; font-size: 17px; margin-right: 10px; }
+  #world-workshop #ww-welcome + p { display: inline; font-size: 12px; }
+  #world-workshop .choices button { padding: 5px; gap: 4px; }
+  #world-workshop .choices .scene { aspect-ratio: auto; height: clamp(46px, 22dvh, 105px); }
+  #world-workshop .caption { line-height: 1.32; }
+  #world-workshop .caption strong { display: inline; font-size: 14px; margin-right: 5px; }
+  #world-workshop .caption span { font-size: 12px; }
+  #world-workshop [data-page=home] footer { gap: 5px; }
+  #world-workshop [data-page=home] [data-act=play] { min-width: 0; font-size: 16px; }
+}
+@media (max-height: 615px) and (orientation: portrait) {
+  #world-workshop .choices .scene { width: 32%; aspect-ratio: 5/4; }
+  #world-workshop .choices button { padding: 4px; gap: 6px; min-height: 80px; }
+  #world-workshop .caption { line-height: 1.3; }
+  #world-workshop .caption strong { font-size: 15px; margin-bottom: 2px; }
+  #world-workshop .caption span { font-size: 12px; }
+  #world-workshop .choices { gap: 7px; }
+}

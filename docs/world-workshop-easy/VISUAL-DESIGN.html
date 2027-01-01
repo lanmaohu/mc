@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>主世界 AI 创造工坊 — 视觉设计稿</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#091124;color:#eef4ff;font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;line-height:1.45;overflow-x:hidden}
+.stage{min-height:100vh;padding:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#0b1530;background-image:linear-gradient(rgba(74,108,184,.12) 1px,transparent 1px),linear-gradient(90deg,rgba(74,108,184,.12) 1px,transparent 1px);background-size:20px 20px}
+.hud{width:100%;max-width:920px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#b8cbef}
+.hud-pill{background:#111f42;border:2px solid #2d4785;padding:5px 10px;display:inline-flex;align-items:center;gap:8px}
+.modal{width:100%;max-width:920px;background:#111d3d;border:3px solid #3c5ca3;box-shadow:0 0 0 3px #060c1c,0 18px 42px rgba(0,0,0,.65);padding:20px}
+.m-hd{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.brand-g{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.brand{font-size:15px;font-weight:800;letter-spacing:.03em;color:#ffffff}
+.badge{font-size:12px;font-weight:700;padding:2px 8px;background:#1d356b;border:2px solid #5982d9;color:#cfe0ff}
+.badge-g{background:#3a2f12;border-color:#ffd166;color:#ffe699}
+.badge-m{background:#11382d;border-color:#45e3a2;color:#a8f7d6}
+.badge-r{background:#3d1722;border-color:#ff6b7a;color:#ffc2c8}
+.btn,.close,.card,.chip{user-select:none}
+[tabindex="0"]:focus-visible{outline:3px solid #63f2b6;outline-offset:2px}
+.close{min-width:44px;min-height:44px;padding:0 12px;background:#182954;border:2px solid #4464ab;color:#dbe8ff;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:700}
+.ic{width:14px;height:14px;display:inline-block;flex-shrink:0}
+.hero-t{margin:12px 0 4px;font-size:28px;font-weight:800;color:#ffffff;letter-spacing:.02em}
+.hero-sub{margin:0 0 16px;font-size:13px;color:#9eb7e6}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:18px}
+.card{background:#172652;border:3px solid #304985;padding:10px;display:flex;flex-direction:column;gap:10px;position:relative}
+.card.sel{background:#1e3166;border-color:#ffd166;box-shadow:0 0 0 3px rgba(255,209,102,.24),inset 0 0 0 1px #ffd166}
+.sel-tag{position:absolute;top:14px;right:14px;background:#ffd166;color:#14213d;font-size:11px;font-weight:800;padding:2px 6px;display:inline-flex;align-items:center;gap:4px;border:2px solid #14213d}
+.art{width:100%;aspect-ratio:16/10;display:block;border:2px solid #081024;background:#081024}
+.c-body{display:flex;flex-direction:column;gap:4px;min-width:0}
+.c-t{font-size:17px;font-weight:800;color:#ffffff}
+.c-d{font-size:13px;color:#c9daf8;line-height:1.4}
+.acts{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}
+.btn{min-height:44px;padding:10px 16px;font-size:14px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;text-align:center;border:2px solid #4969b2;background:#1b2d5e;color:#eaf2ff}
+.btn-p{flex:1 1 240px;min-height:48px;font-size:18px;background:#45e3a2;color:#082419;border:3px solid #a4fad6;box-shadow:0 4px 0 #188c5e}
+.btn-g{background:#ffd166;color:#1b1505;border:2px solid #fff0b8;box-shadow:0 3px 0 #b3861e}
+.btn-r{background:#4d1a26;color:#ffd6db;border:2px solid #ff6b7a}
+.btn-sm{min-height:44px;padding:8px 12px;font-size:13px}
+.states{width:100%;max-width:960px;margin:20px auto 48px;padding:0 16px}
+.sec-hd{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:14px;border-bottom:2px solid #263d73;padding-bottom:10px}
+.sec-t{margin:0;font-size:19px;font-weight:800;color:#ffe699}
+.sec-s{font-size:12px;color:#9eb7e6}
+.s-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.panel{background:#111d3d;border:3px solid #2f4985;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.p-hd{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.p-t{font-size:15px;font-weight:800;color:#ffffff}
+.ac{font-size:11px;font-weight:800;padding:2px 7px;background:#1a3066;border:2px solid #ffd166;color:#ffe699}
+.box{background:#0c1630;border:2px solid #2a4278;padding:10px;font-size:13px;color:#d8e6ff}
+.box-ok{border-color:#35b884;background:#0d2621}
+.box-err{border-color:#e85d6b;background:#2b121c}
+.box-warn{border-color:#e0b241;background:#29210e}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{min-height:44px;padding:6px 10px;background:#192b59;border:2px solid #4464ab;color:#d9e7ff;font-size:12px;font-weight:700;display:inline-flex;align-items:center}
+.row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.meta{font-size:12px;color:#9db6e6}
+.bar{height:10px;background:#192b59;border:2px solid #4364ad;overflow:hidden;margin-top:6px}
+.bar-f{width:62%;height:100%;background:#45e3a2}
+.ul{margin:4px 0 0;padding-left:18px;font-size:12px;color:#cfe0ff}
+.ul li{margin-bottom:3px}
+.focus-demo{outline:3px solid #63f2b6;outline-offset:2px}
+@media(max-width:740px){.s-grid{grid-template-columns:1fr}}
+@media(max-width:640px){
+.stage{padding:10px 8px;justify-content:flex-start;min-height:auto}
+.modal{padding:12px}
+.hero-t{font-size:21px;margin:8px 0 2px}
+.hero-sub{font-size:12px;margin-bottom:10px}
+.cards{grid-template-columns:1fr;gap:9px;margin-bottom:12px}
+.card{flex-direction:row;align-items:center;padding:8px;gap:10px}
+.art{width:112px;min-width:112px;aspect-ratio:16/11;flex-shrink:0}
+.sel-tag{top:6px;right:6px;font-size:10px;padding:1px 5px}
+.c-t{font-size:15px}
+.c-d{font-size:12px;line-height:1.35}
+.acts{gap:8px}
+.btn-p{flex:1 1 100%;min-height:46px;font-size:17px}
+.acts .btn-s{flex:1 1 calc(50% - 4px);padding:8px 6px;font-size:13px}
+.states{padding:0 10px}
+}
+@media(max-height:540px)and(min-width:641px){
+.stage{padding:8px 12px}.modal{padding:12px}.hero-t{font-size:22px;margin:4px 0}.hero-sub{margin-bottom:8px}.cards{gap:10px;margin-bottom:10px}
+}
+</style>
+</head>
+<body>
+<main class="stage">
+  <div class="hud">
+    <span class="hud-pill">入口在游戏菜单或触屏「更多」里的 AI 创造工坊</span>
+    <span class="hud-pill">AC-01 首屏看图直玩 · 点卡仅切换 · 两次点击开玩</span>
+  </div>
+  <section class="modal" aria-label="主世界 AI 创造工坊弹窗">
+    <header class="m-hd">
+      <div class="brand-g">
+        <span class="brand">AI 创造工坊</span>
+        <span class="badge">单机</span>
+      </div>
+      <div class="close" tabindex="0" role="button" aria-label="关闭工坊">
+        <svg class="ic" viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M1 1h1v1H1zm5 0h1v1H6zM2 2h1v1H2zm3 0h1v1H5zM3 3h1v1H3zM2 4h1v1H2zm3 0h1v1H5zM1 5h1v1H1zm5 0h1v1H6z"/></svg>
+        <span>关闭</span>
+      </div>
+    </header>
+    <h1 class="hero-t">今天想怎么玩？</h1>
+    <p class="hero-sub">编辑期间游戏仍在继续 · 选好玩法，点「开始玩」 · 这里不消耗 AI 次数</p>
+    <div class="cards">
+      <article class="card sel" tabindex="0">
+        <span class="sel-tag">
+          <svg class="ic" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><path fill="#14213d" d="M1 5h2v2H1zm2 2h2v2H3zm2-2h2v2H5zm2-2h2v2H7zm1-1h2v2H8z"/></svg>
+          已选
+        </span>
+        <svg class="art" viewBox="0 0 64 40" shape-rendering="crispEdges" aria-hidden="true">
+          <rect width="64" height="40" fill="#52b6ec"/><rect y="14" width="64" height="12" fill="#84d2f6"/><rect y="24" width="64" height="6" fill="#c7ecfd"/>
+          <rect x="52" y="4" width="6" height="6" fill="#ffe66d"/><rect x="53" y="5" width="4" height="4" fill="#fff7c2"/>
+          <path fill="#fff" d="M6 6h8v2h2v2H4V8h2zm22 3h10v2h2v2H26v-2h2z"/>
+          <path fill="#3f8f5c" d="M0 24h10v2h8v2h10v4H0zm38 2h8v-2h10v-2h8v10H38z"/><path fill="#2c6e49" d="M16 28h14v-2h12v6H16z"/>
+          <rect y="32" width="22" height="8" fill="#6b4c35"/><rect y="30" width="22" height="3" fill="#57cc52"/>
+          <rect x="46" y="31" width="18" height="9" fill="#6b4c35"/><rect x="46" y="29" width="18" height="3" fill="#57cc52"/>
+          <rect x="16" y="25" width="8" height="5" fill="#7c8da6"/><rect x="16" y="25" width="8" height="1" fill="#c7d5e8"/><rect x="18" y="27" width="2" height="2" fill="#5c6b82"/>
+          <rect x="28" y="21" width="8" height="5" fill="#7c8da6"/><rect x="28" y="21" width="8" height="1" fill="#c7d5e8"/><rect x="33" y="23" width="2" height="2" fill="#5c6b82"/>
+          <rect x="40" y="17" width="8" height="5" fill="#7c8da6"/><rect x="40" y="17" width="8" height="1" fill="#c7d5e8"/><rect x="42" y="19" width="2" height="2" fill="#5c6b82"/>
+          <path fill="#63f2b6" d="M31 18h2v2h-2zm-2-2h6v1h-6zm2-2h2v1h-2z"/><rect x="28" y="20" width="8" height="1" fill="#ffd166"/>
+          <rect x="30" y="6" width="4" height="4" fill="#f4b183"/><rect x="30" y="5" width="4" height="2" fill="#4a3123"/><rect x="29" y="10" width="6" height="4" fill="#2b84e8"/><path fill="#1e3a5f" d="M29 14h2v2h-2zm4-1h2v2h-2z"/>
+        </svg>
+        <div class="c-body">
+          <div class="c-t">跳跳石</div>
+          <div class="c-d">每放 1 块石头，跳高 50% 持续 6 秒</div>
+        </div>
+      </article>
+      <article class="card" tabindex="0">
+        <svg class="art" viewBox="0 0 64 40" shape-rendering="crispEdges" aria-hidden="true">
+          <rect width="64" height="40" fill="#3a1c47"/><rect y="9" width="64" height="10" fill="#8c3242"/><rect y="18" width="64" height="9" fill="#d96432"/><rect y="26" width="64" height="6" fill="#f4a259"/>
+          <rect x="26" y="22" width="12" height="8" fill="#ffd166"/><rect x="28" y="20" width="8" height="2" fill="#ffe699"/>
+          <path fill="#241333" d="M4 16h2v-3h2v3h2v3h2v3h2v10H0V22h2v-3h2zm50 1h2v-3h2v3h2v3h2v3h2v9H50V23h2v-3h2z"/>
+          <path fill="#170c24" d="M0 30h64v10H0zm14-4h2v-2h2v2h2v4h-6zm30 0h2v-2h2v2h2v4h-6z"/>
+          <path fill="#c8f4f9" d="M25 8h3v3h-3zm-2 3h3v3h-3zm-2 3h3v3h-3zm-2 3h3v3h-3zm-2 3h3v3h-3z"/>
+          <path fill="#fff" d="M26 8h2v2h-2zm-2 3h2v2h-2zm-2 3h2v2h-2zm-2 3h2v2h-2z"/>
+          <path fill="#ffd166" d="M13 19h2v2h2v2h2v2h2v2h-2v-2h-2v-2h-2v-2h-2z"/><path fill="#7a4424" d="M14 24h2v2h-2zm-2 2h2v2h-2z"/><rect x="10" y="27" width="3" height="3" fill="#ffd166"/>
+          <path fill="#e63946" d="M37 12h4v2h4v-2h4v2h2v6h-2v2h-2v2h-2v2h-4v-2h-2v-2h-2v-2h-2v-6h2z"/>
+          <path fill="#ff8fa3" d="M37 14h2v4h-2zm2-2h2v2h-2z"/><path fill="#63f2b6" d="M48 8h2v2h-2zm4 4h2v2h-2zm-18 0h2v2h-2zm16 14h2v2h-2z"/>
+        </svg>
+        <div class="c-body">
+          <div class="c-t">打怪回血</div>
+          <div class="c-d">每打败 1 只怪，回复 10 点生命</div>
+        </div>
+      </article>
+      <article class="card" tabindex="0">
+        <svg class="art" viewBox="0 0 64 40" shape-rendering="crispEdges" aria-hidden="true">
+          <rect width="64" height="40" fill="#130c29"/><rect y="10" width="64" height="12" fill="#25164a"/><rect y="20" width="64" height="10" fill="#37226b"/>
+          <path fill="#1b1138" d="M0 0h64v8H54v2H38V8H24v3H8V8H0z"/>
+          <path fill="#ffd166" d="M28 6h4v4h-2v2h4v4h-3v4h-2v-4h-3v-4h2v-2h-2z"/><path fill="#fff8d6" d="M29 7h2v3h-1v2h2v3h-2v-3h-2v-2h1z"/>
+          <rect y="30" width="64" height="10" fill="#1a2238"/><rect y="29" width="64" height="2" fill="#273554"/>
+          <rect x="5" y="21" width="12" height="9" fill="#463a5e"/><path fill="#2a1f3d" d="M3 21h16v-2h-2v-2h-2v-2H7v2H5v2H3z"/><rect x="8" y="23" width="3" height="3" fill="#ffd166"/><rect x="13" y="25" width="2" height="5" fill="#241933"/>
+          <rect x="21" y="23" width="10" height="7" fill="#52436e"/><path fill="#2a1f3d" d="M19 23h14v-2h-2v-2h-8v2h-2z"/><rect x="24" y="25" width="4" height="3" fill="#ffb703"/>
+          <path fill="#5b8c5a" d="M40 22h3v3h-3zm8 1h3v3h-3zm8-1h3v3h-3z"/><path fill="#2d3b4e" d="M40 25h3v5h-3zm8 1h3v4h-3zm8-1h3v5h-3z"/><path fill="#a8f9b8" d="M40 23h1v1h-1zm8 1h1v1h-1zm8-1h1v1h-1z"/>
+          <path fill="#7a8ce0" d="M6 12h1v3H6zm12 2h1v3h-1zm20 1h1v3h-1zm12-2h1v3h-1zm8 4h1v3h-1zm-42 3h1v3h-1zm28 2h1v3h-1z"/>
+        </svg>
+        <div class="c-body">
+          <div class="c-t">雷夜守村</div>
+          <div class="c-d">下次入夜雷暴 20 秒，最多来 3 只巡逻兵，打败每怪回 10 点</div>
+        </div>
+      </article>
+    </div>
+    <div class="acts">
+      <div class="btn btn-p" tabindex="0" role="button">开始玩</div>
+      <div class="btn btn-s" tabindex="0" role="button">用一句话创造</div>
+      <div class="btn btn-s" tabindex="0" role="button">更多设置</div>
+    </div>
+  </section>
+</main>
+<section class="states" aria-label="静态状态与 AC 覆盖清单">
+  <div class="sec-hd">
+    <h2 class="sec-t">核心交互状态标注（桌面 / 390px 手机自适应）</h2>
+    <span class="sec-s">静态稿无脚本无表单 · 覆盖 AC-01 至 AC-05 及已确定行为</span>
+  </div>
+  <div class="s-grid">
+    <article class="panel">
+      <div class="p-hd"><span class="p-t">1. 一句话创造 · 填写与白话预览</span><span class="ac">AC-02</span></div>
+      <div class="box">
+        <div class="row"><strong>输入玩法描述</strong><span class="meta">17 / 200 字</span></div>
+        <div style="margin-top:6px;color:#fff">每放一块石头跳高一点，打怪还能回血</div>
+      </div>
+      <div class="chips">
+        <span class="chip" tabindex="0">点填 放石头跳更高</span>
+        <span class="chip" tabindex="0">点填 打怪回血</span>
+        <span class="chip" tabindex="0">点填 雷夜守村</span>
+      </div>
+      <div class="row">
+        <span class="meta">AI 剩余 5 次</span>
+        <span class="btn btn-sm" tabindex="0">请 AI 生成</span><span class="btn btn-sm">按示例生成 · 免费</span>
+      </div>
+      <div class="box box-ok">
+        <strong>白话预览（2 条个人规则）</strong>
+        <ul class="ul"><li>每放 1 块石头，跳高 50% 持续 6 秒</li><li>每打败 1 只怪，回复 10 点生命</li></ul>
+      </div>
+      <div class="acts">
+        <span class="btn btn-p btn-sm" tabindex="0">直接开始</span>
+        <span class="btn btn-sm" tabindex="0">去编辑</span>
+      </div>
+    </article>
+    <article class="panel">
+      <div class="p-hd"><span class="p-t">2. AI 等待中与失败重试</span><span class="ac">AC-02</span></div>
+      <div class="box">
+        <div class="row"><strong>AI 正在理解你的想法…</strong><span class="badge badge-m">正在生成</span></div>
+        <div class="bar"><div class="bar-f"></div></div>
+        <div class="meta" style="margin-top:6px">不会自动开局，生成后先看白话预览</div>
+      </div>
+      <div class="box box-err">
+        <div class="row"><strong>没生成成功，AI 暂时不可用</strong><span class="badge badge-r">改用免费按钮</span></div>
+        <div class="meta" style="margin-top:4px;color:#ffd0d6">AI 暂不可用时，也能免费按示例试一试。</div>
+      </div>
+      <div class="acts">
+        <span class="btn btn-g btn-sm" tabindex="0">重试</span>
+        <span class="btn btn-sm" tabindex="0">改用免费示例识别</span>
+      </div>
+    </article>
+    <article class="panel">
+      <div class="p-hd"><span class="p-t">3. 更多设置 · 空草稿与空作品</span><span class="ac">AC-03</span></div>
+      <div class="chips">
+        <span class="chip">草稿编辑 0/5 条</span>
+        <span class="chip">6 组内置示例</span>
+        <span class="chip">撤销</span>
+        <span class="chip">本机作品 0</span>
+      </div>
+      <div class="box">
+        <strong>空草稿态</strong>
+        <div class="meta" style="margin-top:4px">当前还没有规则。可先看 6 组示例再编辑，或最多手动编辑 5 条规则。</div>
+      </div>
+      <div class="box">
+        <strong>空作品与数据隔离</strong>
+        <div class="meta" style="margin-top:4px">暂无本机存档作品。首页快捷玩绝不覆盖未保存草稿或已有作品。</div>
+      </div>
+    </article>
+    <article class="panel">
+      <div class="p-hd"><span class="p-t">4. 风险确认与全员 20 秒投票</span><span class="ac">AC-04</span></div>
+      <div class="box box-warn">
+        <div class="row"><strong>确认启动 · 雷夜守村</strong><span class="badge badge-g">自由试玩房</span></div>
+        <ul class="ul">
+          <li>天气和怪物影响全房，只有发起人打怪能回血</li>
+          <li>风险提醒 触发 20 秒雷暴并在身边出现最多 3 只亡灵巡逻兵，雷电和怪物可能伤到你和队友</li>
+          <li>生效时机 等待下次天黑时生效，不删减规则，不自动开局</li>
+        </ul>
+      </div>
+      <div class="acts">
+        <span class="btn btn-g btn-sm" tabindex="0">发起 20 秒全员投票</span>
+        <span class="btn btn-sm" tabindex="0">返回</span>
+      </div>
+    </article>
+    <article class="panel">
+      <div class="p-hd"><span class="p-t">5. 生存房受限与改玩推荐</span><span class="ac">AC-04</span></div>
+      <div class="box box-err">
+        <div class="row"><strong>无法在生存房开启 · 雷夜守村</strong><span class="badge badge-r">生存房受限</span></div>
+        <div class="meta" style="margin-top:4px;color:#ffd0d6">生存房不允许改动天气、刷怪或掉落，因此不能直接启动此玩法。</div>
+      </div>
+      <div class="box box-ok">
+        <div class="row"><strong>推荐改玩 · 打怪回血</strong><span class="badge badge-m">仅本人回血</span></div>
+        <div class="meta" style="margin-top:4px">只有草稿区允许再次确认后，单独开启仅本人回血等个人玩法。</div>
+      </div>
+      <div class="acts">
+        <span class="btn btn-p btn-sm" tabindex="0">改玩打怪回血</span>
+        <span class="btn btn-sm" tabindex="0">去草稿区查看</span>
+      </div>
+    </article>
+    <article class="panel">
+      <div class="p-hd"><span class="p-t">6. 使用中替换 / 停止与多端焦点</span><span class="ac">AC-03 · AC-05</span></div>
+      <div class="box">
+        <div class="row">
+          <span>右上角状态 <strong>运行中 · 跳跳石</strong></span>
+          <span class="btn btn-r btn-sm" tabindex="0">查看进度 / 停止</span>
+        </div>
+      </div>
+      <div class="box box-warn">
+        <strong>替换确认</strong>
+        <div class="meta" style="margin-top:4px">启动「打怪回血」将替换当前正在运行的玩法。</div>
+      </div>
+      <div class="acts">
+        <span class="btn btn-p btn-sm focus-demo" tabindex="0">确认替换（焦点环示意）</span>
+        <span class="btn btn-sm" tabindex="0">保持当前</span>
+      </div>
+      <div class="meta">支持电脑、小屏手机、窄屏与横屏，按钮够大好点按，支持左右方向键切换卡片与中文输入。</div>
+    </article>
+  </div>
+</section>
+</body>
+</html>

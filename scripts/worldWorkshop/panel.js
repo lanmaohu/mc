@@ -1,9 +1,10 @@
 import { chatLength } from '../chatRules.js';
-import { describeCard, restriction, toRule } from './rules.js';
+import { describeCard, restriction } from './rules.js';
 import { openLibrary, workName, WorldDraft } from './draft.js';
 import { Suggestions } from './suggestions.js';
 import { cardNode, markup, modeNames, samples, workNode } from './panelView.js';
-import { activation, batchIssue, checkEdit, fillTuner, readTuner } from './panelTune.js';
+import { presets, presetCards, playPlan } from './playOptions.js';
+import { batchIssue, checkEdit, fillTuner, readTuner } from './panelTune.js';
 import { createStatus } from './panelStatus.js';
 import './panel.css';
 
@@ -36,21 +37,57 @@ export function createWorldPanel({
   const prompt = field('prompt');
   const workInput = field('work-name');
   const form = field('tuner');
-  const confirmBar = $('[data-page="works"] footer');
+  const confirmBar = $('section[data-page="works"] footer');
+  const choices = [...dialog.querySelectorAll('[data-act="choose"]')];
   const proposals = new Suggestions({ online, send, scope }, renderPrompt);
   const status = createStatus({ dialog, hud, field, button, mode, onInspect, onStopShared, onVote, onStop });
   let draft, owner, library, confirmation, editIndex, review, composing = false, previousPage;
 
-  function page(name) {
+  let choice = 0;
+
+  function page(name, focus) {
     dialog.dataset.page = name;
     dialog.scrollTop = 0;
     for (const node of dialog.querySelectorAll('[data-page]')) node.hidden = node.dataset.page !== name;
+    $('nav').hidden = !['draft','add','works'].includes(name);
+    button('home').hidden = name === 'home';
     for (const tab of dialog.querySelectorAll('nav button')) tab.setAttribute('aria-pressed',tab.dataset.act === name);
     if (name !== 'status') {
       confirmation = null;
       confirmBar.hidden = true;
     }
-    $('[data-page="' + name + '"] .scroll').scrollTop = 0;
+    const pane = $('section[data-page="' + name + '"]');
+    pane.querySelector('.scroll').scrollTop = 0;
+    if (dialog.open) {
+      const target = focus || (name === 'home' ? choices[choice] : pane);
+      if (target === pane) pane.tabIndex = -1;
+      target.focus({preventScroll:true});
+    }
+  }
+
+  function plan(cards, partial = false) {
+    return playPlan(cards,{mode:mode(), running:status.running, room:status.room, partial});
+  }
+
+  function renderHome() {
+    const {issue, shared} = plan(presetCards(choice));
+    const restricted = choice === 2 && mode() === 'survival';
+    const hint = field('home-hint');
+    hint.classList.toggle('warning', !!issue);
+    hint.textContent = restricted ? '生存房不能改天气或召唤怪物。试试「打怪回血」吧！'
+      : issue || (shared ? mode() === 'freeplay' ? '会影响整个房间。先看详情，再请大家同意。'
+        : '雷电和怪物可能伤到你。开始前可以先看详情。' : '');
+    button('play').disabled = !!issue && !restricted;
+    button('play').textContent = restricted ? '改选打怪回血' : issue ? '暂时不能玩' : shared ? '查看玩法' : '开始玩';
+  }
+
+  function choose(index) {
+    choice = index;
+    choices.forEach((el,i) => {
+      el.setAttribute('aria-pressed',i === choice);
+      el.tabIndex = i === choice ? 0 : -1;
+    });
+    renderHome();
   }
 
   function renderPrompt() {
@@ -58,26 +95,34 @@ export function createWorldPanel({
     const busy = pending?.action === 'suggest';
     const count = chatLength(prompt.value);
     const invalid = !count || count > 200;
-    field('quota').textContent = proposals.status;
+    field('quota').textContent = online() ? proposals.status : '单机 · 免费';
     field('count').textContent = count + ' / 200';
     prompt.setAttribute('aria-invalid',count > 200);
+    prompt.placeholder = available ? '比如，我想天黑后也能看清路。' : '点下面的例子，再试着改改数字。';
     dialog.querySelectorAll('[data-act="sample"]').forEach((el, i) =>
       el.setAttribute('aria-pressed',prompt.value === samples[i].text));
     button('generate').hidden = !available;
     button('generate').disabled = busy || invalid;
-    button('generate').textContent = busy ? '生成中…' : '生成 AI 建议';
+    button('generate').classList.toggle('primary',!preview);
+    button('generate').textContent = busy ? '正在想办法…' : '请 AI 生成';
     button('local').disabled = invalid;
-    button('local').classList.toggle('primary',!available);
-    field('help').textContent = available ? '本地解析免费。生成 AI 建议只发送描述和草稿卡片，并消耗次数。'
-      : '本地解析免费，按示例句式填写。也可直接手调。';
-    field('source').textContent = preview?.source || '建议预览';
+    button('local').classList.toggle('primary',!available && !preview);
+    field('help').textContent = available ? '请 AI 生成会用 1 次，只发送这段话和草稿里的规则。'
+      : '照着例子写，每句写一种效果。可以改数字，也可以直接试试。';
     field('feedback').classList.toggle('warning',!!message || count > 200);
-    field('feedback').textContent = count > 200 ? '描述超过 200 字，请删减后再试。'
-      : busy ? '正在生成建议… 你也可以直接使用本地解析。' : message;
-    field('empty-preview').hidden = !!preview || busy || !!message;
+    const feedback = message.replaceAll('本地解析','按示例生成').replaceAll('手调','自己编辑')
+      .replace(/第 (\d+) 条的句式不支持，请参照示例或手动调整。/, '没看懂第 $1 句。点上面的例子，改改数字再试。');
+    field('feedback').textContent = count > 200 ? '超过 200 字了，删掉一些再试。'
+      : busy ? 'AI 正在读你的想法。你也可以按示例免费生成。' : feedback;
+    const firstPreview = preview && $('.preview').hidden;
+    field('source').textContent = preview?.source === 'AI 建议' ? 'AI 建议' : '按示例生成';
+    $('.preview').hidden = $('section[data-page="prompt"] footer').hidden = !preview;
     field('suggestions').replaceChildren(...(preview?.cards || []).map((card,index) =>
       cardNode(card,mode(),{index,selected:preview.selected[index],preview:true})));
     renderSelection();
+    if (firstPreview && dialog.dataset.page === 'prompt') {
+      $('.preview').scrollIntoView({block:'nearest'});
+    }
   }
 
   function picked() {
@@ -86,30 +131,31 @@ export function createWorldPanel({
   }
 
   function renderSelection() {
+    if (!proposals.preview) return;
     const cards = picked();
+    const {issue,shared,night} = plan(cards);
     const conflict = batchIssue([...draft.current.cards,...cards]);
-    field('picked').hidden = !proposals.preview;
-    field('picked').textContent = '已勾选 ' + cards.length + ' 条';
-    button('apply').textContent = cards.length ? '应用 ' + cards.length + ' 条到草稿' : '应用到草稿';
+    button('direct').disabled = !!issue;
+    button('direct').textContent = shared ? '查看玩法' : '直接开始';
+    field('preview-hint').textContent = !cards.length ? '请选一个想玩的效果。'
+      : issue || (shared ? '开始前会让你确认影响。' : night ? '入夜的效果要等下次天黑。' : '只玩上面选中的效果。');
+    field('preview-hint').classList.toggle('warning',!!issue);
+    button('apply').textContent = draft.current.cards.length ? '加入草稿' : '去编辑';
     button('apply').disabled = !cards.length || !!conflict;
-    field('add-hint').classList.toggle('warning',!!conflict);
-    const vote = mode() === 'freeplay' && activation(cards,mode()).shared;
-    field('add-hint').textContent = conflict || (vote ? '自由试玩需全员同意才能启用。' : '应用后可手调，需另行启用。');
+    field('add-hint').textContent = conflict ? '不能加入草稿。' + conflict : '';
   }
 
   function renderState() {
-    const {allowed,blocked,shared} = activation(draft.playable(),mode());
+    const {allowed,blocked,issue} = plan(draft.playable(),true);
     const count = allowed.length;
-    const {proposal,shared:current} = status.room;
-    const lock = current && (current.own || shared) ? '请先停止共享玩法，再启用新作品。'
-      : proposal && (proposal.own || shared) ? '正在投票，请等待结果。' : '';
-    field('state').textContent = lock || (blocked.length ? '受限卡留在草稿。单机或自由试玩可用。'
-      : !count ? '请先选用规则卡。'
-      : shared && mode() === 'freeplay' ? '下一步确认影响，全员同意才会启用。'
-      : status.running ? '启用后将替换当前个人玩法。' : '尚未启用，编辑时仍可能受到攻击。');
-    button('start').textContent = blocked.length ? (count ? '仅启用 ' + count + ' 条个人规则' : '当前房间不可用') : '在主世界启用';
-    button('start').disabled = !count || !!lock;
-    field('total').textContent = '已选 ' + (count + blocked.length) + '/5 张';
+    field('state').textContent = !count && !blocked.length ? '先选一条想玩的规则。'
+      : issue || (blocked.length ? '有些规则在这里不能用，原稿会保留。'
+      : status.running ? '开始前会让你确认是否换掉正在玩的玩法。' : '');
+    button('start').textContent = blocked.length ? (count ? '只玩可用的 ' + count + ' 条' : '当前房间不可用') : '开始玩';
+    button('start').disabled = !!issue;
+    field('total').textContent = '已选 ' + (count + blocked.length) + '/5 条';
+    renderHome();
+    renderSelection();
   }
 
   function renderDraft() {
@@ -124,7 +170,6 @@ export function createWorldPanel({
     dialog.querySelectorAll('[data-act="add"]').forEach(el => { el.disabled = cards.length >= 5; });
     field('cards').replaceChildren(...cards.map((card,index) => cardNode(card,mode(),{index,selected:selected[index]})));
     renderState();
-    renderSelection();
   }
 
   function commitDraft() {
@@ -207,32 +252,54 @@ export function createWorldPanel({
     else write();
   }
 
-  function start(cards) {
-    if (!cards.length) return;
-    const result = onStart(cards,draft.current.name || '未命名作品');
-    if (result === true || result === 'pending') onClose();
-    else field(dialog.dataset.page === 'review' ? 'review-error' : 'state').textContent =
-      status.room.message || '暂时无法启用，请回到主世界探索时再试。';
+  // Quick play and previews never write to the editor. Only a draft can run a subset.
+  function selection(from) {
+    const preset = presets[choice];
+    const cards = from === 'home' ? presetCards(choice) : from === 'prompt' ? picked() : draft.playable();
+    const name = from === 'home' ? preset.name : from === 'prompt'
+      ? samples.find(item => item.text === prompt.value)?.name || '我的新玩法'
+      : draft.current.name || '未命名作品';
+    return { from, name, cards, mode:mode(), running:status.running,
+      proposal:status.room.proposal?.proposalId, sharedId:status.room.shared?.runId,
+      ...plan(cards,from === 'draft') };
+  }
+
+  function start(game) {
+    const result = onStart(game.allowed,game.name);
+    if (result === true || result === 'pending') return onClose();
+    const error = {home:'home-hint',prompt:'preview-hint',draft:'state',review:'review-error'};
+    field(error[dialog.dataset.page]).textContent = status.room.message || '暂时无法开始，请回到主世界再试。';
   }
 
   function reviewImpact() {
-    const {allowed,blocked,shared} = activation(draft.playable(),mode());
-    if (!allowed.length) return;
-    if (!blocked.length && !shared) return start(allowed);
-    review = {mode:mode(),cards:allowed};
-    const vote = shared && mode() === 'freeplay';
+    const game = selection(dialog.dataset.page);
+    if (game.issue) return renderState();
+    if (!game.confirm) return start(game);
+    review = game;
+    const {allowed,blocked,vote,running,night,name} = game;
     field('review-error').textContent = '';
-    field('review-title').textContent = blocked.length ? '只启用个人规则？' : '确认影响 · ' + (draft.current.name || '未命名作品');
+    field('review-title').textContent = blocked.length ? '只玩可用的规则？' : '要开始「' + name + '」吗？';
     const hints = [];
-    if (blocked.length) hints.push('只运行以下 ' + allowed.length + ' 条个人规则。受限卡保留在草稿中。');
-    if (allowed.some(card => toRule(card).trigger.kind === 'night')) hints.push('入夜规则要等下次入夜才触发。');
-    if (vote) hints.push('你是唯一成员时，确认后直接开启。多人需全员同意，任何成员都能停止。再次发起至少间隔 30 秒。');
-    if (status.running) hints.push('生效后将替换当前个人玩法。');
-    field('review-hint').textContent = hints.join('') || '请核对以下规则对当前世界的影响。';
+    if (running) hints.push('开始后会换掉你正在玩的玩法。');
+    if (blocked.length) hints.push('只开启下面 ' + allowed.length + ' 条个人规则，其余留在草稿里。');
+    if (night) hints.push('入夜的效果要等下次天黑。');
+    if (vote) hints.push('多人时，所有人要在 20 秒内同意。房间里只有你时，确认就能开始。任何人都能停止。');
+    field('review-hint').textContent = hints.join('') || '看看下面的变化，再决定要不要开始。';
     field('review-cards').replaceChildren(...allowed.map(card => cardNode(card,mode())));
     field('blocked').replaceChildren(...blocked.map(card => cardNode(card,mode())));
-    button('accept').textContent = vote ? '发起全房确认' : blocked.length ? '确认仅启用个人规则' : '确认启用';
-    page('review');
+    button('accept').textContent = vote ? '请大家确认' : blocked.length ? '只开启个人规则' : running ? '确认替换' : '确认开始';
+    page('review',button('cancel-review'));
+  }
+
+  function accept() {
+    const fresh = selection(review.from);
+    // A room or a running game can change while the confirmation is open.
+    if (fresh.issue || JSON.stringify(fresh) !== JSON.stringify(review)) {
+      renderDraft();
+      page(review.from);
+      return;
+    }
+    start(fresh);
   }
 
   function inspect() {
@@ -243,8 +310,27 @@ export function createWorldPanel({
 
   const actions = {
     close: onClose, stop:onStop, works: () => showLibrary(), draft: () => page('draft'),
-    prompt: () => page('prompt'),
-    sample(i) { prompt.value = samples[i].text; describe(); },
+    home: () => page('home'),
+    settings: () => page('draft'),
+    choose,
+    play() {
+      if (choice === 2 && mode() === 'survival') {
+        choose(1);
+        choices[choice].focus();
+      } else reviewImpact();
+    },
+    prompt() {
+      if (!proposals.owner) proposals.open();
+      renderPrompt();
+      page('prompt');
+    },
+    sample(i) {
+      prompt.value = samples[i].text;
+      $('details').open = false;
+      describe();
+      if (matchMedia('(pointer: fine)').matches) prompt.focus();
+    },
+    direct:reviewImpact,
     local: () => proposals.local(prompt.value),
     generate: () => proposals.generate(prompt.value, draft.current.cards),
     apply() {
@@ -272,14 +358,8 @@ export function createWorldPanel({
     confirm() { confirmation?.(); },
     cancel() { confirmation = null; confirmBar.hidden = true; },
     start:reviewImpact,
-    accept() {
-      if (review?.mode !== mode() || button('start').disabled) {
-        renderDraft();
-        page('draft');
-        return;
-      }
-      start(review.cards);
-    },
+    accept,
+    'cancel-review':() => page(review.from),
     status:inspect,
     back:() => page(previousPage),
     agree:() => status.vote(true),
@@ -287,6 +367,13 @@ export function createWorldPanel({
     'stop-shared':status.stopShared,
   };
 
+  $('.choices').addEventListener('keydown', e => {
+    const step = {ArrowLeft:-1,ArrowRight:1,ArrowUp:-1,ArrowDown:1}[e.key];
+    if (!step || e.isComposing || composing) return;
+    e.preventDefault();
+    choose((choice + step + choices.length) % choices.length);
+    choices[choice].focus();
+  });
   dialog.addEventListener('click', e => {
     const target = e.target.closest('button[data-act]');
     if (!target || target.disabled || composing || owner !== scope()) return;
@@ -326,15 +413,15 @@ export function createWorldPanel({
       prompt.value = '';
       workInput.value = '';
     }
-    proposals.open();
-    renderPrompt();
+    choose(0);
     renderDraft();
-    page(draft.current.cards.length ? 'draft' : 'prompt');
+    page('home');
     update(state);
     const p = status.room.proposal;
     if (inspectRoom || (p && !p.voted && !p.own)) inspect();
     dialog.showModal();
     viewport();
+    if (dialog.dataset.page === 'home') choices[choice].focus({preventScroll:true});
     globalThis.visualViewport?.addEventListener('resize', viewport);
     globalThis.visualViewport?.addEventListener('scroll', viewport);
   }

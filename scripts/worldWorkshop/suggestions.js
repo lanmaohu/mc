@@ -65,9 +65,9 @@ export class Suggestions {
 
   request(action, params = {}) {
     const requestId = crypto.getRandomValues(new Uint32Array(4)).join('-');
-    const timer = setTimeout(() => this.fail('AI 请求超时，请重试或用本地解析。'), 12000);
+    const timer = setTimeout(() => this.fail('AI 请求超时，请重试，或按示例免费生成。'), 12000);
     this.pending = { action, requestId, timer };
-    if (!this.send({ action, requestId, ...params })) this.fail('连接中断，请用本地解析。');
+    if (!this.send({ action, requestId, ...params })) this.fail('连接中断，请按示例免费生成。');
     else this.repaint();
   }
 
@@ -76,7 +76,7 @@ export class Suggestions {
         msg.type !== 'world_workshop' || msg.action !== this.pending.action ||
         !this.online() || this.owner !== this.scope()) return;
     if (typeof msg.enabled !== 'boolean' || !Number.isSafeInteger(msg.remaining) || msg.remaining < 0) {
-      return this.fail('AI 返回异常，请用本地解析或手调。');
+      return this.fail('AI 返回异常，请按示例免费生成或自己添加规则。');
     }
     this.enabled = msg.enabled;
     this.remaining = msg.remaining;
@@ -97,9 +97,9 @@ export class Suggestions {
   show({ cards, issues }, source) {
     const clean = checkCards(cards);
     if (!clean || !Array.isArray(issues) || issues.some(issue => typeof issue !== 'string')) {
-      return this.fail('建议格式无效，请用本地解析或手调。');
+      return this.fail('建议格式无效，请按示例免费生成或自己添加规则。');
     }
-    if (!clean.length) return this.fail(issues[0]?.slice(0, 150) || '未识别规则，请参考示例或手调。');
+    if (!clean.length) return this.fail(issues[0]?.slice(0, 150) || '未识别规则，请点一个例子再试。');
     this.preview = { cards: clean, selected: clean.map(() => true), source };
     this.message = issues.join(' ').slice(0, 180);
     this.repaint();

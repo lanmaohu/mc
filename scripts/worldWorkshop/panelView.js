@@ -1,64 +1,89 @@
 import { describeCard, isShared, restriction, toRule } from './rules.js';
 import { examples, v2Examples } from './draft.js';
 import { tunerMarkup } from './panelTune.js';
+import { presets } from './playOptions.js';
 
-export const samples = [...v2Examples, ...examples];
-const sampleButtons = start => samples.slice(start,start+3).map(({name},i) =>
+export const samples = [
+  {name:'天黑能看清', text:'天黑时夜视 20 秒。'},
+  {name:'受伤跑得快', text:'受伤时加速 30% 持续 5 秒。'},
+  {name:'打怪回血', text:presets[1].text},
+  ...v2Examples, ...examples,
+];
+const sampleButtons = (start,end) => samples.slice(start,end).map(({name},i) =>
   '<button data-act="sample" data-index="' + (i+start) + '">' + name + '</button>').join('');
 export const modeNames = {solo:'单机',freeplay:'自由试玩',survival:'生存房'};
 
+const choices = presets.map(({name,summary},i) => `
+  <button data-act="choose" data-index="${i}" aria-pressed="false">
+    <span class="scene" aria-hidden="true"></span>
+    <span class="caption"><strong>${name}</strong><span>${summary}</span></span>
+  </button>`).join('');
+
 // Only static labels and built-in examples go into HTML. Player and model text use textContent.
 export const markup = `
- <div class="village" aria-hidden="true"></div>
  <header class="row">
+  <button data-act="home" aria-label="返回工坊首页">‹ 首页</button>
   <h2 id="ww-title">AI 创造工坊</h2>
-  <span class="tag wide">主世界</span><span class="tag mint" id="ww-mode"></span>
+  <span class="tag mint" id="ww-mode"></span>
   <button data-act="status" hidden></button>
-  <button data-act="close" autofocus aria-label="返回主世界">×</button>
+  <button data-act="close" aria-label="返回主世界">×</button>
  </header>
- <nav aria-label="工坊分区">
-   <button data-act="prompt">创造玩法</button>
+ <nav aria-label="更多设置" hidden>
    <button data-act="draft">草稿</button>
-   <button data-act="add">手调</button>
-   <button data-act="works">本机作品</button>
-   <span class="wide">编辑时仍可能受到攻击</span>
+   <button data-act="add">加规则</button>
+   <button data-act="prompt">写玩法</button>
+   <button data-act="works">我的作品</button>
+   <span class="wide">游戏还在继续，注意安全</span>
  </nav>
  <div class="panes">
-  <section data-page="prompt" aria-label="描述与建议">
+  <section data-page="home" aria-labelledby="ww-welcome">
+   <div class="scroll">
+    <div>
+     <h3 id="ww-welcome">今天想怎么玩？</h3>
+     <p>选好就能玩，不用打字。游戏还在继续哦。</p>
+    </div>
+    <div class="choices" role="group" aria-label="选一个玩法">${choices}</div>
+   </div>
+   <footer>
+    <p id="ww-home-hint" role="status"></p>
+    <button data-act="play" class="primary">开始玩</button>
+    <button data-act="prompt">用一句话创造</button>
+    <button data-act="settings">更多设置</button>
+   </footer>
+  </section>
+  <section data-page="prompt" hidden aria-label="用一句话创造">
    <div class="scroll">
     <div class="compose stack">
      <div class="row">
-       <h3><label for="ww-prompt">玩法描述</label></h3>
+       <h3><label for="ww-prompt">你想怎么玩？</label></h3>
        <span id="ww-quota"></span>
      </div>
      <div class="prompt-box">
-       <textarea id="ww-prompt" rows="3" maxlength="2048" placeholder="每句一条规则，试试下方示例。" spellcheck="false" autocomplete="off"></textarea>
+       <textarea id="ww-prompt" rows="3" maxlength="2048" spellcheck="false" autocomplete="off" aria-describedby="ww-help ww-count"></textarea>
        <span id="ww-count"></span>
      </div>
-     <div class="row"><span>从示例开始</span><span>只填文字，不会启用</span></div>
-     <div class="examples">${sampleButtons(0)}</div>
+     <div class="examples" aria-label="点一个例子填入上方">${sampleButtons(0,3)}</div>
+     <details><summary>更多例子</summary><div class="examples">${sampleButtons(3)}</div></details>
      <div class="row request">
-       <button data-act="generate" class="primary">生成 AI 建议</button>
-       <button data-act="local">本地解析</button>
+       <button data-act="generate" class="primary">请 AI 生成</button>
+       <button data-act="local">按示例生成 · 免费</button>
      </div>
      <p id="ww-help"></p>
-    </div>
-    <div class="preview stack">
-     <div class="row">
-       <h3 id="ww-source">建议预览</h3><span class="tag gold" id="ww-picked"></span><span class="tag">未应用</span>
-     </div>
      <p id="ww-feedback" role="status"></p>
-     <div class="stack" id="ww-suggestions"></div>
-     <div class="empty" id="ww-empty-preview">
-      <h4>让规则跟着你的行动触发</h4>
-      <p>击杀回血、挖矿寻宝、建造高跳，也可以让雷暴和怪物在入夜时一起到来。</p>
-     </div>
     </div>
-     <details><summary>经典示例</summary><div class="examples">${sampleButtons(3)}</div></details>
-   </div>
-   <footer>
+    <div class="preview stack" hidden>
+     <div class="row">
+       <h3>玩起来是这样</h3>
+       <span id="ww-source"></span>
+     </div>
+     <div class="stack" id="ww-suggestions"></div>
      <p id="ww-add-hint"></p>
-     <button data-act="apply" class="primary">应用到草稿</button>
+    </div>
+   </div>
+   <footer hidden>
+     <p id="ww-preview-hint" role="status"></p>
+     <button data-act="apply">去编辑</button>
+     <button data-act="direct" class="primary">直接开始</button>
    </footer>
   </section>
   <section data-page="draft" hidden aria-label="当前草稿">
@@ -67,8 +92,8 @@ export const markup = `
      <h3>当前草稿</h3><span id="ww-name"></span><span class="tag mint" id="ww-total"></span>
     </div>
     <div id="ww-empty" class="empty">
-      <h4>给冒险添一条规则</h4>
-      <p>在「创造玩法」试试雷夜守村，或从一张手调卡开始。</p>
+      <h4>你还没加规则</h4>
+      <p>点「写玩法」选个例子，或自己添加第一条规则。</p>
     </div>
     <div id="ww-cards" class="stack"></div>
     <div class="row actions">
@@ -76,14 +101,14 @@ export const markup = `
       <button data-act="add">＋ 添加规则</button>
       <button data-act="works" id="ww-save-open">存到本机</button>
     </div>
-    <p>同类增益取最强值。死亡、断线或离开探索时停用。修改草稿不影响运行中的规则。</p>
+    <p>同样的效果只取最强的。死亡、断线或离开探索时停止。修改草稿不影响正在玩的玩法。</p>
    </div>
    <footer>
     <p id="ww-state" role="status"></p>
     <button data-act="start" class="primary">在主世界启用</button>
    </footer>
   </section>
-  <section data-page="add" hidden aria-label="手调规则卡">
+  <section data-page="add" hidden aria-label="自己设置规则">
    <div class="scroll">
     <div class="row"><h3 id="ww-tune-title"></h3><button data-act="draft">取消</button></div>
     <form id="ww-tuner">${tunerMarkup}</form>
@@ -96,7 +121,7 @@ export const markup = `
   </section>
   <section data-page="works" hidden aria-label="本机作品">
    <div class="scroll">
-    <div class="row"><h3>本机作品</h3><button data-act="draft">返回草稿</button></div>
+    <div class="row"><h3>我的作品</h3><button data-act="draft">返回草稿</button></div>
     <p>仅保存在当前浏览器。载入只替换草稿，进入世界后需手动启用。</p>
     <div class="row">
       <input type="text" id="ww-work-name" aria-label="作品名称" placeholder="作品名称，最多 20 字" maxlength="256" autocomplete="off">
@@ -120,18 +145,18 @@ export const markup = `
    </div>
    <footer>
     <p id="ww-review-error" role="status"></p>
-    <button data-act="draft">返回编辑</button>
+    <button data-act="cancel-review">返回</button>
     <button data-act="accept" class="primary">确认启用</button>
    </footer>
   </section>
   <section data-page="status" hidden aria-label="工坊动态">
    <div class="scroll">
-    <div class="row"><h3 id="ww-status-title">工坊动态</h3><button data-act="back">返回编辑</button></div>
+    <div class="row"><h3 id="ww-status-title">工坊动态</h3><button data-act="back">返回</button></div>
     <p id="ww-message" class="note" role="status"></p>
     <div id="ww-room" class="stack" hidden>
      <div class="row"><h4 id="ww-author"></h4><span id="ww-room-name" class="tag gold"></span></div>
      <div id="ww-room-cards" class="stack"></div>
-     <p>所有规则由发起人触发，个人效果只归发起人。启用后，任何成员都能停止共享玩法。</p>
+     <p>只有发起人能触发这些规则，个人奖励只给发起人。开始后，任何人都能停止。</p>
     </div>
     <div id="ww-personal" class="stack" hidden>
      <div class="row"><h4>我的运行进度</h4><button data-act="stop" class="danger">停止个人玩法</button></div>
@@ -196,8 +221,12 @@ export function cardNode(card, mode, {index, selected, preview, guest, notice} =
   const title = node('strong',impact(card,mode,guest));
   const icon = node('span','','icon ' + (rule.trigger.kind === 'build' ? 'build' : rule.effect.kind));
   icon.setAttribute('aria-hidden','true');
-  const text = describeCard(card).replace('在我附近',guest ? '在发起人附近' : '在我附近');
-  main.append(title, node('p',text));
+  const text = describeCard(card)
+    .replace('在我附近',guest ? '在发起人附近' : '在我附近')
+    .replace('每击杀','每打败').replace('每放置','每放')
+    .replace('入夜时','下次天黑时').replace('夜视，持续','能看清黑暗中的东西，持续');
+  if (!preview || shared) main.append(title);
+  main.append(node('p',text));
   if (blocked) main.append(node('p',blocked,'warning'));
   if (notice) main.append(node('p',notice,'result'));
   if (index != null) {
