@@ -65,6 +65,9 @@ function contents({ rows, selected }) {
 }
 
 export class RemixSession {
+  // Unlike the per-conversation wire revision, this also changes on load/reset.
+  version = 0;
+
   constructor({ scope, online, send, repaint = () => {} }) {
     this.scope = scope;
     this.online = online;
@@ -87,6 +90,7 @@ export class RemixSession {
   }
 
   #reset() {
+    this.version++;
     this.#stop();
     this.unanswered = new Map();
     this.original = this.current = this.saved = this.clarify = null;
@@ -114,12 +118,12 @@ export class RemixSession {
     return !!this.current && (!this.openedOnline || this.online());
   }
 
-  open(source) {
+  open(source, { allowEmpty = false } = {}) {
     this.syncScope();
     const { name, cards } = source ?? {};
     const clean = checkCards(cards);
     const selected = source?.selected === undefined ? clean?.map(() => true) : source.selected;
-    if (!this.owner || !clean?.length || !Array.isArray(selected) || selected.length !== clean.length ||
+    if (!this.owner || !clean || (!allowEmpty && !clean.length) || !Array.isArray(selected) || selected.length !== clean.length ||
         !clean.every((_, i) => typeof selected[i] === 'boolean')) {
       return this.#notice('请先选择有规则的有效玩法。');
     }
@@ -164,7 +168,7 @@ export class RemixSession {
   }
 
   get #canRevise() {
-    return !!(this.current && this.reviseV1 && this.enabled && this.online());
+    return !!(this.current?.rows.length && this.reviseV1 && this.enabled && this.online());
   }
 
   get available() {
@@ -366,16 +370,56 @@ export class RemixSession {
     const targetId = changedIds.length === 1 && rows.some(row => row.id === changedIds[0]) ? changedIds[0] : undefined;
     this.nextId = nextId;
     this.#change({ rows, selected, targetId });
-    const reply = this.changes.map(({ before, after }) =>
-      after ? describeCard(after) : '已去掉「' + describeCard(before) + '」').join('');
-    this.#remember(text, reply);
+    if (text) {
+      const reply = this.changes.map(({ before, after }) =>
+        after ? describeCard(after) : '已去掉「' + describeCard(before) + '」').join('');
+      this.#remember(text, reply);
+    }
     this.repaint();
+  }
+
+  // A hand edit or a generated batch shares the same undo stack, target IDs
+  // and selection as conversation edits. Only an explicit edit may go to zero.
+  editCards(index, additions, initialName = '') {
+    if (!this.syncScope() || !Number.isInteger(index)) return false;
+    const rows = [...this.current.rows];
+    const clean = checkCards(additions);
+    if (!clean || (index === -1 ? !clean.length : !rows[index] || clean.length > 1)) {
+      return this.#notice('规则无效，请检查后重试。');
+    }
+    if (index === -1 && rows.length + clean.length > 5) return this.#notice('每件作品最多 5 条规则。');
+    let nextId = this.nextId;
+    const changedIds = [];
+    if (index === -1) {
+      for (const card of clean) {
+        const id = 'r' + nextId++;
+        rows.push({ id, card });
+        changedIds.push(id);
+      }
+    } else {
+      const { id } = rows[index];
+      if (clean.length) {
+        if (sameCard(rows[index].card, clean[0])) return true;
+        rows[index] = { id, card: clean[0] };
+      } else rows.splice(index, 1);
+      changedIds.push(id);
+    }
+    if (!checkCards(rows.map(row => row.card))) {
+      return this.#notice('规则重复或冲突，请调整后重试。');
+    }
+    if (!this.original.rows.length && !this.current.rows.length) {
+      this.sourceName = this.name = workName(initialName) || '';
+      this.original = { rows, selected: rows.map(() => true) };
+    }
+    this.#apply({ rows, changedIds, nextId });
+    return true;
   }
 
   // Snapshots are immutable. Rewinding never rewinds the revision or ID allocator.
   #change(next, record = true) {
     this.#stop();
     this.unanswered.clear();
+    this.version++;
     this.revision++;
     this.clarify = null;
     this.message = '';
@@ -422,9 +466,16 @@ export class RemixSession {
     } catch {
       return this.#notice('无法另存，作品可能已更改、损坏或空间不足。请检查后重试。');
     }
+    this.message = '已另存为「' + name + '」。';
+    return this.markSaved(name);
+  }
+
+  markSaved(value) {
+    const name = workName(value);
+    if (!this.syncScope() || !name || !this.current.rows.length) return false;
     this.name = name;
     this.saved = contents(this.current);
-    this.message = '已另存为「' + name + '」。';
+    this.version++;
     this.repaint();
     return true;
   }
