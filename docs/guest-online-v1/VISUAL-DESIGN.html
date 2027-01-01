@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>小虫子的世界 · 产品静态视觉稿</title>
+<style>
+:root {
+  --bg: #11152c;
+  --bg-2: #171c3a;
+  --card: #1d2449;
+  --inset: #131833;
+  --elev: #273061;
+  --line: #3d4b8c;
+  --ink-dark: #090c1c;
+  --text: #f4f6ff;
+  --muted: #aeb9e6;
+  --mint: #4be3a8;
+  --mint-bg: #143c36;
+  --honey: #ffd147;
+  --honey-deep: #dfa316;
+  --honey-ink: #141830;
+  --coral: #ff7084;
+  --coral-bg: #401c2d;
+  --amber: #ffb84d;
+  --sky: #6ac8ff;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(rgba(74, 92, 168, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(74, 92, 168, 0.08) 1px, transparent 1px);
+  background-size: 20px 20px;
+  color: var(--text);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.page {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 16px;
+}
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.brand-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--muted);
+}
+.tag, .g-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 2px solid var(--line);
+  background: var(--inset);
+  color: var(--muted);
+}
+.g-code {
+  border-color: var(--mint);
+  background: var(--mint-bg);
+  color: var(--mint);
+}
+.tag-warn {
+  border-color: var(--amber);
+  background: #3d2c15;
+  color: #ffd894;
+}
+.tag-danger {
+  border-color: var(--coral);
+  background: var(--coral-bg);
+  color: #ffb8c2;
+}
+.tag-sky {
+  border-color: var(--sky);
+  background: #13314a;
+  color: #b7e4ff;
+}
+.sec-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 26px 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid #2b3569;
+}
+.sec-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+.screen-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+.panel {
+  background: var(--card);
+  border: 3px solid var(--line);
+  box-shadow: 0 0 0 2px var(--ink-dark), 6px 6px 0 0 var(--ink-dark);
+  padding: 16px;
+  min-width: 0;
+}
+.inset {
+  background: var(--inset);
+  border: 2px solid #303b73;
+  padding: 12px;
+  min-width: 0;
+}
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+.stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.row-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+/* Hero launch screen */
+.hero-frame {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(290px, 0.9fr);
+  background: var(--card);
+  border: 3px solid #5264b5;
+  box-shadow: 0 0 0 2px var(--ink-dark), 8px 8px 0 0 var(--ink-dark);
+  min-width: 0;
+}
+.hero-art {
+  position: relative;
+  background: #16224a;
+  border-right: 3px solid var(--ink-dark);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+}
+.hero-art svg, .scene-box svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.hero-caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(14, 18, 40, 0.92);
+  border-top: 2px solid #2f3b75;
+  font-size: 12px;
+  color: var(--muted);
+}
+.hero-entry {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  background: linear-gradient(180deg, #212954 0%, #192042 100%);
+  min-width: 0;
+}
+.game-logo {
+  display: inline-block;
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  line-height: 1.15;
+  color: var(--honey);
+  text-shadow: 3px 3px 0 var(--ink-dark);
+  margin: 0;
+}
+.sub-copy { margin: 0; font-size: 13px; color: var(--muted); }
+/* Mock Buttons >=44x44 with focus-visible */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+  border: 2px solid var(--ink-dark);
+  cursor: default;
+  line-height: 1.2;
+}
+.btn-block { width: 100%; }
+.btn-primary {
+  background: var(--honey);
+  color: var(--honey-ink);
+  box-shadow: inset 0 -4px 0 var(--honey-deep), inset 0 2px 0 #fff2b2, 4px 4px 0 var(--ink-dark);
+}
+.btn-secondary {
+  background: #2b356b;
+  color: var(--text);
+  border-color: #5b6ec4;
+  box-shadow: inset 0 -3px 0 #1b224a, 4px 4px 0 var(--ink-dark);
+}
+.btn-mint {
+  background: #1a4d43;
+  color: var(--mint);
+  border-color: var(--mint);
+  box-shadow: inset 0 -3px 0 #0e2e28, 3px 3px 0 var(--ink-dark);
+}
+.btn-danger {
+  background: var(--coral-bg);
+  color: #ffc2cb;
+  border-color: var(--coral);
+  box-shadow: inset 0 -3px 0 #260f1a, 3px 3px 0 var(--ink-dark);
+}
+[tabindex="0"]:focus-visible {
+  outline: 3px solid var(--honey);
+  outline-offset: 3px;
+}
+/* Status dots & pills */
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  background: var(--mint);
+  border: 1px solid var(--ink-dark);
+  flex-shrink: 0;
+}
+.dot-amber { background: var(--amber); }
+.dot-coral { background: var(--coral); }
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--inset);
+  border: 2px solid var(--line);
+}
+.pill-mint {
+  background: var(--mint-bg);
+  border-color: var(--mint);
+  color: var(--mint);
+}
+/* World cards */
+.world-card {
+  background: var(--inset);
+  border: 2px solid var(--line);
+  box-shadow: 4px 4px 0 var(--ink-dark);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.world-card-mint { border-color: var(--mint); }
+.world-title { font-size: 15px; font-weight: 700; margin: 0; }
+.meta { font-size: 12px; color: var(--muted); margin: 0; }
+/* In-game viewport & HUD */
+.viewport {
+  background: #141c3d;
+  border: 3px solid var(--ink-dark);
+  box-shadow: inset 0 0 0 2px #364585;
+  overflow: hidden;
+}
+.hud-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: rgba(17, 21, 44, 0.96);
+  border-bottom: 2px solid #2e3a73;
+}
+.hotbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px;
+  background: rgba(17, 21, 44, 0.96);
+  border-top: 2px solid #2e3a73;
+}
+.slot {
+  width: 44px;
+  height: 44px;
+  background: #232c59;
+  border: 2px solid #4c5da6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.slot-active {
+  border-color: var(--honey);
+  box-shadow: inset 0 0 0 2px var(--honey);
+}
+/* Copyable link box */
+.copy-box {
+  background: #0d1126;
+  border: 2px dashed var(--mint);
+  padding: 10px 12px;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  font-size: 13px;
+  color: #dffef2;
+  word-break: break-all;
+  user-select: all;
+  -webkit-user-select: text;
+}
+.copy-box-selected {
+  background: #193b5c;
+  border-style: solid;
+  border-color: var(--honey);
+  color: #ffffff;
+}
+.notice-box {
+  padding: 10px 12px;
+  border-left: 4px solid var(--amber);
+  background: #2d251b;
+  color: #ffe3b0;
+  font-size: 13px;
+}
+.notice-mint {
+  border-left-color: var(--mint);
+  background: var(--mint-bg);
+  color: #d6fff0;
+}
+.notice-coral {
+  border-left-color: var(--coral);
+  background: var(--coral-bg);
+  color: #ffd0d7;
+}
+/* Mobile Portrait Frame */
+.phone-wrap { display: flex; justify-content: center; }
+.phone {
+  width: 100%;
+  max-width: 340px;
+  background: #0d1024;
+  border: 4px solid #4f60ad;
+  box-shadow: 0 0 0 2px var(--ink-dark), 7px 7px 0 var(--ink-dark);
+  padding: 8px;
+}
+.phone-notch {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 8px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.phone-screen {
+  background: var(--card);
+  border: 2px solid #2f3b73;
+  display: flex;
+  flex-direction: column;
+  min-height: 492px;
+}
+.phone-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+}
+/* Progress bar for 90s wait */
+.bar-track {
+  width: 100%;
+  height: 14px;
+  background: #0c1024;
+  border: 2px solid var(--line);
+  padding: 2px;
+}
+.bar-fill {
+  width: 78%;
+  height: 100%;
+  background: repeating-linear-gradient(90deg, var(--amber) 0 10px, #d98d1f 10px 12px);
+}
+/* Mock field (non-form) */
+.field-label { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+.mock-field {
+  min-height: 44px;
+  padding: 10px 12px;
+  background: #0e1229;
+  border: 2px solid #49599e;
+  color: var(--text);
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  word-break: break-word;
+}
+.mock-field-err { border-color: var(--coral); }
+.footer-note {
+  margin-top: 24px;
+  padding: 12px;
+  border-top: 2px solid #2a3466;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+@media (max-width: 860px) {
+  .hero-frame { grid-template-columns: minmax(0, 1fr); }
+  .hero-art { border-right: none; border-bottom: 3px solid var(--ink-dark); }
+  .grid-2, .grid-3 { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+  .page { padding: 10px; }
+  .panel { padding: 12px; }
+  .hero-entry { padding: 14px; }
+  .game-logo { font-size: 26px; }
+  .btn { padding: 10px 12px; font-size: 13px; }
+}
+body {background-color:#0e142b}
+.page{padding:24px 22px 50px}
+.scenery{width:100%;display:block}
+.hero-art>.scenery{height:100%;flex:1;object-fit:cover;background:#233275}
+.hero-entry{padding:clamp(20px,2.4vw,38px);gap:26px}
+.hero-caption{padding:12px 18px}
+.game-logo{font-size:clamp(28px,2.85vw,42px);display:block;margin:14px 0 9px;text-shadow:0 3px #9e5c2a,0 6px var(--ink-dark)}
+.mint{color:var(--mint);font-size:14px}
+.sub-copy,.meta{font-size:14px;line-height:1.65}
+.sub-copy{font-size:16px}
+.start .btn-primary{font-size:21px;height:60px;letter-spacing:2px}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px}
+.btn{font-size:15px;line-height:1.4;min-height:46px;overflow-wrap:anywhere}
+.start .meta{font-size:14px}
+.right{font-size:13px!important}
+.sec-head{margin:40px 0 18px;padding-bottom:12px}
+.sec-head h2{font-size:22px}
+.topbar{margin-bottom:24px}
+.brand-mini{color:#a8c9ef;font-size:16px}
+.screen-label{font-size:14px;color:#c8d6fb;margin-bottom:10px}
+.panel{padding:20px}
+.world-title{font-size:19px}
+.grid-2>div,.grid-3>div{min-width:0}
+.inset-group{margin-top:18px}
+.notice-box{font-size:14px;line-height:1.6}
+.copy-box{min-height:46px}
+.tag,.pill,.field-label{font-size:13px}
+.phone{max-width:376px}
+.phone-screen{min-height:555px}
+.phone-body{padding:18px;gap:14px}
+.names,.join-text{padding:11px 15px;color:#e4f0ff;display:flex;justify-content:space-between;font-size:14px;font-weight:700;margin:0}
+.names span:first-child{color:#6af0bf}
+.names span:last-child{color:#ffb7be}
+.together{flex:1;background:#212d5a;display:flex;flex-direction:column;justify-content:center}
+.join-text{justify-content:center;font-size:14px}
+@media (min-width:861px) and (max-width:1120px){.hero-entry{padding:18px;gap:12px}.hero-frame{grid-template-columns:1.25fr 1fr}.sub-copy{font-size:14px}}
+@media (max-width:860px){.hero-art>.scenery{height:auto}.hero-entry{gap:18px}.game-logo{font-size:32px;margin:12px 0}.hero-caption{padding:8px 10px}.page{padding:14px 14px 40px}.brand-mini{font-size:14px}.topbar{margin-bottom:14px}.sec-head h2{font-size:19px}.panel{padding:14px}.phone-body{padding:12px}.hero-frame{max-width:560px;margin:0 auto}.grid-2,.grid-3{gap:24px}.start .btn-primary{height:52px;font-size:19px}}
+@media (max-width:520px){.hero-caption{display:none}.hero-entry{padding:18px;gap:16px}.game-logo{font-size:29px}.sub-copy{font-size:14px}.topbar .meta{font-size:12px}.hero-art>.scenery{height:auto}.phone-screen{min-height:485px}.start{gap:10px}.duo .btn{padding:8px;font-size:14px}.tag,.pill,.meta,.start .meta,.phone-body .meta{font-size:13px}.btn{font-size:14px}.sec-head{margin-top:30px}}
+@media (max-width:365px){.hero-entry,.phone-body,.panel{padding:12px}.game-logo{font-size:26px}.duo{gap:7px}.topbar{gap:3px}.hero-caption{display:none}.sec-head h2{font-size:17px}.btn{padding:8px}.page{padding:11px}.phone-body .inset{padding:7px}.names,.join-text{font-size:13px}}
+
+</style>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+<defs>
+ <linearGradient id="dawn" x2="0" y2="1"><stop stop-color="#233275"/><stop offset=".56" stop-color="#757eda"/><stop offset=".93" stop-color="#ffc9ae"/></linearGradient>
+ <linearGradient id="river" x2="0" y2="1"><stop stop-color="#6acaff"/><stop offset="1" stop-color="#1a60b1"/></linearGradient>
+ <g id="spark" fill="#fcf4d2"><path d="M0 -2h1v2h2v1H1v2H0V1h-2V0h2z"/></g>
+ <g id="pine"><path d="M-3 0v-22h6V0" fill="#613f4a"/><path fill="#103854" d="M-16 -6v-6h4v-6h4v-2h-5v-6h4v-6h4v-2h-3v-5h4v-7h8v7h4v5H5v2h4v6h4v6H8v2h4v6h4v6z"/><path fill="#177768" d="M-16 -9v-4h4v-6h4v-3h-5v-5h4v-6h4v-3h-3v-4h4v-7h8v6h4v4H2v5h3v5h4v3H0v6h4v5h4v4H-4v-3h-4v3z"/><path fill="#43bc8b" d="M-4 -47h8v4h-5v5h-7v-3h4zm-5 15h5v4h-5v4h-4v-4h4zm-3 13h5v4h-5v5h-4v-4h4z"/></g>
+ <g id="lamp"><path d="M-2 0v-15h4V0z" fill="#5c3941"/><path d="M-4 -13v-8h8v8z" fill="#914b2f"/><path d="M-3 -14v-6h6v6z" fill="#ffc052"/><path d="M-1 -15v-4h3v4z" fill="#fff9b9"/><path d="M-5 -21v-2H5v2z" fill="#442c45"/></g>
+ <g id="player">
+ <path fill="#183151" d="M-8 0v-10h-3v-11h4v-3h-2v-12H9v12H7v3h4v11H8V0H2v-6h-4v6z"/>
+ <path fill="#ffcb90" d="M-7 -32H7v10H-7zM-10 -14h4v4h-4zM6 -14h4v4H6z"/>
+ <path fill="#2f2341" d="M-3 -30h2v3h-2zm7 0h2v3H4z"/>
+ <path fill="currentColor" d="M-9 -30v-7h3v-2H7v3h3v5H-4v3h-3v-2zM-7 -10v-6h-4v-5h4v-1H7v1h4v5H7v6z"/>
+ <path fill="#fff8cb" d="M-4 -22h9v2H2v6H0v-6h-4zM-6 -37h9v2h-9z"/>
+ <path fill="#c57639" d="M-7 -10h14v3H-7z"/>
+ <path fill="#ffce55" d="M-1 -11h4v4h-4z"/>
+ </g>
+ <g id="bridge">
+ <path d="M166 154h63v-8h-63zm4-16h4v27h-4zm51 0h4v27h-4z" fill="#674139"/>
+ <path d="M166 144h63v4h-63zm3-7h6v3h-6zm51 0h6v3h-6z" fill="#f4b963"/>
+ <path stroke="#a4663c" stroke-width="2" d="M178 144v7m8-7v7m8-7v7m8-7v7m8-7v7m8-7v7"/>
+ </g>
+ <g id="land">
+ <path fill="url(#dawn)" d="M0 0H320V132H0z"/>
+ <path fill="#ffddaf" d="M230 40h4v-4h16v4h4v16h-4v4h-16v-4h-4z"/><path fill="#fff4b7" d="M233 41h3v-3h12v3h3v12h-3v3h-12v-3h-3z"/>
+ <g fill="#f0deff" opacity=".85"><path d="M9 56h16v-5h6v-5h21v4h5v3h10v5H9zm133-14h10v-4h9v-5h16v4h7v4h16v4h-58zm114 19h13v-7h8v-5h21v5h8v4h14v6h-64z"/></g>
+ <use href="#spark" x="37" y="21"/><use href="#spark" x="106" y="35"/><use href="#spark" x="211" y="15"/><use href="#spark" x="289" y="31"/>
+ <path fill="#ffe6c5" d="M12 33h2v1h-2zm69-15h1v1h-1zm44 34h2v1h-2zm25-29h1v2h-1zm48 37h2v1h-2zm62-40h1v1h-1zm48-7h1v2h-1z"/>
+ <path d="M0 81h18v-6h15v7h14v7h14v-9h12v-6h9v-7h8v-6h12v7h11v6h10v7h13v7h20v-9h9v-8h9v-6h15v6h8v7h8v6h13v7h23v-8h12v-7h9v-6h15v7h9v8h13v-6h21v61H0z" fill="#515ba6"/>
+ <path d="M73 74h9v-7h8v-6h12v7h11v6H99v-4h-8v5H73zm92-3h9v-6h15v6h8v5h-15v-4h-8v3h-9z" fill="#cbcffe"/>
+ <path d="M0 98h14v-7h28v7h11v5h18v5h22v-5h20v-7h21v-5h24v7h15v7h20v5h30v-8h18v-6h11v-7h26v6h24v-6h18v46H0z" fill="#354783"/>
+ <g opacity=".64"><use href="#pine" transform="translate(32 128) scale(.8)"/><use href="#pine" transform="translate(50 129) scale(.6)"/><use href="#pine" transform="translate(140 129) scale(.67)"/><use href="#pine" transform="translate(244 129) scale(.6)"/><use href="#pine" transform="translate(285 128) scale(.82)"/></g>
+ <path d="M0 120h39v-6h38v5h36v-2h23v7h31v-3h34v3h43v-7h30v-6h46v89H0z" fill="#198569"/>
+ <path d="M0 129h42v-4h87v4h38v5h87v-8h66v41H0z" fill="#57c77f"/>
+ <path d="M0 153h46v5h62v-3h124v3h53v-4h35v46H0z" fill="#26956a"/>
+ <path d="M0 172h26v5h45v-5h70v4h147v-6h32v30H0z" fill="#104158"/>
+ <path d="M181 120h20v5h8v4h10v10h-8v8h8v9h12v9h11v9h9v26H142v-16h13v-12h9v-8h10v-9h7v-12h-6v-11h10v-6h-4z" fill="url(#river)"/>
+ <path d="M183 132h13v2h-13zm12 6h18v2h-18zm-12 18h10v2h-10zm26 9h13v2h-13zm-42 11h20v2h-20zm29 9h14v2h-14zm20 7h24v2h-24z" fill="#8de6fc"/>
+ <use href="#pine" transform="translate(15 145) scale(1.65)"/><use href="#pine" transform="translate(42 140) scale(1.08)"/>
+ <use href="#pine" transform="translate(268 139) scale(1.22)"/><use href="#pine" transform="translate(306 147) scale(1.72)"/>
+ <path d="M54 144h78v-6H54z" fill="#3c5457"/><path d="M54 138h78V98H54z" fill="#763e38"/>
+ <path d="M58 138h70v-36H58z" fill="#dc8b4b"/><path d="M58 107h70m-70 7h70m-70 7h70m-70 7h70m-70 7h70" fill="none" stroke="#c57239" stroke-width="1.8"/>
+ <path d="M110 87V67h11v22z" fill="#633e4a"/><path d="M108 66h15v4h-15z" fill="#c7b1ad"/>
+ <path d="M113 62h5v-5h-5zm6-8h6v-6h-6zm-5-10h5v-4h-5z" fill="#f4d1ce" opacity=".7"/>
+ <path d="M45 106V95h8v-7h8v-7h8v-6h43v6h9v7h8v7h10v11z" fill="#713348"/>
+ <path d="M46 99v-5h7v-7h8v-7h8v-6h43v6h9v7h8v7h10v5z" fill="#e34d47"/>
+ <path d="M54 94v-6h9v-7h8v-6h41v4H74v7h-8v7H56v4h-9v-3zm30-10h12v3H84zm12 6h8v3h-8zm16-5h4v3h-4z" fill="#ff9c66"/>
+ <path d="M59 106h69v4H59zm5 7h20v18H64zm38-3h19v28h-19z" fill="#673844"/>
+ <path d="M66 115h16v14H66zm39-2h13v8h-13z" fill="#ffcd52"/>
+ <path d="M66 115h6v6h-6zm10 8h6v6h-6zm30-9h7v3h-7z" fill="#fff7be"/>
+ <path d="M73 115h2v14h-2zm-7 6h16v2H66z" fill="#844635"/><path d="M115 127h2v2h-2z" fill="#ffda69"/>
+ <path d="M100 139h24v6h-24zm-8 6h41v4H92z" fill="#e2b378"/>
+ <use href="#lamp" x="51" y="148"/><use href="#lamp" x="251" y="152"/>
+ <path fill="#ffce63" d="M24 151h3v3h-3zm8-4h3v3h-3zm53 9h3v3h-3zm184-7h4v3h-4zm-9 8h3v3h-3zm23 3h4v3h-4z"/>
+ <path fill="#f8fff8" d="M67 148h3v3h-3zm4 4h3v3h-3zm8-3h3v3h-3zm195 6h3v3h-3zm22-5h3v3h-3z"/>
+ <use href="#pine" transform="translate(-2 203) scale(1.05)"/><use href="#pine" transform="translate(319 209) scale(1.24)"/>
+ <use href="#player" x="146" y="151" color="#21d6b1"/>
+ </g>
+</defs>
+</svg>
+
+<main class="page">
+  <div class="topbar">
+    <div class="brand-mini">
+      <svg width="20" height="20" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+        <rect width="16" height="16" fill="#090c1c"/>
+        <rect x="2" y="2" width="12" height="5" fill="#4be3a8"/>
+        <rect x="2" y="7" width="12" height="7" fill="#b8733b"/>
+        <rect x="4" y="4" width="3" height="2" fill="#8ff7cf"/>
+      </svg>
+<span>小虫子的世界　/　游客联机 V1</span>
+    </div>
+<span class="meta">静态视觉稿　·　按钮仅供预览</span>
+  </div>
+  <!-- 01 首屏启动页 G01 -->
+  <div class="screen-label">
+<span>01　第一次来</span>
+    <span class="g-code">G01</span>
+  </div>
+  <section data-panel="478" class="hero-frame" aria-label="小虫子的世界启动页">
+    <div class="hero-art">
+<svg viewBox="0 0 320 185" shape-rendering="crispEdges" role="img" aria-label="河边的红顶木屋，小禾正在等朋友" class="scenery"><use href="#land"/></svg>
+      <div class="hero-caption">
+<span>和朋友一起盖房子</span><span>私人世界　·　持链接可加入</span>
+      </div>
+    </div>
+<div class="hero-entry">
+<div><div class="row"><span class="dot"></span><strong class="mint">在线私人世界</strong></div>
+<h1 class="game-logo">小虫子的世界</h1>
+<p class="sub-copy">一个人先盖间小屋，再叫朋友来搭桥。</p></div>
+<div class="stack start">
+<span class="btn btn-primary btn-block" role="button" tabindex="0"><svg width="18" height="18" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M2 0h2v2h2v2h3v1h2v2H9v1H6v2H4v2H2z"/></svg>直接开玩</span>
+<p class="meta">不用注册，进度自动保存。清除浏览器数据或换设备前，记得先绑定账号。</p>
+<div class="duo"><span class="btn btn-secondary" tabindex="0" role="button">老玩家登录</span><span class="btn btn-secondary" tabindex="0" role="button">本机单机</span></div>
+<p class="meta right">本机单机只存在这台设备，不能邀请好友。</p></div>
+</div>
+  </section>
+  <!-- 旅程一：G01 回访 & G07 老玩家双世界 -->
+  <div class="sec-head">
+<h2>再来玩时，选回自己的世界</h2>
+    <span class="g-code">G01 / G07</span>
+  </div>
+  <section data-panel="581" class="grid-2">
+    <div>
+      <div class="screen-label">
+        <span>02　游客回访</span>
+        <span class="g-code">G01</span>
+      </div>
+      <div class="panel stack">
+        <div class="row-between">
+          <div>
+            <p class="world-title">欢迎回来，小禾</p>
+            <p class="meta">游客　·　在线私人世界</p>
+          </div>
+          <span class="pill pill-mint"><span class="dot"></span>上次保存 16:42</span>
+        </div>
+        <div class="world-card world-card-mint">
+          <div class="row-between">
+            <strong>小禾的世界</strong>
+            <span class="tag">自动保存</span>
+          </div>
+          <p class="meta">同一个浏览器打开，就能接着盖房子。</p>
+          <span class="btn btn-primary btn-block" role="button" tabindex="0">继续我的世界</span>
+        </div>
+<div class="inset stack"><strong>想换手机接着玩？</strong><p class="meta">先绑定一个新账号。清除浏览器数据或长时间不来，可能找不回游客进度。</p><div class="row"><span class="btn btn-primary" tabindex="0" role="button">绑定账号</span><span class="btn btn-secondary" tabindex="0" role="button">老玩家登录</span></div></div>
+      </div>
+    </div>
+    <div>
+      <div class="screen-label">
+        <span>03　老玩家登录后</span>
+        <span class="g-code">G07</span>
+      </div>
+      <div class="panel stack">
+        <div class="row-between">
+          <p class="world-title">选择要进入的世界</p>
+          <span class="tag tag-sky">老玩家　·　已登录</span>
+        </div>
+        <div class="notice-box notice-mint">原来的房子和背包都在。两个世界分开保存。</div>
+        <div class="world-card world-card-mint">
+          <div class="row-between">
+            <strong>伙伴们的老世界</strong>
+            <span class="tag">原存档</span>
+          </div>
+          <p class="meta">上次保存　昨天 20:15　·　仅限原来的成员</p>
+          <span class="btn btn-primary btn-block" role="button" tabindex="0">继续原来的世界</span>
+        </div>
+        <div class="world-card">
+          <div class="row-between">
+            <strong>我的私人世界</strong>
+            <span class="tag">可邀请好友</span>
+          </div>
+          <p class="meta">新建独立的在线世界，不搬走原来的进度。</p>
+          <span class="btn btn-secondary btn-block" role="button" tabindex="0">创建我的私人世界</span>
+        </div>
+      </div>
+    </div>
+  </section><section class="inset row-between inset-group"><div><strong>第一次玩，或暂时连不上？</strong><p class="meta">正在进入你的世界…　·　如果连接失败，可重试或选择本机单机。单机进度独立保存。</p></div><div class="row"><span class="btn btn-primary" tabindex="0" role="button">重试</span><span class="btn btn-secondary" tabindex="0" role="button">本机单机</span></div></section>
+  <!-- 旅程二：G02 游戏内视角与保存/断网状态 -->
+  <div class="sec-head">
+    <h2>建造时，进度自动保存</h2>
+    <span class="g-code">G02</span>
+  </div>
+  <section data-panel="646">
+    <div class="screen-label">
+      <span>04　游戏内的邀请入口和保存状态</span>
+      <span class="g-code">G02</span>
+    </div>
+    <div class="panel stack">
+      <div class="viewport">
+        <div class="hud-bar">
+          <div class="row">
+            <span class="pill pill-mint"><span class="dot"></span>已保存 16:42</span>
+            <span class="pill">人数 1/8</span>
+          </div>
+          <div class="row">
+            <span class="btn btn-secondary" role="button" tabindex="0">绑定账号</span>
+            <span class="btn btn-primary" role="button" tabindex="0">邀请好友</span>
+          </div>
+        </div>
+        <div class="scene-box">
+<svg viewBox="0 28 320 145" shape-rendering="crispEdges" role="img" aria-label="房主小禾在红顶木屋旁" class="scenery"><use href="#land"/></svg>
+        </div>
+        <div class="hotbar" aria-label="建造方块栏">
+          <span class="slot slot-active" tabindex="0" role="button" aria-label="木板方块">
+            <svg width="24" height="24" viewBox="0 0 12 12" shape-rendering="crispEdges"><rect width="12" height="12" fill="#c78548"/><rect y="4" width="12" height="1" fill="#8c5324"/><rect y="8" width="12" height="1" fill="#8c5324"/></svg>
+          </span>
+          <span class="slot" tabindex="0" role="button" aria-label="红砖方块">
+            <svg width="24" height="24" viewBox="0 0 12 12" shape-rendering="crispEdges"><rect width="12" height="12" fill="#d95555"/><rect y="5" width="12" height="1" fill="#993030"/></svg>
+          </span>
+          <span class="slot" tabindex="0" role="button" aria-label="草地方块">
+            <svg width="24" height="24" viewBox="0 0 12 12" shape-rendering="crispEdges"><rect width="12" height="4" fill="#4be3a8"/><rect y="4" width="12" height="8" fill="#875333"/></svg>
+          </span>
+          <span class="slot" tabindex="0" role="button" aria-label="亮窗方块">
+            <svg width="24" height="24" viewBox="0 0 12 12" shape-rendering="crispEdges"><rect width="12" height="12" fill="#ffd147"/><rect x="5" width="2" height="12" fill="#8c5324"/><rect y="5" width="12" height="2" fill="#8c5324"/></svg>
+          </span>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="inset row-between">
+          <span class="row"><span class="dot dot-amber"></span><strong>保存中…</strong></span>
+          <span class="meta">正在保存刚放下的木块</span>
+        </div>
+        <div class="inset row-between" style="border-color:#ff7084;">
+          <span class="row"><span class="dot dot-coral"></span><strong>连接断了</strong></span>
+          <span class="meta">已暂停建造，重连后从上次保存处继续。</span>
+        </div>
+      </div>
+<div class="inset row-between"><strong>还没存好，正在重试</strong><p class="meta">上次保存 16:42　·　请先留在这里。</p><span class="btn btn-secondary" tabindex="0" role="button">重试保存</span></div></div>
+  </section>
+  <!-- 旅程三：G03 邀请好友面板 & G09 剪贴板拒绝降级 -->
+  <div class="sec-head">
+    <h2>复制链接，发给信任的朋友</h2>
+    <span class="g-code">G03 / G09</span>
+  </div>
+<section class="inset row-between inset-group" style="margin-bottom:18px"><div><strong>还没有邀请链接</strong><p class="meta">复制后，拿到链接的人可以在 24 小时内加入，一起建造和拆方块。只发给信任的朋友。</p></div><span class="btn btn-primary" tabindex="0" role="button">复制邀请链接</span></section>  <section data-panel="739" class="grid-2">
+    <div>
+      <div class="screen-label">
+        <span>05　房主已复制链接</span>
+        <span class="g-code">G03</span>
+      </div>
+      <div class="panel stack">
+        <div class="row-between">
+          <p class="world-title">邀请好友一起建造</p>
+          <span class="pill pill-mint"><span class="dot"></span>当前在线 1/8</span>
+        </div>
+        <div class="notice-box">
+          拿到链接的人都能来搭建和拆方块。只发给信任的朋友。
+        </div>
+        <div class="stack" style="gap:6px;">
+          <div class="row-between">
+            <span class="meta">邀请链接　·　示例</span>
+            <span class="tag tag-sky">有效 24 小时</span>
+          </div>
+          <div class="copy-box" tabindex="0">https://game.example/#join=DEMO</div>
+        </div>
+        <div class="row">
+          <span class="btn btn-primary" role="button" tabindex="0">复制邀请链接</span>
+          <span class="pill pill-mint">链接已复制</span>
+          <span class="btn btn-secondary" role="button" tabindex="0">换新链接</span>
+        </div>
+        <div class="inset row-between">
+          <div>
+            <strong>停止邀请</strong>
+            <p class="meta">链接会失效，在场的朋友会保存进度并离开。</p>
+          </div>
+          <span class="btn btn-danger" role="button" tabindex="0">停止邀请</span>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="screen-label">
+        <span>06　浏览器无法自动复制时</span>
+        <span class="g-code">G09</span>
+      </div>
+      <div class="panel stack">
+        <div class="row-between">
+          <p class="world-title">手动复制邀请链接</p>
+          <span class="tag tag-warn">手动复制</span>
+        </div>
+        <div class="notice-box">
+长按下面的链接，选择「拷贝」，再发给朋友。电脑上可以选中链接复制。
+        </div>
+        <div class="copy-box copy-box-selected" tabindex="0">https://game.example/#join=DEMO</div>
+        <div class="inset">
+          <p class="meta">同一个链接可以发给多位朋友，24 小时内有效。</p>
+        </div>
+        <div class="row">
+          <span class="btn btn-secondary" role="button" tabindex="0">换新链接</span>
+          <span class="btn btn-mint" role="button" tabindex="0">我已复制好</span>
+        </div>
+      </div>
+    </div>
+  </section>
+  <!-- 旅程四：G04 手机竖版双预览 --><section class="grid-2 inset-group"><div class="inset stack"><strong>换一条新链接？</strong><p class="meta">旧链接会马上失效。已经在玩的朋友可以留下。</p><div class="row"><span class="btn btn-primary" tabindex="0" role="button">换新链接</span><span class="btn btn-secondary" tabindex="0" role="button">取消</span></div></div><div class="inset stack"><strong>停止邀请，回到一个人玩？</strong><p class="meta">链接会失效。朋友会保存进度并离开，已经搭好的东西都会留下。</p><div class="row"><span class="btn btn-danger" tabindex="0" role="button">停止邀请</span><span class="btn btn-secondary" tabindex="0" role="button">继续一起玩</span></div></div></section>
+  <div class="sec-head">
+    <h2>朋友点开链接后会看到什么</h2>
+    <span class="g-code">G04</span>
+  </div>
+  <section data-panel="805" class="grid-2">
+    <div>
+      <div class="screen-label">
+        <span>07　手机端 · 先确认再加入</span>
+        <span class="g-code">G04</span>
+      </div>
+      <div class="phone-wrap">
+        <div class="phone" aria-label="手机端邀请页预览">
+          <div class="phone-notch">
+            <span>16:45</span>
+            <span>小虫子的世界</span>
+          </div>
+          <div class="phone-screen">
+            <div class="phone-body">
+              <span class="tag tag-sky" style="align-self:flex-start;">房主在线　·　1/8 人</span>
+              <p class="world-title" style="font-size:18px;">小禾邀请你一起玩</p>
+              <div class="viewport">
+<svg viewBox="0 30 320 140" shape-rendering="crispEdges" role="img" aria-label="红顶木屋示意图" class="scenery"><use href="#land"/></svg>
+              </div>
+              <div class="inset stack" style="gap:6px;">
+                <p class="meta">不用注册，点「加入一起玩」再进去。</p>
+                <p class="meta">在这里有单独的背包。</p>
+                <p class="meta">回家后，原来的装备还在。</p>
+              </div>
+              <div class="stack" style="margin-top:auto;">
+                <span class="btn btn-primary btn-block" role="button" tabindex="0">加入一起玩</span>
+                <span class="btn btn-secondary btn-block" role="button" tabindex="0">先不加入</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="screen-label">
+        <span>08　手机端 · 同一座小屋，两个人</span>
+        <span class="g-code">G04</span>
+      </div>
+      <div class="phone-wrap">
+        <div class="phone" aria-label="手机端双人同框游戏视角">
+          <div class="phone-notch">
+            <span>16:46</span>
+            <span>小禾的世界</span>
+          </div>
+          <div class="phone-screen">
+            <div class="hud-bar">
+              <span class="pill pill-mint"><span class="dot"></span>2/8 人在线</span>
+              <span class="btn btn-secondary" role="button" tabindex="0" style="padding:6px 10px;font-size:12px;">回我的世界</span>
+            </div>
+<div class="scene-box together"><div class="names"><span>小禾 · 房主</span><span>阿果 · 我</span></div><svg viewBox="46 6 232 190" shape-rendering="crispEdges" role="img" aria-label="小禾和阿果在红顶木屋旁一起搭桥" class="scenery"><use href="#land"/><use href="#bridge"/><use href="#player" x="200" y="146" color="#fe7176"/></svg><p class="join-text">阿果和小禾一起搭好了桥</p>
+            </div>
+            <div class="hotbar" style="justify-content:space-between;">
+              <span class="meta" style="padding-left:4px;">我的独立背包</span>
+              <div class="row" style="gap:6px;">
+                <span class="slot slot-active" tabindex="0" role="button" aria-label="木块">
+                  <svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges"><rect width="12" height="12" fill="#c78548"/></svg>
+                </span>
+                <span class="slot" tabindex="0" role="button" aria-label="红砖">
+                  <svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges"><rect width="12" height="12" fill="#d95555"/></svg>
+                </span>
+                <span class="slot" tabindex="0" role="button" aria-label="亮窗">
+                  <svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges"><rect width="12" height="12" fill="#ffd147"/></svg>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <!-- 旅程五：G05 满员、房主离线等90秒、链接失效 --><section class="inset row-between inset-group"><div><strong>你已经在另一个世界玩了</strong><p class="meta">先保存，再去小禾的世界。取消就留在原处。</p></div><div class="row"><span class="btn btn-primary" tabindex="0" role="button">保存后去朋友家</span><span class="btn btn-secondary" tabindex="0" role="button">取消</span></div></section>
+  <div class="sec-head">
+    <h2>暂时进不去时</h2>
+    <span class="g-code">G05</span>
+  </div>
+  <section data-panel="944">
+    <div class="screen-label">
+      <span>09　满员、房主掉线和链接失效</span>
+      <span class="g-code">G05</span>
+    </div>
+    <div class="grid-3">
+      <div class="panel stack">
+        <span class="tag tag-warn" style="align-self:flex-start;">人数已满 8/8</span>
+        <p class="world-title">位置都坐满啦</p>
+        <p class="meta">最多 8 位小伙伴同时建造，可以稍后再试或先回自己的世界。</p>
+        <div class="row" style="margin-top:auto;">
+          <span class="btn btn-primary" role="button" tabindex="0">重试</span>
+          <span class="btn btn-secondary" role="button" tabindex="0">回首页</span>
+        </div>
+      </div>
+      <div class="panel stack">
+        <span class="tag tag-warn" style="align-self:flex-start;">房主暂时离线</span>
+        <p class="world-title">等小禾回来再继续</p>
+        <p class="meta">最多等待 90 秒，剩余 <strong>01:12</strong>。房主重连后会继续一起建。</p>
+        <div class="bar-track" aria-label="等待倒计时进度"><div class="bar-fill"></div></div>
+        <div class="row" style="margin-top:auto;">
+          <span class="btn btn-primary" role="button" tabindex="0">重试连接</span>
+          <span class="btn btn-secondary" role="button" tabindex="0">回首页</span>
+        </div>
+      </div>
+      <div class="panel stack">
+        <span class="tag tag-danger" style="align-self:flex-start;">链接已失效</span>
+        <p class="world-title">这条邀请链接不能用了</p>
+        <p class="meta">请小禾发一条新链接，再来一起玩。</p>
+        <div class="row" style="margin-top:auto;">
+          <span class="btn btn-secondary btn-block" role="button" tabindex="0">回首页</span>
+        </div>
+      </div>
+    </div>
+  </section>
+  <!-- 旅程六：G06 自愿绑定账号与换机续玩 -->
+  <div class="sec-head">
+    <h2>想换设备接着玩，再绑定账号</h2>
+    <span class="g-code">G06</span>
+  </div>
+  <section data-panel="987" class="grid-2">
+    <div>
+      <div class="screen-label">
+        <span>10　创建新账号 · 用户名重名</span>
+        <span class="g-code">G06</span>
+      </div>
+      <div class="panel stack">
+        <div class="row-between">
+          <p class="world-title">绑定账号</p>
+          <span class="tag tag-sky">自愿开启 · 可随时跳过</span>
+        </div>
+        <p class="meta">不用邀请码。小屋、背包和朋友一起搭的桥都会保留。</p>
+        <div>
+          <div class="field-label">新用户名（不用真实姓名）</div>
+          <div class="mock-field mock-field-err" tabindex="0">
+            <span>xiaohe_01</span>
+            <span class="tag tag-danger">重名</span>
+          </div>
+          <p class="meta" style="color:#ffb8c2;margin-top:4px;">这个用户名已经有人用啦，换一个试试。你的进度还在。</p>
+        </div>
+        <div>
+          <div class="field-label">密码（4–128 个字符）</div>
+          <div class="mock-field" tabindex="0">
+            <span>••••••••</span>
+            <span class="meta" role="button" tabindex="0" style="min-width:44px;min-height:44px;display:grid;place-items:center">显示</span>
+          </div>
+        </div><p class="meta">可以用 4 位数字，长密码更安全。</p>
+        <span class="btn btn-primary btn-block" role="button" tabindex="0">创建账号并保留进度</span><span class="btn btn-secondary" tabindex="0" role="button">暂不绑定</span>
+      </div>
+    </div>
+    <div>
+      <div class="screen-label">
+        <span>11　登录已有账号或新账号绑定成功</span>
+        <span class="g-code">G06</span>
+      </div>
+      <div class="panel stack">
+        <div class="inset stack" style="gap:10px;">
+          <div class="row-between">
+            <strong>已有账号登录</strong>
+            <span class="tag tag-warn">进度不合并</span>
+          </div>
+          <p class="meta">登录后进入原账号。退出账号后，还能在这个浏览器继续游客进度。</p>
+          <span class="btn btn-secondary" role="button" tabindex="0">使用已有账号登录</span>
+        </div>
+        <div class="notice-box notice-mint stack" style="gap:8px;">
+          <div class="row-between">
+            <strong>绑定成功 · 换机也能续玩</strong>
+            <span class="pill pill-mint"><span class="dot"></span>云端已存</span>
+          </div>
+          <p class="meta" style="color:#d6fff0;">换设备后点「老玩家登录」，用新账号继续玩。</p>
+          <div>
+            <span class="btn btn-mint" role="button" tabindex="0">继续建造</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <footer class="footer-note">
+G08　所有名称及链接均为示例。　G10　8 人为设计目标，实际容量待验证。
+  </footer>
+</main>
+</body>
+</html>
