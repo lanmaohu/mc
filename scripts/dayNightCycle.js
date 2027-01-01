@@ -38,6 +38,7 @@ export class DayNightCycle {
 
   isNight = false;
   isDuskWarning = false;
+  workshopVision = false;
 
   // 外部事件回调
   onDuskStart = null;
@@ -248,6 +249,7 @@ export class DayNightCycle {
     }
     this.#skyColor.lerp(OVERCAST_LIGHT, this.#weatherFlash * 0.1);
     this.ambient.intensity += this.#weatherFlash * 0.08;
+    if (this.workshopVision) this.ambient.intensity += 0.85;
 
     this.renderer.setClearColor(this.#skyColor);
     if (this.scene.fog && this.baseFog) {

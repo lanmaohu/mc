@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { beijingDay } from './arcadeSeason.js';
 import { chatLength } from '../chatRules.js';
 import { checkCards } from '../sky/workshopCards.js';
+import { checkCards as checkWorldCards } from '../worldWorkshop/rules.js';
+import { worldInstructions, worldSuggestions } from './worldWorkshopModel.js';
 import { cardInstructions, cardIssues, cardSuggestions, modelCards } from './workshopModelCards.js';
 import { FIELDS, checkRules, changedRules } from '../sky/workshopRules.js';
 
@@ -34,9 +36,8 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 // Count object keys before and after decoding to reject duplicate names at
 // any nesting level. Check the original numeric lexeme before accepting an
 // integer: a rounded fractional token could otherwise pass the step checks.
-function suggestions(content, rules, cards) {
-  const v2 = !!cards;
-  if (typeof content!=='string' || content.length>(v2?8192:4096)) return invalid();
+function parseContent(content, maxLength) {
+  if (typeof content!=='string' || content.length>maxLength) return null;
   let keys=0;
   const data = JSON.parse(content, (key,value,context) => {
     if (value && typeof value==='object' && !Array.isArray(value)) keys+=Object.keys(value).length;
@@ -45,7 +46,13 @@ function suggestions(content, rules, cards) {
   });
   let wireKeys=0;
   for (const match of content.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?/g)) if (match[1]) wireKeys++;
-  if (wireKeys!==keys || !data || Object.keys(data).length!==(v2?3:2) ||
+  return wireKeys===keys ? data : null;
+}
+
+function suggestions(content, rules, cards) {
+  const v2 = !!cards;
+  const data = parseContent(content,v2?8192:4096);
+  if (!data || Object.keys(data).length!==(v2?3:2) ||
       !Array.isArray(data.changes) || data.changes.length>6 ||
       !Array.isArray(data.issues) || data.issues.length>(v2?10:6)) return invalid();
   const next = {...rules}, seen = new Set(), issues = new Set();
@@ -76,9 +83,13 @@ function suggestions(content, rules, cards) {
   return {patch,issues:[...issues],...(v2?{edits}:{})};
 }
 
-async function readResult(response, rules, cards) {
+async function readResult(response, decode, world) {
   if (!response.ok || !response.body || Number(response.headers.get('content-length')) > MAX_RESPONSE) {
     await response.body?.cancel();
+    if (world && [401,403].includes(response.status))
+      return failure('AI 服务授权失败。本次已计入额度，请使用本地解析或手动调整。');
+    if (world && response.status===429)
+      return failure('AI 服务请求过于频繁。本次已计入额度，请稍后重试或使用本地解析。');
     return failure('AI 服务暂时不可用。本次已计入额度，可手动调整。');
   }
   // Bound the decoded bytes even for chunked or compressed responses.
@@ -93,24 +104,24 @@ async function readResult(response, rules, cards) {
     const reply = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     const choice = reply.choices?.[0];
     if (choice?.finish_reason !== 'stop' || choice.message?.tool_calls) return invalid();
-    return suggestions(choice.message.content,rules,cards);
+    if (world && (!Array.isArray(reply.choices) || reply.choices.length!==1 ||
+        choice.message?.function_call || choice.message?.refusal)) return invalid();
+    return decode(choice.message.content);
   } catch {
     return invalid();
   }
 }
 
-function modelBody(provider, model, text, rules, cards) {
-  const budget = cards ? 900 : 384;
-  const draft = cards ? {text,rules,cards:modelCards(cards)} : {text,rules};
+function modelBody(provider, model, system, draft, budget) {
   return JSON.stringify({
     model, response_format:{type:'json_object'},
     ...(provider === 'openai' ? {max_completion_tokens:budget, store:false}
       : {thinking:{type:'disabled'}, max_tokens:budget}),
-    messages:[{role:'system',content:cards?instructionsV2:instructions}, {role:'user',content:JSON.stringify(draft)}]
+    messages:[{role:'system',content:system}, {role:'user',content:JSON.stringify(draft)}]
   });
 }
 
-async function generate(fetcher, endpoint, key, body, rules, cards, signal, timeout) {
+async function generate(fetcher, endpoint, key, body, read, signal, timeout) {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   const timer = setTimeout(cancel,timeout);
@@ -120,7 +131,7 @@ async function generate(fetcher, endpoint, key, body, rules, cards, signal, time
     return await Promise.race([stopped,fetcher(endpoint,{
       method:'POST',redirect:'error',signal:controller.signal,body,
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+key}
-    }).then(response=>readResult(response,rules,cards))]);
+    }).then(read)]);
   } catch {
     const why = signal?.aborted ? '已取消生成' : controller.signal.aborted ? '生成超时' : 'AI 服务暂时不可用';
     return failure(why+'，草稿未改动。本次已计入额度。');
@@ -173,7 +184,7 @@ export function createWorkshopModel(db, {
       return {...offline};
     }
   }
-  async function suggest({owner,requestId,text,rules,cards,signal}) {
+  async function request({owner,requestId,text,rules,cards,signal}, world) {
     const error = message => ({...failure(message),...status(owner)});
     if (!configured) return error('AI 生成暂未开放，可以手动调整。');
     if (!(typeof owner === 'string' && owner || Number.isSafeInteger(owner) && owner > 0) ||
@@ -181,15 +192,23 @@ export function createWorkshopModel(db, {
     if (typeof text !== 'string' || Buffer.byteLength(text)>4096 ||
         !text.replace(/[\p{Cc}\p{Default_Ignorable_Code_Point}\s\p{Mn}\p{Me}\u2800]/gu,'') ||
         /[\p{Cs}\u0000]/u.test(text) || chatLength(text)>200) return error('请输入 1–200 个字的玩法描述。');
-    const clean = checkRules(rules);
-    if (!clean) return error('请检查当前草稿的六项规则。');
-    const cleanCards = cards===undefined ? undefined : checkCards(cards);
+    const clean = world ? null : checkRules(rules);
+    if (!world && !clean) return error('请检查当前草稿的六项规则。');
+    const cleanCards = world ? checkWorldCards(cards) : cards===undefined ? undefined : checkCards(cards);
     if (cleanCards===null) return error('请先检查草稿中的规则卡。');
+    if (world && cleanCards.length===5) return error('草稿已有 5 张规则卡，请先删除部分规则再生成。');
     if (signal && (!(signal instanceof AbortSignal) || signal.aborted)) return error('已取消生成。');
     const account=String(owner), req=digest(requestId), cacheKey=account+':'+req;
-    const body=modelBody(provider,model,text.normalize('NFC').trim(),clean,cleanCards);
+    const description = text.normalize('NFC').trim();
+    const draft = world ? {text:description,cards:cleanCards} :
+      {text:description,rules:clean,...(cleanCards ? {cards:modelCards(cleanCards)} : {})};
+    const system = world ? worldInstructions : cleanCards ? instructionsV2 : instructions;
+    const body = modelBody(provider,model,system,draft,cleanCards?900:384);
+    const decode = world
+      ? content => worldSuggestions(parseContent(content,4096),cleanCards) ?? invalid()
+      : content => suggestions(content,clean,cleanCards);
     // Two distinct draft cards can share an alias. Bind retries to real IDs as well.
-    const fingerprint=digest(JSON.stringify([body,cleanCards?.map(c=>c.id)]));
+    const fingerprint=world ? digest(body) : digest(JSON.stringify([body,cleanCards?.map(c=>c.id)]));
     const start=now(), day=beijingDay(start);
     for (const [id,item] of cache) if (item.expires<=start) cache.delete(id);
     try {
@@ -199,7 +218,8 @@ export function createWorkshopModel(db, {
           if (receipt.get(account,req)) return error('此请求已提交，无法恢复建议，请重新生成。');
           return error(status(owner).remaining ? '已有请求正在生成，请稍候。' : '今日生成次数已用完，可继续手动调整。');
         }
-        const result = generate(fetcher,ENDPOINTS[provider],apiKey,body,clean,cleanCards,signal,timeoutMs)
+        const read = response => readResult(response,decode,world);
+        const result = generate(fetcher,ENDPOINTS[provider],apiKey,body,read,signal,timeoutMs)
           .finally(()=>release.run(account,req));
         item={result,fingerprint,expires:start+60000};
         cache.set(cacheKey,item);
@@ -210,5 +230,9 @@ export function createWorkshopModel(db, {
       return {...failure('生成记录暂时不可用，请手动调整。'),...offline};
     }
   }
-  return {status,suggest};
+  async function suggestWorld(input) {
+    const {error,cards,issues,enabled,remaining} = await request(input,true);
+    return error ? {error,enabled,remaining} : {cards,issues,enabled,remaining};
+  }
+  return {status,suggest:input=>request(input,false),suggestWorld};
 }

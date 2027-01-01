@@ -66,6 +66,8 @@ export class Player {
   radius = 0.5;
   maxSpeed = 5;
   weatherSpeedMultiplier = 1;
+  workshopSpeed = 1;
+  workshopJump = 1;
 
   jumpSpeed = 11.5;
   sprinting = false;
@@ -366,7 +368,7 @@ export class Player {
     this.potions.canJumpAgain = this.onGround && extra;
     // Ballistic height scales with the square of the launch speed.
     const height = (this.armor.legs === 'diamondLeggings' ? 1.2 : 1) *
-      (this.potions.active('jumpPotion') ? 1.2 : 1);
+      (this.potions.active('jumpPotion') ? 1.2 : 1) * this.workshopJump;
     this.velocity.y = this.jumpSpeed * Math.sqrt(height*(this.dragonRide?1.5:1));
     this.onGround = false;
   }
@@ -761,7 +763,7 @@ export class Player {
       const boots = this.onGround && !this.onLadder && this.armor.feet === 'diamondBoots';
       const speedMultiplier = stanceSpeed * (this.dragonRide?1.4:1) *
         (this.deerUntil>performance.now()?1.2:1) * this.weatherSpeedMultiplier * (boots ? 1.2 : 1) *
-        (this.potions.active('speedPotion') ? 1.3 : 1);
+        (this.potions.active('speedPotion') ? 1.3 : 1) * this.workshopSpeed;
       this.velocity.x = this.input.x * speedMultiplier;
       this.velocity.z = this.input.z * speedMultiplier;
       const ice = this.onGround && this.world.getBlock(

@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang='zh-CN'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>主世界 · AI 创造工坊 — 静态视觉稿</title>
+<style>
+  :root{
+    --bg:#091120;
+    --bg-grid:#101c33;
+    --panel:#13213a;
+    --panel-deep:#0e182c;
+    --panel-hi:#1c2f52;
+    --line:#2b436e;
+    --line-hi:#44659e;
+    --shadow:#050a14;
+    --ink:#eaf2ff;
+    --ink-sub:#9eb4d6;
+    --ink-dim:#6f86ab;
+    --jade:#33c2a1;
+    --jade-hi:#7be9cf;
+    --jade-dark:#176b58;
+    --jade-ink:#06241d;
+    --gold:#f4c542;
+    --gold-hi:#ffe17d;
+    --gold-bg:#2a2311;
+    --gold-line:#947019;
+    --red:#e85d68;
+    --red-bg:#2d141d;
+    --blue-tag:#4ea3ff;
+    --mono:ui-monospace,'SFMono-Regular','Cascadia Code','Consolas',monospace;
+    --sans:'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,-apple-system,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.5;overflow-x:hidden;}
+  body{
+    background-image:
+      linear-gradient(to right, rgba(43,67,110,.16) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(43,67,110,.16) 1px, transparent 1px);
+    background-size:20px 20px;
+  }
+  .page{max-width:1280px;margin:0 auto;padding:18px 20px 36px;}
+  .px-box{
+    background:var(--panel);
+    border:2px solid var(--line);
+    box-shadow:0 4px 0 var(--shadow), inset 0 1px 0 rgba(255,255,255,.07);
+  }
+  .px-inset{
+    background:var(--panel-deep);
+    border:2px solid #223558;
+    box-shadow:inset 0 2px 0 rgba(0,0,0,.35);
+  }
+  .mw{
+    display:inline-flex;align-items:center;gap:4px;
+    font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.4px;
+    color:var(--gold-hi);background:var(--gold-bg);border:1px solid var(--gold-line);
+    padding:1px 6px;vertical-align:middle;white-space:nowrap;
+  }
+  .tag{
+    display:inline-flex;align-items:center;gap:5px;
+    font-size:12px;color:var(--ink-sub);background:var(--panel-deep);
+    border:1px solid var(--line);padding:2px 8px;white-space:nowrap;
+  }
+  .tag.jade{color:#9ff4de;background:#0e2e29;border-color:#267966;}
+  .tag.gold{color:var(--gold-hi);background:var(--gold-bg);border-color:var(--gold-line);}
+  .tag.red{color:#ffb3ba;background:var(--red-bg);border-color:#8a333e;}
+  .tag.blue{color:#a9d4ff;background:#102542;border-color:#2f5e99;}
+
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;
+    font-family:var(--sans);font-size:13px;font-weight:700;
+    padding:8px 14px;border:2px solid var(--line-hi);
+    background:var(--panel-hi);color:var(--ink);
+    box-shadow:0 3px 0 var(--shadow), inset 0 2px 0 rgba(255,255,255,.1);
+    user-select:none;
+  }
+  .btn.primary{
+    background:var(--jade);color:var(--jade-ink);
+    border-color:var(--jade-dark);
+    box-shadow:0 3px 0 #092c24, inset 0 2px 0 var(--jade-hi);
+  }
+  .btn.gold{
+    background:var(--gold);color:#261b04;
+    border-color:#8e6811;
+    box-shadow:0 3px 0 #3a2906, inset 0 2px 0 var(--gold-hi);
+  }
+  .btn.danger{
+    background:#361722;color:#ffb4bc;border-color:#913845;
+    box-shadow:0 3px 0 #18080e;
+  }
+  .btn.sm{padding:4px 10px;font-size:12px;}
+
+  /* 顶部像素横幅 */
+  .hero{
+    display:grid;grid-template-columns:1fr auto;gap:16px;align-items:center;
+    padding:14px 18px;margin-bottom:18px;position:relative;
+    background:linear-gradient(90deg,#12203b 0%,#16294a 60%,#112238 100%);
+  }
+  .hero-brand{display:flex;align-items:center;gap:14px;min-width:0;}
+  .emblem{width:56px;height:56px;flex:0 0 56px;border:2px solid var(--gold-line);background:#0b1426;padding:3px;box-shadow:0 3px 0 var(--shadow);}
+  .hero-title-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:4px;}
+  .hero h1{font-size:20px;letter-spacing:.5px;color:#fff;}
+  .hero-sub{font-size:13px;color:var(--ink-sub);}
+  .hero-meta{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:center;}
+  .landscape-strip{
+    grid-column:1 / -1;height:44px;overflow:hidden;border:2px solid #22385e;
+    background:#0b152a;display:flex;align-items:center;justify-content:space-between;padding:0 12px;gap:10px;
+  }
+  .landscape-svg{height:38px;width:240px;flex:0 0 auto;display:block;}
+  .entry-notes{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--ink-sub);}
+
+  /* 分区标题 */
+  .sec-head{
+    display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;
+    gap:8px;margin:22px 0 10px;
+  }
+  .sec-head h2{
+    font-size:15px;font-weight:700;color:var(--gold-hi);
+    display:flex;align-items:center;gap:8px;
+  }
+  .sec-head h2::before{
+    content:'';display:inline-block;width:10px;height:10px;
+    background:var(--gold);box-shadow:2px 2px 0 var(--gold-line);
+  }
+  .sec-note{font-size:12px;color:var(--ink-dim);}
+
+  /* 主画面：桌面编辑器 */
+  .editor-grid{
+    display:grid;grid-template-columns:1.05fr .95fr;gap:18px;align-items:stretch;
+  }
+  .pane{padding:16px;display:flex;flex-direction:column;gap:14px;min-width:0;}
+  .pane-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;border-bottom:2px solid #213457;padding-bottom:10px;}
+  .pane-title{font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px;}
+
+  .presets{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+  .chip{
+    font-size:12px;padding:3px 9px;border:1px solid var(--line-hi);
+    background:#172947;color:var(--ink);
+  }
+  .chip.active{border-color:var(--gold);background:var(--gold-bg);color:var(--gold-hi);font-weight:700;}
+
+  .prompt-box{padding:12px;position:relative;}
+  .prompt-text{font-size:14px;color:#fff;font-weight:600;margin-bottom:8px;}
+  .prompt-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--ink-dim);}
+
+  .sugg-list,.draft-list{display:flex;flex-direction:column;gap:10px;}
+  .rule-card{
+    background:var(--panel-deep);border:2px solid var(--line);
+    padding:10px 12px;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start;
+  }
+  .rule-card.selected{border-color:var(--jade);background:#102333;}
+  .rule-card.muted{opacity:.72;border-style:dashed;}
+  .check{
+    width:20px;height:20px;border:2px solid var(--jade);background:var(--jade);
+    color:var(--jade-ink);font-weight:900;font-size:13px;
+    display:flex;align-items:center;justify-content:center;margin-top:2px;
+  }
+  .rule-main{min-width:0;}
+  .rule-name{font-size:13px;font-weight:700;color:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:4px;}
+  .rule-desc{font-size:12px;color:var(--ink-sub);}
+  .rule-pills{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;}
+  .pill{font-size:11px;padding:1px 6px;background:#172845;border:1px solid #2e4875;color:#cfe2ff;}
+  .pill.hi{background:#12332d;border-color:#2a816d;color:#9ef5e0;}
+  .pill.warn{background:var(--gold-bg);border-color:var(--gold-line);color:var(--gold-hi);}
+
+  /* 单卡开关 */
+  .switch-wrap{display:flex;flex-direction:column;align-items:flex-end;gap:4px;}
+  .switch{
+    width:44px;height:22px;border:2px solid var(--jade-dark);background:#123830;
+    position:relative;display:flex;align-items:center;padding:2px;
+  }
+  .switch.on{justify-content:flex-end;border-color:var(--jade);}
+  .switch.off{justify-content:flex-start;border-color:#445a80;background:#182338;}
+  .switch-knob{width:14px;height:14px;background:var(--jade-hi);border:1px solid var(--jade-dark);}
+  .switch.off .switch-knob{background:#7b90b2;border-color:#2b3b59;}
+  .switch-lbl{font-size:11px;color:var(--ink-dim);}
+
+  .apply-bar{
+    margin-top:auto;padding-top:10px;border-top:2px solid #213457;
+    display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;
+  }
+  .activate-bar{
+    margin-top:auto;padding:12px;background:#0d1a2f;border:2px solid var(--gold-line);
+    display:flex;flex-direction:column;gap:10px;
+  }
+  .activate-status{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;font-size:12px;}
+  .activate-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+
+  /* 下方精简模块网格 */
+  .lower-grid{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;
+  }
+  .card{padding:14px 16px;display:flex;flex-direction:column;gap:12px;min-width:0;}
+  .card-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;border-bottom:2px solid #213457;padding-bottom:8px;}
+  .card-head h3{font-size:14px;font-weight:700;color:#fff;display:flex;align-items:center;gap:6px;}
+
+  /* 手调面板 */
+  .tune-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+  .field{padding:8px 10px;}
+  .field-lbl{font-size:11px;color:var(--ink-dim);margin-bottom:4px;display:flex;justify-content:space-between;}
+  .seg{display:flex;flex-wrap:wrap;gap:4px;}
+  .seg-item{font-size:11px;padding:2px 7px;border:1px solid #2c436b;background:#152440;color:var(--ink-sub);}
+  .seg-item.on{background:var(--jade);color:var(--jade-ink);border-color:var(--jade-dark);font-weight:700;}
+  .meter{height:10px;background:#0a1324;border:1px solid #2d4672;margin-top:6px;position:relative;}
+  .meter-fill{height:100%;background:linear-gradient(90deg,var(--jade),var(--gold));}
+  .rule-hint{font-size:12px;color:var(--gold-hi);background:var(--gold-bg);border:1px solid var(--gold-line);padding:6px 10px;}
+
+  /* 本机作品 */
+  .work-item{
+    display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;
+    padding:9px 10px;background:var(--panel-deep);border:1px solid var(--line);
+  }
+  .work-info{min-width:0;}
+  .work-name{font-size:13px;font-weight:700;color:#fff;}
+  .work-meta{font-size:11px;color:var(--ink-dim);}
+  .work-ops{display:flex;flex-wrap:wrap;gap:5px;}
+
+  /* 主世界 HUD */
+  .hud-scene{
+    position:relative;padding:12px;border:2px solid #29456b;
+    background:linear-gradient(180deg,#0f2140 0%,#153152 55%,#1f4d3f 56%,#173930 100%);
+    display:flex;flex-direction:column;gap:10px;
+  }
+  .hud-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:flex-start;}
+  .hud-pill{
+    background:rgba(9,17,32,.9);border:2px solid var(--jade);
+    padding:6px 10px;display:flex;flex-direction:column;gap:4px;
+  }
+  .hud-row{display:flex;align-items:center;gap:8px;font-size:12px;}
+  .hud-timer{font-family:var(--mono);font-weight:700;color:var(--gold-hi);}
+  .timeline{
+    display:grid;grid-template-columns:repeat(4,1fr);gap:4px;
+    background:rgba(9,17,32,.86);border:1px solid var(--line);padding:6px;
+  }
+  .tl-step{font-size:11px;text-align:center;padding:3px 4px;background:#14223d;border:1px solid #28416b;color:var(--ink-sub);}
+  .tl-step.hot{background:#123830;border-color:var(--jade);color:#9ff4de;font-weight:700;}
+  .safety-list{display:flex;flex-wrap:wrap;gap:6px;}
+
+  /* 手机 390px 适配预览 */
+  .phone-wrap{display:flex;justify-content:center;}
+  .phone{
+    width:100%;max-width:340px;background:#0c1528;border:3px solid var(--line-hi);
+    box-shadow:0 5px 0 var(--shadow);padding:10px;display:flex;flex-direction:column;gap:8px;
+  }
+  .phone-bar{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--ink-sub);border-bottom:1px solid #23375c;padding-bottom:6px;}
+  .phone-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;}
+  .phone-tab{text-align:center;font-size:11px;padding:5px 4px;background:#14233f;border:1px solid #2a426c;color:var(--ink-sub);}
+  .phone-tab.on{background:var(--gold-bg);border-color:var(--gold);color:var(--gold-hi);font-weight:700;}
+  .phone-card{padding:8px;background:#122039;border:1px solid var(--jade);font-size:12px;}
+  .phone-dock{display:flex;gap:6px;align-items:center;justify-content:space-between;padding-top:6px;border-top:1px solid #23375c;}
+
+  /* 键盘焦点与输入隔离 */
+  .focus-demo{display:flex;flex-direction:column;gap:10px;}
+  .focus-ring{
+    outline:3px solid var(--gold);outline-offset:2px;
+    box-shadow:0 0 0 5px rgba(244,197,66,.22);
+  }
+  .kbd-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+  .kbd{
+    font-family:var(--mono);font-size:11px;font-weight:700;
+    padding:2px 7px;background:#0b1323;border:1px solid var(--line-hi);
+    box-shadow:0 2px 0 var(--shadow);color:var(--ink);
+  }
+  .kbd.locked{color:#ffadb5;border-color:#8a3541;background:#26121b;text-decoration:line-through;}
+
+  /* 四态一览 */
+  .states-wrap{grid-column:1 / -1;}
+  .states-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;}
+  .state-card{padding:12px;display:flex;flex-direction:column;gap:6px;border:2px solid var(--line);background:var(--panel-deep);}
+  .state-card.empty{border-color:#3a517a;}
+  .state-card.wait{border-color:#4b7ec4;}
+  .state-card.fail{border-color:#9e3f4c;}
+  .state-card.ok{border-color:var(--jade);}
+  .state-ttl{font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:6px;}
+  .state-body{font-size:12px;color:var(--ink-sub);}
+  .px-bar{display:flex;gap:4px;margin-top:2px;}
+  .px-dot{width:10px;height:10px;background:#27406b;border:1px solid #44659e;}
+  .px-dot.lit{background:var(--gold);border-color:var(--gold-hi);}
+
+  /* 底部验收索引 */
+  .trace{
+    margin-top:18px;padding:12px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;
+    font-size:12px;color:var(--ink-sub);
+  }
+  .trace-items{display:flex;flex-wrap:wrap;gap:6px;}
+
+  @media (max-width:960px){
+    .editor-grid,.lower-grid{grid-template-columns:1fr;}
+    .states-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+    .hero{grid-template-columns:1fr;}
+    .hero-meta{justify-content:flex-start;}
+  }
+  @media (max-width:520px){
+    .page{padding:12px 10px 28px;}
+    body{font-size:13px;}
+    .hero{padding:12px;}
+    .hero h1{font-size:17px;}
+    .emblem{width:44px;height:44px;flex:0 0 44px;}
+    .landscape-strip{height:auto;flex-direction:column;align-items:flex-start;padding:8px;}
+    .landscape-svg{width:100%;height:32px;}
+    .pane,.card{padding:12px;}
+    .tune-grid,.states-grid,.timeline{grid-template-columns:1fr;}
+    .rule-card{grid-template-columns:auto 1fr;}
+    .switch-wrap{grid-column:1 / -1;flex-direction:row;align-items:center;justify-content:space-between;border-top:1px dashed #253b61;padding-top:6px;}
+    .btn{padding:7px 11px;font-size:12px;}
+  }
+</style>
+</head>
+<body>
+<div class='page'>
+
+  <!-- 顶部游戏工坊横幅与像素徽记 -->
+  <header class='hero px-box'>
+    <div class='hero-brand'>
+      <div class='emblem' aria-label='像素方块符文徽记'>
+        <svg viewBox='0 0 16 16' width='100%' height='100%' shape-rendering='crispEdges'>
+          <rect width='16' height='16' fill='#0c172b'/>
+          <rect x='3' y='2' width='10' height='3' fill='#33c2a1'/>
+          <rect x='4' y='1' width='8' height='1' fill='#7be9cf'/>
+          <rect x='2' y='5' width='12' height='8' fill='#28436e'/>
+          <rect x='3' y='5' width='10' height='2' fill='#1c6f5c'/>
+          <rect x='2' y='13' width='12' height='2' fill='#13223c'/>
+          <rect x='6' y='7' width='4' height='4' fill='#f4c542'/>
+          <rect x='7' y='8' width='2' height='2' fill='#fff2b2'/>
+          <rect x='1' y='3' width='1' height='1' fill='#ffe17d'/>
+          <rect x='14' y='2' width='1' height='1' fill='#7be9cf'/>
+        </svg>
+      </div>
+      <div>
+        <div class='hero-title-row'>
+          <h1>主世界 · AI 创造工坊</h1>
+          <span class='tag jade'>默认关闭 · 仅本人探索生效</span>
+          <span class='mw'>MW-01</span>
+          <span class='mw'>MW-06</span>
+        </div>
+        <p class='hero-sub'>在正在探索的主世界中用一句话定制个人冒险规则；不改地图、物资、他人与竞技场，首版不生成脚本。</p>
+      </div>
+    </div>
+    <div class='hero-meta'>
+      <span class='tag blue'>桌面入口：主世界菜单</span>
+      <span class='tag blue'>触屏入口：更多 → AI 创造工坊</span>
+      <span class='btn sm'>返回主世界（ESC）</span>
+    </div>
+    <div class='landscape-strip'>
+      <svg class='landscape-svg' viewBox='0 0 120 20' preserveAspectRatio='none' shape-rendering='crispEdges' aria-label='像素主世界昼夜草地风景'>
+        <rect width='120' height='20' fill='#0d1a33'/>
+        <rect x='8' y='3' width='2' height='2' fill='#ffe17d'/>
+        <rect x='24' y='5' width='1' height='1' fill='#9eb4d6'/>
+        <rect x='46' y='2' width='2' height='2' fill='#7be9cf'/>
+        <rect x='96' y='3' width='5' height='5' fill='#f4c542'/>
+        <rect x='98' y='4' width='3' height='3' fill='#0d1a33'/>
+        <rect x='0' y='13' width='24' height='7' fill='#1c3759'/>
+        <rect x='24' y='10' width='20' height='10' fill='#214266'/>
+        <rect x='44' y='12' width='32' height='8' fill='#1a3454'/>
+        <rect x='76' y='9' width='22' height='11' fill='#22456b'/>
+        <rect x='98' y='13' width='22' height='7' fill='#18314f'/>
+        <rect x='0' y='15' width='120' height='2' fill='#2ca88b'/>
+        <rect x='0' y='17' width='120' height='3' fill='#1d4d42'/>
+        <rect x='14' y='11' width='4' height='4' fill='#33c2a1'/>
+        <rect x='15' y='15' width='2' height='2' fill='#7a5330'/>
+        <rect x='64' y='10' width='4' height='5' fill='#33c2a1'/>
+        <rect x='65' y='15' width='2' height='2' fill='#7a5330'/>
+        <rect x='84' y='12' width='3' height='3' fill='#f4c542'/>
+      </svg>
+      <div class='entry-notes'>
+        <span>原世界内闭环编辑与启停，无需进入小游戏</span>
+        <span class='tag gold'>当前模式：AI 在线已登录（支持本地解析兜底）</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主画面：桌面双栏编辑器 -->
+  <div class='sec-head'>
+    <h2>桌面编辑器主画面（1366px 优先视图）</h2>
+    <span class='sec-note'>左侧一句话输入与逐条勾选建议 · 右侧草稿、单卡开关与启用栏</span>
+  </div>
+
+  <main class='editor-grid'>
+    <!-- 左栏：输入与建议 -->
+    <section class='pane px-box' aria-label='规则描述输入与 AI 建议勾选'>
+      <div class='pane-top'>
+        <div class='pane-title'>① 描述冒险体验 &amp; 核对建议 <span class='mw'>MW-02</span> <span class='mw'>MW-04</span></div>
+        <span class='tag jade'>AI 建议就绪 · 免费本地解析可用</span>
+      </div>
+
+      <div class='presets'>
+        <span style='font-size:12px;color:var(--ink-dim);'>一键示例：</span>
+        <span class='chip active'>★ 轻身赶路</span>
+        <span class='chip'>受伤脱身</span>
+        <span class='chip'>天亮疾跳</span>
+      </div>
+
+      <div class='prompt-box px-inset'>
+        <div class='prompt-text'>每 10 秒加速 20% 持续 4 秒；入夜时夜视 20 秒。</div>
+        <div class='prompt-foot'>
+          <span>中文输入保护中：已屏蔽 WASD / 空格 / E 快捷键 <span class='mw'>MW-01</span></span>
+          <div style='display:flex;gap:6px;flex-wrap:wrap;'>
+            <span class='btn sm'>本地解析</span>
+            <span class='btn primary sm'>生成 AI 建议</span>
+          </div>
+        </div>
+      </div>
+
+      <div style='display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;'>
+        <strong style='font-size:13px;color:var(--gold-hi);'>AI 建议卡片（2 条可核对 · 逐条勾选，预览不改游戏）</strong>
+        <span class='tag'>已选 2 / 2 条</span>
+      </div>
+
+      <div class='sugg-list'>
+        <article class='rule-card selected'>
+          <div class='check' aria-label='已勾选'>✓</div>
+          <div class='rule-main'>
+            <div class='rule-name'>建议卡 1 · 周期疾行 <span class='tag jade'>校验通过</span></div>
+            <div class='rule-desc'>每隔 10 秒触发，不限条件 → 移动速度提升 20%，持续 4 秒。</div>
+            <div class='rule-pills'>
+              <span class='pill'>触发：每隔 10 秒</span>
+              <span class='pill'>条件：不限</span>
+              <span class='pill hi'>效果：加速 +20%</span>
+              <span class='pill'>持续：4 秒（&lt; 10 秒间隔）</span>
+            </div>
+          </div>
+          <span class='mw'>MW-03</span>
+        </article>
+
+        <article class='rule-card selected'>
+          <div class='check' aria-label='已勾选'>✓</div>
+          <div class='rule-main'>
+            <div class='rule-name'>建议卡 2 · 入夜明眸 <span class='tag jade'>校验通过</span></div>
+            <div class='rule-desc'>入夜时刻触发一次，不限条件 → 获得夜视，持续 20 秒。</div>
+            <div class='rule-pills'>
+              <span class='pill'>触发：入夜（仅触发 1 次）</span>
+              <span class='pill'>条件：不限</span>
+              <span class='pill hi'>效果：夜视</span>
+              <span class='pill'>持续：20 秒</span>
+            </div>
+          </div>
+          <span class='mw'>MW-04</span>
+        </article>
+      </div>
+
+      <div class='apply-bar'>
+        <span style='font-size:12px;color:var(--ink-sub);'>仅写入右侧草稿，不会立即影响当前主世界</span>
+        <div style='display:flex;gap:8px;flex-wrap:wrap;'>
+          <span class='btn sm'>新增空白卡手调</span>
+          <span class='btn gold'>应用已选 2 条到草稿 →</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右栏：草稿、单卡开关与启用栏 -->
+    <section class='pane px-box' aria-label='作品草稿与主世界启用栏'>
+      <div class='pane-top'>
+        <div class='pane-title'>② 当前草稿「轻身赶路」 <span class='tag gold'>2 / 5 张规则卡</span> <span class='mw'>MW-03</span></div>
+        <div style='display:flex;gap:6px;flex-wrap:wrap;'>
+          <span class='btn sm'>↶ 撤销（3 步）</span>
+          <span class='btn sm'>保存本机</span>
+        </div>
+      </div>
+
+      <div class='draft-list'>
+        <article class='rule-card selected'>
+          <div style='font-family:var(--mono);font-weight:700;color:var(--gold-hi);padding-top:2px;'>#1</div>
+          <div class='rule-main'>
+            <div class='rule-name'>周期加速 +20% <span class='tag blue'>可验证：第 10s 启 → 第 14s 止</span></div>
+            <div class='rule-desc'>每隔 10 秒 · 不限条件 · 加速 +20% · 持续 4 秒</div>
+            <div class='rule-pills'>
+              <span class='pill'>同类取最强 · 不叠乘</span>
+              <span class='pill hi'>手调</span>
+            </div>
+          </div>
+          <div class='switch-wrap'>
+            <div class='switch on' aria-label='单卡已开启'><div class='switch-knob'></div></div>
+            <span class='switch-lbl'>本卡启用</span>
+          </div>
+        </article>
+
+        <article class='rule-card selected'>
+          <div style='font-family:var(--mono);font-weight:700;color:var(--gold-hi);padding-top:2px;'>#2</div>
+          <div class='rule-main'>
+            <div class='rule-name'>入夜夜视 20 秒 <span class='tag blue'>入夜单次触发</span></div>
+            <div class='rule-desc'>入夜时 · 不限条件 · 夜视 · 持续 20 秒</div>
+            <div class='rule-pills'>
+              <span class='pill'>世界时间依原游戏继续</span>
+              <span class='pill hi'>手调</span>
+            </div>
+          </div>
+          <div class='switch-wrap'>
+            <div class='switch on' aria-label='单卡已开启'><div class='switch-knob'></div></div>
+            <span class='switch-lbl'>本卡启用</span>
+          </div>
+        </article>
+
+        <article class='rule-card muted'>
+          <div style='font-family:var(--mono);color:var(--ink-dim);'>#3</div>
+          <div class='rule-main'>
+            <div class='rule-name' style='color:var(--ink-sub);'>示例关闭卡 · 受伤跳高（草稿已关）</div>
+            <div class='rule-desc'>受伤时 · 生命不高于一半 · 跳得更高 +25% · 持续 5 秒</div>
+          </div>
+          <div class='switch-wrap'>
+            <div class='switch off' aria-label='单卡已关闭'><div class='switch-knob'></div></div>
+            <span class='switch-lbl'>已跳过</span>
+          </div>
+        </article>
+      </div>
+
+      <div class='activate-bar'>
+        <div class='activate-status'>
+          <span><strong>运行状态：</strong><span style='color:var(--gold-hi);'>草稿待启用（改稿未影响游戏）</span></span>
+          <span class='mw'>MW-04</span>
+        </div>
+        <div class='activate-actions'>
+          <span class='btn primary' style='flex:1 1 170px;'>▶ 在主世界启用（2 张生效卡）</span>
+          <span class='btn danger'>■ 一键停止并撤去效果</span>
+        </div>
+        <div style='font-size:11px;color:var(--ink-dim);'>明确点击启用后才替换运行中的规则；停用后立即清除全部增益。</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 下方精简展示分区 -->
+  <div class='sec-head'>
+    <h2>核心能力与边界状态精简展示</h2>
+    <span class='sec-note'>手调分档 · 本机作品 · 主世界 HUD · 390px 手机适配 · 键盘焦点 · 四类反馈态</span>
+  </div>
+
+  <section class='lower-grid'>
+    <!-- 1. 手调面板 -->
+    <article class='card px-box'>
+      <div class='card-head'>
+        <h3>规则卡免费手调面板</h3>
+        <div><span class='tag'>最多 5 卡</span> <span class='mw'>MW-03</span></div>
+      </div>
+      <div class='tune-grid'>
+        <div class='field px-inset'>
+          <div class='field-lbl'><span>触发（4 种）</span><span style='color:var(--gold-hi);'>每隔 10 秒</span></div>
+          <div class='seg'>
+            <span class='seg-item on'>每隔 5–120s(步进5s)</span>
+            <span class='seg-item'>入夜</span>
+            <span class='seg-item'>天亮</span>
+            <span class='seg-item'>受伤</span>
+          </div>
+        </div>
+        <div class='field px-inset'>
+          <div class='field-lbl'><span>条件（2 种）</span><span style='color:var(--gold-hi);'>不限</span></div>
+          <div class='seg'>
+            <span class='seg-item on'>不限</span>
+            <span class='seg-item'>生命不高于一半</span>
+          </div>
+        </div>
+        <div class='field px-inset'>
+          <div class='field-lbl'><span>效果（3 种）</span><span style='color:var(--jade-hi);'>加速 +20%</span></div>
+          <div class='seg'>
+            <span class='seg-item on'>加速</span>
+            <span class='seg-item'>跳得更高</span>
+            <span class='seg-item'>夜视</span>
+          </div>
+          <div class='field-lbl' style='margin-top:6px;'><span>幅度 10%–50%（每 5% 一档）</span><span>20%</span></div>
+          <div class='meter'><div class='meter-fill' style='width:25%;'></div></div>
+        </div>
+        <div class='field px-inset'>
+          <div class='field-lbl'><span>持续（1–30 整秒）</span><span style='color:var(--jade-hi);'>4 秒</span></div>
+          <div class='meter'><div class='meter-fill' style='width:14%;'></div></div>
+          <div style='font-size:11px;color:var(--ink-sub);margin-top:6px;'>周期校验：持续 4s &lt; 间隔 10s ✓</div>
+        </div>
+      </div>
+      <div class='rule-hint'>叠加规则：同种效果同时触发时仅取当前最强值，不叠乘。</div>
+    </article>
+
+    <!-- 2. 本机作品管理 -->
+    <article class='card px-box'>
+      <div class='card-head'>
+        <h3>本机作品（当前浏览器存储）</h3>
+        <div><span class='mw'>MW-05</span> <span class='mw'>MW-06</span></div>
+      </div>
+      <div style='display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;' class='px-inset field'>
+        <span style='font-size:12px;'>命名保存当前草稿：<strong style='color:#fff;'>轻身赶路</strong></span>
+        <span class='btn primary sm'>命名保存</span>
+      </div>
+      <div class='work-item'>
+        <div class='work-info'>
+          <div class='work-name'>轻身赶路 <span class='tag jade'>已载入草稿</span></div>
+          <div class='work-meta'>2 张卡 · 加速 20% + 入夜夜视 · 保存于本机浏览器</div>
+        </div>
+        <div class='work-ops'>
+          <span class='btn sm'>重载</span>
+          <span class='btn danger sm'>删除</span>
+        </div>
+      </div>
+      <div class='work-item'>
+        <div class='work-info'>
+          <div class='work-name'>矿洞残血脱险</div>
+          <div class='work-meta'>3 张卡 · 受伤跳高 +35% + 夜视 · 需进入后手动启用</div>
+        </div>
+        <div class='work-ops'>
+          <span class='btn sm'>重载</span>
+          <span class='btn danger sm'>删除</span>
+        </div>
+      </div>
+      <div style='font-size:12px;color:var(--ink-sub);'>安全约定：重新进入世界默认关闭，须手动启用；规则运行状态不写入游戏存档。</div>
+    </article>
+
+    <!-- 3. 主世界 HUD 与安全边界 -->
+    <article class='card px-box'>
+      <div class='card-head'>
+        <h3>主世界 HUD 提示与安全边界</h3>
+        <div><span class='mw'>MW-04</span> <span class='mw'>MW-05</span> <span class='mw'>MW-06</span></div>
+      </div>
+      <div class='hud-scene'>
+        <div class='hud-top'>
+          <div class='hud-pill'>
+            <div class='hud-row'><span class='tag jade'>工坊运行中 · 仅本人</span><span class='hud-timer'>轻身赶路</span></div>
+            <div class='hud-row'><span>⚡ 加速 +20%</span><span class='hud-timer'>剩余 3.2s</span></div>
+            <div class='hud-row' style='color:var(--ink-sub);'><span>🌙 夜视待入夜触发（仅 1 次）</span><span class='hud-timer'>下次加速 06s</span></div>
+          </div>
+          <span class='btn danger sm'>停用</span>
+        </div>
+        <div class='timeline'>
+          <div class='tl-step'>0s–9s 蓄力奔跑</div>
+          <div class='tl-step hot'>10s 开始加速 +20%</div>
+          <div class='tl-step hot'>14s 加速准时结束</div>
+          <div class='tl-step'>入夜 触发夜视 20s×1</div>
+        </div>
+      </div>
+      <div class='safety-list'>
+        <span class='tag blue'>单机 / 普通联机可用</span>
+        <span class='tag red'>进入竞技场 / 小游戏自动清增益</span>
+        <span class='tag red'>死亡 / 断线自动清增益</span>
+      </div>
+    </article>
+
+    <!-- 4. 手机 390px 适配 + 键盘焦点 -->
+    <article class='card px-box'>
+      <div class='card-head'>
+        <h3>手机 390px 适配 &amp; 键盘焦点隔离</h3>
+        <div><span class='mw'>MW-01</span></div>
+      </div>
+      <div style='display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;align-items:start;'>
+        <div class='phone-wrap'>
+          <div class='phone'>
+            <div class='phone-bar'>
+              <strong>更多 → AI 工坊</strong>
+              <span class='tag jade' style='padding:0 5px;font-size:10px;'>390px 视图</span>
+            </div>
+            <div class='phone-tabs'>
+              <span class='phone-tab on'>输入/建议</span>
+              <span class='phone-tab'>草稿(2/5)</span>
+              <span class='phone-tab'>手调</span>
+            </div>
+            <div class='phone-card'>
+              <div style='font-weight:700;color:#fff;margin-bottom:3px;'>✓ 每 10 秒加速 20%（4s）</div>
+              <div style='font-size:11px;color:var(--ink-sub);'>✓ 入夜夜视 20 秒（单次）</div>
+            </div>
+            <div class='phone-dock'>
+              <span class='btn primary sm' style='flex:1;'>在主世界启用</span>
+              <span class='btn sm'>返回</span>
+            </div>
+          </div>
+        </div>
+        <div class='focus-demo'>
+          <div class='px-inset field'>
+            <div style='font-size:12px;color:var(--gold-hi);font-weight:700;margin-bottom:6px;'>键盘高对比焦点框示意（TAB 导航）</div>
+            <div style='display:flex;gap:8px;flex-wrap:wrap;align-items:center;'>
+              <span class='btn primary sm focus-ring'>在主世界启用</span>
+              <span class='btn sm'>撤销</span>
+            </div>
+          </div>
+          <div class='px-inset field'>
+            <div style='font-size:12px;color:#fff;font-weight:700;margin-bottom:6px;'>中文输入法按键隔离</div>
+            <div class='kbd-row'>
+              <span class='kbd locked'>W</span><span class='kbd locked'>A</span><span class='kbd locked'>S</span><span class='kbd locked'>D</span><span class='kbd locked'>E</span><span class='kbd locked'>Space</span>
+              <span style='font-size:11px;color:var(--ink-sub);'>编辑时已屏蔽</span>
+            </div>
+            <div style='font-size:11px;color:var(--jade-hi);margin-top:6px;'>关闭工坊后立即恢复全部游戏快捷键。</div>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <!-- 5. 四类状态一览 -->
+    <article class='card px-box states-wrap'>
+      <div class='card-head'>
+        <h3>关键反馈状态一览（空态 / 等待 / 失败兜底 / 成功）</h3>
+        <div><span class='mw'>MW-02</span> <span class='mw'>MW-04</span></div>
+      </div>
+      <div class='states-grid'>
+        <div class='state-card empty'>
+          <div class='state-ttl'><span>空态 · 0/5 卡</span><span class='tag'>初始</span></div>
+          <p class='state-body'>尚未添加规则。可点「轻身赶路」填入示例，或直接「新增空白卡」免费手调。</p>
+        </div>
+        <div class='state-card wait'>
+          <div class='state-ttl'><span>等待 · 解析中</span><span class='tag blue'>请求 #04</span></div>
+          <p class='state-body'>正在向 AI 请求建议… 若发新请求，旧的过期返回将自动丢弃，绝不覆写草稿。</p>
+          <div class='px-bar' aria-label='像素进度条'><span class='px-dot lit'></span><span class='px-dot lit'></span><span class='px-dot lit'></span><span class='px-dot'></span><span class='px-dot'></span></div>
+        </div>
+        <div class='state-card fail'>
+          <div class='state-ttl'><span>失败 / 单机离线</span><span class='tag red'>未改稿</span></div>
+          <p class='state-body'>服务不可用、异常返回或描述不受支持（如“刷出钻石”），草稿保持不变；请改用<strong>本地解析</strong>识别示例句式或免费手调。</p>
+        </div>
+        <div class='state-card ok'>
+          <div class='state-ttl'><span>成功 · 已启用</span><span class='tag jade'>生效中</span></div>
+          <p class='state-body'>「轻身赶路」2 张卡已在主世界运行。回世界跑满 10 秒体验提速，入夜视野变亮。</p>
+        </div>
+      </div>
+    </article>
+  </section>
+
+  <!-- 底部验收追踪条 -->
+  <footer class='trace px-box'>
+    <span>验收覆盖索引（首版个人探索规则 · 无外链/无脚本/自包含静态视觉稿）</span>
+    <div class='trace-items'>
+      <span class='mw'>MW-01 入口与输入隔离</span>
+      <span class='mw'>MW-02 AI与本地解析兜底</span>
+      <span class='mw'>MW-03 5卡参数分档与防叠乘</span>
+      <span class='mw'>MW-04 勾选撤销启停与时序</span>
+      <span class='mw'>MW-05 本机保存与HUD倒计时</span>
+      <span class='mw'>MW-06 仅本人与安全清除</span>
+    </div>
+  </footer>
+</div>
+</body>
+</html>

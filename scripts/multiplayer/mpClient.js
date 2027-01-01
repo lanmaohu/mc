@@ -1819,7 +1819,9 @@ export class MultiplayerClient {
 
     const onDisconnect = () => {
       if (sock !== this.socket) return;
+      const resetWorkshop = this.connected && !this.accountGame?.ended;
       this.connected = false;
+      if (resetWorkshop) this.worldWorkshop?.reset();
       this.sharedSled?.disconnect();
       this.#applyMode(null);
       this.#readyProfileKey = null;
@@ -1892,6 +1894,12 @@ export class MultiplayerClient {
 
   sendArcadeHandover(handover) { return this.#send({type:'save_progress',handover,manual:true}); }
   sendArcade(data) { return this.#send({...data,type:'arcade'}); }
+  sendWorldWorkshop(payload) {
+    if (!this.connected || !this.accountGame || this.accountGame.ended || !payload) return false;
+    const {action,requestId,text,cards} = payload;
+    if (action !== 'status' && action !== 'suggest') return false;
+    return !!this.#send({type:'world_workshop',action,requestId,...(action==='suggest' ? {text,cards} : {})});
+  }
 
   #send(payload) {
     if (this.arcade?.active && !['arcade','join'].includes(payload.type) && !payload.handover) return false;
@@ -2075,9 +2083,15 @@ export class MultiplayerClient {
         this.sharedSled?.receive(msg);
         break;
       case 'account_menu':
-        if (msg.ok) this.accountGame?.menu(msg.savedAt);
+        if (msg.ok) {
+          this.worldWorkshop?.reset();
+          this.accountGame?.menu(msg.savedAt);
+        }
         break;
       case 'arcade': this.arcade?.receive(msg);break;
+      case 'world_workshop':
+        if (this.connected && !this.accountGame?.ended) this.worldWorkshop?.receive(msg);
+        break;
       case 'account_save':
         this.accountGame?.transfer?.start(msg.nonce);
         break;
@@ -2091,6 +2105,7 @@ export class MultiplayerClient {
         break;
       case 'account_left':
       case 'account_end':
+        this.worldWorkshop?.reset();
         this.arcade?.workshop?.clear();
         this.sharedSled?.disconnect();
         if (this.accountGame) {
@@ -2206,6 +2221,7 @@ export class MultiplayerClient {
       }
 
       case 'kicked_duplicate': {
+        this.worldWorkshop?.reset();
         this.bowCombat?.disconnect();
         this.team?.reset();
         this.community?.disconnect();

@@ -316,6 +316,47 @@ async function mockBrowser(t, solo = false) {
 
 const init = { type: 'init', profileName: 'HB', selfId: 'p1', hostId: 'p1', players: [] };
 
+test('MW-02/06 only authenticated clients can request world suggestions; disconnect clears the controller once', async t => {
+  const {openGame} = await mockBrowser(t);
+  const {mpClient, socket} = openGame();
+  const status = {action:'status', requestId:'check'};
+  const received = [];
+  let resets = 0;
+  mpClient.worldWorkshop = {receive: msg => received.push(msg), reset: () => resets++};
+  assert.equal(mpClient.sendWorldWorkshop(status), false);
+  socket.open();
+  socket.receive(init);
+  assert.equal(mpClient.sendWorldWorkshop(status), false);
+  mpClient.accountGame = {disconnected(){}};
+  assert.equal(mpClient.sendWorldWorkshop({...status, type:'arcade', name:'hidden', chat:'secret'}), true);
+  assert.deepEqual(socket.sent.at(-1), {type:'world_workshop', ...status});
+  const reply = {type:'world_workshop', ...status, enabled:true, remaining:10};
+  socket.receive(reply);
+  socket.dispatchEvent(new Event('error'));
+  socket.close();
+  socket.receive(reply);
+  assert.equal(resets, 1);
+  assert.deepEqual(received, [reply]);
+  assert.equal(mpClient.sendWorldWorkshop(status), false);
+});
+
+test('MW-02 unauthenticated sandbox cannot spend an account quota by supplying account identifiers', async t => {
+  const saveDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mc-world-workshop-'));
+  const server = new EventEmitter();
+  attachMultiplayerWebSocket(server, {saveDir});
+  const socket = joinRoom(server, 'BuilderOne');
+  t.after(async () => {
+    socket.destroy();
+    server.emit('close');
+    await fs.rm(saveDir, {recursive:true, force:true});
+  });
+  socket.send({type:'world_workshop', action:'suggest', requestId:'test', owner:1, account:1, cards:[], text:'入夜时夜视 10 秒'});
+  const response = socket.messages.find(m => m.type==='world_workshop');
+  assert.equal(response.enabled, false);
+  assert.match(response.error, /登录/);
+  assert.ok(!(await fs.readdir(saveDir)).includes('.arcade'));
+});
+
 test('a returning browser replays its edits after room init and overlays a cloud Load until ACK', async (t) => {
   const { openGame, storage } = await mockBrowser(t);
   const before = openGame();

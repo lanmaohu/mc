@@ -1,0 +1,107 @@
+import { chatLength } from '../chatRules.js';
+import { checkCards } from './rules.js';
+
+export const examples = [
+  { name: '轻身赶路', text: '每 10 秒加速 20% 持续 4 秒；入夜时夜视 20 秒。' },
+  { name: '受伤脱身', text: '受伤时生命不高于一半，加速 35% 持续 6 秒。' },
+  { name: '天亮疾跳', text: '天亮时跳得更高 25% 持续 10 秒。' },
+];
+
+export function workName(value) {
+  if (typeof value !== 'string' || value.length > 256 ||
+      /[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/u.test(value)) return null;
+  const name = value.normalize('NFC').trim();
+  return /[^\s\p{Default_Ignorable_Code_Point}\p{M}]/u.test(name) && chatLength(name) <= 20 ? name : null;
+}
+
+// Copy and validate the whole snapshot. Selection belongs to the draft, never to a running card.
+function snapshot(value) {
+  const cards = checkCards(value?.cards);
+  const selected = value?.selected;
+  if (!cards || !Array.isArray(selected) || selected.length !== cards.length ||
+      !cards.every((_, i) => typeof selected[i] === 'boolean')) return null;
+  return { name: workName(value.name) || '', cards, selected: [...selected] };
+}
+
+export class WorldDraft {
+  current = { name: '', cards: [], selected: [] };
+  history = [];
+
+  replace(value) {
+    const next = snapshot(value);
+    if (!next) return false;
+    if (JSON.stringify(next) !== JSON.stringify(this.current)) {
+      if (this.history.length >= 50) this.history.shift();
+      this.history.push(this.current);
+      this.current = next;
+    }
+    return true;
+  }
+
+  undo() {
+    if (this.history.length) this.current = this.history.pop();
+  }
+
+  // One batch creates one undo step. Rejected batches never partially apply.
+  append(additions, suggestedName = '') {
+    const { name, cards, selected } = this.current;
+    return this.replace({
+      name: cards.length ? name : suggestedName,
+      cards: [...cards, ...additions],
+      selected: [...selected, ...additions.map(() => true)],
+    });
+  }
+
+  toggle(index) {
+    const next = snapshot(this.current);
+    next.selected[index] = !next.selected[index];
+    return this.replace(next);
+  }
+
+  edit(index, card) {
+    const next = snapshot(this.current);
+    if (!next.cards[index]) return false;
+    if (card === null) {
+      next.cards.splice(index, 1);
+      next.selected.splice(index, 1);
+    } else next.cards[index] = card;
+    return this.replace(next);
+  }
+
+  playable() {
+    const { cards, selected } = this.current;
+    return checkCards(cards.filter((_, index) => selected[index]));
+  }
+}
+
+// Reject unknown versions and damaged data instead of replacing the library on the next save.
+export function openLibrary(scope, storage = globalThis.localStorage) {
+  const key = 'world-workshop:' + scope;
+  const raw = storage.getItem(key);
+  const parsed = raw === null ? { version: 1, works: [] } : JSON.parse(raw);
+  if (parsed?.version !== 1 || !Array.isArray(parsed.works)) throw new Error('Invalid library');
+  const names = new Set();
+  const works = parsed.works.map(value => {
+    const work = snapshot(value);
+    if (!work?.name || !work.cards.length || names.has(work.name)) throw new Error('Invalid work');
+    names.add(work.name);
+    return work;
+  });
+
+  function commit(next) {
+    if (storage.getItem(key) !== raw) throw new Error('Library changed');
+    storage.setItem(key, JSON.stringify({ version: 1, works: next }));
+  }
+
+  return {
+    works,
+    save(value) {
+      const work = snapshot(value);
+      if (!work?.name || !work.cards.length) throw new Error('Invalid work');
+      commit([work, ...works.filter(other => other.name !== work.name)]);
+    },
+    remove(name) {
+      commit(works.filter(work => work.name !== name));
+    },
+  };
+}

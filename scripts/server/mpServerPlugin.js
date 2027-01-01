@@ -20,6 +20,7 @@ import { createCommunity, readHomes, landAt, reservedForHome } from './community
 import { canBuild } from '../landRules.js';
 import { createRoomArena, readRoomArena, visibleArenaBlock } from './roomArena.js';
 import { openArcade } from './roomArcade.js';
+import { createWorldWorkshop } from './worldWorkshop.js';
 import { roomQuests } from './roomQuests.js';
 import { createRoomSleds } from './roomSleds.js';
 import { preserveLayout } from '../wonders/terrain.js';
@@ -650,6 +651,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     if (sanitizeRoomKey(key) !== key) throw new Error('Invalid room key in MC_WORLD_MODES');
   }
   const rooms = new Map();
+  const worldWorkshop = createWorldWorkshop({ saveDir, sendJson });
   let nextPlayerSeq = 1;
   const access = options.accessFactory ? options.accessFactory() :
     accountAccess(openAccounts(saveDir), sendJson, user => {
@@ -1039,6 +1041,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   process.once('SIGINT', onSigInt);
 
   httpServer.once('close', () => {
+    worldWorkshop.close();
     access?.close();
     clearInterval(logInterval);
     clearInterval(weatherInterval);
@@ -1619,6 +1622,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const removePlayer = (id, forMatch = false, connection) => {
       const player = room.players.get(id) ?? connection;
       if (!player || player.removed) return;
+      worldWorkshop.remove(player);
       if (!forMatch) {
         player.removed = true;
         room.arcade?.remove(player);
@@ -1753,6 +1757,16 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             ['request_profile','save_progress','request_sync','reset_profile','weapon_upgrade','weapon_awaken'].includes(msg.type)) return;
       }
 
+      if (msg.type === 'world_workshop') {
+        const canUse = () => !!access && !player.removed && !player.inGame && !player.arcLock &&
+          !player.arcReturning && !player.snowRide && !arena.inArena(player) && !team.duelPlayer(player) &&
+          !player.grant.lease?.ending && !player.grant.lease?.finish &&
+          getActiveOwnerKey(room, player) === player.grant.user.owner;
+        // The account lease or owning socket may have changed while the model was responding.
+        worldWorkshop.handle(player, msg, canUse, () => access.verify(player, msg))
+          .catch(() => {}); // Fail closed if the account service cannot revalidate the connection.
+        return;
+      }
       const restricted = player.joined && (arena.inArena(player) || team.duelPlayer(player));
       if (restricted) {
         switch (msg.type) {

@@ -10,6 +10,7 @@ const controls = [
   'btn-touch-night', 'btn-touch-day', 'btn-touch-spawn', 'btn-touch-animals',
   'btn-feiyu-greet', 'btn-feiyu-shop', 'btn-feiyu-summon', 'btn-touch-feiyu',
   'btn-load-now', 'btn-reset-save', 'btn-toggle-debug', 'btn-replay-guide', 'btn-arcade',
+  'btn-world-workshop', 'btn-touch-workshop',
   'weather-test-controls', 'btn-quests', 'quest-shortcut', 'notice-quests', 'team-ping', 'line-toggle', 'ca-near'
 ].map(id => '#' + id).concat(['[data-team-damage]', '.mp-name-bar']).join(',');
 

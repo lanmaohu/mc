@@ -2828,6 +2828,11 @@ body.touch-mode #touch-more-drawer:not([hidden]) {
   border-radius: 12px; box-sizing: border-box; max-height: calc(100dvh - var(--edge-t) - var(--edge-b) - 54px);
   overflow: auto; touch-action: pan-y; overscroll-behavior: contain;
 }
+#btn-world-workshop, body.touch-mode #touch-more-drawer #btn-touch-workshop {
+  color: #b1ffef; border-color: #54d9b2; background: #13453f; min-height: 44px;
+}
+#btn-world-workshop:hover, #btn-world-workshop:focus-visible { background: #186451; }
+#btn-touch-workshop { grid-column: 1 / -1; }
 #touch-detail { grid-column: 1 / -1; font: 13px/1.6 system-ui; color: #dcecff; overflow-wrap: anywhere; }
 body.touch-mode #play-objective:not([hidden]) {
   min-height: 44px; box-sizing: border-box; max-width: min(42vw, 260px); padding: 1px 6px 1px 12px;

@@ -1,3 +1,5 @@
+import { WorldWorkshop } from './worldWorkshop/controller.js';
+import { createWorldPanel } from './worldWorkshop/panel.js';
 import { CloudArcade } from './arcade/client.js';
 import { wildlandHint } from './wildland.js';
 import { struckWood } from './wonders/storm.js';
@@ -262,6 +264,13 @@ mpClient.community=new CommunityView({mp:mpClient,scene,player,world,hud,touch:t
 mpClient.team=new TeamView(mpClient,scene,saveManager,touchControls);
 const arcade=mpClient.arcade=new CloudArcade({mpClient,player,sound,renderer,scene,saveManager,touchControls,hud,world});
 
+const workshop = mpClient.worldWorkshop = new WorldWorkshop({
+  player, dayNight, mpClient, touchControls, createPanel: createWorldPanel
+});
+for (const id of ['btn-world-workshop', 'btn-touch-workshop']) {
+  document.getElementById(id).addEventListener('click', () => workshop.open());
+}
+
 const spawnReturn = { player, touchControls, mpClient, saveManager, snowPark };
 const spawnStatus = document.getElementById('return-spawn-status');
 player.onReturnToSpawn = () => {
@@ -492,6 +501,7 @@ mobManager.onMobKilled = (mob, attackerName, fist) => {
 };
 
 player.onDeath = (killerName) => {
+  workshop.reset();
   quests.onDeath();
   snowPark.close();
   snowPark.exit();
@@ -614,6 +624,7 @@ function updateFeiyuCompanions(dt) {
 
 function animate() {
   requestAnimationFrame(animate);
+  if (mpClient.accountGame?.paused || arcade.active) workshop.reset();
   if (mpClient.accountGame?.paused) return;
   if (arcade.frame()) { previousTime = performance.now(); return; }
 
@@ -659,6 +670,7 @@ function animate() {
   }
   controls.enabled = !player.isActive;
 
+  workshop.update(dt);
   const playing = player.isActive;
   const advanceSurvival = playing || mpClient.remotePlayersMap.size > 0;
 

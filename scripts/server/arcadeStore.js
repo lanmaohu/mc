@@ -84,16 +84,27 @@ export function results(m, finish) {
   });
 }
 
+// The main world can share generation receipts without starting a game session.
+export function openArcadeDatabase(saveDir) {
+  const dir = path.join(saveDir, '.arcade');
+  mkdirSync(dir, {recursive:true, mode:0o700});
+  const {DatabaseSync} = createRequire(import.meta.url)('node:sqlite');
+  const db = new DatabaseSync(path.join(dir, 'arcade.sqlite'));
+  try {
+    db.exec('PRAGMA busy_timeout=800; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;');
+    return db;
+  } catch (err) {
+    db.close();
+    throw err;
+  }
+}
+
 // A seat is specific to a room + account. No account identity is sent to a match.
 export class ArcadeStore {
   constructor(saveDir, clock = () => Date.now()) {
     this.clock = clock;
-    const dir = path.join(saveDir, '.arcade');
-    mkdirSync(dir, {recursive:true, mode:0o700});
-    const {DatabaseSync} = createRequire(import.meta.url)('node:sqlite');
-    const db = this.db = new DatabaseSync(path.join(dir, 'arcade.sqlite'));
+    const db = this.db = openArcadeDatabase(saveDir);
     try {
-      db.exec('PRAGMA busy_timeout=800; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;');
       this.seasonStart = this.atomic(() => {
         this.migrate();
         migrateWorkshop(db);
