@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>主世界 AI 创造工坊 V2 界面稿</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#060c18;color:#e8f1ff;font:15px/1.45 'PingFang SC','Microsoft YaHei',sans-serif;overflow-x:clip}
+svg{shape-rendering:crispEdges;display:block;max-width:100%}
+.wrap{max-width:1080px;margin:0 auto;padding:10px 12px 32px}
+.sh{display:flex;align-items:center;gap:10px;margin:20px 0 8px;font-size:14px;font-weight:700;color:#ffdc72;letter-spacing:.5px}
+.sh:first-child{margin-top:0}
+.sh::after{content:"";flex:1;height:2px;background:#1e3254}
+.pnl{background:#0a1426;border:2px solid #304970;box-shadow:inset 2px 2px 0 rgba(160,200,255,.14),inset -2px -2px 0 rgba(0,0,0,.55),0 5px 0 #040812;min-width:0}
+.hero{width:100%;height:78px;border-bottom:2px solid #243a5e}
+.tb{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-bottom:2px solid #243a5e;background:#0e1b33}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.sp{justify-content:space-between}
+.ttl{font-size:17px;font-weight:700;color:#fff}
+.sub{font-size:13px;color:#9eb5d9}
+.tag{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;font-size:13px;border:1px solid #304970;background:#132440;color:#c2d7f5;white-space:nowrap}
+.tg-g{border-color:#9e8236;background:#262010;color:#ffdc72}
+.tg-m{border-color:#358572;background:#0e2a27;color:#79efcf}
+.tg-d{border-color:#33425c;background:#111b2b;color:#8a9cb8}
+.tg-r{border-color:#8a3b4c;background:#2e141f;color:#ff9dad}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px 0;border-bottom:2px solid #243a5e;background:#091224}
+.tab{min-height:44px;min-width:44px;padding:8px 16px;font:700 15px/1.2 inherit;border:2px solid #243a5e;border-bottom:0;background:#0e1b33;color:#9eb5d9;cursor:pointer}
+.tab.on{background:#16294a;border-color:#3f6191;color:#ffdc72;box-shadow:inset 0 2px 0 #ffdc72}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;min-width:44px;padding:8px 14px;font:700 14px/1.2 inherit;border:2px solid #3a5782;background:#142542;color:#e8f1ff;cursor:pointer;border-radius:2px;box-shadow:inset 2px 2px 0 rgba(255,255,255,.12),inset -2px -2px 0 rgba(0,0,0,.45);max-width:100%}
+.bp{background:#79efcf;border-color:#3ca88d;color:#061b18;box-shadow:inset 2px 2px 0 rgba(255,255,255,.45),inset -2px -2px 0 rgba(10,68,54,.45)}
+.bd{background:#381826;border-color:#9e4256;color:#ffd2da}
+.btn.on{border-color:#ffdc72;background:#1c2d4d;color:#ffdc72}
+.btn:disabled,.dis{opacity:.48;cursor:not-allowed}
+:focus-visible{outline:2px solid #ffdc72;outline-offset:2px}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:12px;padding:12px}
+.geq{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:10px}
+.col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.pad{padding:12px}
+.inp{min-height:98px;padding:10px 12px;border:2px solid #304970;background:#070e1c;color:#eef5ff;font-size:15px;line-height:1.55;box-shadow:inset 2px 2px 0 rgba(0,0,0,.55)}
+.card{display:flex;align-items:flex-start;gap:10px;padding:10px;border:2px solid #2b446b;background:#101e38;min-width:0}
+.card.chk{border-color:#44709e;background:#122442}
+.card.dis{border-color:#26354d;background:#0c1424}
+.ck{flex:none;width:22px;height:22px;margin-top:2px;border:2px solid #79efcf;background:#0f2e2a;color:#79efcf;font:700 14px/18px monospace;text-align:center}
+.ck-x{border-color:#6b4150;background:#24141d;color:#ff8fa3}
+.ic{width:20px;height:20px;flex:none}
+.cb{min-width:0;flex:1}
+.ct{font-size:15px;font-weight:700;color:#fff}
+.cd{font-size:14px;color:#b8cdf0;margin-top:3px;overflow-wrap:break-word}
+.ft{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;border-top:2px solid #1e3354}
+.stp{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid #273e63;background:#0d1a30}
+.sv{min-width:56px;text-align:center;font-weight:700;color:#ffdc72}
+.mini{padding:10px;border:2px solid #263d61;background:#0d192e;display:flex;flex-direction:column;gap:6px;min-width:0}
+.phw{display:grid;grid-template-columns:repeat(2,minmax(0,376px));justify-content:center;gap:16px}
+.ph{background:#0a1426;border:3px solid #304970;box-shadow:inset 2px 2px 0 rgba(160,200,255,.14),0 6px 0 #040812;display:flex;flex-direction:column;min-width:0}
+.bar{height:10px;background:#070e1c;border:1px solid #304970}
+.bf{height:100%;background:#79efcf}
+.bf-g{background:#ffdc72}
+.vp{position:relative;border:2px solid #304970;background:#081022;overflow:hidden}
+.vsvg{width:100%;height:auto;min-height:210px}
+.hud{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:10px;pointer-events:none}
+.ht{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px}
+.hb{background:rgba(10,20,38,.9);border:2px solid #304970;padding:6px 10px;pointer-events:auto}
+.hw{background:rgba(38,30,10,.94);border:2px solid #ffdc72;color:#ffdc72;padding:6px 10px;font-weight:700;display:inline-flex;align-items:center;gap:6px}
+.hot{display:flex;flex-direction:column;align-items:center;gap:6px}
+.slots{display:grid;grid-template-columns:repeat(5,minmax(0,50px));gap:5px;max-width:100%}
+.sl{height:44px;border:2px solid #304970;background:rgba(10,20,38,.9);display:flex;align-items:center;justify-content:center}
+.sl.on{border-color:#ffdc72;background:rgba(32,44,72,.95)}
+@media(max-width:860px){.g2,.geq,.phw{grid-template-columns:minmax(0,1fr)}.g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.wrap{padding:8px 8px 24px}.g2,.pad{padding:10px}.g4{grid-template-columns:minmax(0,1fr)}.hud{position:static;background:#0a1426;gap:8px}.vsvg{min-height:150px}}
+</style>
+<style id="draft-style">
+#storm-art{display:block;width:100%;max-width:1050px;aspect-ratio:1050/144;height:auto;margin:0 auto 16px;background:#060b1c;border:2px solid #304970;box-sizing:border-box;image-rendering:pixelated;box-shadow:inset 0 0 0 2px #14223d}
+#draft-flow,#draft-flow *{box-sizing:border-box}
+#draft-flow{width:100%;max-width:1050px;margin:0 auto;color:#e8f1ff;background:#0a1426;font-size:14px;line-height:1.5}
+#draft-flow .df-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+#draft-flow .df-panel{min-width:0;background:#0e1b33;border:2px solid #304970;padding:14px;box-shadow:inset 2px 2px 0 #1b3154,inset -2px -2px 0 #070f1f}
+#draft-flow .df-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-bottom:10px;margin-bottom:12px;border-bottom:2px solid #304970}
+#draft-flow .df-title{margin:0;font-size:16px;font-weight:700;color:#e8f1ff;letter-spacing:.4px}
+#draft-flow .df-badge{display:inline-flex;align-items:center;padding:3px 8px;font-size:12px;font-weight:700;border:2px solid #304970;background:#102240;color:#79efcf}
+#draft-flow .df-badge-gold{border-color:#ffdc72;background:#262314;color:#ffdc72}
+#draft-flow .df-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px;margin-bottom:10px;background:#0a1426;border:2px solid #304970}
+#draft-flow .df-work{font-size:15px;font-weight:700;color:#ffdc72}
+#draft-flow .df-sub{font-size:12px;color:#a8c1e6}
+#draft-flow .df-list{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:8px}
+#draft-flow .df-item{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px;background:#0a1426;border:2px solid #304970}
+#draft-flow .df-item-main{min-width:0;flex:1 1 170px}
+#draft-flow .df-rule{font-weight:700;color:#e8f1ff;overflow-wrap:anywhere}
+#draft-flow .df-tag{display:inline-block;margin-top:4px;padding:2px 6px;font-size:12px;border:1px solid #304970;color:#9cc2f0;background:#101f3a}
+#draft-flow .df-tag-mint{border-color:#79efcf;color:#79efcf;background:#0d282b}
+#draft-flow .df-ops{display:flex;flex-wrap:wrap;gap:6px}
+#draft-flow .df-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+#draft-flow .df-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:8px 12px;font-size:13px;font-weight:700;color:#e8f1ff;background:#162848;border:2px solid #304970;border-top-color:#5378b3;border-left-color:#5378b3;border-right-color:#070e1c;border-bottom-color:#070e1c;box-shadow:inset 1px 1px 0 #2b4570,inset -1px -1px 0 #0c172b;border-radius:0;text-align:center;line-height:1.2}
+#draft-flow .df-btn-sm{padding:6px 10px;font-size:12px}
+#draft-flow .df-btn-mint{color:#061a18;background:#79efcf;border-color:#79efcf;border-top-color:#c9fff1;border-left-color:#c9fff1;border-right-color:#267865;border-bottom-color:#267865;box-shadow:inset 1px 1px 0 #aefce8,inset -1px -1px 0 #39947e}
+#draft-flow .df-btn-gold{color:#1f1604;background:#ffdc72;border-color:#ffdc72;border-top-color:#fff3c2;border-left-color:#fff3c2;border-right-color:#8a6a19;border-bottom-color:#8a6a19;box-shadow:inset 1px 1px 0 #ffe99e,inset -1px -1px 0 #ad8826}
+#draft-flow .df-note{padding:10px;font-size:12px;color:#cde0ff;background:#10203d;border:2px solid #304970;border-left:4px solid #ffdc72;overflow-wrap:anywhere}
+#draft-flow .df-subset{padding:12px;margin-bottom:12px;background:#0a1426;border:2px solid #79efcf;box-shadow:inset 2px 2px 0 #13343a}
+#draft-flow .df-subset-title{margin:0 0 6px;font-size:15px;font-weight:700;color:#79efcf}
+#draft-flow .df-subset-desc{margin:0 0 10px;font-size:13px;color:#d3e5ff;overflow-wrap:anywhere}
+#draft-flow .df-kept{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+#draft-flow .df-chip{padding:4px 8px;font-size:12px;color:#9eb6db;background:#12213d;border:1px dashed #304970}
+#draft-flow .df-samples{display:flex;flex-direction:column;gap:10px;margin-top:12px;padding-top:12px;border-top:2px solid #304970}
+#draft-flow .df-sample-label{font-size:12px;font-weight:700;color:#a8c1e6;letter-spacing:.4px}
+#draft-flow .df-alert{padding:10px;background:#0a1426;border:2px solid #304970;overflow-wrap:anywhere}
+#draft-flow .df-alert-fail{border-color:#c96565;border-left-width:4px;background:#1e1222}
+#draft-flow .df-alert-loot{border-color:#ffdc72;border-left-width:4px;background:#1d1d18}
+#draft-flow .df-alert-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:4px;font-weight:700;font-size:13px}
+#draft-flow .df-alert-fail .df-alert-head{color:#ff9e9e}
+#draft-flow .df-alert-loot .df-alert-head{color:#ffdc72}
+#draft-flow .df-alert-body{margin:0;font-size:12px;color:#d9e8ff}
+#draft-flow .df-pill{display:inline-block;padding:2px 6px;font-size:11px;font-weight:700;background:#292412;border:1px solid #ffdc72;color:#ffdc72}
+@media (max-width:760px){#draft-flow .df-grid{grid-template-columns:minmax(0,1fr)}#storm-art{width:100%;height:auto;aspect-ratio:1050/144}}
+@media (max-width:400px){#storm-art{margin-bottom:12px;border-width:1px}#draft-flow .df-panel{padding:10px}#draft-flow .df-btn{flex:1 1 auto}#draft-flow .df-ops .df-btn{flex:0 0 auto}}
+</style>
+<style>
+body{font-family:"PingFang SC",system-ui,sans-serif}
+button.btn,button.tab{font-family:inherit;font-size:14px;font-weight:600;line-height:1.3;cursor:default}
+button.tab{font-size:15px}
+.ttl{font-size:19px;letter-spacing:.5px}
+.sh{letter-spacing:1px;font-size:14px}
+.card.dis{opacity:.84}
+.card.dis .ct{color:#a1b3d1}
+.card.dis .cd{color:#cbd6e9}
+.dis .tag.tg-d{color:#c4ccda}
+.ck-x{color:#ff9fa1}
+#storm-art{width:100%;height:auto;aspect-ratio:540/74;display:block;border-bottom:2px solid #243a5e;shape-rendering:crispEdges}
+.inp{white-space:pre-line;font-size:15px;line-height:1.75;background:#080f1f}
+.row>.btn.on{color:#ffdc72}
+.g2>.col:first-child>.row:not(.sp) .btn{flex:1;padding-inline:6px}
+.g2>.col:first-child>.row:nth-child(5) .btn.bp{flex:1.6}
+.g2>.col:first-child>.sub{margin-top:auto;line-height:1.65}
+.g2>.col:first-child>.row:nth-child(5){margin-top:6px}
+.g2 .ic{width:24px;height:24px}
+.g2 .card{align-items:flex-start}
+.g2 .ct{font-size:16px}
+.g2 .cd{font-size:14px;color:#bfd1eb}
+.g2 .ft .btn{min-width:45%}
+.ph .col .btn{padding-inline:8px}
+.hud .ht .hw{min-height:44px}
+@media(max-width:600px){
+.sh{font-size:13px}
+.g2 .ft .btn{min-width:auto;padding-inline:9px}
+.g2>.col:first-child>.row:nth-child(5){margin-top:0}
+.g2 .ft .sub{font-size:12px}
+.g2 .cd{font-size:14px}
+.g2 .card{padding:8px;gap:6px}
+.g2 .ic{width:20px;height:20px}
+.g2>.col:first-child>.sub{display:none}
+.g2 .col{gap:8px}
+.g2 .inp{min-height:84px;padding:7px 9px;font-size:14px;line-height:1.55}
+.g2 .ct{font-size:15px}
+.g2 .tag{padding:2px 5px}
+button.tab{font-size:14px}
+.g2{gap:10px}
+.tb .ttl{font-size:17px}
+.tb{padding:6px 10px}
+.tag{padding-inline:6px}
+.hud .ht .hw{font-size:13px;gap:4px;padding-inline:6px}
+.vp .slots{grid-template-columns:repeat(5,minmax(0,46px))}
+}
+@media(max-width:365px){
+.tb .ttl{font-size:15px}
+.tb{padding-inline:6px}
+.tb>.row{gap:4px}
+.tb .tag{font-size:12px}
+.g2 .btn{font-size:13px}
+.g2 .ft .btn{width:100%}
+.stp .row{gap:4px}
+.stp .sv{min-width:40px}
+.stp>span{font-size:14px}
+}
+</style>
+<style>
+#draft-flow .df-btn:focus-visible{outline:2px solid #ffdc72;outline-offset:2px}
+#draft-flow .df-btn{min-width:44px;min-height:44px}
+.g2 .col:first-child .sub:last-child{font-size:13px}
+@media(max-width:480px){
+.g2 .col:first-child .row:nth-child(5){margin-top:0}
+.inp{letter-spacing:0}
+}
+</style></head>
+<body>
+<main class="wrap">
+
+<div class="sh">01　写下想法 · 预览规则</div>
+<section class="pnl">
+  <svg id="storm-art" viewBox="0 0 540 74" preserveAspectRatio="none" shape-rendering="crispEdges" role="img" aria-label="雷夜山村像素场景横幅">
+<rect width="540" height="74" fill="#060b1c"/>
+<rect y="9" width="540" height="12" fill="#0b1533"/>
+<rect y="21" width="540" height="13" fill="#122048"/>
+<rect y="34" width="540" height="16" fill="#192c5c"/>
+<path fill="#0b1533" d="M0 8h8v1H0zM16 8h10v1H16zM38 8h12v1H38zM76 8h14v1H76zM114 8h12v1H114zM168 8h16v1H168zM228 8h14v1H228zM290 8h18v1H290zM362 8h16v1H362zM430 8h18v1H430zM492 8h14v1H492z"/>
+<path fill="#213870" d="M272 12h88v10h12v14h-112V22h12z"/>
+<path fill="#2d4a8c" d="M290 14h54v12h10v12h-74V26h10z"/>
+<path fill="#8fb0e8" d="M12 4h1v1h-1zM27 9h1v1h-1zM73 5h1v1h-1zM92 12h1v1h-1zM118 4h1v1h-1zM136 8h1v1h-1zM162 6h1v1h-1zM184 11h1v1h-1zM205 5h1v1h-1zM226 9h1v1h-1zM248 4h1v1h-1zM268 7h1v1h-1zM392 5h1v1h-1zM416 9h1v1h-1zM442 4h1v1h-1zM468 7h1v1h-1zM494 5h1v1h-1zM518 11h1v1h-1zM532 4h1v1h-1z"/>
+<path fill="#eef6ff" d="M20 6h2v1h-2zM84 4h1v3h-1zM83 5h3v1h-3zM148 3h1v3h-1zM147 4h3v1h-3zM216 3h2v2h-2zM404 3h1v3h-1zM403 4h3v1h-3zM482 4h2v1h-2zM508 6h1v3h-1zM507 7h3v1h-3z"/>
+<path fill="#79efcf" d="M104 6h1v1h-1zM176 4h1v1h-1zM454 6h1v1h-1z"/>
+<path fill="#1d3163" d="M46 6h9v1h2v9h-2v1h-9v-1h-2V7h2z"/>
+<path fill="#ffdc72" d="M48 7h5v1h-2v1h-2v5h2v1h2v1h-5v-1h-2V8h2z"/>
+<path fill="#fff6c7" d="M48 8h3v1h-2v5h2v1h-3v-1h-1V9h1z"/>
+<path fill="#111b3b" d="M6 16h24v-2h18v2h16v3H6zM112 17h20v-2h28v2h22v4h-70zM236 14h26v-3h44v-2h42v3h32v3h22v6H236zM446 16h24v-2h34v2h28v4h-86z"/>
+<path fill="#213261" d="M10 15h18v-2h16v2h12v2H10zM118 16h16v-2h24v2h16v2h-56zM246 13h22v-2h38v-2h36v2h28v2h18v4H246zM452 15h18v-2h30v2h22v2h-70z"/>
+<path fill="#4b6ba8" d="M272 17h24v2h-24zM310 16h34v2h-34zM352 17h22v2h-22z"/>
+<path fill="#9ab8e8" d="M312 17h22v1h-22zM300 18h10v1h-10zM338 18h12v1h-12z"/>
+<path fill="#1a214d" d="M0 44V34h8v-4h10v-3h14v3h10v4h14v-5h14v-4h18v4h12v5h18v-6h16v-4h20v4h14v6h24v-5h18v-4h22v4h16v6h22v-8h18v-5h22v5h16v6h20v-4h18v-5h22v5h16v6h20v-7h18v-4h20v4h16v6h18v-5h16v-3h16v3h8v14z"/>
+<path fill="#2c3873" d="M18 27h14v3h-14zM70 25h18v4H70zM134 24h20v4h-20zM210 25h22v4h-22zM288 21h22v5h-22zM364 25h22v5h-22zM440 23h20v4h-20zM508 26h16v3h-16zM282 26h10v8h-10zM312 26h12v10h-12z"/>
+<path fill="#11193b" d="M0 54V42h12v-4h16v-3h18v4h16v5h22v-6h20v-3h24v5h20v4h26v-5h22v-4h24v5h20v4h30v-6h22v-4h24v4h20v5h28v-5h22v-3h22v4h24v5h26v-6h22v-4h22v4h20v6h14v12z"/>
+<path fill="#213063" d="M28 35h18v4H28zM104 35h24v4h-24zM196 35h24v4h-24zM292 34h24v4h-24zM386 36h22v3h-22zM480 34h22v4h-22z"/>
+<path fill="#4b73c9" d="M320 11h8v5h-4v5h6v5h-4v6h5v5h-6v5h-6v5h-5v5h-7v-5h5v-5h5v-5h-5v-6h6v-6h-6v-5h6zM302 22h14v4h-14zM330 24h18v4h-18zM330 37h14v4h-14z"/>
+<path fill="#ffdc72" d="M322 11h5v4h-4v4h-3v3h6v4h-5v4h-4v4h6v4h-4v4h-5v4h-4v4h-4v4h-3v-4h3v-4h4v-4h4v-4h-5v-4h4v-4h4v-4h-5v-4h4v-4h4zM317 19h-7v2h-6v2h-6v3h-5v2h4v-2h5v-2h6v-2h6v-2h3zM326 24h7v2h7v2h6v3h6v2h-5v-2h-6v-2h-7v-2h-8zM321 37h7v2h6v2h5v3h4v2h-4v-2h-5v-2h-6v-2h-7zM313 33h-6v2h-5v2h-4v3h-3v2h3v-2h4v-2h5v-2h6z"/>
+<path fill="#fffbe0" d="M323 12h3v3h-4v4h-2v3h5v3h-4v4h-4v4h5v3h-4v4h-4v4h-3v4h-2v-4h2v-4h4v-4h3v-3h-4v-4h4v-4h3v-3h-4v-3h3v-4h3zM326 25h6v1h6v2h5v1h-6v-2h-6v-1h-5zM315 20h-6v1h-5v2h-5v1h5v-2h5v-1h6z"/>
+<path fill="#0e1b33" d="M0 64V52h46v-2h54v-2h66v2h68v2h58v2h54v-2h132v2h62v10z"/>
+<path fill="#172b42" d="M48 50h50v4H48zM100 48h64v5h-64zM168 50h64v4h-64zM242 54h46v6h-46zM480 54h60v6h-60z"/>
+<path fill="#233152" d="M338 51h138v11H338z"/>
+<path fill="#334670" d="M338 49h4v2h-4zM346 49h4v2h-4zM354 49h4v2h-4zM362 49h4v2h-4zM370 49h4v2h-4zM378 49h4v2h-4zM432 49h4v2h-4zM440 49h4v2h-4zM448 49h4v2h-4zM456 49h4v2h-4zM464 49h4v2h-4zM472 49h4v2h-4zM340 53h134v1H340zM344 56h12v1h-12zM368 56h14v1h-14zM436 56h14v1h-14zM460 56h12v1h-12z"/>
+<path fill="#151f38" d="M338 59h138v3H338zM352 54h1v5h-1zM376 54h1v5h-1zM438 54h1v5h-1zM458 54h1v5h-1z"/>
+<path fill="#080d1c" d="M401 55h12v7h-12z"/>
+<path fill="#455d8f" d="M400 54h14v1h-14zM400 55h1v7h-1zM413 55h1v7h-1z"/>
+<path fill="#4d2530" d="M384 43h46v8h-46zM391 34h32v5h-32z"/>
+<path fill="#7d3c47" d="M386 43h2v8h-2zM396 43h2v8h-2zM406 43h2v8h-2zM416 43h2v8h-2zM426 43h2v8h-2zM393 34h2v5h-2zM406 34h2v5h-2zM419 34h2v5h-2z"/>
+<path fill="#ff8b2b" d="M390 45h4v4h-4zM400 45h4v4h-4zM410 45h4v4h-4zM420 45h4v4h-4zM397 35h7v3h-7zM410 35h7v3h-7zM397 56h2v3h-2zM415 56h2v3h-2z"/>
+<path fill="#ffdc72" d="M391 46h2v2h-2zM401 46h2v2h-2zM411 46h2v2h-2zM421 46h2v2h-2zM399 36h3v1h-3zM412 36h3v1h-3zM398 57h1v1h-1zM415 57h1v1h-1z"/>
+<path fill="#1b2a4a" d="M374 42h66v2h-66zM378 40h58v2h-58zM384 38h46v2h-46zM381 33h52v2h-52zM386 31h42v2h-42zM392 29h30v2h-30z"/>
+<path fill="#45649c" d="M372 41h4v1h-4zM438 41h4v1h-4zM376 42h62v1h-62zM379 32h4v1h-4zM431 32h4v1h-4zM383 33h48v1h-48zM392 28h30v1h-30z"/>
+<path fill="#ffdc72" d="M391 27h2v2h-2zM421 27h2v2h-2zM406 27h2v2h-2z"/>
+<path fill="#23304f" d="M105 51h22v10h-22zM136 47h28v13h-28zM171 51h22v10h-22zM201 48h26v12h-26z"/>
+<path fill="#18233d" d="M102 49h28v2h-28zM106 47h20v2h-20zM110 45h12v2h-12zM133 45h34v2h-34zM138 43h24v2h-24zM143 41h14v2h-14zM168 49h28v2h-28zM172 47h20v2h-20zM176 45h12v2h-12zM198 46h32v2h-32zM203 44h22v2h-22zM208 42h12v2h-12z"/>
+<path fill="#354c7d" d="M102 49h28v1h-28zM133 45h34v1h-34zM168 49h28v1h-28zM198 46h32v1h-32zM121 43h3v4h-3zM218 40h3v4h-3z"/>
+<path fill="#3f5480" d="M123 40h2v2h-2zM126 38h3v2h-3zM220 37h2v2h-2zM223 35h3v2h-3z"/>
+<path fill="#ff8b2b" d="M109 53h5v4h-5zM118 53h5v4h-5zM141 50h5v4h-5zM150 50h5v4h-5zM157 50h4v4h-4zM147 56h5v4h-5zM175 53h5v4h-5zM184 53h5v4h-5zM206 51h5v4h-5zM216 51h6v4h-6zM211 46h4v2h-4z"/>
+<path fill="#ffdc72" d="M110 54h3v2h-3zM119 54h3v2h-3zM142 51h3v2h-3zM151 51h3v2h-3zM148 57h3v2h-3zM176 54h3v2h-3zM185 54h3v2h-3zM207 52h3v2h-3zM217 52h4v2h-4z"/>
+<path fill="#fff4c2" d="M111 54h1v1h-1zM143 51h1v1h-1zM186 54h1v1h-1zM218 52h2v1h-2z"/>
+<path fill="#452925" d="M107 60h18v2h-18zM139 59h22v2h-22zM173 60h18v2h-18zM204 59h20v2h-20zM245 59h24v3h-24z"/>
+<path fill="#663322" d="M249 58h16v3h-16z"/>
+<path fill="#3d2119" d="M252 60h10v2h-10zM254 59h6v1h-6z"/>
+<path fill="#e04a24" d="M253 56h8v4h-8zM255 54h4v2h-4z"/>
+<path fill="#ff942e" d="M254 55h6v4h-6zM256 53h2v2h-2z"/>
+<path fill="#ffdc72" d="M255 56h4v3h-4zM256 54h2v2h-2zM254 50h1v1h-1zM259 48h1v1h-1zM257 51h1v1h-1z"/>
+<path fill="#fff7c4" d="M256 57h2v2h-2z"/>
+<path fill="#0d1d2e" d="M0 62V44h4v-5h4v-4h4v4h4v5h4v18zM24 62V47h4v-4h4v-4h4v4h4v4h4v15zM76 62V46h4v-4h4v-4h4v4h4v4h4v16zM230 62V48h3v-4h4v-4h4v4h4v4h3v14zM272 62V48h4v-4h4v-4h4v4h4v4h4v14zM476 62V46h4v-4h4v-4h4v4h4v4h4v16zM518 62V44h4v-5h4v-4h4v4h4v5h6v18z"/>
+<path fill="#143042" d="M10 61V48h4v-4h4v-4h4v4h4v4h4v13zM44 61V45h4v-5h4v-4h4v-4h4v4h4v4h4v5h4v16zM66 61V49h4v-4h4v-4h4v4h4v4h4v12zM284 61V50h3v-4h4v-4h4v4h4v4h3v11zM488 61V46h4v-4h4v-5h4v5h4v4h4v15zM504 61V48h4v-4h4v-4h4v4h4v4h4v13z"/>
+<path fill="#1d4959" d="M14 58v-6h4v-4h4v-4h4v4h4v4h4v6zM48 59v-8h4v-5h4v-4h4v-4h4v4h4v4h4v5h4v8zM492 59v-7h4v-4h4v-5h4v5h4v4h4v7zM508 59v-6h4v-4h4v-4h4v4h4v4h4v6z"/>
+<path fill="#357985" d="M18 44h4v2h-4zM16 48h4v2h-4zM56 38h4v2h-4zM54 42h4v2h-4zM52 47h4v2h-4zM60 47h4v2h-4zM291 42h4v2h-4zM496 43h4v2h-4zM494 48h4v2h-4zM512 44h4v2h-4zM510 49h4v2h-4z"/>
+<path fill="#291c1a" d="M19 58h3v4h-3zM57 59h4v3h-4zM75 59h3v3h-3zM292 58h3v4h-3zM497 59h3v3h-3zM515 59h3v3h-3z"/>
+<path fill="#0a1526" d="M0 61h540v3H0zM0 64h42v2H0zM488 64h52v2h-52z"/>
+<path fill="#0c3045" d="M0 64h540v10H0z"/>
+<path fill="#16546b" d="M18 65h120v2H18zM160 66h140v2H160zM320 65h160v2H320zM40 69h180v2H40zM250 70h210v2H250zM10 72h110v2H10zM460 72h74v2h-74z"/>
+<path fill="#248096" d="M34 66h46v1H34zM102 68h58v1h-58zM196 67h50v1h-50zM282 66h64v1h-64zM374 68h62v1h-62zM452 67h52v1h-52zM74 71h68v1H74zM208 71h74v1h-74zM352 72h78v1h-78z"/>
+<path fill="#79efcf" d="M48 66h10v1H48zM92 68h8v1h-8zM168 67h10v1h-10zM274 69h12v1h-12zM362 67h12v1h-12zM442 70h14v1h-14zM504 68h10v1h-10zM26 71h10v1H26zM152 72h12v1h-12zM390 72h14v1h-14z"/>
+<path fill="#a85227" d="M108 65h14v1h-14zM140 65h18v1h-18zM174 66h14v1h-14zM206 65h16v1h-16zM110 68h10v1h-10zM142 68h14v1h-14zM176 69h10v1h-10zM208 68h12v1h-12zM250 65h14v1h-14zM252 68h10v1h-10zM396 65h22v1h-22zM398 68h18v1h-18z"/>
+<path fill="#ff9c3b" d="M111 66h8v1h-8zM143 66h12v1h-12zM177 67h8v1h-8zM209 66h10v1h-10zM252 66h10v1h-10zM254 69h6v1h-6zM398 66h6v1h-6zM412 66h5v1h-5z"/>
+<path fill="#b89b44" d="M300 65h38v1h-38zM304 68h32v1h-32zM308 71h22v1h-22z"/>
+<path fill="#ffdc72" d="M306 66h26v1h-26zM310 69h18v1h-18zM314 72h10v1h-10zM145 66h4v1h-4zM255 66h4v1h-4z"/>
+<path fill="#fff5bd" d="M314 66h10v1h-10zM316 69h6v1h-6z"/>
+</svg>
+  <div class="tb">
+    <div class="row">
+      <span class="ttl">AI 创造工坊</span>
+      <span class="tag">主世界</span>
+      <span class="tag tg-m">自由试玩</span>
+    </div>
+    <button type="button" class="btn" aria-label="关闭工坊">×</button>
+  </div>
+  <div class="tabs" role="tablist">
+    <button type="button" class="tab on" role="tab" aria-selected="true">创造玩法</button>
+    <button type="button" class="tab" role="tab" aria-selected="false">本机作品</button>
+  </div>
+  <div class="g2">
+    <div class="col">
+      <div class="row sp"><span class="ct">玩法描述</span><span class="sub">每句一条规则</span></div>
+      <div class="inp" tabindex="0">入夜时雷暴 20 秒。
+入夜时在我附近生成 3 只亡灵巡逻兵。
+每击杀 1 只怪，回复 10 点生命。</div>
+      <div class="row sp"><span class="sub">从范例开始</span><span class="sub">只填文字，不会启用</span></div>
+      <div class="row">
+        <button type="button" class="btn on">雷夜守村</button>
+        <button type="button" class="btn">矿脉寻宝</button>
+        <button type="button" class="btn">筑城能手</button>
+      </div>
+      <div class="row">
+        <button type="button" class="btn bp">生成 AI 建议</button>
+        <button type="button" class="btn">本地解析</button>
+      </div><div class="sub">本地解析免费。只有生成 AI 建议才使用次数。<br>玩法保存在当前浏览器，重新进入后需手动启用。</div>
+    </div>
+    <div class="col">
+      <div class="row sp">
+        <span class="ct">建议预览</span>
+        <div class="row"><span class="tag tg-g">已勾选 3 条</span><span class="tag tg-d">尚未运行</span></div>
+      </div>
+      <div class="card chk" role="checkbox" tabindex="0" aria-checked="true">
+        <span class="ck">✓</span>
+        <svg class="ic" viewBox="0 0 16 16"><path d="M9 1h4L9 7h4l-7 8 2-6H4z" fill="#ffdc72"/><path d="M9 3h2L8 7h3l-4 5 1-4H6z" fill="#fff6c7"/></svg>
+        <div class="cb">
+          <div class="row sp"><span class="ct">入夜雷暴</span><span class="tag tg-g">全房</span></div>
+          <div class="cd">入夜雷暴 20 秒，落雷会伤人</div>
+        </div>
+      </div>
+      <div class="card chk" role="checkbox" tabindex="0" aria-checked="true">
+        <span class="ck">✓</span>
+        <svg class="ic" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" fill="#59c970"/><rect x="2" y="2" width="12" height="3" fill="#3a944e"/><rect x="4" y="7" width="3" height="3" fill="#0a1426"/><rect x="9" y="7" width="3" height="3" fill="#0a1426"/><rect x="6" y="11" width="4" height="2" fill="#1d4d2c"/></svg>
+        <div class="cb">
+          <div class="row sp"><span class="ct">亡灵巡逻兵</span><span class="tag tg-g">全房</span></div>
+          <div class="cd">入夜生成 3 只，会攻击所有人</div>
+        </div>
+      </div>
+      <div class="card chk" role="checkbox" tabindex="0" aria-checked="true">
+        <span class="ck">✓</span>
+        <svg class="ic" viewBox="0 0 16 16"><path d="M3 4h3v1h1v1h2V5h1V4h3v1h1v4h-1v2h-2v2H9v1H7v-1H5v-2H3V9H2V5h1z" fill="#ff5972"/><rect x="4" y="5" width="2" height="2" fill="#ffa8b5"/></svg>
+        <div class="cb">
+          <div class="row sp"><span class="ct">击杀回血</span><span class="tag tg-m">仅自己</span></div>
+          <div class="cd">每击杀 1 只怪，回复 10 点生命</div>
+        </div>
+      </div>
+      <div class="ft">
+        <span class="sub">应用后还需手动启用</span>
+        <button type="button" class="btn bp">应用 3 条到草稿</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="sh">02　调整参数 · 生存房限制</div>
+<section class="geq">
+  <div class="pnl pad col">
+    <div class="row sp">
+      <div class="row">
+        <svg class="ic" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" fill="#566885"/><rect x="2" y="2" width="12" height="2" fill="#7388a8"/><rect x="4" y="5" width="3" height="2" fill="#e8be8b"/><rect x="10" y="6" width="2" height="3" fill="#ffdc72"/><rect x="5" y="10" width="4" height="2" fill="#e8be8b"/></svg>
+        <span class="ct">矿脉寻宝 · 编辑规则</span>
+      </div>
+      <span class="tag tg-g">自由试玩需全员同意</span>
+    </div>
+    <div class="cd">每挖 3 块天然铁矿，50% 概率额外掉落 1 个铁矿</div><div class="sub">仅触发者可拾取，拾取后留在本世界。单机可直接启用。</div>
+    <div class="stp">
+      <span>挖掘天然铁矿</span>
+      <div class="row"><button type="button" class="btn">-</button><span class="sv">3 块</span><button type="button" class="btn">+</button></div>
+    </div>
+    <div class="stp">
+      <span>额外掉落概率</span>
+      <div class="row"><button type="button" class="btn">-</button><span class="sv">50%</span><button type="button" class="btn">+</button></div>
+    </div>
+    <div class="stp">
+      <span>额外掉落数量</span>
+      <div class="row"><button type="button" class="btn">-</button><span class="sv">1 个</span><button type="button" class="btn">+</button></div>
+    </div>
+    <div class="row">
+      <button type="button" class="btn bp">保存修改</button>
+      <button type="button" class="btn">取消</button>
+    </div>
+    <div class="card">
+      <svg class="ic" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" fill="#637694"/><rect x="2" y="2" width="12" height="2" fill="#889dbf"/><rect x="2" y="7" width="12" height="2" fill="#3f4e66"/><rect x="7" y="2" width="2" height="5" fill="#3f4e66"/><rect x="10" y="9" width="2" height="5" fill="#3f4e66"/></svg>
+      <div class="cb">
+        <div class="row sp"><span class="ct">筑城能手</span><span class="tag tg-m">仅自己</span></div>
+        <div class="cd">每放置 10 块石头，跳跃高度提升 30% 持续 8 秒</div>
+      </div>
+    </div>
+  </div>
+  <div class="pnl pad col">
+    <div class="row sp">
+      <span class="ct">雷夜守村 · 生存房</span>
+      <div class="row"><span class="tag tg-r">生存房限制</span><span class="tag">每件最多 5 张</span></div>
+    </div>
+    <div class="card dis">
+      <span class="ck ck-x">×</span>
+      <svg class="ic" viewBox="0 0 16 16"><path d="M9 1h4L9 7h4l-7 8 2-6H4z" fill="#ffdc72"/></svg>
+      <div class="cb">
+        <div class="row sp"><span class="ct">入夜雷暴</span><span class="tag tg-d">已禁用</span></div>
+        <div class="cd">生存房沿用自然天气</div>
+      </div>
+    </div>
+    <div class="card dis">
+      <span class="ck ck-x">×</span>
+      <svg class="ic" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" fill="#59c970"/><rect x="4" y="7" width="3" height="3" fill="#0a1426"/><rect x="9" y="7" width="3" height="3" fill="#0a1426"/></svg>
+      <div class="cb">
+        <div class="row sp"><span class="ct">亡灵巡逻兵</span><span class="tag tg-d">已禁用</span></div>
+        <div class="cd">生存房不能用工坊召唤怪物</div>
+      </div>
+    </div>
+    <div class="card chk" role="checkbox" tabindex="0" aria-checked="true">
+      <span class="ck">✓</span>
+      <svg class="ic" viewBox="0 0 16 16"><path d="M3 4h3v1h1v1h2V5h1V4h3v1h1v4h-1v2h-2v2H9v1H7v-1H5v-2H3V9H2V5h1z" fill="#ff5972"/></svg>
+      <div class="cb">
+        <div class="row sp"><span class="ct">击杀回血</span><span class="tag tg-m">可启用</span></div>
+        <div class="cd">每击杀 1 只怪回复 10 点生命，仅自己生效</div>
+      </div>
+    </div>
+    <div class="ft">
+      <button type="button" class="btn bp">仅启用 1 条个人规则</button>
+      <button type="button" class="btn" disabled>启用全部 3 条</button>
+    </div>
+  </div>
+</section>
+<div class="g4">
+  <div class="mini"><span class="tag tg-d">空稿示例</span><div class="cd">草稿暂无规则，点选范例或输入文字开始</div></div>
+  <div class="mini"><span class="tag tg-g">生成中</span><div class="cd">正在识别触发和效果…</div><div class="bar"><div class="bf bf-g" style="width:62%"></div></div></div>
+  <div class="mini"><span class="tag tg-r">生成超时</span><div class="cd">云端超时，可改用本地解析</div><button type="button" class="btn">本地解析</button></div>
+  <div class="mini"><span class="tag tg-m">撤销提示</span><div class="cd">已移除 1 条草稿规则</div><button type="button" class="btn">撤销</button></div>
+</div>
+
+<div class="sh">03　确认启用 · 结果反馈</div>
+<section id="draft-flow" aria-label="草稿就绪与只启用个人规则？">
+<div class="df-grid">
+<div class="df-panel">
+<div class="df-head">
+<h2 class="df-title">草稿就绪</h2>
+<span class="df-badge">已选 3/5 张</span>
+</div>
+<div class="df-meta">
+<span class="df-work">雷夜守村</span>
+<span class="df-sub">自由试玩 · 尚未启用</span>
+</div>
+<ul class="df-list">
+<li class="df-item">
+<div class="df-item-main">
+<div class="df-rule">入夜雷暴 20 秒</div>
+<span class="df-tag">全房规则</span>
+</div>
+<div class="df-ops">
+<div class="df-btn df-btn-sm" role="button" tabindex="0">编辑</div>
+<div class="df-btn df-btn-sm" role="button" tabindex="0">删除</div>
+</div>
+</li>
+<li class="df-item">
+<div class="df-item-main">
+<div class="df-rule">入夜时在我附近生成 3 只亡灵巡逻兵</div>
+<span class="df-tag">全房规则</span>
+</div>
+<div class="df-ops">
+<div class="df-btn df-btn-sm" role="button" tabindex="0">编辑</div>
+<div class="df-btn df-btn-sm" role="button" tabindex="0">删除</div>
+</div>
+</li>
+<li class="df-item">
+<div class="df-item-main">
+<div class="df-rule">每击杀 1 只怪回 10 点生命</div>
+<span class="df-tag df-tag-mint">仅自己</span>
+</div>
+<div class="df-ops">
+<div class="df-btn df-btn-sm" role="button" tabindex="0">编辑</div>
+<div class="df-btn df-btn-sm" role="button" tabindex="0">删除</div>
+</div>
+</li>
+</ul>
+<div class="df-actions">
+<div class="df-btn" role="button" tabindex="0">撤销</div>
+<div class="df-btn" role="button" tabindex="0">＋ 添加规则</div>
+<div class="df-btn" role="button" tabindex="0">存到本机</div>
+<div class="df-btn df-btn-mint" role="button" tabindex="0">在主世界启用</div>
+</div>
+<div class="df-note">下一步将向同房玩家发起投票。全员同意后才会启用。</div>
+</div>
+<div class="df-panel">
+<div class="df-head">
+<h2 class="df-title">只启用个人规则？</h2>
+<span class="df-badge df-badge-gold">生存房</span>
+</div>
+<div class="df-subset">
+<h3 class="df-subset-title">仅运行击杀回血</h3>
+<p class="df-subset-desc">每击杀 1 只怪，回复 10 点生命。雷暴和刷怪在这里不会触发。全部 3 条规则都留在草稿中。</p>
+<div class="df-kept">
+<span class="df-chip">已停用 · 入夜雷暴 20 秒</span>
+<span class="df-chip">已停用 · 生成 3 只亡灵巡逻兵</span>
+</div>
+<div class="df-actions">
+<div class="df-btn df-btn-gold" role="button" tabindex="0">确认启用回血</div>
+<div class="df-btn" role="button" tabindex="0">返回编辑</div>
+</div>
+</div>
+<div class="df-samples">
+<div class="df-sample-label">其他状态 · 自由试玩</div>
+<div class="df-alert df-alert-fail">
+<div class="df-alert-head"><span>投票失败</span><span>2/3 同意 · 已超时</span></div>
+<p class="df-alert-body">投票未通过，你原来的个人玩法继续运行。</p>
+</div>
+<div class="df-alert df-alert-loot">
+<div class="df-alert-head"><span>矿脉寻宝 · 命中</span><span class="df-pill">工坊 · 仅你可拾取</span></div>
+<p class="df-alert-body">额外掉落 1 个铁矿。请在 30 秒内拾取，捡到后保存在本世界。</p>
+</div>
+</div>
+</div>
+</div>
+</section>
+<div class="sh">04　多人自由试玩 · 全房确认</div>
+<section class="phw">
+  <div class="ph">
+    <div class="tb"><span class="ct">发起人确认</span><span class="tag">手机端</span></div>
+    <div class="pad col">
+      <div class="row sp"><span class="ttl">雷夜守村</span><span class="tag tg-m">已存本机作品</span></div>
+      <div class="cd">投票通过后，雷暴和怪物会在下次入夜时出现。</div>
+      <div class="card">
+        <div class="cb col">
+          <div class="row sp"><span>入夜雷暴 20 秒</span><span class="tag tg-g">全房</span></div>
+          <div class="row sp"><span>3 只亡灵巡逻兵</span><span class="tag tg-g">全房</span></div>
+          <div class="row sp"><span>每击杀 1 只怪，回复 10 点生命</span><span class="tag tg-m">仅自己</span></div>
+        </div>
+      </div>
+      <div class="sub">需全员同意。启用后，每个人都能停止。</div>
+      <button type="button" class="btn bp">发起全房确认</button>
+      <button type="button" class="btn">仅保留本机作品</button>
+    </div>
+  </div>
+  <div class="ph">
+    <div class="tb"><span class="ct">林野邀请你开启</span><span class="tag tg-g">雷夜守村</span></div>
+    <div class="pad col">
+      <div class="card">
+        <svg class="ic" viewBox="0 0 16 16"><path d="M9 1h4L9 7h4l-7 8 2-6H4z" fill="#ffdc72"/></svg>
+        <div class="cb"><div class="ct">落雷可能伤到你</div><div class="cd">入夜后，全房雷暴持续 20 秒</div></div>
+      </div>
+      <div class="card">
+        <svg class="ic" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" fill="#59c970"/><rect x="4" y="7" width="3" height="3" fill="#0a1426"/><rect x="9" y="7" width="3" height="3" fill="#0a1426"/></svg>
+        <div class="cb"><div class="ct">3 只巡逻兵会攻击大家</div><div class="cd">入夜后出现在林野附近</div></div>
+      </div>
+      <div class="card">
+        <svg class="ic" viewBox="0 0 16 16"><path d="M3 4h3v1h1v1h2V5h1V4h3v1h1v4h-1v2h-2v2H9v1H7v-1H5v-2H3V9H2V5h1z" fill="#ff5972"/></svg>
+        <div class="cb"><div class="ct">回血只归作者</div><div class="cd">林野每击杀 1 只怪，回复 10 点生命</div></div>
+      </div>
+      <div class="row sp"><span class="tag tg-m">同意 2/3</span><span class="tag tg-g">剩余 12 秒</span><span class="sub">总时限 20 秒</span></div>
+      <div class="bar"><div class="bf" style="width:66%"></div></div>
+      <div class="sub">全员同意才开启。拒绝或超时，房间保持原样。</div>
+      <div class="geq">
+        <button type="button" class="btn bp">同意</button>
+        <button type="button" class="btn bd">拒绝</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="sh">05　雷夜守村 · 主世界提示</div>
+<section class="vp">
+  <svg class="vsvg" viewBox="0 0 320 144" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <rect width="320" height="144" fill="#091224"/>
+    <rect y="34" width="320" height="52" fill="#101d3b"/>
+    <path d="M0 84h38v-10h34v-8h34v10h44v-12h32v8h46v-10h40v8h52v18H0z" fill="#16274d"/>
+    <rect x="48" y="76" width="3" height="3" fill="#ffdc72"/><rect x="54" y="76" width="3" height="3" fill="#ffad42"/><rect x="156" y="72" width="3" height="3" fill="#ffdc72"/>
+    <path d="M24 16v10m34-4v10m42-12v10m56-2v10m48-14v10m44 2v10m38-12v10M78 46v10m102-6v10m88-4v10" stroke="#4f74a8" stroke-width="1"/>
+    <rect y="86" width="320" height="10" fill="#1d403d"/><rect y="96" width="320" height="48" fill="#16243b"/>
+    <path d="M0 96h320M0 116h320M36 86v58m40-58v58m40-58v58m40-58v58m40-58v58m40-58v58m40-58v58" stroke="#0d1729" stroke-width="1"/>
+    <rect x="214" y="0" width="8" height="104" fill="#ffdc72" opacity=".22"/>
+    <rect x="202" y="98" width="32" height="12" fill="none" stroke="#ffdc72" stroke-width="2" stroke-dasharray="4 3"/>
+    <rect x="215" y="101" width="6" height="6" fill="#ffdc72"/>
+    <rect x="68" y="74" width="10" height="10" fill="#63cf77"/><rect x="70" y="77" width="2" height="2" fill="#0a1426"/><rect x="74" y="77" width="2" height="2" fill="#0a1426"/><rect x="67" y="84" width="12" height="12" fill="#2c4f6b"/><rect x="63" y="84" width="4" height="8" fill="#52b364"/><rect x="79" y="84" width="4" height="8" fill="#52b364"/><rect x="68" y="96" width="4" height="8" fill="#1e2d4a"/><rect x="74" y="96" width="4" height="8" fill="#1e2d4a"/>
+    <rect x="118" y="78" width="8" height="8" fill="#56ba68"/><rect x="120" y="81" width="2" height="2" fill="#0a1426"/><rect x="123" y="81" width="2" height="2" fill="#0a1426"/><rect x="117" y="86" width="10" height="10" fill="#27465e"/><rect x="118" y="96" width="3" height="6" fill="#1a2740"/><rect x="123" y="96" width="3" height="6" fill="#1a2740"/>
+    <rect x="254" y="76" width="10" height="10" fill="#63cf77"/><rect x="256" y="79" width="2" height="2" fill="#0a1426"/><rect x="260" y="79" width="2" height="2" fill="#0a1426"/><rect x="253" y="86" width="12" height="12" fill="#2c4f6b"/><rect x="249" y="86" width="4" height="8" fill="#52b364"/><rect x="265" y="86" width="4" height="8" fill="#52b364"/><rect x="254" y="98" width="4" height="8" fill="#1e2d4a"/><rect x="260" y="98" width="4" height="8" fill="#1e2d4a"/>
+    <rect x="159" y="64" width="2" height="12" fill="#e8f1ff"/><rect x="154" y="69" width="12" height="2" fill="#e8f1ff"/>
+  </svg>
+  <div class="hud">
+    <div class="ht">
+      <div class="hb">
+        <div class="row"><span class="tag tg-g">雷暴还剩 16 秒</span><span class="tag">巡逻兵 3 只</span></div>
+      </div>
+      <div class="hw">
+        <svg class="ic" viewBox="0 0 16 16"><path d="M9 1h4L9 7h4l-7 8 2-6H4z" fill="#ffdc72"/></svg>
+        <span>3 秒后落雷，快离开黄框！</span>
+      </div>
+      <button type="button" class="btn bd" style="pointer-events:auto">停止共享玩法</button>
+    </div>
+    <div class="hot">
+      <div class="slots">
+        <div class="sl on"><svg class="ic" viewBox="0 0 16 16"><path d="M11 2h3v3l-7 7-3-3z" fill="#79efcf"/><rect x="2" y="11" width="3" height="3" fill="#b8824b"/></svg></div>
+        <div class="sl"><svg class="ic" viewBox="0 0 16 16"><path d="M3 3h10v3h-4v8H7V6H3z" fill="#b8cdf0"/></svg></div>
+        <div class="sl"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" fill="#637694"/><rect x="2" y="7" width="12" height="2" fill="#3f4e66"/></svg></div>
+        <div class="sl"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" fill="#566885"/><rect x="5" y="5" width="3" height="3" fill="#ffdc72"/></svg></div>
+        <div class="sl"><svg class="ic" viewBox="0 0 16 16"><path d="M3 4h3v1h1v1h2V5h1V4h3v1h1v4h-1v2h-2v2H9v1H7v-1H5v-2H3V9H2V5h1z" fill="#ff5972"/></svg></div>
+      </div>
+    </div>
+  </div>
+</section>
+<div class="g4">
+  <div class="mini">
+    <div class="row"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" fill="#566885"/><rect x="4" y="5" width="3" height="2" fill="#e8be8b"/><rect x="10" y="6" width="2" height="3" fill="#ffdc72"/></svg><span class="ct">另一局 · 挖矿</span></div>
+    <div class="tag tg-g">挖矿进度 2/3</div>
+    <div class="bar"><div class="bf bf-g" style="width:67%"></div></div>
+    <div class="cd">再挖 1 块天然铁矿触发判定</div>
+  </div>
+  <div class="mini">
+    <div class="row"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" fill="#637694"/><rect x="2" y="7" width="12" height="2" fill="#3f4e66"/></svg><span class="ct">另一局 · 建造</span></div>
+    <div class="tag tg-m">建造进度 9/10</div>
+    <div class="bar"><div class="bf" style="width:90%"></div></div>
+    <div class="cd">再放 1 块石头跳跃提升 30%</div>
+  </div>
+  <div class="mini">
+    <div class="row"><svg class="ic" viewBox="0 0 16 16"><path d="M3 2h10v6l-5 6-5-6z" fill="#304970"/><path d="M5 4h6v4l-3 4-3-4z" fill="#79efcf"/></svg><span class="ct">另一局 · 安全区</span></div>
+    <div class="tag tg-r">安全区域无法刷怪</div>
+    <div class="cd">附近没有安全空地，本次跳过</div>
+  </div>
+  <div class="mini">
+    <div class="row"><svg class="ic" viewBox="0 0 16 16"><path d="M6 2h5v2H8v2H7v4h1v2h3v2H6v-1H4v-2H3V5h1V3h2z" fill="#ffdc72"/></svg><span class="ct">天气结束</span></div>
+    <div class="tag tg-m">恢复自然天气</div>
+    <div class="cd">雷暴已结束，自然天气继续计时</div>
+  </div>
+</div>
+
+</main>
+</body>
+</html>
