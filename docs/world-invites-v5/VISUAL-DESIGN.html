@@ -1,0 +1,1261 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小虫子的世界 · 一起玩 V5 体验稿</title>
+<style>
+:root{
+  --bg:#0d1730;
+  --bg2:#132145;
+  --card:#19294f;
+  --card2:#132040;
+  --ink:#ffffff;
+  --muted:#b7c9ec;
+  --line:#314a7f;
+  --dark:#070d1c;
+  --gold:#f6b83b;
+  --gold-hi:#ffe591;
+  --gold-lo:#c48011;
+  --mint:#5df0be;
+  --mint-ink:#06281e;
+  --mint-line:#155e47;
+  --coral:#ff8a7a;
+  --amber:#ffd166;
+  --shadow:4px 4px 0 var(--dark);
+  --shadow-sm:2px 2px 0 var(--dark);
+  --font:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html{background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.5;-webkit-text-size-adjust:100%}
+body{
+  margin:0;
+  min-height:100vh;
+  background:
+    radial-gradient(2px 2px at 12% 14%,#fff7cc 99%,transparent),
+    radial-gradient(2px 2px at 28% 8%,#cfe0ff 99%,transparent),
+    radial-gradient(2px 2px at 66% 11%,#fff7cc 99%,transparent),
+    radial-gradient(2px 2px at 84% 18%,#ffd5a3 99%,transparent),
+    radial-gradient(2px 2px at 91% 42%,#cfe0ff 99%,transparent),
+    radial-gradient(2px 2px at 8% 58%,#cfe0ff 99%,transparent),
+    linear-gradient(180deg,#0b1328 0%,#122044 55%,#18264c 100%);
+  color:var(--ink);
+  overflow-x:hidden;
+}
+a{color:inherit;text-decoration:none}
+a:focus-visible{outline:3px solid var(--gold-hi);outline-offset:2px}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+
+/* 顶部看稿切换栏 */
+.review-bar{
+  position:sticky;
+  top:0;
+  z-index:20;
+  background:rgba(8,14,30,.94);
+  border-bottom:2px solid #263a68;
+  padding:6px 10px;
+}
+.review-inner{
+  max-width:1000px;
+  margin:0 auto;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+}
+.review-label{
+  font-size:12px;
+  color:#9ab0dc;
+  padding:0 4px;
+  margin-right:2px;
+}
+.review-nav{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  flex:1;
+}
+.review-nav a{
+  min-height:44px;
+  padding:6px 11px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  font-size:13px;
+  font-weight:700;
+  color:#dce8ff;
+  background:#162447;
+  border:2px solid #2c4375;
+  box-shadow:var(--shadow-sm);
+  border-radius:4px;
+}
+.review-nav a:hover{background:#213566}
+
+/* 单屏核心切换：默认房主，点击锚点切屏 */
+main{
+  max-width:1000px;
+  margin:0 auto;
+  padding:12px 10px 36px;
+}
+main > section{display:none}
+main:not(:has(> section:target))  > #s-edit,
+main > section:target{display:block;animation:fadeUp .16s ease-out}
+@keyframes fadeUp{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  main > section:target,main:not(:has(> section:target)) > #s-owner{animation:none}
+  .bar-fill{animation:none!important}
+}
+
+/* 看稿条当前项高亮 */
+body:not(:has(main > section:target)) .review-nav a[href="#s-edit"],body:has(#s-edit:target) .review-nav a[href="#s-edit"],body:has(#s-lobby:target) .review-nav a[href="#s-lobby"],body:has(#s-view:target) .review-nav a[href="#s-view"],
+body:has(#s-owner:target) .review-nav a[href="#s-owner"],
+body:has(#s-member:target) .review-nav a[href="#s-member"],
+body:has(#s-other:target) .review-nav a[href="#s-other"],
+body:has(#s-start:target) .review-nav a[href="#s-start"],
+body:has(#s-index:target) .review-nav a[href="#s-index"]{
+  background:var(--gold);
+  color:#241404;
+  border-color:#120b02;
+  box-shadow:inset 0 2px 0 var(--gold-hi),var(--shadow-sm);
+}
+
+/* 游戏内顶栏 */
+.app-bar{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin-bottom:12px;
+  padding:8px 12px;
+  background:var(--card2);
+  border:2px solid var(--dark);
+  box-shadow:inset 0 0 0 2px #294072,var(--shadow);
+  border-radius:6px;
+}
+.brand{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  min-height:44px;
+  font-size:17px;
+  font-weight:800;
+  letter-spacing:.5px;
+}
+.brand-mark{
+  width:28px;height:28px;flex:none;
+  border:2px solid var(--dark);
+  box-shadow:inset 0 2px 0 #ffe9a8,2px 2px 0 var(--dark);
+  background:
+    linear-gradient(180deg,#52b86d 0 52%,#c98149 52% 100%);
+  position:relative;
+}
+.brand-mark::after{
+  content:"";position:absolute;left:7px;top:5px;width:10px;height:8px;
+  background:#ffe48f;box-shadow:0 6px 0 #7a4220;
+}
+.user-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  min-height:44px;
+  padding:4px 10px 4px 6px;
+  background:#1c2e59;
+  border:2px solid #35508a;
+  border-radius:4px;
+  font-size:13px;
+  font-weight:700;
+}
+.avatar{
+  width:28px;height:28px;flex:none;
+  border:2px solid var(--dark);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.35);
+  display:inline-flex;align-items:center;justify-content:center;
+  font-size:13px;font-weight:900;color:#1b1206;
+}
+.av-a{background:#ffd166}
+.av-b{background:#5df0be}
+.av-c{background:#ff9b73}
+.av-g{background:#9ec5ff}
+
+/* 分组与卡片 */
+.group{margin-bottom:14px}
+.group-head{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin:0 0 8px;
+}
+.group-title{
+  margin:0;
+  font-size:15px;
+  font-weight:800;
+  color:#eef4ff;
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+}
+.group-title::before{
+  content:"";width:8px;height:8px;
+  background:var(--gold);
+  box-shadow:2px 2px 0 var(--dark);
+}
+.card{
+  background:var(--card);
+  border:2px solid var(--dark);
+  box-shadow:inset 0 0 0 2px var(--line),var(--shadow);
+  border-radius:6px;
+  overflow:hidden;
+}
+.world-card{
+  display:grid;
+  grid-template-columns:1fr;
+}
+.art-box{
+  position:relative;
+  background:#1b2956;
+  border-bottom:2px solid var(--dark);
+}
+.scene-art{
+  display:block;
+  width:100%;
+  height:auto;
+  max-height:178px;
+  object-fit:cover;
+}
+.art-badge{
+  position:absolute;
+  left:8px;top:8px;
+  padding:3px 8px;
+  font-size:12px;font-weight:800;
+  background:rgba(10,18,38,.86);
+  color:#ffe9a8;
+  border:2px solid #44609b;
+  border-radius:4px;
+}
+.card-body{
+  padding:12px;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  min-width:0;
+}
+.world-top{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px 8px;
+}
+.world-name{
+  margin:0;
+  font-size:20px;
+  font-weight:900;
+  letter-spacing:.3px;
+}
+.tags{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.tag{
+  display:inline-flex;
+  align-items:center;
+  padding:3px 9px;
+  font-size:12px;
+  font-weight:800;
+  border-radius:4px;
+  line-height:1.35;
+  word-break:break-word;
+}
+.tag-mint{
+  background:var(--mint);
+  color:var(--mint-ink);
+  border:2px solid var(--mint-line);
+  box-shadow:inset 0 2px 0 #b8ffe8,2px 2px 0 var(--dark);
+}
+.tag-live{
+  background:#ffe28a;
+  color:#2b1703;
+  border:2px solid #6b4308;
+  box-shadow:2px 2px 0 var(--dark);
+}
+.tag-sky{
+  background:#223868;
+  color:#e4eeff;
+  border:2px solid #4667a8;
+}
+.tag-warn{
+  background:#47222b;
+  color:#ffd4cd;
+  border:2px solid #c95b53;
+}
+.meta{
+  margin:0;
+  font-size:13px;
+  color:var(--muted);
+}
+.notice{
+  padding:9px 11px;
+  border-radius:4px;
+  font-size:13px;
+  font-weight:700;
+  background:#132447;
+  border:2px solid #3c5c99;
+  color:#e6f0ff;
+}
+.notice-ok{
+  background:#0f342d;
+  border-color:#2db88a;
+  color:#c8ffeb;
+}
+.notice-err{
+  background:#3c1d27;
+  border-color:#e06b60;
+  color:#ffe2de;
+}
+.notice-warn{
+  background:#3a2b14;
+  border-color:#e0a43b;
+  color:#ffefc7;
+}
+
+/* 按钮组：44px 触控 */
+.actions{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-top:auto;
+}
+.btn{
+  min-height:44px;
+  min-width:44px;
+  padding:8px 14px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  font-size:14px;
+  font-weight:800;
+  border-radius:4px;
+  border:2px solid var(--dark);
+  text-align:center;
+}
+.btn-gold{
+  background:var(--gold);
+  color:#241302;
+  box-shadow:inset 0 3px 0 var(--gold-hi),inset 0 -3px 0 var(--gold-lo),3px 3px 0 var(--dark);
+}
+.btn-gold:hover{background:#ffca57}
+.btn-gold:active{transform:translate(2px,2px);box-shadow:inset 0 2px 0 var(--gold-hi),1px 1px 0 var(--dark)}
+.btn-sub{
+  background:#243868;
+  color:#ffffff;
+  box-shadow:inset 0 2px 0 #4866a8,3px 3px 0 var(--dark);
+}
+.btn-sub:hover{background:#2d457e}
+.btn-ghost{
+  background:#142244;
+  color:#d9e7ff;
+  border-color:#344f87;
+  box-shadow:2px 2px 0 var(--dark);
+}
+.btn-ghost:hover{background:#1c2e59}
+.dot-count{
+  background:#ff6b57;
+  color:#fff;
+  font-size:11px;
+  padding:1px 6px;
+  border-radius:3px;
+}
+
+/* 空分组收成一行 */
+.empty-row{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  padding:8px 12px;
+  background:var(--card2);
+  border:2px dashed #39538c;
+  border-radius:6px;
+  font-size:13px;
+  color:var(--muted);
+}
+
+/* 面板、静态表单占位、成员条目 */
+.panel{padding:14px;display:flex;flex-direction:column;gap:12px}
+.page-head{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin-bottom:10px;
+}
+.page-title{margin:0;font-size:18px;font-weight:900}
+.split{display:grid;grid-template-columns:1fr;gap:12px}
+.member-item{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:10px 12px;
+  background:var(--card2);
+  border:2px solid #2b4173;
+  border-radius:4px;
+}
+.member-info{display:flex;align-items:center;gap:10px;min-width:0}
+.member-name{font-size:15px;font-weight:800}
+.field-group{display:flex;flex-direction:column;gap:10px}
+.field{
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+}
+.field-k{font-size:13px;font-weight:700;color:#cfe0ff}
+.field-v{
+  min-height:44px;
+  padding:10px 12px;
+  background:#0e1934;
+  border:2px solid #35508a;
+  box-shadow:inset 2px 2px 0 #070d1c;
+  border-radius:4px;
+  font-size:14px;
+  color:#ffffff;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.code-box{
+  padding:10px 12px;
+  background:#0d1730;
+  border:2px solid var(--gold);
+  border-radius:4px;
+  font-size:16px;
+  font-weight:900;
+  letter-spacing:1px;
+  color:#ffe591;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+
+/* 游戏游玩态与加载条 */
+.play-hero .scene-art{max-height:240px}
+.bar-track{
+  height:14px;
+  background:#0b1328;
+  border:2px solid #3d5b99;
+  border-radius:3px;
+  overflow:hidden;
+}
+.bar-fill{
+  width:68%;
+  height:100%;
+  background:repeating-linear-gradient(90deg,var(--gold) 0 12px,#ffd978 12px 18px);
+  animation:pulseBar 1.4s ease-in-out infinite alternate;
+}
+@keyframes pulseBar{from{width:46%}to{width:86%}}
+
+/* 全部场景索引 */
+.index-grid{
+  display:grid;
+  grid-template-columns:1fr;
+  gap:10px;
+}
+.index-card{
+  padding:12px;
+  background:var(--card);
+  border:2px solid var(--dark);
+  box-shadow:inset 0 0 0 2px var(--line),var(--shadow-sm);
+  border-radius:6px;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.index-card h3{margin:0;font-size:14px;color:var(--gold-hi)}
+
+/* 844 横屏与平板 */
+@media (min-width:640px){
+  main{padding:16px 18px 40px}
+  .world-card{grid-template-columns:minmax(250px,44%) 1fr}
+  .art-box{border-bottom:0;border-right:2px solid var(--dark)}
+  .scene-art{height:100%;max-height:none}
+  .split{grid-template-columns:1fr 1fr}
+  .index-grid{grid-template-columns:1fr 1fr}
+}
+/* 844x390 横屏手机紧凑优化 */
+@media (min-width:640px) and (max-height:480px){
+  .review-bar{padding:4px 10px}
+  main{padding:10px 14px 20px}
+  .app-bar{margin-bottom:8px;padding:6px 10px}
+  .group{margin-bottom:10px}
+  .card-body{padding:10px;gap:7px}
+}
+/* 1024 与 1440 桌面 */
+@media (min-width:1024px){
+  main{padding:22px 24px 48px}
+  .world-card{grid-template-columns:410px 1fr}
+  .card-body{padding:18px;gap:12px}
+  .world-name{font-size:22px}
+  .index-grid{grid-template-columns:repeat(3,1fr)}
+}
+:root{--gold:#ffd259;--gold-hi:#fff1a1;--gold-lo:#d48c18;--mint:#6decbe;--bg:#0b1026;--muted:#c1cdea}
+html{scroll-padding-top:68px}
+body{background:radial-gradient(ellipse at 32% 8%,#233465 0,transparent 52%),radial-gradient(ellipse at 88% 66%,#11334580,transparent 60%),#0b1128;background-attachment:fixed}
+main>section{animation:none!important;min-width:0;scroll-margin:0}
+main{max-width:1040px;padding-bottom:30px}
+.review-bar{border-bottom:1px solid #355082;padding:6px 10px;background:#090f24}
+.review-inner{max-width:990px;justify-content:space-between}
+.review-nav{justify-content:flex-end;flex:1;gap:8px}
+.review-label{color:#cad4ed;font-weight:bold;font-size:14px}
+.review-nav a{border:0;color:#d2dffc;border-radius:5px;min-width:44px;padding-inline:14px;background:#192644;box-shadow:none}
+.app-bar{border:0;box-shadow:none;padding:6px 0 16px;border-radius:0;border-bottom:1px solid #354d77;background:transparent;margin-bottom:22px}
+.brand{color:#ffdc79;font-size:25px;letter-spacing:1.1px;text-shadow:0 3px 0 #883f17,0 5px 0 #080e20;gap:12px}
+.brand-mark{width:31px;height:31px;background:linear-gradient(#7bec8d 0 17%,#3fa76a 17% 39%,#663e36 39% 50%,#c6874a 50% 74%,#965331 74%);box-shadow:inset 0 3px 0 #aff699,2px 3px 0 #070c1e}
+.brand-mark:after{left:5px;top:7px;width:5px;height:8px;background:#3fa76a;box-shadow:13px -2px 0 #3fa76a,4px 9px 0 #84412c,14px 11px 0 #e1a264}
+.user-pill{background:#111d39;font-weight:800;gap:9px}
+.face{width:32px;height:32px;display:inline-block;vertical-align:middle;border-radius:4px;background:#354e80;flex:none}
+.group{margin-bottom:25px}
+.group-head{margin-bottom:12px}
+.group-title{font-size:19px;letter-spacing:.6px}
+.group-title:before{width:10px;height:10px;background:var(--gold);margin:0 3px 0 1px}
+.joined .group-title:before{background:var(--mint)}
+.card{border:2px solid #516596;box-shadow:0 0 0 3px #090e21,0 6px 0 2px #080f23,0 20px 36px #0001;border-radius:7px;background:linear-gradient(130deg,#23365f,#15213f)}
+.card-body{justify-content:center;padding:24px;gap:15px}
+.world-name{font-size:28px;letter-spacing:.5px}
+.world-top{gap:12px}
+.art-box{position:relative;overflow:hidden}
+.art-box>.scene-art{position:absolute;inset:0;height:100%;width:100%;max-height:none}
+.art-badge{top:14px;left:14px;border:1px solid #fff3;padding:5px 10px;background:#0b142edf;color:#fff;font-size:13px}
+.tag{font-size:13px;padding:4px 8px}
+.meta,.notice,.empty-row{font-size:15px}
+.meta{line-height:1.65}
+.meta strong{color:var(--mint)}
+.status{font-size:17px;color:#cffbed;font-weight:bold;display:flex;align-items:center;gap:9px}
+.status:before{content:"";width:9px;height:9px;background:#62efc5;box-shadow:0 0 0 4px #7efcd81c;flex:none;margin-left:3px}
+.actions{gap:10px;align-items:stretch;margin-top:2px}
+.btn{font-size:15px;min-height:48px;padding:9px 15px;gap:8px}
+.btn-gold{font-size:17px}
+.btn-gold.go:before{content:"";width:10px;height:14px;background:#351e07;clip-path:polygon(0 0,30% 0,30% 16%,60% 16%,60% 32%,90% 32%,90% 65%,60% 65%,60% 83%,30% 83%,30% 100%,0 100%)}
+.btn-warn{background:#542939;color:#ffd4c4;border-color:#9e5662}
+.btn:active{transform:translate(1px,2px)}
+.btn-mint{background:#62e6bc;color:#092632;box-shadow:inset 0 2px 0 #abffdf,inset 0 -3px 0 #25a085,3px 3px 0 #080d24}
+.btn-link{background:transparent;border-color:transparent;color:#c7d5f5;text-decoration:underline;font-size:14px}
+.world-card .actions a{flex:1;white-space:nowrap}
+.world-card .actions .go{flex:1.5}
+.empty-row{background:#101c36;border:1px dashed #486393;padding:12px 16px}
+.empty-row .btn{min-height:44px}
+.footer{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
+.lede{font-size:16px;color:#d3e0fa;line-height:1.6;margin:0}
+.dialog{max-width:646px;margin:0 auto 14px;gap:16px;padding:24px}
+.dialog h2,.dialog h3,.dialog p,.dialog h4{margin:0}
+.dialog h2{font-size:25px;line-height:1.3}
+.dialog h3{font-size:18px}
+.dialog .actions a{flex:auto}
+.dialog .art-box{height:185px;margin:-24px -24px 4px;border-right:0;border-bottom:2px solid #0a1329}
+.dialog .art-box svg{object-fit:cover}
+.fake{display:flex;align-items:center;justify-content:space-between;min-height:49px;padding:10px 12px;margin-top:5px;background:#0d1733;color:#c5d1ef;border:2px solid #5872a8;border-radius:4px;font-weight:400;font-size:15px}
+.member-info b{font-size:16px}
+.member-item{padding:9px 12px}
+.member-item .btn{min-height:44px;padding:5px 12px}
+.divider{border:0;border-bottom:1px solid #3d5380;width:100%;margin:0}
+.demo{border:1px dashed #586d9c;border-radius:5px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;color:#c1d2ef;gap:8px;flex-wrap:wrap}
+.demo a{min-height:44px;min-width:44px;display:inline-flex;align-items:center;color:var(--mint);font-size:14px;font-weight:bold}
+.demo{font-size:13px}
+.index-grid{gap:16px}
+.index-grid>div{padding:16px;display:flex;flex-direction:column;gap:10px}
+.index-grid h3{margin:0 0 4px;font-size:16px;color:var(--mint)}
+.index-grid .btn{justify-content:flex-start}
+.world-card+.world-card{margin-top:16px}
+@media(min-width:880px){.world-card{grid-template-columns:46% 1fr;min-height:268px}.dialog:has(.art-box){max-width:680px}.dialog .art-box{height:274px}}
+@media(min-width:640px) and (max-width:879px){.card-body{padding:14px;gap:10px}.world-card .btn{padding:7px;font-size:14px}.world-card{grid-template-columns:41% 1fr;min-height:205px}.world-name{font-size:22px}.status{font-size:15px}}
+@media(max-width:859px){.review-label{display:none}.review-nav{justify-content:center}}
+@media(max-width:639px){
+  main{padding:10px 13px 26px}
+  .app-bar{padding:2px 0 9px;margin-bottom:13px}
+  .user-pill{font-size:14px;padding:3px 8px 3px 5px;gap:6px}
+  .brand{font-size:20px;gap:9px}
+  .brand-mark{width:28px;height:28px}
+  .review-inner,.review-nav{gap:4px}
+  .review-bar{padding:4px 6px}
+  .review-nav a{padding:4px 7px;font-size:13px;flex:auto}
+  .group-head{margin-bottom:9px}.group-title{font-size:17px}
+  .group{margin-bottom:20px}.empty-row{padding:8px 11px;font-size:14px;gap:5px}.empty-row .btn{padding:7px 10px;font-size:14px}
+  .art-box{height:clamp(143px,49vw,230px)}
+  .art-badge{top:10px;left:10px;padding:4px 8px;font-size:12px}
+  .card-body{padding:15px;gap:10px}.world-name{font-size:23px}
+  .status{font-size:16px}.meta,.notice,.lede{font-size:14px}
+  .actions{gap:7px}.btn,.btn-gold{padding:9px;font-size:15px}
+  .world-card .actions .btn{padding:7px 5px;font-size:14px;gap:5px}
+  .footer{gap:3px}.dialog{padding:16px;gap:13px}
+  .dialog .art-box{margin:-16px -16px 2px;height:clamp(130px,45vw,218px)}
+  .dialog h2{font-size:22px}.member-item{padding:8px;gap:6px}
+  .btn-link{font-size:13px}.index-grid{gap:12px}
+}
+@media(max-width:359px){
+  .brand{font-size:17px}.review-nav a{font-size:12px;padding-inline:3px}
+  .card-body{padding:11px;gap:7px}.world-name{font-size:20px}
+  .world-top{gap:6px}.tag{font-size:12px}.group{margin-bottom:16px}
+  .world-card .actions .btn{font-size:13px;padding:6px 4px}
+  .actions{gap:6px}.meta,.empty-row,.btn-link{font-size:13px}
+  .user-pill{font-size:13px}.app-bar{margin-bottom:8px}.empty-row{padding:6px}
+  .empty-row .btn{font-size:13px;padding:6px}.group-head{margin-bottom:6px}
+  .status{font-size:14px}.art-box{height:135px}
+}
+@media(min-width:640px) and (max-height:480px){
+  .app-bar{margin-bottom:8px;padding:0 0 4px}
+  .card-body{gap:5px;padding:10px 14px}
+  .review-bar{padding-block:2px}.world-card{min-height:170px}
+  .group-title{font-size:16px}.group-head{margin-bottom:7px}
+  .group{margin-bottom:14px}.empty-row{padding:4px 10px}.meta{font-size:13px}
+  .brand{font-size:20px}.card-body .actions{margin-top:0}
+}
+
+@media(min-width:640px) and (max-width:879px){.dialog .art-box{height:252px}}
+.dialog .art-box svg{height:100%}
+.user-pill .face{border:1px solid #4b6192}
+.index-grid .btn{line-height:1.45}
+.read-bar{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.read-bar .tag{font-size:15px;padding:6px 9px}
+.scope{display:inline-flex;align-items:center;gap:6px;color:#caecff;font-size:14px;font-weight:700}
+.scope:before{content:"";height:10px;width:10px;background:#73d8ff;box-shadow:0 0 0 3px #93d4f320}
+.eyelabel{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:700;color:#172240;background:#94e2ff;min-height:31px;padding:5px 10px;border-radius:4px}
+.eyelabel svg{width:20px;height:16px}
+.ghost-ui{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center;font-size:14px;color:#acc5eb}
+.dash{border:0;border-bottom:1px dashed #455b84;margin:2px 0}
+.dialog .read-view{height:235px;position:relative}
+.dialog .read-view svg{width:100%;height:100%;background:#0d142c}
+.stepbox{padding:12px;display:grid;gap:10px;background:#0e1c36;border:1px solid #384d73;border-radius:5px}
+.stepbox b{color:var(--mint)}
+@media(max-width:530px){.dialog .read-view{height:clamp(158px,54vw,266px)}}
+@media(max-width:359px){.review-nav a{min-width:44px;font-size:12px;padding:5px 3px;flex:1 auto}.read-bar{flex-wrap:wrap}}
+@media(min-width:880px){.dialog .read-view{height:300px}}
+.scene-hud {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.scene-foot {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  right: 10px;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.walk-chip {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 10px;
+  background: rgba(9, 18, 36, 0.86);
+  border: 2px solid var(--border-dark);
+  border-radius: 5px;
+}
+.tour{position:relative;height:315px;margin:-24px -24px 4px;overflow:hidden;background:#253661;border-bottom:3px solid #111832}
+.tour>svg{display:block;height:100%;width:100%}
+.scene-hud{align-items:center;top:14px;left:14px;right:14px}
+.scene-hud .eyelabel,.scene-hud .tag{color:#e4f6ff;background:#101c39eb;border:1px solid #9cd8fa;padding:8px 12px;border-radius:4px;font-weight:bold;font-size:15px;box-shadow:0 3px #060c22}
+.scene-hud .eyelabel svg{width:20px;height:16px;background:#c8ebff;border-radius:3px;padding:1px}
+.scene-hud .tag-mint{color:#b6ffe1;border:1px solid #73e6bb}
+.tourcard{padding-bottom:20px}
+.dialog .status{font-size:16px}
+.tourcard .btn-gold{font-size:16px;padding:8px 18px}
+@media(max-width:639px){
+ .tour{margin:-16px -16px 1px;height:clamp(194px,61vw,300px)}
+ .scene-hud{top:9px;left:9px;right:11px}
+ .scene-hud .eyelabel,.scene-hud .tag{font-size:13px;padding:7px 9px}
+ .tourcard .btn-gold{padding:7px 12px;font-size:15px}
+ .dialog .status{font-size:15px}
+}
+@media(min-width:640px) and (max-height:480px){.tour{height:205px}}
+.tourcard .status{font-size:16px}
+.tourcard .btn-link{align-self:center}
+.share-head{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.share-head .tag{padding:6px 9px}
+.mini-identity{display:flex;align-items:center;gap:9px;margin-top:0;color:#bcd0f0;font-size:14px}
+.line{height:1px;background:#495e85}
+.privacy{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px;background:#0c1b38;border-radius:6px;border:1px solid #425a8a;flex-wrap:wrap}
+.privacy span{font-weight:700}
+.mode-card{color:#9be6ff}
+.gold-caption{font-weight:700;color:#ffda78}
+.tour .scene-hud .tag{font-size:15px;font-weight:800;gap:7px}
+.tourcard .btn-mint{font-size:16px}
+@media(max-width:359px){.review-nav a{padding:5px 4px}.tourcard .btn-mint{font-size:14px}.tourcard .status{font-size:14px}.dialog{padding:15px}.brand{font-size:17px}}
+@media(min-width:880px){.tourcard{max-width:680px}}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.slot{min-height:44px;min-width:44px;padding:0 12px;border-radius:11px;border:1px solid var(--line);background:#102242;color:var(--txt);display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:600}
+.slot.on{border-color:var(--m);background:var(--mb);color:var(--m)}
+:root{--txt:#cad8f9;--m:#86ffda;--mb:#133e42}
+.slot{padding-inline:10px;border-radius:4px;box-shadow:0 2px #0a1026;font-size:14px}
+.tools{gap:6px}
+.slot i{display:block;width:16px;height:16px;background:repeating-linear-gradient(#ffce81 0 3px,#ad641c 3px 5px);box-shadow:inset -3px -2px #0002}
+.slot:nth-child(2) i{background:#bbcee6;border:3px solid #8190b3}
+.slot:nth-child(3) i{background:#ffe286;border:3px solid #eb9823}
+.tourcard .btn-gold{font-size:16px}
+@media(max-width:360px){.slot{padding-inline:6px;font-size:13px;gap:5px}}
+</style></head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+ <linearGradient id="dawn" x2="0" y2="1"><stop stop-color="#233275"/><stop offset=".56" stop-color="#757eda"/><stop offset=".93" stop-color="#ffc9ae"/></linearGradient>
+ <linearGradient id="river" x2="0" y2="1"><stop stop-color="#6acaff"/><stop offset="1" stop-color="#1a60b1"/></linearGradient>
+ <g id="spark" fill="#fcf4d2"><path d="M0 -2h1v2h2v1H1v2H0V1h-2V0h2z"/></g>
+ <g id="pine"><path d="M-3 0v-22h6V0" fill="#613f4a"/><path fill="#103854" d="M-16 -6v-6h4v-6h4v-2h-5v-6h4v-6h4v-2h-3v-5h4v-7h8v7h4v5H5v2h4v6h4v6H8v2h4v6h4v6z"/><path fill="#177768" d="M-16 -9v-4h4v-6h4v-3h-5v-5h4v-6h4v-3h-3v-4h4v-7h8v6h4v4H2v5h3v5h4v3H0v6h4v5h4v4H-4v-3h-4v3z"/><path fill="#43bc8b" d="M-4 -47h8v4h-5v5h-7v-3h4zm-5 15h5v4h-5v4h-4v-4h4zm-3 13h5v4h-5v5h-4v-4h4z"/></g>
+ <g id="lamp"><path d="M-2 0v-15h4V0z" fill="#5c3941"/><path d="M-4 -13v-8h8v8z" fill="#914b2f"/><path d="M-3 -14v-6h6v6z" fill="#ffc052"/><path d="M-1 -15v-4h3v4z" fill="#fff9b9"/><path d="M-5 -21v-2H5v2z" fill="#442c45"/></g>
+ <g id="player">
+ <path fill="#183151" d="M-8 0v-10h-3v-11h4v-3h-2v-12H9v12H7v3h4v11H8V0H2v-6h-4v6z"/>
+ <path fill="#ffcb90" d="M-7 -32H7v10H-7zM-10 -14h4v4h-4zM6 -14h4v4H6z"/>
+ <path fill="#2f2341" d="M-3 -30h2v3h-2zm7 0h2v3H4z"/>
+ <path fill="currentColor" d="M-9 -30v-7h3v-2H7v3h3v5H-4v3h-3v-2zM-7 -10v-6h-4v-5h4v-1H7v1h4v5H7v6z"/>
+ <path fill="#fff8cb" d="M-4 -22h9v2H2v6H0v-6h-4zM-6 -37h9v2h-9z"/>
+ <path fill="#c57639" d="M-7 -10h14v3H-7z"/>
+ <path fill="#ffce55" d="M-1 -11h4v4h-4z"/>
+ </g>
+ <g id="land">
+ <path fill="url(#dawn)" d="M0 0H320V132H0z"/>
+ <path fill="#ffddaf" d="M230 40h4v-4h16v4h4v16h-4v4h-16v-4h-4z"/><path fill="#fff4b7" d="M233 41h3v-3h12v3h3v12h-3v3h-12v-3h-3z"/>
+ <g fill="#f0deff" opacity=".85"><path d="M9 56h16v-5h6v-5h21v4h5v3h10v5H9zm133-14h10v-4h9v-5h16v4h7v4h16v4h-58zm114 19h13v-7h8v-5h21v5h8v4h14v6h-64z"/></g>
+ <use href="#spark" x="37" y="21"/><use href="#spark" x="106" y="35"/><use href="#spark" x="211" y="15"/><use href="#spark" x="289" y="31"/>
+ <path fill="#ffe6c5" d="M12 33h2v1h-2zm69-15h1v1h-1zm44 34h2v1h-2zm25-29h1v2h-1zm48 37h2v1h-2zm62-40h1v1h-1zm48-7h1v2h-1z"/>
+ <path d="M0 81h18v-6h15v7h14v7h14v-9h12v-6h9v-7h8v-6h12v7h11v6h10v7h13v7h20v-9h9v-8h9v-6h15v6h8v7h8v6h13v7h23v-8h12v-7h9v-6h15v7h9v8h13v-6h21v61H0z" fill="#515ba6"/>
+ <path d="M73 74h9v-7h8v-6h12v7h11v6H99v-4h-8v5H73zm92-3h9v-6h15v6h8v5h-15v-4h-8v3h-9z" fill="#cbcffe"/>
+ <path d="M0 98h14v-7h28v7h11v5h18v5h22v-5h20v-7h21v-5h24v7h15v7h20v5h30v-8h18v-6h11v-7h26v6h24v-6h18v46H0z" fill="#354783"/>
+ <g opacity=".64"><use href="#pine" transform="translate(32 128) scale(.8)"/><use href="#pine" transform="translate(50 129) scale(.6)"/><use href="#pine" transform="translate(140 129) scale(.67)"/><use href="#pine" transform="translate(244 129) scale(.6)"/><use href="#pine" transform="translate(285 128) scale(.82)"/></g>
+ <path d="M0 120h39v-6h38v5h36v-2h23v7h31v-3h34v3h43v-7h30v-6h46v89H0z" fill="#198569"/>
+ <path d="M0 129h42v-4h87v4h38v5h87v-8h66v41H0z" fill="#57c77f"/>
+ <path d="M0 153h46v5h62v-3h124v3h53v-4h35v46H0z" fill="#26956a"/>
+ <path d="M0 172h26v5h45v-5h70v4h147v-6h32v30H0z" fill="#104158"/>
+ <path d="M181 120h20v5h8v4h10v10h-8v8h8v9h12v9h11v9h9v26H142v-16h13v-12h9v-8h10v-9h7v-12h-6v-11h10v-6h-4z" fill="url(#river)"/>
+ <path d="M183 132h13v2h-13zm12 6h18v2h-18zm-12 18h10v2h-10zm26 9h13v2h-13zm-42 11h20v2h-20zm29 9h14v2h-14zm20 7h24v2h-24z" fill="#8de6fc"/>
+ <use href="#pine" transform="translate(15 145) scale(1.65)"/><use href="#pine" transform="translate(42 140) scale(1.08)"/>
+ <use href="#pine" transform="translate(268 139) scale(1.22)"/><use href="#pine" transform="translate(306 147) scale(1.72)"/>
+ <path d="M54 144h78v-6H54z" fill="#3c5457"/><path d="M54 138h78V98H54z" fill="#763e38"/>
+ <path d="M58 138h70v-36H58z" fill="#dc8b4b"/><path d="M58 107h70m-70 7h70m-70 7h70m-70 7h70m-70 7h70" fill="none" stroke="#c57239" stroke-width="1.8"/>
+ <path d="M110 87V67h11v22z" fill="#633e4a"/><path d="M108 66h15v4h-15z" fill="#c7b1ad"/>
+ <path d="M113 62h5v-5h-5zm6-8h6v-6h-6zm-5-10h5v-4h-5z" fill="#f4d1ce" opacity=".7"/>
+ <path d="M45 106V95h8v-7h8v-7h8v-6h43v6h9v7h8v7h10v11z" fill="#713348"/>
+ <path d="M46 99v-5h7v-7h8v-7h8v-6h43v6h9v7h8v7h10v5z" fill="#e34d47"/>
+ <path d="M54 94v-6h9v-7h8v-6h41v4H74v7h-8v7H56v4h-9v-3zm30-10h12v3H84zm12 6h8v3h-8zm16-5h4v3h-4z" fill="#ff9c66"/>
+ <path d="M59 106h69v4H59zm5 7h20v18H64zm38-3h19v28h-19z" fill="#673844"/>
+ <path d="M66 115h16v14H66zm39-2h13v8h-13z" fill="#ffcd52"/>
+ <path d="M66 115h6v6h-6zm10 8h6v6h-6zm30-9h7v3h-7z" fill="#fff7be"/>
+ <path d="M73 115h2v14h-2zm-7 6h16v2H66z" fill="#844635"/><path d="M115 127h2v2h-2z" fill="#ffda69"/>
+ <path d="M100 139h24v6h-24zm-8 6h41v4H92z" fill="#e2b378"/>
+ <use href="#lamp" x="51" y="148"/><use href="#lamp" x="251" y="152"/>
+ <path fill="#ffce63" d="M24 151h3v3h-3zm8-4h3v3h-3zm53 9h3v3h-3zm184-7h4v3h-4zm-9 8h3v3h-3zm23 3h4v3h-4z"/>
+ <path fill="#f8fff8" d="M67 148h3v3h-3zm4 4h3v3h-3zm8-3h3v3h-3zm195 6h3v3h-3zm22-5h3v3h-3z"/>
+ <use href="#pine" transform="translate(-2 203) scale(1.05)"/><use href="#pine" transform="translate(319 209) scale(1.24)"/>
+ <use href="#player" x="146" y="151" color="#21d6b1"/>
+ </g>
+
+<g id="pair">
+<use href="#land"/>
+<path fill="#384473" d="M167 152h63v6h-63z"/>
+<path fill="#81412c" d="M164 146h68v8h-68zM167 142h3v20h-3zm57 0h3v20h-3z"/>
+<path fill="#f2b559" d="M163 145h69v3h-69zm3-4h5v2h-5zm57 0h5v2h-5z"/>
+<path fill="#ae5d32" d="M171 145h1v4h-1zm9 0h1v4h-1zm9 0h1v4h-1zm9 0h1v4h-1zm9 0h1v4h-1zm9 0h1v4h-1z"/>
+<use href="#player" transform="translate(235 151) scale(-.95 .95)" color="#fe854b"/>
+<path fill="#ffe5a1" d="M144 98h4v7h-4zm-7 3h3v4h-3zm15 2h3v3h-3z"/>
+<path fill="#fff4ce" d="M229 101h3v-2h3v2h2v-2h3v2h2v4h-2v2h-2v2h-3v-2h-3v-2h-3z"/>
+</g>
+<g id="trio"><use href="#pair"/><use href="#player" transform="translate(124 150) scale(.96 .96)" color="#719cfc"/>
+<path fill="#ffd04b" d="M116 113v-6l4 3 4-5 4 5 4-3v6z"/><path fill="#fff5bf" d="M116 112h16v1h-16z"/></g>
+<g id="single"><use href="#village" width="320" height="185"/><use href="#player" transform="translate(136 153)" color="#6aebb4"/></g>
+<g id="clearing">
+ <path fill="url(#dawn)" d="M0 0H320V132H0z"/>
+ <path fill="#ffddaf" d="M230 40h4v-4h16v4h4v16h-4v4h-16v-4h-4z"/><path fill="#fff4b7" d="M233 41h3v-3h12v3h3v12h-3v3h-12v-3h-3z"/>
+ <g fill="#f0deff" opacity=".85"><path d="M9 56h16v-5h6v-5h21v4h5v3h10v5H9zm133-14h10v-4h9v-5h16v4h7v4h16v4h-58zm114 19h13v-7h8v-5h21v5h8v4h14v6h-64z"/></g>
+ <use href="#spark" x="37" y="21"/><use href="#spark" x="106" y="35"/><use href="#spark" x="211" y="15"/><use href="#spark" x="289" y="31"/>
+ <path fill="#ffe6c5" d="M12 33h2v1h-2zm69-15h1v1h-1zm44 34h2v1h-2zm25-29h1v2h-1zm48 37h2v1h-2zm62-40h1v1h-1zm48-7h1v2h-1z"/>
+ <path d="M0 81h18v-6h15v7h14v7h14v-9h12v-6h9v-7h8v-6h12v7h11v6h10v7h13v7h20v-9h9v-8h9v-6h15v6h8v7h8v6h13v7h23v-8h12v-7h9v-6h15v7h9v8h13v-6h21v61H0z" fill="#515ba6"/>
+ <path d="M73 74h9v-7h8v-6h12v7h11v6H99v-4h-8v5H73zm92-3h9v-6h15v6h8v5h-15v-4h-8v3h-9z" fill="#cbcffe"/>
+ <path d="M0 98h14v-7h28v7h11v5h18v5h22v-5h20v-7h21v-5h24v7h15v7h20v5h30v-8h18v-6h11v-7h26v6h24v-6h18v46H0z" fill="#354783"/>
+ <g opacity=".64"><use href="#pine" transform="translate(32 128) scale(.8)"/><use href="#pine" transform="translate(50 129) scale(.6)"/><use href="#pine" transform="translate(140 129) scale(.67)"/><use href="#pine" transform="translate(244 129) scale(.6)"/><use href="#pine" transform="translate(285 128) scale(.82)"/></g>
+ <path d="M0 120h39v-6h38v5h36v-2h23v7h31v-3h34v3h43v-7h30v-6h46v89H0z" fill="#198569"/>
+ <path d="M0 129h42v-4h87v4h38v5h87v-8h66v41H0z" fill="#57c77f"/>
+ <path d="M0 153h46v5h62v-3h124v3h53v-4h35v46H0z" fill="#26956a"/>
+ <path d="M0 172h26v5h45v-5h70v4h147v-6h32v30H0z" fill="#104158"/>
+ <path d="M181 120h20v5h8v4h10v10h-8v8h8v9h12v9h11v9h9v26H142v-16h13v-12h9v-8h10v-9h7v-12h-6v-11h10v-6h-4z" fill="url(#river)"/>
+ <path d="M183 132h13v2h-13zm12 6h18v2h-18zm-12 18h10v2h-10zm26 9h13v2h-13zm-42 11h20v2h-20zm29 9h14v2h-14zm20 7h24v2h-24z" fill="#8de6fc"/>
+ <use href="#pine" transform="translate(15 145) scale(1.65)"/><use href="#pine" transform="translate(42 140) scale(1.08)"/>
+ <use href="#pine" transform="translate(268 139) scale(1.22)"/><use href="#pine" transform="translate(306 147) scale(1.72)"/>
+ <path d="M54 144h78v-6H54z" fill="#3c5457"/><path d="M54 138h78V98H54z" fill="#763e38"/>
+ <path d="M58 138h70v-36H58z" fill="#dc8b4b"/><path d="M58 107h70m-70 7h70m-70 7h70m-70 7h70m-70 7h70" fill="none" stroke="#c57239" stroke-width="1.8"/>
+ <path d="M110 87V67h11v22z" fill="#633e4a"/><path d="M108 66h15v4h-15z" fill="#c7b1ad"/>
+ <path d="M113 62h5v-5h-5zm6-8h6v-6h-6zm-5-10h5v-4h-5z" fill="#f4d1ce" opacity=".7"/>
+ <path d="M45 106V95h8v-7h8v-7h8v-6h43v6h9v7h8v7h10v11z" fill="#713348"/>
+ <path d="M46 99v-5h7v-7h8v-7h8v-6h43v6h9v7h8v7h10v5z" fill="#e34d47"/>
+ <path d="M54 94v-6h9v-7h8v-6h41v4H74v7h-8v7H56v4h-9v-3zm30-10h12v3H84zm12 6h8v3h-8zm16-5h4v3h-4z" fill="#ff9c66"/>
+ <path d="M59 106h69v4H59zm5 7h20v18H64zm38-3h19v28h-19z" fill="#673844"/>
+ <path d="M66 115h16v14H66zm39-2h13v8h-13z" fill="#ffcd52"/>
+ <path d="M66 115h6v6h-6zm10 8h6v6h-6zm30-9h7v3h-7z" fill="#fff7be"/>
+ <path d="M73 115h2v14h-2zm-7 6h16v2H66z" fill="#844635"/><path d="M115 127h2v2h-2z" fill="#ffda69"/>
+ <path d="M100 139h24v6h-24zm-8 6h41v4H92z" fill="#e2b378"/>
+ <use href="#lamp" x="51" y="148"/><use href="#lamp" x="251" y="152"/>
+ <path fill="#ffce63" d="M24 151h3v3h-3zm8-4h3v3h-3zm53 9h3v3h-3zm184-7h4v3h-4zm-9 8h3v3h-3zm23 3h4v3h-4z"/>
+ <path fill="#f8fff8" d="M67 148h3v3h-3zm4 4h3v3h-3zm8-3h3v3h-3zm195 6h3v3h-3zm22-5h3v3h-3z"/>
+ <use href="#pine" transform="translate(-2 203) scale(1.05)"/><use href="#pine" transform="translate(319 209) scale(1.24)"/>
+
+ </g>
+
+<g id="first"><use href="#land"/><path fill="#74452c" d="M163 146h19v8h-19zm48 0h21v8h-21zM166 142h4v20h-4zm58 0h4v20h-4z"/><path fill="#f5be69" d="M163 145h19v3h-19zm48 0h21v3h-21z"/></g><g id="partial"><use href="#first"/><path fill="#91512d" d="M182 145h15v8h-15z"/><path fill="#ffcd6f" d="M182 145h15v3h-15z"/></g><g id="building"><use href="#partial"/><use href="#player" x="235" y="151" color="#fe854b"/></g><g id="back"><use href="#clearing"/><path fill="#384473" d="M167 152h63v6h-63z"/>
+<path fill="#81412c" d="M164 146h68v8h-68zM167 142h3v20h-3zm57 0h3v20h-3z"/>
+<path fill="#f2b559" d="M163 145h69v3h-69zm3-4h5v2h-5zm57 0h5v2h-5z"/>
+<path fill="#ae5d32" d="M171 145h1v4h-1zm9 0h1v4h-1zm9 0h1v4h-1zm9 0h1v4h-1zm9 0h1v4h-1zm9 0h1v4h-1z"/>
+<use href="#player" transform="translate(124 150) scale(.96 .96)" color="#719cfc"/>
+<path fill="#ffd04b" d="M116 113v-6l4 3 4-5 4 5 4-3v6z"/><path fill="#fff5bf" d="M116 112h16v1h-16z"/></g><g id="newmember"><use href="#clearing"/><path fill="#384473" d="M167 152h63v6h-63z"/>
+<path fill="#81412c" d="M164 146h68v8h-68zM167 142h3v20h-3zm57 0h3v20h-3z"/>
+<path fill="#f2b559" d="M163 145h69v3h-69zm3-4h5v2h-5zm57 0h5v2h-5z"/>
+<path fill="#ae5d32" d="M171 145h1v4h-1zm9 0h1v4h-1zm9 0h1v4h-1zm9 0h1v4h-1zm9 0h1v4h-1zm9 0h1v4h-1z"/>
+<use href="#player" x="146" y="151" color="#f4c640"/></g><g id="viewpoint"><use href="#clearing"/><path fill="#384473" d="M167 152h63v6h-63z"/>
+<path fill="#81412c" d="M164 146h68v8h-68zM167 142h3v20h-3zm57 0h3v20h-3z"/>
+<path fill="#f2b559" d="M163 145h69v3h-69zm3-4h5v2h-5zm57 0h5v2h-5z"/>
+<path fill="#ae5d32" d="M171 145h1v4h-1zm9 0h1v4h-1zm9 0h1v4h-1zm9 0h1v4h-1zm9 0h1v4h-1zm9 0h1v4h-1z"/>
+</g>
+<g id="beforebuild"><use href="#building"/><use href="#player" x="115" y="153" color="#ffcb51"/></g>
+</defs></svg><svg class="sprite" aria-hidden="true">
+  <symbol id="village" viewBox="0 0 320 185" shape-rendering="crispEdges">
+
+    <rect x="0" y="0" width="320" height="24" fill="#1b2956"/>
+    <rect x="0" y="24" width="320" height="22" fill="#31396e"/>
+    <rect x="0" y="46" width="320" height="20" fill="#5d4578"/>
+    <rect x="0" y="66" width="320" height="18" fill="#a35970"/>
+    <rect x="0" y="84" width="320" height="16" fill="#df7b63"/>
+    <rect x="0" y="100" width="320" height="14" fill="#f7a960"/>
+    <rect x="0" y="114" width="320" height="16" fill="#ffd67a"/>
+
+    <rect x="24" y="12" width="3" height="3" fill="#fff6c8"/>
+    <rect x="74" y="8" width="2" height="2" fill="#cfe0ff"/>
+    <rect x="148" y="15" width="3" height="3" fill="#fff6c8"/>
+    <rect x="202" y="10" width="2" height="2" fill="#cfe0ff"/>
+    <rect x="286" y="16" width="3" height="3" fill="#fff6c8"/>
+    <rect x="116" y="28" width="2" height="2" fill="#ffe4a8"/>
+
+    <rect x="226" y="72" width="24" height="24" fill="#ffd166"/>
+    <rect x="230" y="68" width="16" height="32" fill="#ffd166"/>
+    <rect x="222" y="76" width="32" height="16" fill="#ffd166"/>
+    <rect x="230" y="76" width="16" height="16" fill="#fff4bd"/>
+    <rect x="36" y="52" width="42" height="8" fill="#e88b76"/>
+    <rect x="44" y="46" width="24" height="6" fill="#f7b086"/>
+    <rect x="176" y="58" width="34" height="6" fill="#f09b7d"/>
+    <rect x="258" y="64" width="38" height="7" fill="#f7b086"/>
+
+    <rect x="0" y="104" width="68" height="26" fill="#4b4573"/>
+    <rect x="18" y="96" width="34" height="10" fill="#4b4573"/>
+    <rect x="190" y="106" width="130" height="24" fill="#433f6b"/>
+    <rect x="264" y="96" width="44" height="12" fill="#433f6b"/>
+
+    <rect x="0" y="124" width="320" height="61" fill="#4eb56f"/>
+    <rect x="0" y="124" width="158" height="10" fill="#6cd17e"/>
+    <rect x="208" y="124" width="112" height="10" fill="#6cd17e"/>
+    <rect x="0" y="174" width="320" height="11" fill="#3b8f59"/>
+
+    <rect x="164" y="124" width="34" height="16" fill="#448cc7"/>
+    <rect x="154" y="140" width="48" height="16" fill="#3b7eb8"/>
+    <rect x="142" y="156" width="56" height="16" fill="#3371ab"/>
+    <rect x="130" y="172" width="64" height="13" fill="#2c649c"/>
+    <rect x="174" y="128" width="14" height="4" fill="#ffd67a"/>
+    <rect x="166" y="146" width="18" height="4" fill="#f7a960"/>
+    <rect x="156" y="164" width="20" height="4" fill="#ffd67a"/>
+    <rect x="148" y="177" width="16" height="3" fill="#ffe89e"/>
+
+    <rect x="154" y="134" width="10" height="6" fill="#754b34"/>
+    <rect x="198" y="134" width="10" height="6" fill="#754b34"/>
+    <rect x="142" y="150" width="12" height="6" fill="#6b432e"/>
+
+    <rect x="144" y="144" width="72" height="8" fill="#8a4e26"/>
+    <rect x="148" y="138" width="64" height="8" fill="#c98149"/>
+    <rect x="156" y="134" width="48" height="6" fill="#de985d"/>
+    <rect x="148" y="126" width="4" height="14" fill="#6e3b1b"/>
+    <rect x="208" y="126" width="4" height="14" fill="#6e3b1b"/>
+    <rect x="152" y="130" width="56" height="3" fill="#a66336"/>
+    <rect x="147" y="121" width="6" height="6" fill="#fff2a6"/>
+    <rect x="207" y="121" width="6" height="6" fill="#fff2a6"/>
+
+    <rect x="102" y="72" width="12" height="22" fill="#7b849c"/>
+    <rect x="100" y="68" width="16" height="5" fill="#98a2ba"/>
+    <rect x="108" y="58" width="8" height="7" fill="#ffe9cf" opacity=".75"/>
+    <rect x="116" y="48" width="10" height="7" fill="#ffe9cf" opacity=".55"/>
+
+    <rect x="48" y="96" width="76" height="8" fill="#c94c38"/>
+    <rect x="54" y="88" width="64" height="8" fill="#de6249"/>
+    <rect x="62" y="80" width="48" height="8" fill="#eb7659"/>
+    <rect x="72" y="74" width="28" height="6" fill="#f58e6e"/>
+
+    <rect x="54" y="104" width="64" height="38" fill="#f0dbc0"/>
+    <rect x="106" y="104" width="12" height="38" fill="#cfa982"/>
+    <rect x="54" y="138" width="64" height="6" fill="#8a7e78"/>
+    <rect x="64" y="118" width="14" height="20" fill="#7d4825"/>
+    <rect x="74" y="127" width="2" height="3" fill="#ffd67a"/>
+    <rect x="84" y="114" width="16" height="14" fill="#ffe885"/>
+    <rect x="84" y="114" width="16" height="3" fill="#59331a"/>
+    <rect x="91" y="114" width="2" height="14" fill="#59331a"/>
+    <rect x="84" y="120" width="16" height="2" fill="#59331a"/>
+    <rect x="58" y="114" width="4" height="5" fill="#ffcf66"/>
+
+    <rect x="24" y="120" width="8" height="22" fill="#6e4326"/>
+    <rect x="12" y="100" width="32" height="22" fill="#26734d"/>
+    <rect x="16" y="88" width="24" height="16" fill="#3b9961"/>
+    <rect x="20" y="80" width="16" height="10" fill="#63c778"/>
+
+    <rect x="248" y="116" width="10" height="24" fill="#6e4326"/>
+    <rect x="232" y="92" width="42" height="26" fill="#236b4a"/>
+    <rect x="238" y="78" width="30" height="18" fill="#39945f"/>
+    <rect x="244" y="68" width="18" height="12" fill="#68cc7d"/>
+    <rect x="286" y="124" width="8" height="20" fill="#7d4e2e"/>
+    <rect x="276" y="104" width="28" height="22" fill="#2f8557"/>
+    <rect x="280" y="94" width="20" height="12" fill="#5bc273"/>
+
+    <rect x="40" y="152" width="4" height="4" fill="#ffe48f"/>
+    <rect x="98" y="158" width="4" height="4" fill="#ff9b85"/>
+    <rect x="224" y="150" width="4" height="4" fill="#ffe48f"/>
+    <rect x="266" y="160" width="4" height="4" fill="#8ef5cb"/>
+  </symbol>
+</svg>
+<header class="review-bar" aria-label="切换演示视角"><div class="review-inner"><span class="review-label">一起玩 V5　·　切换视角</span>
+<nav class="review-nav"><a href="#s-edit">好友</a><a href="#s-view">参观者</a><a href="#s-owner">房主 HB</a><a href="#s-lobby">大厅</a><a href="#s-index">全部场景</a></nav></div></header>
+<main>
+<section id="s-owner" aria-label="HB 的首页">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="group owned"><div class="group-head"><h2 class="group-title">我创建的世界</h2></div><article class="card world-card"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#trio"/></svg><span class="art-badge">进度已保存</span></div><div class="card-body"><div class="world-top"><h2 class="world-name">HB 的世界</h2><span class="tag tag-mint">你是房主</span></div><div class="status">HYF 和 ST 都能回来玩</div><p class="meta">大厅展示中 · 路人只能参观，好友能一起建造。</p><div class="actions"><a class="btn btn-gold go" href="#s-hbplay">进入世界</a><a class="btn btn-mint" href="#s-share">邀请好友</a><a class="btn btn-ghost" href="#s-manage">管理</a></div></div></article></div><div class="group joined"><div class="group-head"><h2 class="group-title">我加入的世界</h2></div><div class="empty-row"><span>收到朋友的邀请链接？</span><a class="btn btn-ghost" href="#s-join">加入世界</a></div></div><div class="footer"><a class="btn btn-link" href="#s-extra">另建世界</a><a class="btn btn-link" href="#s-lobby">大厅参观</a><a class="btn btn-link" href="#s-start">退出账号</a></div>
+</section>
+
+<section id="s-extra" aria-label="HB 同时拥有两张地图">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="group owned"><div class="group-head"><h2 class="group-title">我创建的世界</h2></div><article class="card world-card"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#trio"/></svg><span class="art-badge">进度已保存</span></div><div class="card-body"><div class="world-top"><h2 class="world-name">HB 的世界</h2><span class="tag tag-mint">你是房主</span></div><div class="status">HYF 和 ST 都能回来玩</div><p class="meta">大厅展示中 · 路人只能参观，好友能一起建造。</p><div class="actions"><a class="btn btn-gold go" href="#s-hbplay">进入世界</a><a class="btn btn-mint" href="#s-share">邀请好友</a><a class="btn btn-ghost" href="#s-manage">管理</a></div></div></article><article class="card world-card"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#single"/></svg><span class="art-badge">另一张地图</span></div><div class="card-body"><div class="world-top"><h2 class="world-name">HB 的小屋</h2><span class="tag tag-mint">你是房主</span></div><div class="status">独立进度</div><p class="meta">和朋友一起玩的地图仍然保留。</p><a class="btn btn-gold go" href="#s-extra-play">进入世界</a></div></article></div><div class="group joined"><div class="group-head"><h2 class="group-title">我加入的世界</h2></div><div class="empty-row"><span>收到朋友的邀请链接？</span><a class="btn btn-ghost" href="#s-join">加入世界</a></div></div>
+</section>
+
+<section id="s-extra-play" aria-label="HB 的小屋">
+<div class="app-bar"><a class="brand" href="#s-extra"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="card panel dialog"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#single"/></svg><span class="art-badge">新建的世界</span></div><h2>HB 的小屋</h2><div class="notice notice-ok">这张地图有单独的背包和位置。</div><a class="btn btn-sub" href="#s-extra">保存并返回</a></div>
+</section>
+
+<section id="s-share" aria-label="邀请好友一起玩">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="card panel dialog"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#viewpoint"/></svg><span class="art-badge">HB 的世界</span></div><h2>邀请好友一起玩</h2><div class="status">打开链接，直接一起建造</div><p class="lede">好友不用登录，你不在线也能玩。</p><div class="notice notice-warn">一条链接只邀请一位好友。谁先成功进入就绑定谁，请私发。</div><a class="btn btn-gold" href="#s-copied">复制邀请链接</a><div class="actions"><a class="btn btn-sub" href="#s-manage">管理邀请</a><a class="btn btn-sub" href="#s-owner">回到列表</a></div></div>
+</section>
+
+<section id="s-copied" aria-label="邀请链接已复制">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="card panel dialog"><h2>邀请链接已复制</h2><div class="notice notice-ok">请发给一位朋友，24 小时内首次进入有效。</div><p class="lede">已经进入的朋友以后可以直接回来，不会因为链接到期失去权限。</p><div class="actions"><a class="btn btn-mint" href="#s-next">再邀请一位</a><a class="btn btn-sub" href="#s-manage">管理邀请</a></div><a class="btn btn-link" href="#s-owner">返回首页</a><div class="demo">仅供看稿 · 切换视角<a href="#s-edit">看看好友打开后的画面 ↗</a></div></div>
+</section>
+
+<section id="s-next" aria-label="再邀请一位好友">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="card panel dialog"><h2>再邀请一位好友</h2><p class="lede">给下一位好友复制一条新链接。上一条邀请仍然有效。</p><div class="actions"><a class="btn btn-gold" href="#s-two">复制新邀请</a><a class="btn btn-sub" href="#s-copied">返回</a></div></div>
+</section>
+
+<section id="s-two" aria-label="新的邀请已复制">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="card panel dialog"><h2>新的邀请已复制</h2><div class="notice notice-ok">两条邀请各自有效，每条只给一位朋友。</div><a class="btn btn-sub" href="#s-manage">查看邀请</a></div>
+</section>
+
+<section id="s-manage" aria-label="管理 HB 的世界">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="card panel dialog"><h2>管理 HB 的世界</h2><div class="actions"><a class="btn btn-sub" href="#s-people">已加入的好友</a><a class="btn btn-mint" href="#s-share">邀请好友</a></div><h3>还没使用的邀请</h3><p class="lede">今天 16:40 生成 · 剩余 23 小时</p><div class="actions"><a class="btn btn-sub" href="#s-withdraw">撤回这条邀请</a><a class="btn btn-sub" href="#s-copied">再复制一次</a></div><h3>大厅参观</h3><p class="meta">默认在大厅展示 · 只能参观。关闭不影响好友。</p><div class="actions"><a class="btn btn-sub" href="#s-unlist">关闭大厅参观</a><a class="btn btn-sub" href="#s-owner">回到列表</a></div></div>
+</section>
+
+<section id="s-hidden" aria-label="已关闭大厅参观">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="card panel dialog"><h2>已关闭大厅参观</h2><div class="notice notice-ok">仅你和受邀好友可以进入。</div><div class="actions"><a class="btn btn-gold" href="#s-publish">重新展示</a><a class="btn btn-sub" href="#s-owner">回到列表</a></div></div>
+</section>
+
+<section id="s-publish" aria-label="重新在大厅展示？">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="card panel dialog"><h2>重新在大厅展示？</h2><p class="lede">大厅里的玩家可以参观建筑，不能拆改。持有邀请链接的朋友仍可加入建造。</p><div class="actions"><a class="btn btn-gold" href="#s-public">公开参观</a><a class="btn btn-sub" href="#s-hidden">取消</a></div></div>
+</section>
+
+<section id="s-public" aria-label="已在大厅展示">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="card panel dialog"><h2>已在大厅展示</h2><div class="status">公开入口只读</div><div class="actions"><a class="btn btn-sub" href="#s-unlist">关闭大厅参观</a><a class="btn btn-sub" href="#s-owner">回到列表</a></div><div class="demo">仅供看稿 · 切换视角<a href="#s-lobby">看大厅里的世界 ↗</a></div></div>
+</section>
+
+<section id="s-unlist" aria-label="关闭大厅参观？">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="card panel dialog"><h2>关闭大厅参观？</h2><p class="lede">地图将从大厅消失，普通参观也会结束。好友的邀请和编辑权不变。</p><div class="actions"><a class="btn btn-warn" href="#s-hidden">确认关闭</a><a class="btn btn-sub" href="#s-public">取消</a></div></div>
+</section>
+
+<section id="s-withdraw" aria-label="撤回这条邀请？">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="card panel dialog"><h2>撤回这条邀请？</h2><p class="lede">好友还没有使用这条链接。撤回后链接失效，已加入的玩家不受影响。</p><div class="actions"><a class="btn btn-warn" href="#s-withdrawn">确认撤回</a><a class="btn btn-sub" href="#s-manage">取消</a></div></div>
+</section>
+
+<section id="s-withdrawn" aria-label="已撤回邀请">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="card panel dialog"><h2>已撤回邀请</h2><p class="lede">其他邀请不受影响。</p><a class="btn btn-sub" href="#s-owner">返回列表</a><div class="demo">仅供看稿 · 切换视角<a href="#s-invalid">查看旧链接 ↗</a></div></div>
+</section>
+
+<section id="s-people" aria-label="已加入的好友">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="card panel dialog"><h2>已加入的好友</h2><p class="meta">以下昵称代表不同玩家。移除前请核对。</p><div class="member-item"><div class="member-info"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg><b>HB</b></div><span class="tag tag-mint">你是房主</span></div><div class="member-item"><div class="member-info"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#51e5b4"><use href="#player"/></svg><b>HYF</b></div><span class="tag tag-sky">可编辑</span></div><div class="member-item"><div class="member-info"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ff9650"><use href="#player"/></svg><b>ST</b></div><span class="tag tag-sky">可编辑</span></div><div class="member-item"><div class="member-info"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg><b>小禾</b></div><span class="tag tag-sky">游客 · 可编辑</span><a class="btn btn-link" href="#s-remove">移除</a></div><p class="meta">小禾 · 今天 16:42 首次加入</p><div class="actions"><a class="btn btn-sub" href="#s-share">再邀请一位</a><a class="btn btn-sub" href="#s-owner">回到列表</a></div></div>
+</section>
+
+<section id="s-remove" aria-label="移除小禾？">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="card panel dialog"><h2>移除小禾？</h2><div class="notice notice-warn">小禾将不能继续修改这张地图。已盖好的房子和个人进度都会保留，旧链接也不能再用。</div><div class="actions"><a class="btn btn-warn" href="#s-removed">确认移除</a><a class="btn btn-sub" href="#s-people">取消</a></div></div>
+</section>
+
+<section id="s-removed" aria-label="小禾已离开">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="card panel dialog"><h2>小禾已离开</h2><div class="member-item"><div class="member-info"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg><b>HB</b></div><span class="tag tag-mint">你是房主</span></div><div class="member-item"><div class="member-info"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#51e5b4"><use href="#player"/></svg><b>HYF</b></div><span class="tag tag-sky">可编辑</span></div><div class="member-item"><div class="member-info"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ff9650"><use href="#player"/></svg><b>ST</b></div><span class="tag tag-sky">可编辑</span></div><a class="btn btn-sub" href="#s-share">重新邀请</a><a class="btn btn-sub" href="#s-owner">返回列表</a></div>
+</section>
+
+<section id="s-edit" aria-label="受邀好友直接进入">
+<div class="app-bar"><a class="brand" href="#s-friendhome"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="card panel dialog tourcard"><div class="tour"><svg viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" aria-label="积木村庄与河畔的木桥" shape-rendering="crispEdges"><use href="#beforebuild"/></svg><div class="scene-hud"><span class="tag tag-mint">可编辑</span><a class="btn btn-ghost" href="#s-friendhome">保存并退出</a></div></div><h2>HB 的世界</h2><div class="status">游客 · 自动保存</div><p class="lede">你已加入 HB 的世界。试试和朋友一起修好这座桥。</p><div class="tools" aria-label="工具栏示意"><span class="slot on"><i></i>木板</span><span class="slot"><i></i>石块</span><span class="slot"><i></i>灯笼</span></div><a class="btn btn-gold" href="#s-saved">放下一块木板</a><div class="footer"><a class="btn btn-link" href="#s-bind">注册保留进度</a><a class="btn btn-link" href="#s-switch">已有账号登录</a></div></div>
+</section>
+
+<section id="s-saved" aria-label="搭桥后已保存">
+<div class="app-bar"><a class="brand" href="#s-friendhome"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="card panel dialog tourcard"><div class="tour"><svg viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" aria-label="积木村庄与河畔的木桥" shape-rendering="crispEdges"><use href="#pair"/></svg><div class="scene-hud"><span class="tag tag-mint">可编辑</span><a class="btn btn-ghost" href="#s-friendhome">保存并退出</a></div></div><h2>HB 的世界</h2><div class="status">木桥修好了 · 已保存</div><p class="lede">下次在这个浏览器，从「我加入的世界」就能回来。换设备前记得注册。</p><div class="actions"><a class="btn btn-mint" href="#s-bind">注册保留进度</a><a class="btn btn-sub" href="#s-edit">继续玩</a></div><div class="demo">仅供看稿 · 切换视角<a href="#s-used">看看已用链接被转发后 ↗</a></div></div>
+</section>
+
+<section id="s-friendhome" aria-label="小禾 的世界列表">
+<div class="app-bar"><a class="brand" href="#s-friendhome"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="group joined"><div class="group-head"><h2 class="group-title">我加入的世界</h2></div><article class="card world-card"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#trio"/></svg><span class="art-badge">房主 · HB</span></div><div class="card-body"><div class="world-top"><h2 class="world-name">HB 的世界</h2><span class="tag tag-mint">可编辑</span></div><div class="status">游客 · 这台设备可以继续</div><p class="meta">不用再打开邀请。换设备前请先注册。</p><div class="actions"><a class="btn btn-gold go" href="#s-edit">进入世界</a><a class="btn btn-ghost" href="#s-info-friendhome">成员信息</a></div></div></article></div><div class="group owned"><div class="group-head"><h2 class="group-title">我创建的世界</h2></div><div class="empty-row"><span>还没有自己建的世界</span><a class="btn btn-ghost" href="#s-new-friendhome">创建世界</a></div></div><div class="footer"><a class="btn btn-link" href="#s-lobby">大厅参观</a><a class="btn btn-link" href="#s-join">使用邀请链接</a><a class="btn btn-link" href="#s-bind">注册保留进度</a></div>
+</section>
+
+<section id="s-info-friendhome" aria-label="我加入的世界">
+<div class="app-bar"><a class="brand" href="#s-friendhome"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="card panel dialog"><h2>我加入的世界</h2><div class="world-top"><h2 class="world-name">HB 的世界</h2><span class="tag tag-mint">可编辑</span></div><p class="lede">HB 不在线时也能玩。只有房主可以邀请新的编辑者。</p><div class="actions"><a class="btn btn-gold go" href="#s-edit">进入世界</a><a class="btn btn-sub" href="#s-friendhome">返回列表</a></div><a class="btn btn-link" href="#s-leave-friendhome">退出这个世界</a></div>
+</section>
+
+<section id="s-leave-friendhome" aria-label="退出这个世界？">
+<div class="app-bar"><a class="brand" href="#s-friendhome"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="card panel dialog"><h2>退出这个世界？</h2><div class="notice notice-warn">进度保留。再次加入需要房主发一条新的邀请。</div><div class="actions"><a class="btn btn-warn" href="#s-left">确认退出</a><a class="btn btn-sub" href="#s-friendhome">取消</a></div></div>
+</section>
+
+<section id="s-new-friendhome" aria-label="为自己创建一个世界">
+<div class="app-bar"><a class="brand" href="#s-friendhome"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="card panel dialog"><h2>为自己创建一个世界</h2><p class="lede">这里有单独的地图和背包，不会影响 HB 的世界。</p><div class="actions"><a class="btn btn-gold go" href="#s-mine-friendhome">创建并进入</a><a class="btn btn-sub" href="#s-friendhome">取消</a></div></div>
+</section>
+
+<section id="s-mine-friendhome" aria-label="小禾的小屋">
+<div class="app-bar"><a class="brand" href="#s-both-friendhome"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="card panel dialog"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#single"/></svg><span class="art-badge">你是房主</span></div><h2>小禾的小屋</h2><div class="notice notice-ok">这是你的世界，进度自动保存。</div><a class="btn btn-sub" href="#s-both-friendhome">保存并回到列表</a></div>
+</section>
+
+<section id="s-both-friendhome" aria-label="两组都有世界 · 小禾">
+<div class="app-bar"><a class="brand" href="#s-both-friendhome"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="group owned"><div class="group-head"><h2 class="group-title">我创建的世界</h2></div><article class="card world-card"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#single"/></svg><span class="art-badge">我的世界</span></div><div class="card-body"><div class="world-top"><h2 class="world-name">小禾的小屋</h2><span class="tag tag-mint">你是房主</span></div><div class="status">已自动保存</div><p class="meta">保留你在两张地图里的独立进度。</p><a class="btn btn-gold go" href="#s-mine-friendhome">进入世界</a></div></article></div><div class="group joined"><div class="group-head"><h2 class="group-title">我加入的世界</h2></div><article class="card world-card"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#trio"/></svg><span class="art-badge">房主 · HB</span></div><div class="card-body"><div class="world-top"><h2 class="world-name">HB 的世界</h2><span class="tag tag-mint">可编辑</span></div><div class="status">游客 · 这台设备可以继续</div><p class="meta">不用再打开邀请。换设备前请先注册。</p><div class="actions"><a class="btn btn-gold go" href="#s-edit">进入世界</a><a class="btn btn-ghost" href="#s-info-friendhome">成员信息</a></div></div></article></div><div class="footer"><a class="btn btn-link" href="#s-lobby">大厅参观</a></div>
+</section>
+
+<section id="s-member" aria-label="HYF 的世界列表">
+<div class="app-bar"><a class="brand" href="#s-member"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#51e5b4"><use href="#player"/></svg>HYF</span></div><div class="group joined"><div class="group-head"><h2 class="group-title">我加入的世界</h2></div><article class="card world-card"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#trio"/></svg><span class="art-badge">房主 · HB</span></div><div class="card-body"><div class="world-top"><h2 class="world-name">HB 的世界</h2><span class="tag tag-mint">可编辑</span></div><div class="status">房主不在线，你也能进入</div><p class="meta">你可以第一个进去接着修桥。</p><div class="actions"><a class="btn btn-gold go" href="#s-solo">进入世界</a><a class="btn btn-ghost" href="#s-info-member">成员信息</a></div></div></article></div><div class="group owned"><div class="group-head"><h2 class="group-title">我创建的世界</h2></div><div class="empty-row"><span>还没有自己建的世界</span><a class="btn btn-ghost" href="#s-new-member">创建世界</a></div></div><div class="footer"><a class="btn btn-link" href="#s-lobby">大厅参观</a><a class="btn btn-link" href="#s-join">使用邀请链接</a><a class="btn btn-link" href="#s-start">退出账号</a></div>
+</section>
+
+<section id="s-info-member" aria-label="我加入的世界">
+<div class="app-bar"><a class="brand" href="#s-member"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#51e5b4"><use href="#player"/></svg>HYF</span></div><div class="card panel dialog"><h2>我加入的世界</h2><div class="world-top"><h2 class="world-name">HB 的世界</h2><span class="tag tag-mint">可编辑</span></div><p class="lede">HB 不在线时也能玩。只有房主可以邀请新的编辑者。</p><div class="actions"><a class="btn btn-gold go" href="#s-solo">进入世界</a><a class="btn btn-sub" href="#s-member">返回列表</a></div><a class="btn btn-link" href="#s-leave-member">退出这个世界</a></div>
+</section>
+
+<section id="s-leave-member" aria-label="退出这个世界？">
+<div class="app-bar"><a class="brand" href="#s-member"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#51e5b4"><use href="#player"/></svg>HYF</span></div><div class="card panel dialog"><h2>退出这个世界？</h2><div class="notice notice-warn">进度保留。再次加入需要房主发一条新的邀请。</div><div class="actions"><a class="btn btn-warn" href="#s-left">确认退出</a><a class="btn btn-sub" href="#s-member">取消</a></div></div>
+</section>
+
+<section id="s-new-member" aria-label="为自己创建一个世界">
+<div class="app-bar"><a class="brand" href="#s-member"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#51e5b4"><use href="#player"/></svg>HYF</span></div><div class="card panel dialog"><h2>为自己创建一个世界</h2><p class="lede">这里有单独的地图和背包，不会影响 HB 的世界。</p><div class="actions"><a class="btn btn-gold go" href="#s-mine-member">创建并进入</a><a class="btn btn-sub" href="#s-member">取消</a></div></div>
+</section>
+
+<section id="s-mine-member" aria-label="HYF的小屋">
+<div class="app-bar"><a class="brand" href="#s-both-member"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#51e5b4"><use href="#player"/></svg>HYF</span></div><div class="card panel dialog"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#single"/></svg><span class="art-badge">你是房主</span></div><h2>HYF的小屋</h2><div class="notice notice-ok">这是你的世界，进度自动保存。</div><a class="btn btn-sub" href="#s-both-member">保存并回到列表</a></div>
+</section>
+
+<section id="s-both-member" aria-label="两组都有世界 · HYF">
+<div class="app-bar"><a class="brand" href="#s-both-member"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#51e5b4"><use href="#player"/></svg>HYF</span></div><div class="group owned"><div class="group-head"><h2 class="group-title">我创建的世界</h2></div><article class="card world-card"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#single"/></svg><span class="art-badge">我的世界</span></div><div class="card-body"><div class="world-top"><h2 class="world-name">HYF的小屋</h2><span class="tag tag-mint">你是房主</span></div><div class="status">已自动保存</div><p class="meta">保留你在两张地图里的独立进度。</p><a class="btn btn-gold go" href="#s-mine-member">进入世界</a></div></article></div><div class="group joined"><div class="group-head"><h2 class="group-title">我加入的世界</h2></div><article class="card world-card"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#trio"/></svg><span class="art-badge">房主 · HB</span></div><div class="card-body"><div class="world-top"><h2 class="world-name">HB 的世界</h2><span class="tag tag-mint">可编辑</span></div><div class="status">房主不在线，你也能进入</div><p class="meta">你可以第一个进去接着修桥。</p><div class="actions"><a class="btn btn-gold go" href="#s-solo">进入世界</a><a class="btn btn-ghost" href="#s-info-member">成员信息</a></div></div></article></div><div class="footer"><a class="btn btn-link" href="#s-lobby">大厅参观</a></div>
+</section>
+
+<section id="s-other" aria-label="ST 的世界列表">
+<div class="app-bar"><a class="brand" href="#s-other"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ff9650"><use href="#player"/></svg>ST</span></div><div class="group joined"><div class="group-head"><h2 class="group-title">我加入的世界</h2></div><article class="card world-card"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#trio"/></svg><span class="art-badge">房主 · HB</span></div><div class="card-body"><div class="world-top"><h2 class="world-name">HB 的世界</h2><span class="tag tag-mint">可编辑</span></div><div class="status">HYF 正在玩</div><p class="meta">直接进入，和 HYF 一起搭建。</p><div class="actions"><a class="btn btn-gold go" href="#s-together">进入世界</a><a class="btn btn-ghost" href="#s-info-other">成员信息</a></div></div></article></div><div class="group owned"><div class="group-head"><h2 class="group-title">我创建的世界</h2></div><div class="empty-row"><span>还没有自己建的世界</span><a class="btn btn-ghost" href="#s-new-other">创建世界</a></div></div><div class="footer"><a class="btn btn-link" href="#s-lobby">大厅参观</a><a class="btn btn-link" href="#s-join">使用邀请链接</a><a class="btn btn-link" href="#s-start">退出账号</a></div>
+</section>
+
+<section id="s-info-other" aria-label="我加入的世界">
+<div class="app-bar"><a class="brand" href="#s-other"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ff9650"><use href="#player"/></svg>ST</span></div><div class="card panel dialog"><h2>我加入的世界</h2><div class="world-top"><h2 class="world-name">HB 的世界</h2><span class="tag tag-mint">可编辑</span></div><p class="lede">HB 不在线时也能玩。只有房主可以邀请新的编辑者。</p><div class="actions"><a class="btn btn-gold go" href="#s-together">进入世界</a><a class="btn btn-sub" href="#s-other">返回列表</a></div><a class="btn btn-link" href="#s-leave-other">退出这个世界</a></div>
+</section>
+
+<section id="s-leave-other" aria-label="退出这个世界？">
+<div class="app-bar"><a class="brand" href="#s-other"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ff9650"><use href="#player"/></svg>ST</span></div><div class="card panel dialog"><h2>退出这个世界？</h2><div class="notice notice-warn">进度保留。再次加入需要房主发一条新的邀请。</div><div class="actions"><a class="btn btn-warn" href="#s-left">确认退出</a><a class="btn btn-sub" href="#s-other">取消</a></div></div>
+</section>
+
+<section id="s-new-other" aria-label="为自己创建一个世界">
+<div class="app-bar"><a class="brand" href="#s-other"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ff9650"><use href="#player"/></svg>ST</span></div><div class="card panel dialog"><h2>为自己创建一个世界</h2><p class="lede">这里有单独的地图和背包，不会影响 HB 的世界。</p><div class="actions"><a class="btn btn-gold go" href="#s-mine-other">创建并进入</a><a class="btn btn-sub" href="#s-other">取消</a></div></div>
+</section>
+
+<section id="s-mine-other" aria-label="ST的小屋">
+<div class="app-bar"><a class="brand" href="#s-both-other"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ff9650"><use href="#player"/></svg>ST</span></div><div class="card panel dialog"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#single"/></svg><span class="art-badge">你是房主</span></div><h2>ST的小屋</h2><div class="notice notice-ok">这是你的世界，进度自动保存。</div><a class="btn btn-sub" href="#s-both-other">保存并回到列表</a></div>
+</section>
+
+<section id="s-both-other" aria-label="两组都有世界 · ST">
+<div class="app-bar"><a class="brand" href="#s-both-other"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ff9650"><use href="#player"/></svg>ST</span></div><div class="group owned"><div class="group-head"><h2 class="group-title">我创建的世界</h2></div><article class="card world-card"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#single"/></svg><span class="art-badge">我的世界</span></div><div class="card-body"><div class="world-top"><h2 class="world-name">ST的小屋</h2><span class="tag tag-mint">你是房主</span></div><div class="status">已自动保存</div><p class="meta">保留你在两张地图里的独立进度。</p><a class="btn btn-gold go" href="#s-mine-other">进入世界</a></div></article></div><div class="group joined"><div class="group-head"><h2 class="group-title">我加入的世界</h2></div><article class="card world-card"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#trio"/></svg><span class="art-badge">房主 · HB</span></div><div class="card-body"><div class="world-top"><h2 class="world-name">HB 的世界</h2><span class="tag tag-mint">可编辑</span></div><div class="status">HYF 正在玩</div><p class="meta">直接进入，和 HYF 一起搭建。</p><div class="actions"><a class="btn btn-gold go" href="#s-together">进入世界</a><a class="btn btn-ghost" href="#s-info-other">成员信息</a></div></div></article></div><div class="footer"><a class="btn btn-link" href="#s-lobby">大厅参观</a></div>
+</section>
+
+<section id="s-bound" aria-label="小禾 的世界列表">
+<div class="app-bar"><a class="brand" href="#s-bound"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="group joined"><div class="group-head"><h2 class="group-title">我加入的世界</h2></div><article class="card world-card"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#trio"/></svg><span class="art-badge">房主 · HB</span></div><div class="card-body"><div class="world-top"><h2 class="world-name">HB 的世界</h2><span class="tag tag-mint">可编辑</span></div><div class="status">已注册 · 自动保存</div><p class="meta">换设备登录这个账号也能继续玩。</p><div class="actions"><a class="btn btn-gold go" href="#s-registered">进入世界</a><a class="btn btn-ghost" href="#s-info-bound">成员信息</a></div></div></article></div><div class="group owned"><div class="group-head"><h2 class="group-title">我创建的世界</h2></div><div class="empty-row"><span>还没有自己建的世界</span><a class="btn btn-ghost" href="#s-new-bound">创建世界</a></div></div><div class="footer"><a class="btn btn-link" href="#s-lobby">大厅参观</a><a class="btn btn-link" href="#s-join">使用邀请链接</a><a class="btn btn-link" href="#s-start">退出账号</a></div>
+</section>
+
+<section id="s-info-bound" aria-label="我加入的世界">
+<div class="app-bar"><a class="brand" href="#s-bound"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="card panel dialog"><h2>我加入的世界</h2><div class="world-top"><h2 class="world-name">HB 的世界</h2><span class="tag tag-mint">可编辑</span></div><p class="lede">HB 不在线时也能玩。只有房主可以邀请新的编辑者。</p><div class="actions"><a class="btn btn-gold go" href="#s-registered">进入世界</a><a class="btn btn-sub" href="#s-bound">返回列表</a></div><a class="btn btn-link" href="#s-leave-bound">退出这个世界</a></div>
+</section>
+
+<section id="s-leave-bound" aria-label="退出这个世界？">
+<div class="app-bar"><a class="brand" href="#s-bound"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="card panel dialog"><h2>退出这个世界？</h2><div class="notice notice-warn">进度保留。再次加入需要房主发一条新的邀请。</div><div class="actions"><a class="btn btn-warn" href="#s-left">确认退出</a><a class="btn btn-sub" href="#s-bound">取消</a></div></div>
+</section>
+
+<section id="s-new-bound" aria-label="为自己创建一个世界">
+<div class="app-bar"><a class="brand" href="#s-bound"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="card panel dialog"><h2>为自己创建一个世界</h2><p class="lede">这里有单独的地图和背包，不会影响 HB 的世界。</p><div class="actions"><a class="btn btn-gold go" href="#s-mine-bound">创建并进入</a><a class="btn btn-sub" href="#s-bound">取消</a></div></div>
+</section>
+
+<section id="s-mine-bound" aria-label="小禾的小屋">
+<div class="app-bar"><a class="brand" href="#s-both-bound"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="card panel dialog"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#single"/></svg><span class="art-badge">你是房主</span></div><h2>小禾的小屋</h2><div class="notice notice-ok">这是你的世界，进度自动保存。</div><a class="btn btn-sub" href="#s-both-bound">保存并回到列表</a></div>
+</section>
+
+<section id="s-both-bound" aria-label="两组都有世界 · 小禾">
+<div class="app-bar"><a class="brand" href="#s-both-bound"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="group owned"><div class="group-head"><h2 class="group-title">我创建的世界</h2></div><article class="card world-card"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#single"/></svg><span class="art-badge">我的世界</span></div><div class="card-body"><div class="world-top"><h2 class="world-name">小禾的小屋</h2><span class="tag tag-mint">你是房主</span></div><div class="status">已自动保存</div><p class="meta">保留你在两张地图里的独立进度。</p><a class="btn btn-gold go" href="#s-mine-bound">进入世界</a></div></article></div><div class="group joined"><div class="group-head"><h2 class="group-title">我加入的世界</h2></div><article class="card world-card"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#trio"/></svg><span class="art-badge">房主 · HB</span></div><div class="card-body"><div class="world-top"><h2 class="world-name">HB 的世界</h2><span class="tag tag-mint">可编辑</span></div><div class="status">已注册 · 自动保存</div><p class="meta">换设备登录这个账号也能继续玩。</p><div class="actions"><a class="btn btn-gold go" href="#s-registered">进入世界</a><a class="btn btn-ghost" href="#s-info-bound">成员信息</a></div></div></article></div><div class="footer"><a class="btn btn-link" href="#s-lobby">大厅参观</a></div>
+</section>
+
+<section id="s-solo" aria-label="HYF 的游戏画面">
+<div class="app-bar"><a class="brand" href="#s-member"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#51e5b4"><use href="#player"/></svg>HYF</span></div><div class="card panel dialog tourcard"><div class="tour"><svg viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" aria-label="积木村庄与河畔的木桥" shape-rendering="crispEdges"><use href="#first"/></svg><div class="scene-hud"><span class="tag tag-mint">可编辑</span><a class="btn btn-ghost" href="#s-member">保存并返回</a></div></div><h2>HB 的世界</h2><div class="status">进度已保存</div><p class="lede">HB 不在，你也能继续修桥。</p><div class="demo">仅供看稿 · 切换视角<a href="#s-other">查看 ST 的首页 ↗</a></div></div>
+</section>
+
+<section id="s-together" aria-label="ST 的游戏画面">
+<div class="app-bar"><a class="brand" href="#s-other"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ff9650"><use href="#player"/></svg>ST</span></div><div class="card panel dialog tourcard"><div class="tour"><svg viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" aria-label="积木村庄与河畔的木桥" shape-rendering="crispEdges"><use href="#building"/></svg><div class="scene-hud"><span class="tag tag-mint">可编辑</span><a class="btn btn-ghost" href="#s-other">保存并返回</a></div></div><h2>HB 的世界</h2><div class="status">进度已保存</div><p class="lede">你和 HYF 正在一起修桥。</p><div class="demo">仅供看稿 · 切换视角<a href="#s-hbplay">看 HB 回来后的画面 ↗</a></div></div>
+</section>
+
+<section id="s-hbplay" aria-label="HB 的游戏画面">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="card panel dialog tourcard"><div class="tour"><svg viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" aria-label="积木村庄与河畔的木桥" shape-rendering="crispEdges"><use href="#back"/></svg><div class="scene-hud"><span class="tag tag-mint">可编辑</span><a class="btn btn-ghost" href="#s-owner">保存并返回</a></div></div><h2>HB 的世界</h2><div class="status">进度已保存</div><p class="lede">伙伴们刚修好了桥。你的装备和背包都在。</p><a class="btn btn-gold" href="#s-share">邀请好友</a></div>
+</section>
+
+<section id="s-registered" aria-label="注册后继续">
+<div class="app-bar"><a class="brand" href="#s-bound"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="card panel dialog tourcard"><div class="tour"><svg viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" aria-label="积木村庄与河畔的木桥" shape-rendering="crispEdges"><use href="#pair"/></svg><div class="scene-hud"><span class="tag tag-mint">可编辑</span><a class="btn btn-ghost" href="#s-bound">保存并退出</a></div></div><h2>HB 的世界</h2><div class="status">账号已绑定 · 进度保留</div><p class="lede">朋友和你盖好的东西都还在。</p><div class="tools" aria-label="工具栏示意"><span class="slot on"><i></i>木板</span><span class="slot"><i></i>石块</span><span class="slot"><i></i>灯笼</span></div><a class="btn btn-gold go" href="#s-bound">查看世界列表</a></div>
+</section>
+
+<section id="s-left" aria-label="已退出这个世界">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="card panel dialog"><h2>已退出这个世界</h2><p class="lede">历史进度保留，想再次编辑请房主发一条新邀请。</p><a class="btn btn-sub" href="#s-start">回到首页</a></div>
+</section>
+
+<section id="s-lobby" aria-label="参观大厅">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><h3>参观大厅</h3><p class="meta">看看大家的世界。想一起建造，请房主发邀请。</p><br><article class="card world-card"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#viewpoint"/></svg><span class="art-badge">已公开</span></div><div class="card-body"><div class="world-top"><h2 class="world-name">HB 的世界</h2><span class="tag tag-mint">只读参观</span></div><div class="status">河畔木屋和小桥</div><p class="meta">可以走动、看建筑，不能拆改。</p><a class="btn btn-gold go" href="#s-view">参观</a></div></article><div class="footer"><a class="btn btn-link" href="#s-join">使用邀请链接</a><a class="btn btn-link" href="#s-start">回到首页</a></div>
+</section>
+
+<section id="s-view" aria-label="大厅参观者">
+<div class="app-bar"><a class="brand" href="#s-lobby"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>游客</span></div><div class="card panel dialog tourcard"><div class="tour"><svg viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" aria-label="积木村庄与河畔的木桥" shape-rendering="crispEdges"><use href="#viewpoint"/></svg><div class="scene-hud"><span class="eyelabel"><svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1 8Q10 -4 19 8Q10 20 1 8Z" fill="none" stroke="#102841" stroke-width="2"/><circle cx="10" cy="8" r="3" fill="#102841"/></svg>只读参观</span><a class="btn btn-ghost" href="#s-lobby">退出参观</a></div></div><h2>HB 的世界</h2><div class="status mode-card">大厅参观 · 只能看</div><p class="lede">沿着河边散步，看看木桥。这里的建筑和物品不会被你改变。</p><div class="actions"><a class="btn btn-mint" href="#s-walk">走到桥边</a><a class="btn btn-sub" href="#s-explain">怎样一起玩？</a></div><p class="meta">想一起建造，请房主私发一条邀请链接。</p></div>
+</section>
+
+<section id="s-walk" aria-label="参观木桥">
+<div class="app-bar"><a class="brand" href="#s-lobby"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>游客</span></div><div class="card panel dialog tourcard"><div class="tour"><svg viewBox="119 90 167 94" preserveAspectRatio="xMidYMid slice" aria-label="积木村庄与河畔的木桥" shape-rendering="crispEdges"><use href="#viewpoint"/></svg><div class="scene-hud"><span class="eyelabel"><svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1 8Q10 -4 19 8Q10 20 1 8Z" fill="none" stroke="#102841" stroke-width="2"/><circle cx="10" cy="8" r="3" fill="#102841"/></svg>只读参观</span><a class="btn btn-ghost" href="#s-lobby">退出参观</a></div></div><h2>HB 的世界</h2><div class="status">只读参观</div><p class="lede">你走到了木桥旁边，可以看看朋友们修好的桥。</p><div class="actions"><a class="btn btn-sub" href="#s-view">回到河边</a><a class="btn btn-sub" href="#s-explain">怎样一起玩？</a></div></div>
+</section>
+
+<section id="s-explain" aria-label="想一起建造？">
+<div class="app-bar"><a class="brand" href="#s-view"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>游客</span></div><div class="card panel dialog"><h2>想一起建造？</h2><p class="lede">请房主发一条新的邀请链接，打开就能玩。普通参观地址只能看，登录后也一样。</p><div class="actions"><a class="btn btn-mint" href="#s-join">我有邀请链接</a><a class="btn btn-sub" href="#s-view">继续参观</a></div></div>
+</section>
+
+<section id="s-existing" aria-label="已有编辑从大厅进入">
+<div class="app-bar"><a class="brand" href="#s-member"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#51e5b4"><use href="#player"/></svg>HYF</span></div><div class="card panel dialog tourcard"><div class="tour"><svg viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" aria-label="积木村庄与河畔的木桥" shape-rendering="crispEdges"><use href="#viewpoint"/></svg><div class="scene-hud"><span class="eyelabel"><svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1 8Q10 -4 19 8Q10 20 1 8Z" fill="none" stroke="#102841" stroke-width="2"/><circle cx="10" cy="8" r="3" fill="#102841"/></svg>只读参观</span><a class="btn btn-ghost" href="#s-lobby">退出参观</a></div></div><h2>HB 的世界</h2><div class="status">当前只读</div><p class="lede">你已加入过这个世界。要建造时可以切回自己的编辑身份。</p><a class="btn btn-gold" href="#s-solo">以编辑身份进入</a></div>
+</section>
+
+<section id="s-used" aria-label="邀请已被使用">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><div class="card panel dialog"><h2>邀请已被使用</h2><p class="lede">一条链接只能邀请一位朋友。想加入，请房主再发一条新的。</p><div class="notice notice-ok">这个世界已在大厅公开，你可以先参观。</div><div class="actions"><a class="btn btn-mint" href="#s-view">只读参观</a><a class="btn btn-sub" href="#s-start">返回首页</a></div></div>
+</section>
+
+<section id="s-invalid" aria-label="这条邀请不可用">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><div class="card panel dialog"><h2>这条邀请不可用</h2><p class="lede">请房主直接发一条新邀请。如果你已经加入，请用原浏览器或原账号进入自己的列表。</p><div class="actions"><a class="btn btn-sub" href="#s-join">使用新邀请</a><a class="btn btn-sub" href="#s-start">返回首页</a></div></div>
+</section>
+
+<section id="s-join" aria-label="使用邀请链接">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><div class="card panel dialog"><h2>使用邀请链接</h2><div><b>房主发来的邀请</b><div class="fake">粘贴完整邀请链接</div></div><p class="lede">点开房主的原始邀请，也能直接进入游戏。</p><a class="btn btn-gold go" href="#s-edit">进入世界</a><a class="btn btn-link" href="#s-start">返回首页</a></div>
+</section>
+
+<section id="s-start" aria-label="从这里开始">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><div class="card panel dialog"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#single"/></svg><span class="art-badge">小虫子的世界</span></div><h2>从这里开始</h2><a class="btn btn-gold go" href="#s-mygame">开始游戏</a><div class="actions"><a class="btn btn-mint" href="#s-newshare">创建并邀请</a><a class="btn btn-mint" href="#s-join">使用邀请链接</a></div><div class="actions"><a class="btn btn-sub" href="#s-lobby">大厅参观</a><a class="btn btn-sub" href="#s-login">登录 / 注册</a></div><a class="btn btn-link" href="#s-local">本机单机</a><p class="meta">自己玩和接受邀请都不用登录。</p></div>
+</section>
+
+<section id="s-mygame" aria-label="我的小屋">
+<div class="app-bar"><a class="brand" href="#s-myhome"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>游客</span></div><div class="card panel dialog"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#single"/></svg><span class="art-badge">你是房主</span></div><h2>我的小屋</h2><div class="status">游客 · 自动保存</div><div class="actions"><a class="btn btn-gold" href="#s-newshare">邀请好友</a><a class="btn btn-sub" href="#s-myhome">保存并退出</a></div><a class="btn btn-link" href="#s-mybind">注册保留进度</a></div>
+</section>
+
+<section id="s-myhome" aria-label="自己的世界">
+<div class="app-bar"><a class="brand" href="#s-myhome"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>游客</span></div><div class="group owned"><div class="group-head"><h2 class="group-title">我创建的世界</h2></div><article class="card world-card"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#single"/></svg><span class="art-badge">已自动保存</span></div><div class="card-body"><div class="world-top"><h2 class="world-name">我的小屋</h2><span class="tag tag-mint">你是房主</span></div><div class="status">同一浏览器可以继续</div><p class="meta">换设备前请先注册。</p><div class="actions"><a class="btn btn-gold go" href="#s-mygame">进入世界</a><a class="btn btn-sub" href="#s-newshare">邀请好友</a></div></div></article></div><div class="group joined"><div class="group-head"><h2 class="group-title">我加入的世界</h2></div><div class="empty-row"><span>收到朋友的邀请链接？</span><a class="btn btn-ghost" href="#s-join">加入世界</a></div></div><div class="footer"><a class="btn btn-link" href="#s-mybind">注册保留进度</a><a class="btn btn-link" href="#s-lobby">大厅参观</a></div>
+</section>
+
+<section id="s-newshare" aria-label="邀请一位好友">
+<div class="app-bar"><a class="brand" href="#s-myhome"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>游客</span></div><div class="card panel dialog"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#single"/></svg><span class="art-badge">我的小屋 · 你是房主</span></div><h2>邀请一位好友</h2><p class="lede">好友打开后就能编辑。谁先成功进入就绑定谁，请私发。</p><div class="actions"><a class="btn btn-gold" href="#s-newcopy">复制邀请链接</a><a class="btn btn-sub" href="#s-mygame">回到游戏</a></div></div>
+</section>
+
+<section id="s-newcopy" aria-label="邀请已复制">
+<div class="app-bar"><a class="brand" href="#s-myhome"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>游客</span></div><div class="card panel dialog"><h2>邀请已复制</h2><p class="lede">请私发给一位朋友。这条邀请首次成功使用后绑定该玩家。</p><div class="actions"><a class="btn btn-sub" href="#s-newshare">再邀请一位</a><a class="btn btn-sub" href="#s-mygame">回到游戏</a></div></div>
+</section>
+
+<section id="s-bind" aria-label="注册保留进度">
+<div class="app-bar"><a class="brand" href="#s-edit"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="card panel dialog"><h2>注册保留进度</h2><p class="lede">你已经可以编辑。注册后，换设备登录也能找到 HB 的世界和自己的背包。</p><div><b>用户名</b><div class="fake">2–16 个汉字、字母、数字或下划线</div></div><div><b>密码</b><div class="fake">4–128 个字符　　 显示</div></div><p class="meta">可以用 4 位数字，建议使用更长的密码。</p><a class="btn btn-gold" href="#s-registered">注册并继续玩</a><div class="actions"><a class="btn btn-sub" href="#s-edit">暂不注册</a><a class="btn btn-sub" href="#s-switch">已有账号登录</a></div></div>
+</section>
+
+<section id="s-mybind" aria-label="注册保留进度">
+<div class="app-bar"><a class="brand" href="#s-myhome"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>游客</span></div><div class="card panel dialog"><h2>注册保留进度</h2><p class="lede">保留你自己建的世界和房主身份。</p><div><b>用户名</b><div class="fake">2–16 个汉字、字母、数字或下划线</div></div><div><b>密码</b><div class="fake">4–128 个字符　　 显示</div></div><p class="meta">可以用 4 位数字，建议使用更长的密码。</p><a class="btn btn-gold" href="#s-mybound">创建账号</a><a class="btn btn-link" href="#s-mygame">暂不注册</a></div>
+</section>
+
+<section id="s-mybound" aria-label="进度已保留">
+<div class="app-bar"><a class="brand" href="#s-friendhome"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="card panel dialog"><h2>进度已保留</h2><div class="notice notice-ok">你的世界和邀请都保留了。</div><a class="btn btn-sub" href="#s-start">退出并返回首页</a></div>
+</section>
+
+<section id="s-switch" aria-label="要换到其他账号吗？">
+<div class="app-bar"><a class="brand" href="#s-edit"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="card panel dialog"><h2>要换到其他账号吗？</h2><div class="notice notice-warn">当前游客进度不会自动合并到另一个账号。要保留这次进度，请给当前游客注册。</div><div class="actions"><a class="btn btn-mint" href="#s-bind">给当前游客注册</a><a class="btn btn-sub" href="#s-login">保存后换账号</a></div><a class="btn btn-link" href="#s-edit">继续玩</a></div>
+</section>
+
+<section id="s-login" aria-label="登录">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><div class="card panel dialog"><h2>登录</h2><div><b>用户名</b><div class="fake">输入用户名</div></div><div><b>密码</b><div class="fake">输入密码　　 显示</div></div><p class="meta">□ 记住我 30 天 · 示例账号为小禾</p><div class="actions"><a class="btn btn-gold" href="#s-bound">登录</a><a class="btn btn-sub" href="#s-register">注册账号</a></div><div class="footer"><a class="btn btn-link" href="#s-reset">忘记密码</a><a class="btn btn-link" href="#s-recover">旧邀请码</a><a class="btn btn-link" href="#s-start">返回首页</a></div></div>
+</section>
+
+<section id="s-register" aria-label="注册账号">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><div class="card panel dialog"><h2>注册账号</h2><div><b>用户名</b><div class="fake">2–16 个汉字、字母、数字或下划线</div></div><div><b>密码</b><div class="fake">4–128 个字符　　 显示</div></div><p class="meta">可以用 4 位数字，建议使用更长的密码。</p><p class="meta">注册不改变参观权限。要加入朋友的世界，请使用房主的邀请链接。</p><div class="actions"><a class="btn btn-gold" href="#s-empty">创建账号</a><a class="btn btn-sub" href="#s-login">返回</a></div></div>
+</section>
+
+<section id="s-empty" aria-label="新账号空列表">
+<div class="app-bar"><a class="brand" href="#s-empty"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="group owned"><div class="group-head"><h2 class="group-title">我创建的世界</h2></div><div class="empty-row"><span>你还没创建世界</span><a class="btn btn-ghost" href="#s-first">创建世界</a></div></div><div class="group joined"><div class="group-head"><h2 class="group-title">我加入的世界</h2></div><div class="empty-row"><span>收到朋友的邀请链接？</span><a class="btn btn-ghost" href="#s-join">加入世界</a></div></div><div class="footer"><a class="btn btn-link" href="#s-lobby">参观大厅</a><a class="btn btn-link" href="#s-start">退出账号</a></div>
+</section>
+
+<section id="s-first" aria-label="创建我的世界">
+<div class="app-bar"><a class="brand" href="#s-empty"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#ffc654"><use href="#player"/></svg>小禾</span></div><div class="card panel dialog"><h2>创建我的世界</h2><p class="lede">你的世界会单独保存。</p><a class="btn btn-gold" href="#s-mybound">创建并保存</a><a class="btn btn-link" href="#s-empty">返回</a></div>
+</section>
+
+<section id="s-reset" aria-label="重置密码">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><div class="card panel dialog"><h2>重置密码</h2><div><b>管理员重置码</b><div class="fake">15 分钟内有效</div></div><div><b>密码</b><div class="fake">设置新密码</div></div><a class="btn btn-sub" href="#s-login">重置后登录</a></div>
+</section>
+
+<section id="s-recover" aria-label="接回旧存档">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><div class="card panel dialog"><h2>接回旧存档</h2><div><b>旧邀请码</b><div class="fake">输入管理员提供的旧邀请码</div></div><p class="lede">核对原来的昵称和记录。好友邀请请从「使用邀请链接」进入。</p><a class="btn btn-sub" href="#s-login">回到登录</a></div>
+</section>
+
+<section id="s-local" aria-label="本机单机">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><div class="card panel dialog"><div class="art-box"><svg class="scene-art" viewBox="0 0 320 185" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges" role="img" aria-label="河畔木屋与小桥"><use href="#single"/></svg><span class="art-badge">本机存档</span></div><h2>本机单机</h2><p class="lede">只保存在这台设备，不影响在线地图。</p><a class="btn btn-sub" href="#s-start">保存并返回</a></div>
+</section>
+
+<section id="s-full" aria-label="暂时没有位置">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><div class="card panel dialog"><h2>暂时没有位置</h2><div class="notice notice-warn">邀请还没用掉。等有空位再试。</div><div class="actions"><a class="btn btn-gold" href="#s-edit">重试</a><a class="btn btn-sub" href="#s-start">回到首页</a></div></div>
+</section>
+
+<section id="s-failed" aria-label="这次没能进入">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><div class="card panel dialog"><h2>这次没能进入</h2><div class="notice notice-warn">邀请还没用掉，请检查网络后重试。</div><div class="actions"><a class="btn btn-gold" href="#s-edit">重试</a><a class="btn btn-sub" href="#s-start">回到首页</a></div></div>
+</section>
+
+<section id="s-busy" aria-label="正在确认邀请">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><div class="card panel dialog"><h2>正在确认邀请</h2><div class="notice notice-warn">请稍候。同一位好友重复打开不会多占名额。</div><div class="actions"><a class="btn btn-gold" href="#s-edit">重试</a><a class="btn btn-sub" href="#s-start">回到首页</a></div></div>
+</section>
+
+<section id="s-device" aria-label="无法记住这台设备">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><div class="card panel dialog"><h2>无法记住这台设备</h2><div class="notice notice-warn">邀请还没用掉。请在常用浏览器中重新打开，或用原账号登录。</div><div class="actions"><a class="btn btn-gold" href="#s-login">继续</a><a class="btn btn-sub" href="#s-start">回到首页</a></div></div>
+</section>
+
+<section id="s-copy-fail" aria-label="请手动复制">
+<div class="app-bar"><a class="brand" href="#s-owner"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#81a1ff"><use href="#player"/></svg>HB</span></div><div class="card panel dialog"><h2>请手动复制</h2><div class="notice notice-warn">自动复制失败。请选中并复制当前链接，只发给一位好友。演示不展示真实地址。</div><div class="actions"><a class="btn btn-gold" href="#s-share">继续</a><a class="btn btn-sub" href="#s-start">回到首页</a></div></div>
+</section>
+
+<section id="s-storage" aria-label="进度暂时读不到">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><div class="card panel dialog"><h2>进度暂时读不到</h2><div class="notice notice-warn">已保留原档，请重试或联系管理员。</div><div class="actions"><a class="btn btn-gold" href="#s-member">继续</a><a class="btn btn-sub" href="#s-start">回到首页</a></div></div>
+</section>
+
+<section id="s-handover" aria-label="在这里继续？">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><div class="card panel dialog"><h2>在这里继续？</h2><div class="notice notice-warn">原设备先保存进度，再交给这台设备。不会同时进入两局。</div><div class="actions"><a class="btn btn-gold" href="#s-registered">继续</a><a class="btn btn-sub" href="#s-start">回到首页</a></div></div>
+</section>
+
+<section id="s-closed" aria-label="这张地图没有公开">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><div class="card panel dialog"><h2>这张地图没有公开</h2><div class="notice notice-warn">请房主发一条邀请链接，或者回大厅看看其他地图。</div><div class="actions"><a class="btn btn-gold" href="#s-lobby">继续</a><a class="btn btn-sub" href="#s-start">回到首页</a></div></div>
+</section>
+
+<section id="s-index" aria-label="场景导航">
+<div class="app-bar"><a class="brand" href="#s-start"><span class="brand-mark" aria-hidden="true"></span>小虫子的世界</a><span class="user-pill"><svg class="face" viewBox="-12 -41 24 27" aria-hidden="true" shape-rendering="crispEdges" color="#bcb7ff"><use href="#player"/></svg>新玩家</span></div><h3>一起玩 V5 · 体验场景</h3><p class="lede">顶部切换视角仅用于看稿。各场景独立演示，不会登录、实际发出邀请或改动地图。</p><br><div class="index-grid"><div class="card"><h3>W01　看入口</h3><a class="btn btn-sub" href="#s-start">从这里开始</a><a class="btn btn-sub" href="#s-lobby">参观大厅</a><a class="btn btn-sub" href="#s-join">使用邀请链接</a><a class="btn btn-sub" href="#s-owner">HB 的首页</a><a class="btn btn-sub" href="#s-friendhome">小禾 的世界列表</a><a class="btn btn-sub" href="#s-extra">HB 同时拥有两张地图</a></div><div class="card"><h3>W02　三位老玩家</h3><a class="btn btn-sub" href="#s-hbplay">HB 的游戏画面</a><a class="btn btn-sub" href="#s-member">HYF 的世界列表</a><a class="btn btn-sub" href="#s-other">ST 的世界列表</a><a class="btn btn-sub" href="#s-solo">HYF 的游戏画面</a><a class="btn btn-sub" href="#s-together">ST 的游戏画面</a></div><div class="card"><h3>W03　好友直接加入</h3><a class="btn btn-sub" href="#s-share">邀请好友一起玩</a><a class="btn btn-sub" href="#s-copied">邀请链接已复制</a><a class="btn btn-sub" href="#s-edit">受邀好友直接进入</a><a class="btn btn-sub" href="#s-saved">搭桥后已保存</a><a class="btn btn-sub" href="#s-next">再邀请一位好友</a><a class="btn btn-sub" href="#s-two">新的邀请已复制</a><a class="btn btn-sub" href="#s-used">邀请已被使用</a></div><div class="card"><h3>W04　大厅参观</h3><a class="btn btn-sub" href="#s-hidden">已关闭大厅参观</a><a class="btn btn-sub" href="#s-publish">重新在大厅展示？</a><a class="btn btn-sub" href="#s-public">已在大厅展示</a><a class="btn btn-sub" href="#s-view">大厅参观者</a><a class="btn btn-sub" href="#s-walk">参观木桥</a><a class="btn btn-sub" href="#s-explain">想一起建造？</a><a class="btn btn-sub" href="#s-existing">已有编辑从大厅进入</a></div><div class="card"><h3>W05　注册可选</h3><a class="btn btn-sub" href="#s-bind">注册保留进度</a><a class="btn btn-sub" href="#s-switch">要换到其他账号吗？</a><a class="btn btn-sub" href="#s-registered">注册后继续</a><a class="btn btn-sub" href="#s-bound">小禾 的世界列表</a><a class="btn btn-sub" href="#s-login">登录</a><a class="btn btn-sub" href="#s-register">注册账号</a><a class="btn btn-sub" href="#s-myhome">自己的世界</a><a class="btn btn-sub" href="#s-local">本机单机</a></div><div class="card"><h3>W06　管理邀请和成员</h3><a class="btn btn-sub" href="#s-manage">管理 HB 的世界</a><a class="btn btn-sub" href="#s-withdraw">撤回这条邀请？</a><a class="btn btn-sub" href="#s-people">已加入的好友</a><a class="btn btn-sub" href="#s-remove">移除小禾？</a><a class="btn btn-sub" href="#s-unlist">关闭大厅参观？</a><a class="btn btn-sub" href="#s-invalid">这条邀请不可用</a></div><div class="card"><h3>W07　异常与恢复</h3><a class="btn btn-sub" href="#s-full">暂时没有位置</a><a class="btn btn-sub" href="#s-failed">这次没能进入</a><a class="btn btn-sub" href="#s-busy">正在确认邀请</a><a class="btn btn-sub" href="#s-device">无法记住这台设备</a><a class="btn btn-sub" href="#s-copy-fail">请手动复制</a><a class="btn btn-sub" href="#s-storage">进度暂时读不到</a><a class="btn btn-sub" href="#s-handover">在这里继续？</a><a class="btn btn-sub" href="#s-closed">这张地图没有公开</a></div></div><br><div class="notice notice-ok">W08　单次绑定、联机保存和恢复需在研发完成后另行验证。</div>
+</section>
+</main>
+</body>
+</html>
