@@ -26,6 +26,8 @@ import { readWorldRewardReceipt } from './worldRewardPickup.js';
 import { createRoomEncounters } from './worldEncounters.js';
 import { isWorkshopMob } from '../worldWorkshop/encounters.js';
 import { createWorldWorkshop } from './worldWorkshop.js';
+import { createFeiyuAiService } from './feiyuAiModel.js';
+import { validWorkshopId } from './worldRemixModel.js';
 import { roomQuests } from './roomQuests.js';
 import { createRoomSleds } from './roomSleds.js';
 import { preserveLayout } from '../wonders/terrain.js';
@@ -701,6 +703,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   const rooms = new Map();
   const ruleLimits = createRuleLimits();
   const worldWorkshop = createWorldWorkshop({ saveDir, sendJson });
+  const feiyuAi = createFeiyuAiService({ saveDir, sendJson });
   let nextPlayerSeq = 1;
   const savedTime = user => {
     if (!user?.room || !user.owner) return null;
@@ -1185,6 +1188,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   httpServer.once('close', () => {
     closing = true;
     worldWorkshop.close();
+    feiyuAi.close();
     clearInterval(logInterval);
     clearInterval(weatherInterval);
     process.removeListener('SIGTERM', onSigTerm);
@@ -1800,6 +1804,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       }
       worldRules.leave(player);
       worldWorkshop.remove(player);
+      feiyuAi.remove(player);
       if (!forMatch) {
         player.removed = true;
         room.arcade?.remove(player);
@@ -1999,6 +2004,18 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         // The account lease or owning socket may have changed while the model was responding.
         worldWorkshop.handle(player, msg, canUse, () => access.verify(player, msg))
           .catch(() => {}); // Fail closed if the account service cannot revalidate the connection.
+        return;
+      }
+      if (msg.type === 'feiyu_ai') {
+        if (!validWorkshopId(msg.requestId)) return;
+        const action = msg.action === 'status' || msg.action === 'command' ? msg.action : undefined;
+        const restricted = player.joined && (arena.inArena(player) || team.duelPlayer(player));
+        if (restricted) {
+          if (action) sendJson(player.socket, { type: 'feiyu_ai', action, requestId: msg.requestId, enabled: false, remaining: 0, error: '竞技场内不能指挥大肥鱼。' });
+          return;
+        }
+        const canUse = () => !paused(room) && inWorld(player);
+        feiyuAi.handle(player, msg, canUse, () => access.verify(player, msg)).catch(() => {});
         return;
       }
       const restricted = player.joined && (arena.inArena(player) || team.duelPlayer(player));

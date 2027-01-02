@@ -772,7 +772,8 @@ export class MobManager {
   }
 
   attackWithCompanion(mob, ownerActor, localPlayer, damage = 15) {
-    if (!this.isHost || !this.mobs.includes(mob) || !this.#canHitMob(mob) ||
+    const validTarget = this.mobs.includes(mob) || this.animals.get(mob?.mobId) === mob;
+    if (!this.isHost || !validTarget || !this.#canHitMob(mob) ||
         !ownerActor?.id || !Number.isFinite(damage) || damage <= 0) return false;
 
     const knockDir = ownerActor.position ? mob.position.clone().sub(ownerActor.position).setY(0).normalize() : null;

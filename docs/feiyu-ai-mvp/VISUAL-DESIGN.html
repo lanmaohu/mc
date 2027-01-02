@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 大肥鱼跟班 MVP · 视觉与架构稿</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 20px;
+    background: #060e1d;
+    color: #edf5ff;
+    font: 14px/1.5 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  }
+  .board { max-width: 1160px; margin: 0 auto; display: grid; gap: 22px; }
+  .board > h1 { font-size: 20px; margin: 0; color: #ffdc72; }
+  .board > p { margin: -14px 0 0; color: #adbfdb; font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; align-items: start; }
+  .label { margin: 0 0 8px; font-size: 12px; color: #79efcf; font-weight: 700; }
+  .panel {
+    border: 2px solid #59a8d8;
+    background: #0b182d;
+    box-shadow: inset 0 0 0 2px #163357, 0 4px #060f1e;
+  }
+  .panel.narrow { max-width: 360px; }
+  .hdr {
+    display: flex; align-items: center; gap: 6px; padding: 8px 12px;
+    background: #122947; border-bottom: 1px solid #355884;
+  }
+  .hdr strong { font-size: 15px; color: #ffdc72; margin-right: auto; white-space: nowrap; }
+  .tag {
+    font-size: 11px; font-weight: 700; padding: 2px 6px; white-space: nowrap;
+    border: 1px solid #287e6b; color: #79efcf; background: #0c2c2a;
+  }
+  .tag.gold { color: #ffdc72; background: #29230f; border-color: #9a7d23; }
+  .close-btn {
+    padding: 2px 8px; font-weight: 700; color: #b8d9ff; font-size: 16px;
+    border: 1px solid #3d5c8b; background: #162845;
+  }
+  .body { padding: 12px; display: grid; gap: 10px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    padding: 4px 8px; font-size: 12px; font-weight: 600;
+    border: 1px solid #3c6596; background: #152b4a; color: #d8ebff;
+  }
+  .chip.hot { border-color: #36ad91; background: #0f332e; color: #79efcf; }
+  .log {
+    display: grid; gap: 6px; padding: 8px; max-height: 150px;
+    background: #071122; border: 1px solid #2d4c73; font-size: 12px;
+  }
+  .msg { padding: 6px 8px; border-left: 3px solid #4d7db5; background: #10213d; }
+  .msg.fish { border-left-color: #79efcf; background: #0d262b; }
+  .msg small { display: block; font-size: 10px; color: #9eb7d8; margin-bottom: 2px; }
+  .input-row { display: flex; gap: 6px; align-items: center; }
+  .input-box {
+    flex: 1; padding: 8px 10px; font-size: 12px; color: #9cb2ce;
+    background: #060f20; border: 1px solid #4a6b96;
+  }
+  .btn {
+    padding: 7px 12px; font-size: 12px; font-weight: 700; white-space: nowrap;
+    border: 2px solid #3d5c8b; background: #162845; color: #edf5ff;
+  }
+  .btn.primary { background: #79efcf; color: #06291f; border-color: #36ad91; }
+  .btn.danger { background: #3c1925; color: #ffd1d8; border-color: #9b4050; }
+  .bubble {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+    background: #09172af0; border: 2px solid #59a8d8; font-size: 12px;
+  }
+  .bubble-main { flex: 1; }
+  .bubble-main strong { color: #ffdc72; display: block; font-size: 12px; }
+  .bubble-main span { color: #d7ecff; font-size: 11px; }
+  .bar { height: 4px; background: #1a3354; margin-top: 4px; }
+  .bar > i { display: block; height: 100%; width: 34%; background: #79efcf; }
+  .arch {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px; align-items: stretch;
+  }
+  .node {
+    padding: 10px; background: #102444; border: 1px solid #42678c; font-size: 12px;
+  }
+  .node strong { display: block; color: #79efcf; margin-bottom: 4px; }
+  .node p { margin: 0; color: #c7d9f2; font-size: 11px; }
+  .warn {
+    padding: 7px 9px; font-size: 11px; color: #ffdc72;
+    background: #27210f; border: 1px solid #8a7024;
+  }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1>AI 大肥鱼跟班 MVP · 界面与架构静态稿（FY-1 ~ FY-6）</h1>
+  <p>深蓝像素风内联指挥面板（F6 / 顶栏 / 触屏更多 / 靠近肥鱼），“大脑（本地/DeepSeek 规划）+ 小脑（2.5D A* 寻路、逐块建造、攻击怪物动物）”分层执行。</p>
+
+  <div class="grid">
+    <!-- 1. Desktop Panel -->
+    <section>
+      <p class="label">1. 大肥鱼 AI 指挥面板（#feiyu-ai-panel · FY-1）</p>
+      <div class="panel">
+        <div class="hdr">
+          <strong>🐟 大肥鱼 AI 指挥</strong>
+          <span class="tag">AI · 今日余 8 次</span>
+          <span class="close-btn">×</span>
+        </div>
+        <div class="body">
+          <div class="chips">
+            <span class="chip hot">盖个小木屋</span>
+            <span class="chip">造座石塔</span>
+            <span class="chip">搭座桥</span>
+            <span class="chip">铺条楼梯</span>
+            <span class="chip">造个爱心</span>
+            <span class="chip">打最近怪物</span>
+            <span class="chip">去打动物</span>
+            <span class="chip">跟我走</span>
+            <span class="chip">原地待命</span>
+            <span class="chip">撤回建筑</span>
+          </div>
+          <div class="log">
+            <div class="msg"><small>你</small>先帮我收拾那只骨弓手，再在我前面盖个小木屋</div>
+            <div class="msg fish"><small>大肥鱼 · AI 规划</small>包在我身上！我先冲上去咬骨弓手，再给你搭个结实的小木屋！</div>
+          </div>
+          <div class="input-row">
+            <div class="input-box">跟大肥鱼说一句话（如：在我面前搭一座石头高塔）</div>
+            <span class="btn primary">发送</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Unsummoned + Narrow 360px -->
+    <section>
+      <p class="label">2. 窄屏 360px &amp; 未召唤引导（FY-1 / FY-5）</p>
+      <div class="panel narrow">
+        <div class="hdr" style="padding-inline:8px;">
+          <strong style="font-size:14px;">🐟 指挥肥鱼</strong>
+          <span class="tag gold">本地模式</span>
+          <span class="close-btn">×</span>
+        </div>
+        <div class="body" style="padding:9px;">
+          <div class="warn">还没有召唤肥鱼哦！发送指令时会自动尝试唤到你面前，也可以先点下方按钮。</div>
+          <div class="input-row"><span class="btn primary" style="flex:1;text-align:center;">一键召唤大肥鱼 (H)</span></div>
+          <div class="chips">
+            <span class="chip">盖个小木屋</span>
+            <span class="chip">打最近怪物</span>
+            <span class="chip">跟我走</span>
+            <span class="chip">撤回建筑</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. In-game Bubble -->
+    <section>
+      <p class="label">3. 局内轻量状态气泡（#feiyu-ai-bubble · FY-1 / FY-3）</p>
+      <div class="bubble">
+        <div class="bubble-main">
+          <strong>🐟 大肥鱼 · 正在盖小木屋 (15/44)</strong>
+          <span>包在我身上！一块一块给你搭好～</span>
+          <div class="bar"><i></i></div>
+        </div>
+        <span class="btn">撤回</span>
+        <span class="btn danger">停止</span>
+      </div>
+    </section>
+  </div>
+
+  <!-- 4. Architecture Flow -->
+  <section>
+    <p class="label">4. “大脑 + 小脑”分层架构（FY-2 / FY-3 / FY-4）</p>
+    <div class="arch">
+      <div class="node">
+        <strong>1. 感知摘要</strong>
+        <p>玩家与肥鱼坐标、血量、朝向、周围 18 格怪物/动物/玩家 ID、背包基础材料、房间模式。</p>
+      </div>
+      <div class="node">
+        <strong>2. 大脑层（LLM / 本地）</strong>
+        <p>复用 DeepSeek/OpenAI 额度通道（游客或离线无缝降级本地中文解析），仅输出严格校验 JSON：{ reply, plan }。</p>
+      </div>
+      <div class="node">
+        <strong>3. 蓝图与寻路（小脑）</strong>
+        <p>6 模板 + 4 受限体素原语（≤ 180 格）；2.5D A* 寻路（节点上限 160，±1 台阶与 3 秒脱困）。</p>
+      </div>
+      <div class="node">
+        <strong>4. 安全执行与反馈</strong>
+        <p>逐块施工（生存房扣背包、撤回不返物防刷）、攻击怪物/动物（和平房拒打队友）、气泡实时同步。</p>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

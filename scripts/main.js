@@ -50,6 +50,8 @@ import { WeatherController } from './weatherController.js';
 import { WeatherVisuals } from './weatherVisuals.js';
 import { FeiyuCompanions } from './feiyuNpc.js';
 import { FeiyuShop } from './feiyuShop.js';
+import { FeiyuAiController } from './feiyuAi/controller.js';
+import './feiyuAi/panel.css';
 import { BackpackUI } from './backpackUI.js';
 import { FistBlocks } from './fistBlocks.js';
 import { FirstNightGuide } from './firstNightGuide.js';
@@ -357,7 +359,18 @@ mpClient.onFeiyuResult = (result) => {
 const feiyuGreetHint = document.getElementById('feiyu-greet-hint');
 const feiyuGreetButton = document.getElementById('btn-feiyu-greet');
 const feiyuShopButton = document.getElementById('btn-feiyu-shop');
+const feiyuChatButton = document.getElementById('btn-feiyu-chat');
 const feiyuSummonButton = document.getElementById('btn-feiyu-summon');
+const feiyuAiButton = document.getElementById('btn-feiyu-ai');
+
+feiyuAiButton?.addEventListener('mousedown', event => {
+  event.stopPropagation();
+});
+
+feiyuAiButton?.addEventListener('click', event => {
+  event.stopPropagation();
+  feiyuAi.open();
+});
 const hudMuteButton = document.getElementById('btn-hud-mute');
 const pauseMuteButton = document.getElementById('btn-sound-mute');
 const soundVolumeSlider = document.getElementById('sound-volume-slider');
@@ -405,7 +418,12 @@ function summonFeiyu() {
   return true;
 }
 
+const feiyuAi = mpClient.feiyuAi = new FeiyuAiController({
+  player, world, feiyu, mobManager, mpClient, hud, touchControls
+});
+
 touchControls.onSummonFeiyu = summonFeiyu;
+touchControls.onOpenFeiyuAi = () => feiyuAi.open();
 touchControls.onOpenFeiyuShop = () => {
   if (!player.isActive || player.interactionModalOpen || forgeUI.isOpen()) return false;
   return feiyuShop.open();
@@ -550,6 +568,8 @@ mobManager.onMobKilled = (mob, attackerName, fist) => {
 };
 
 player.onDeath = (killerName) => {
+  feiyuAi.stop();
+  feiyuAi.close(false);
   workshop.reset({death:true});
   quests.onDeath();
   snowPark.close();
@@ -632,6 +652,22 @@ document.addEventListener('keydown', (event) => {
       if (summonFeiyu()) event.preventDefault();
       break;
     }
+    case 'F6': {
+      if (
+        event.repeat ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.target?.isContentEditable ||
+        event.target?.closest?.('input, textarea, select, [contenteditable]')
+      ) break;
+
+      event.preventDefault();
+      feiyuAi.toggle();
+      break;
+    }
   }
 });
 
@@ -687,7 +723,10 @@ function animate() {
     previousTime = performance.now();
     return;
   }
-  if (mpClient.accountGame?.paused || arcade.active) workshop.reset();
+  if (mpClient.accountGame?.paused || arcade.active) {
+    workshop.reset();
+    feiyuAi.close(false);
+  }
   if (mpClient.accountGame?.paused) return;
   if (arcade.frame()) { previousTime = performance.now(); return; }
 
@@ -812,14 +851,20 @@ function animate() {
   monsterBlocks.update(dt);
   beds.update(dt);
   feiyu.update(dt);
+  feiyuAi.update(dt);
   feiyuShop.update();
   feiyuSummonButton?.toggleAttribute('disabled', !player.isActive);
+  feiyuAiButton?.toggleAttribute('disabled', !player.isActive);
   const canGreet = canGreetFeiyu();
   feiyuGreetHint.toggleAttribute('hidden', !canGreet || touchControls.enabled);
   feiyuGreetButton.toggleAttribute('hidden', !canGreet || !touchControls.enabled);
   if (feiyuShopButton) {
     feiyuShopButton.toggleAttribute('hidden', !canGreet || !touchControls.enabled || !feiyu.own?.hp);
   }
+  feiyuChatButton?.toggleAttribute(
+    'hidden',
+    !canGreet || !touchControls.enabled || !feiyu.own?.hp
+  );
   updatePlayHints();
   player.camera.getWorldDirection(compassForwardVec);
   const compassYaw = Math.atan2(-compassForwardVec.x, -compassForwardVec.z);
@@ -854,7 +899,7 @@ window.addEventListener('resize', () => {
 const uiHandle = setupUI(world, player, physics, scene, dayNight, mobManager, sound, touchControls, (visible) => {
   stats.dom.style.display = visible ? 'block' : 'none';
 });
-const updateArenaControls = bindArenaControls({player, mpClient, hud, backpack, forgeUI, quests, uiHandle});
+const updateArenaControls = bindArenaControls({player, mpClient, hud, backpack, forgeUI, quests, uiHandle, feiyuAi});
 mpClient.onManualChange = uiHandle.setManualEnabled;
 uiHandle.setManualEnabled(mpClient.canManual('debug'));
 toggleDebugButton?.addEventListener('click', (event) => {

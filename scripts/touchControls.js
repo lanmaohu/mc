@@ -35,6 +35,7 @@ export class TouchControls {
   onGreetFeiyu = null;
   onSummonFeiyu = null;
   onOpenFeiyuShop = null;
+  onOpenFeiyuAi = null;
 
   #joystickTouchId = null;
   #lookTouchId = null;
@@ -346,6 +347,12 @@ export class TouchControls {
     });
     this.#bindTapButton(document.getElementById('btn-touch-feiyu'), () => {
       this.onSummonFeiyu?.();
+    });
+    this.#bindTapButton(document.getElementById('btn-touch-feiyu-ai'), () => {
+      this.onOpenFeiyuAi?.();
+    });
+    this.#bindTapButton(document.getElementById('btn-feiyu-chat'), () => {
+      this.onOpenFeiyuAi?.();
     });
     this.#bindTapButton(document.getElementById('btn-touch-backpack'), () => {
       this.onOpenBackpack?.();

@@ -1509,7 +1509,7 @@ export class Player {
       if (!event.repeat) this.onReturnToSpawn?.();
       return;
     }
-    const nonLockKeys = ['KeyU', 'KeyC', 'KeyF', 'KeyH', 'KeyI', 'F10', 'F1', 'F2', 'F5', 'KeyN', 'KeyG', 'KeyB', 'KeyM', 'KeyX', 'Escape', 'Tab', 'Home'];
+    const nonLockKeys = ['KeyU', 'KeyC', 'KeyF', 'KeyH', 'KeyI', 'F10', 'F1', 'F2', 'F5', 'F6', 'KeyN', 'KeyG', 'KeyB', 'KeyM', 'KeyX', 'Escape', 'Tab', 'Home'];
     if (!this.isActive && !this.isDead && !nonLockKeys.includes(event.code)) {
       this.startPlaying(true);
     }

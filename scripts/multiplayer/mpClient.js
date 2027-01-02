@@ -111,6 +111,7 @@ export class MultiplayerClient {
   isHost = true;
   initialSavedPlayerName = null;
   feiyu = null;
+  feiyuAi = null;
   onFeiyuResult = null;
 
   remotePlayersMap = new Map();
@@ -1955,6 +1956,36 @@ export class MultiplayerClient {
     return !!this.#send({type:'world_workshop',action,requestId,...(action==='suggest' ? {text,cards} : {})});
   }
 
+  sendFeiyuAi(payload) {
+    if (!this.connected || !this.accountGame || this.accountGame.guest ||
+        this.accountGame.ended || this.partyPaused) return false;
+
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return false;
+    }
+
+    const { action, requestId, text, context } = payload;
+
+    if (action !== 'status' && action !== 'command') return false;
+    if (typeof requestId !== 'string' || !/^[\w:-]{1,64}$/.test(requestId)) {
+      return false;
+    }
+
+    if (action === 'command' &&
+        (typeof text !== 'string' || !text.trim() ||
+         !context || typeof context !== 'object' || Array.isArray(context))) {
+      return false;
+    }
+
+    // Restrict outbound fields to the approved transport contract.
+    return !!this.#send({
+      type: 'feiyu_ai',
+      action,
+      requestId,
+      ...(action === 'command' ? { text, context } : {})
+    });
+  }
+
   #send(payload) {
     if (this.accountGame?.ended) return false;
     if ((this.accountGame?.privateWorld || this.accountGame?.worldId) && !['join','world_prepare'].includes(payload.type)) {
@@ -2177,6 +2208,9 @@ export class MultiplayerClient {
       case 'arcade': this.arcade?.receive(msg);break;
       case 'world_workshop':
         if (this.connected && !this.accountGame?.ended) this.worldWorkshop?.receive(msg);
+        break;
+      case 'feiyu_ai':
+        if (this.connected && !this.accountGame?.ended) this.feiyuAi?.receive(msg);
         break;
       case 'account_save':
         this.accountGame?.transfer?.start(msg.nonce);

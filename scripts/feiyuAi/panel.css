@@ -1,0 +1,596 @@
+#feiyu-ai-panel,
+#feiyu-ai-bubble {
+  --fa-bg: #0b182d;
+  --fa-panel: #102641;
+  --fa-raised: #173654;
+  --fa-border: #59a8d8;
+  --fa-mint: #79efcf;
+  --fa-gold: #ffdc72;
+  --fa-text: #e8f6ff;
+  --fa-muted: #a9c9df;
+  --fa-danger: #ffaca0;
+
+  box-sizing: border-box;
+  color: var(--fa-text);
+  background: var(--fa-bg);
+  border: 3px solid var(--fa-border);
+  border-radius: 8px;
+  box-shadow:
+    inset 0 0 0 3px #163451,
+    0 5px 0 #06111f,
+    0 14px 40px #020b1a88;
+
+  font-family:
+    "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+
+#feiyu-ai-panel *,
+#feiyu-ai-bubble * {
+  box-sizing: border-box;
+}
+
+#feiyu-ai-panel [hidden],
+#feiyu-ai-bubble [hidden],
+#feiyu-ai-bubble[hidden],
+#feiyu-ai-panel:not([open]) {
+  display: none !important;
+}
+
+#feiyu-ai-panel {
+  position: fixed;
+  inset: auto 0 auto 0;
+  top: calc(var(--fa-top, 0px) + var(--fa-vh, 100dvh) / 2);
+  transform: translateY(-50%);
+
+  width: min(680px, calc(100vw - 28px));
+  max-width: none;
+  height: min(700px, calc(var(--fa-vh, 100dvh) - 32px));
+  max-height: calc(var(--fa-vh, 100dvh) - 16px);
+  margin: 0 auto;
+  padding: 16px;
+  overflow: hidden;
+  z-index: 10020;
+}
+
+#feiyu-ai-panel[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#feiyu-ai-panel::backdrop {
+  background: #020917ad;
+}
+
+#feiyu-ai-panel button,
+#feiyu-ai-bubble button {
+  appearance: none;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 7px 12px;
+  border: 2px solid #427eaa;
+  border-radius: 5px;
+  box-shadow: inset 0 -3px 0 #08182c;
+  background: var(--fa-raised);
+  color: var(--fa-text);
+  font: inherit;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#feiyu-ai-panel button:enabled:hover,
+#feiyu-ai-bubble button:enabled:hover {
+  border-color: var(--fa-mint);
+  background: #205074;
+}
+
+#feiyu-ai-panel button:enabled:active,
+#feiyu-ai-bubble button:enabled:active {
+  transform: translateY(2px);
+  box-shadow: inset 0 -1px 0 #08182c;
+}
+
+#feiyu-ai-panel button:disabled,
+#feiyu-ai-bubble button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+#feiyu-ai-panel :focus-visible,
+#feiyu-ai-bubble :focus-visible {
+  outline: 3px solid var(--fa-gold);
+  outline-offset: 2px;
+}
+
+#feiyu-ai-panel .fa-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+#fa-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--fa-mint);
+  font-size: 21px;
+  font-weight: 900;
+  line-height: 1.25;
+  text-shadow: 0 2px 0 #041220;
+}
+
+#fa-quota {
+  flex: 0 0 auto;
+  padding: 4px 9px;
+  border: 1px solid #997f37;
+  border-radius: 4px;
+  color: var(--fa-gold);
+  background: #352e1c;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+#feiyu-ai-panel [data-act="close"] {
+  flex: 0 0 44px;
+  padding: 0;
+  color: var(--fa-muted);
+  font-size: 26px;
+  line-height: 1;
+}
+
+#feiyu-ai-panel .fa-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #427eaa #081526;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+#fa-unsummoned {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 2px dashed #aa8b3f;
+  border-radius: 5px;
+  background: #2b291e;
+  color: var(--fa-gold);
+}
+
+#fa-unsummoned p {
+  flex: 1 1 230px;
+  margin: 0;
+}
+
+#feiyu-ai-panel [data-act="summon"] {
+  border-color: #d3ac4b;
+  background: #614922;
+  color: #fff1c2;
+}
+
+#fa-chips {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+}
+
+#feiyu-ai-panel [data-act="quick"] {
+  padding: 6px 4px;
+  color: #d6f5ff;
+  font-size: 13px;
+}
+
+#feiyu-ai-panel [data-command-id="follow"],
+#feiyu-ai-panel [data-command-id="stay"],
+#feiyu-ai-panel [data-command-id="undo_build"] {
+  color: var(--fa-mint);
+  border-color: #408c83;
+}
+
+#fa-log {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 100px;
+  padding: 12px;
+  overflow: auto;
+  border: 2px solid #28577e;
+  border-radius: 5px;
+  background: #071426;
+  overscroll-behavior: contain;
+  scrollbar-color: #427eaa #081526;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#fa-log:empty::before {
+  content: "咕噜～选一条快捷指令，或者直接告诉我想做什么！";
+  margin: auto;
+  padding: 12px;
+  color: var(--fa-muted);
+  text-align: center;
+}
+
+#fa-log .fa-message {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-self: flex-start;
+  gap: 3px;
+  max-width: 90%;
+  padding: 8px 11px;
+  border-left: 3px solid var(--fa-border);
+  border-radius: 4px;
+  background: var(--fa-panel);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+#fa-log .fa-message strong {
+  color: var(--fa-mint);
+  font-size: 12px;
+}
+
+#fa-log .fa-message.fa-user {
+  align-self: flex-end;
+  border-left: 0;
+  border-right: 3px solid var(--fa-gold);
+  background: #24364c;
+}
+
+#fa-log .fa-user strong {
+  color: var(--fa-gold);
+}
+
+#fa-log .fa-ai {
+  border-left-color: var(--fa-mint);
+}
+
+#feiyu-ai-panel .fa-composer {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  gap: 10px;
+}
+
+#fa-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 76px;
+  margin: 0;
+  padding: 10px 12px;
+  resize: none;
+  border: 2px solid #427eaa;
+  border-radius: 5px;
+  background: #071426;
+  color: var(--fa-text);
+  caret-color: var(--fa-mint);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.45;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#fa-input::placeholder {
+  color: #88a9c4;
+}
+
+#fa-input[aria-invalid="true"] {
+  border-color: var(--fa-danger);
+}
+
+#feiyu-ai-panel .fa-send-group {
+  display: flex;
+  flex: 0 0 82px;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+#fa-count {
+  color: var(--fa-muted);
+  text-align: center;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+#fa-count.over {
+  color: var(--fa-danger);
+}
+
+#feiyu-ai-panel [data-act="send"] {
+  border-color: var(--fa-mint);
+  background: #176354;
+  color: #e5fff6;
+}
+
+#feiyu-ai-panel .fa-footer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+#feiyu-ai-panel [data-act="stop"],
+#feiyu-ai-bubble [data-act="bubble-stop"] {
+  border-color: #a96d6e;
+  color: #ffc8bd;
+  background: #492b39;
+}
+
+#feiyu-ai-panel [data-act="undo"],
+#feiyu-ai-bubble [data-act="bubble-undo"] {
+  color: var(--fa-gold);
+}
+
+#fa-feedback {
+  flex: 1 1 150px;
+  min-height: 21px;
+  color: var(--fa-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+#feiyu-ai-bubble {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(112px, calc(env(safe-area-inset-bottom) + 98px));
+  z-index: 90;
+  width: min(310px, calc(100vw - 32px));
+  padding: 12px;
+  border-width: 2px;
+  background: #0b182df2;
+}
+
+#feiyu-ai-bubble .fa-bubble-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+#feiyu-ai-bubble .fa-bubble-header strong {
+  color: var(--fa-mint);
+  white-space: nowrap;
+}
+
+#fa-bubble-status {
+  color: var(--fa-gold);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+#fa-bubble-reply {
+  display: -webkit-box;
+  margin: 6px 0 0;
+  overflow: hidden;
+  color: var(--fa-text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+#feiyu-ai-bubble .fa-bar {
+  height: 6px;
+  margin-top: 9px;
+  overflow: hidden;
+  border: 1px solid #407196;
+  background: #06111f;
+}
+
+#feiyu-ai-bubble .fa-bar > i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--fa-mint);
+  transition: width 120ms linear;
+}
+
+#feiyu-ai-bubble .fa-bubble-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+#feiyu-ai-bubble button {
+  min-height: 44px;
+  padding: 6px 13px;
+  font-size: 13px;
+}
+
+/* The sibling selector also covers browsers without :has(). */
+#feiyu-ai-panel[open] ~ #feiyu-ai-bubble {
+  display: none !important;
+}
+
+body:has(#feiyu-ai-panel[open]) #feiyu-ai-bubble,
+body:has(#world-workshop[open]) #feiyu-ai-bubble,
+body:has(#touch-more-drawer:not([hidden])) #feiyu-ai-bubble {
+  display: none !important;
+}
+
+body.touch-mode #feiyu-ai-bubble {
+  top: max(90px, calc(env(safe-area-inset-top) + 74px));
+  bottom: auto;
+  right: max(10px, env(safe-area-inset-right));
+  width: min(260px, calc(100vw - 28px));
+}
+
+@media (max-width: 600px) {
+  #feiyu-ai-panel {
+    width: calc(100vw - 16px);
+    height: calc(var(--fa-vh, 100dvh) - 20px);
+    padding: 10px;
+    font-size: 14px;
+  }
+
+  #feiyu-ai-panel[open],
+  #feiyu-ai-panel .fa-body {
+    gap: 9px;
+  }
+
+  #feiyu-ai-panel .fa-header {
+    gap: 6px;
+  }
+
+  #fa-title {
+    font-size: 17px;
+  }
+
+  #fa-quota {
+    padding: 4px 6px;
+    font-size: 12px;
+  }
+
+  #fa-chips {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  #fa-unsummoned {
+    gap: 7px;
+    padding: 8px;
+  }
+
+  #feiyu-ai-panel [data-act="summon"] {
+    width: 100%;
+  }
+
+  #fa-log {
+    padding: 9px;
+  }
+
+  #feiyu-ai-panel .fa-composer {
+    gap: 7px;
+  }
+
+  #feiyu-ai-panel .fa-send-group {
+    flex-basis: 68px;
+  }
+
+  #fa-input {
+    padding: 8px;
+  }
+
+  #fa-feedback {
+    flex-basis: 100%;
+    min-height: 18px;
+  }
+
+  #feiyu-ai-panel .fa-footer {
+    gap: 6px;
+  }
+}
+
+@media (max-width: 365px) {
+  #feiyu-ai-panel {
+    width: calc(100vw - 10px);
+    padding: 8px;
+  }
+
+  #fa-title {
+    font-size: 15px;
+  }
+
+  #fa-quota {
+    padding: 3px 4px;
+    font-size: 11px;
+  }
+
+  #fa-chips {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #feiyu-ai-panel [data-act="quick"] {
+    font-size: 12px;
+  }
+
+  #feiyu-ai-panel .fa-footer button {
+    padding-inline: 8px;
+  }
+
+  #feiyu-ai-panel .fa-send-group {
+    flex-basis: 61px;
+  }
+}
+
+/* visualViewport detects the soft keyboard even when the layout
+   viewport and CSS media queries have not changed. */
+#feiyu-ai-panel.short {
+  height: calc(var(--fa-vh, 100dvh) - 12px);
+  max-height: calc(var(--fa-vh, 100dvh) - 12px);
+  padding: 8px;
+  overflow-y: auto;
+}
+
+#feiyu-ai-panel.short[open],
+#feiyu-ai-panel.short .fa-body {
+  gap: 7px;
+}
+
+#feiyu-ai-panel.short .fa-body {
+  min-height: 70px;
+}
+
+#feiyu-ai-panel.short #fa-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 3px;
+  overscroll-behavior-x: contain;
+}
+
+#feiyu-ai-panel.short #fa-chips button {
+  flex: 0 0 auto;
+  padding-inline: 10px;
+}
+
+#feiyu-ai-panel.short #fa-log {
+  min-height: 70px;
+}
+
+#feiyu-ai-panel.short #fa-input {
+  min-height: 60px;
+  height: 66px;
+}
+
+#feiyu-ai-panel.short #fa-feedback {
+  flex-basis: 120px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #feiyu-ai-bubble .fa-bar > i {
+    transition: none;
+  }
+}

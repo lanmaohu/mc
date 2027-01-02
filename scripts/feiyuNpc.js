@@ -95,6 +95,7 @@ function moveOnGround(world, from, toward, stopDistance, dt) {
 
 export class FeiyuCompanions {
   #actors = new Map();
+  #taskDirectives = new Map();
   #asset = null;
   #loadStarted = false;
   #aim = new THREE.Raycaster();
@@ -117,12 +118,72 @@ export class FeiyuCompanions {
     return this.#actors.get(this.ownerKey)?.state ?? null;
   }
 
+  setTaskDirective(ownerKey, directive) {
+    if (ownerKey == null) return false;
+
+    if (!directive || directive.type === 'none') {
+      this.#taskDirectives.delete(ownerKey);
+      return true;
+    }
+
+    const actor = this.#actors.get(ownerKey);
+
+    if (!actor || actor.state.hp <= 0) return false;
+
+    if (!['stay', 'move', 'attack', 'follow', 'guard'].includes(directive.type)) {
+      return false;
+    }
+
+    const task = { type: directive.type };
+    const position = directive.position ?? directive.target?.position;
+
+    if (directive.type === 'move' || directive.type === 'attack') {
+      if (position != null) {
+        const { x, y, z } = position;
+        if (![x, y, z].every(Number.isFinite)) return false;
+        task.position = { x, y, z };
+      } else if (directive.type === 'move') {
+        return false;
+      }
+    }
+
+    if (Number.isFinite(directive.stopDistance)) {
+      task.stopDistance = Math.max(0, directive.stopDistance);
+    }
+
+    this.#taskDirectives.set(ownerKey, task);
+    return true;
+  }
+
+  setTaskPosition(ownerKey, position) {
+    const actor = this.#actors.get(ownerKey);
+
+    if (!actor || actor.state.hp <= 0 || !position) return false;
+
+    const { x, y, z } = position;
+
+    if (![x, y, z].every(Number.isFinite)) return false;
+
+    // The executor has already checked standability and overlap for
+    // recovery positions. Never retain a caller-owned position object.
+    const next = { x, y, z };
+
+    actor.state = { ...actor.state, position: next };
+    actor.group.position.copy(next);
+
+    return true;
+  }
+
   applySnapshot({ ownerKey, personalScore, companions }) {
+    if (this.ownerKey !== ownerKey) {
+      this.#taskDirectives.delete(this.ownerKey);
+    }
     this.ownerKey = ownerKey;
     this.personalScore = personalScore;
     const seen = new Set();
     for (const state of companions) {
       seen.add(state.ownerKey);
+      if (state.hp <= 0) this.#taskDirectives.delete(state.ownerKey);
       const actor = this.#actors.get(state.ownerKey);
       if (actor) {
         if (distanceBetween(actor.state.position, state.position) > 1.5 || actor.state.hp === 0) {
@@ -146,6 +207,7 @@ export class FeiyuCompanions {
       actor.mixer?.stopAllAction();
       this.scene.remove(actor.group);
       this.#actors.delete(key);
+      this.#taskDirectives.delete(key);
     }
     if (this.#actors.size > 0 && !this.#loadStarted) void this.#load();
   }
@@ -212,11 +274,62 @@ export class FeiyuCompanions {
       if (!owner || owner.isDead || state.hp <= 0) continue;
       actor.attackTimer = Math.max(0, actor.attackTimer - dt);
       const feet = state.position;
-      const hostile = this.#isBattle(state) ? this.#findHostile(feet, owner, mobManager.mobs) : null;
-      const toward = hostile ? hostile.position : owner.position;
-      const followDistance = state.mode === 'defense' ? GUARD_FOLLOW_DISTANCE : FOLLOW_DISTANCE;
-      const stopDistance = hostile ? ATTACK_RANGE * 0.75 : followDistance;
-      const next = moveOnGround(this.world, feet, toward, stopDistance, dt);
+      const directive = this.#taskDirectives.get(state.ownerKey);
+
+      let hostile = null;
+      let toward;
+      let next;
+
+      if (directive && directive.type !== 'none') {
+        // Task motion takes precedence over legacy chasing. Damage for
+        // a task attack is exclusively owned by FeiyuTaskExecutor.
+        switch (directive.type) {
+          case 'stay': {
+            next = feet;
+            const ownerDistance = Math.hypot(
+              owner.position.x - feet.x,
+              owner.position.z - feet.z
+            );
+            toward = ownerDistance <= GREETING_RANGE ? owner.position : feet;
+            break;
+          }
+
+          case 'move':
+            toward = directive.position;
+            next = moveOnGround(
+              this.world, feet, toward, directive.stopDistance ?? 0.6, dt
+            );
+            break;
+
+          case 'attack':
+            toward = directive.position ?? feet;
+            next = directive.position
+              ? moveOnGround(this.world, feet, toward, ATTACK_RANGE * 0.75, dt)
+              : feet;
+            break;
+
+          case 'follow':
+            toward = owner.position;
+            next = moveOnGround(this.world, feet, toward, FOLLOW_DISTANCE, dt);
+            break;
+
+          case 'guard':
+            toward = owner.position;
+            next = moveOnGround(this.world, feet, toward, GUARD_FOLLOW_DISTANCE, dt);
+            break;
+
+          default:
+            toward = feet;
+            next = feet;
+        }
+      } else {
+        hostile = this.#isBattle(state) ? this.#findHostile(feet, owner, mobManager.mobs) : null;
+        toward = hostile ? hostile.position : owner.position;
+        const followDistance = state.mode === 'defense' ? GUARD_FOLLOW_DISTANCE : FOLLOW_DISTANCE;
+        const stopDistance = hostile ? ATTACK_RANGE * 0.75 : followDistance;
+        next = moveOnGround(this.world, feet, toward, stopDistance, dt);
+      }
+
       const x = toward.x - feet.x;
       const z = toward.z - feet.z;
       const yaw = Math.hypot(x, z) > 0.01 ? Math.atan2(x, z) : state.yaw;
