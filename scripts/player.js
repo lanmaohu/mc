@@ -274,7 +274,7 @@ export class Player {
     if (overlay) {
       const shouldIgnoreOverlayTap = (target) =>
         !target?.closest?.('#btn-start-game') &&
-        Boolean(target?.closest?.('button, input, .mp-name-bar, .save-panel, .yfh-space-nav, #weather-test-controls'));
+        Boolean(target?.closest?.('button, input, details, summary, label, .mp-name-bar, .g-menu, .save-panel, .pause-section, .pause-header-bar, .pause-summary, .pause-accordion, .pause-pref-row, .pause-feature-grid, .yfh-space-nav, #weather-test-controls'));
 
       overlay.addEventListener(
         'touchend',
@@ -432,7 +432,7 @@ export class Player {
       if (spawnStatus) spawnStatus.textContent = '';
       overlay.style.visibility = 'hidden';
       const button = document.getElementById('btn-start-game');
-      if (button) button.textContent = '继续游戏';
+      if (button) button.textContent = '▶ 继续游戏';
     }
 
     if (tryPointerLock && !this.isTouchMode) {

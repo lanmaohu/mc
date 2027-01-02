@@ -556,7 +556,7 @@ export class ForgeUI {
       first ??= key;
       button.disabled = this.#isCrafting;
       owned.textContent = '已有 ' + inv[key] + (max ? ' · 可做 ' + max + ' 次' : ' · 缺料');
-      owned.className = max ? 'wb-ready' : 'wb-muted';
+      owned.className = max ? 'wb-ready' : 'wb-short';
     }
     if (!this.#selected || this.#craftCards.get(this.#selected)?.button.hidden) {
       this.#selected = first;
@@ -595,7 +595,7 @@ export class ForgeUI {
       for (const [item, amount] of Object.entries(preview.cost)) {
         const row = document.createElement('div');
         const shortage = preview.missing[item];
-        row.className = shortage ? 'wb-short' : '';
+        row.className = shortage ? 'wb-short' : 'wb-ready';
         row.textContent = (RESOURCE_NAMES[item] ?? item) + ' ' + inv[item] + ' − ' + amount +
           (shortage ? ' · 还差 ' + shortage : ' → 剩 ' + (inv[item] - amount));
         costs.append(row);

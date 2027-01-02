@@ -109,17 +109,24 @@ export class BackpackUI {
   #armorCards = [];
   #potions = [];
   #armorPending = false;
+  #ownsModalLock = false;
   #armorGrid;
   #armorToggle;
   #armorPanelState = resetArmorPanelState();
 
   constructor(player) {
     this.player = player;
+    this.onOpenForge = null;
     this.dialog = document.getElementById('backpack-dialog');
     this.result = document.getElementById('backpack-result');
     this.itemDesc = document.getElementById('backpack-item-desc');
-    this.dialog.addEventListener('close', () => {
-      if (!this.isOpen()) this.player.setInteractionModalOpen(false);
+    this.dialog.addEventListener('close', () => this.#releaseModalLock());
+
+    document.getElementById('btn-backpack-go-forge')?.addEventListener('click', () => {
+      if (this.#armorPending || this.player.arenaRestricted) return;
+      if (!this.isOpen()) return;
+      this.close();
+      this.onOpenForge?.();
     });
 
     this.healthButton = document.getElementById('health-upgrade');
@@ -252,12 +259,23 @@ export class BackpackUI {
     this.#render();
     this.layouts?.open();
     this.dialog.showModal();
+    this.#ownsModalLock = true;
     this.player.setInteractionModalOpen(true);
     return true;
   }
 
   close() {
-    if (this.isOpen()) this.dialog.close();
+    if (!this.isOpen()) return;
+    this.dialog.close();
+    // Native dialog.close() queues its close event. Release synchronously so
+    // the workbench can open, without letting that event unlock the next modal.
+    this.#releaseModalLock();
+  }
+
+  #releaseModalLock() {
+    if (!this.#ownsModalLock || this.isOpen()) return;
+    this.#ownsModalLock = false;
+    this.player.setInteractionModalOpen(false);
   }
 
   #buildArmorCards(grid) {
@@ -472,7 +490,7 @@ export class BackpackUI {
       if (badge) {
         const slotIndex = this.player.hotbar?.indexOf(key) ?? -1;
         badge.hidden = slotIndex < 0;
-        if (slotIndex >= 0) writeText(badge, `#${slotIndex + 1}`);
+        if (slotIndex >= 0) writeText(badge, `${slotIndex + 1}号格`);
       }
     }
     for (const { key, count } of this.#resources) {

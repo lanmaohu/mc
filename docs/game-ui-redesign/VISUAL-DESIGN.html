@@ -1,0 +1,1786 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>虫子的世界 · 局内界面极简重设计视觉稿</title>
+<style>
+  :root {
+    --bg: #080d1e;
+    --page-panel: #0f1733;
+    --hud-bg: rgba(11, 17, 40, 0.78);
+    --panel-bg: #131e3b;
+    --panel-elev: #1b2a50;
+    --panel-soft: #172447;
+    --line: rgba(110, 146, 206, 0.36);
+    --line-strong: #516596;
+    --text: #f3f6ff;
+    --muted: #c1cdea;
+    --dim: #8ea1cb;
+    --honey: #ffd259;
+    --honey-dark: #9f6a16;
+    --mint: #6decbe;
+    --mint-dark: #145040;
+    --sky: #7dd3fc;
+    --warn: #f59e0b;
+    --danger: #fb7185;
+    --danger-bg: rgba(127, 29, 29, 0.42);
+    --radius: 10px;
+    --shadow: 0 14px 36px rgba(3, 6, 18, 0.55);
+    --frame-shadow: 0 0 0 2px #090e21, 0 6px 0 1px #080f23, 0 18px 34px rgba(0, 0, 0, 0.42);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background:
+      radial-gradient(ellipse at 20% 0%, #1f2f5c 0%, transparent 48%),
+      radial-gradient(ellipse at 90% 45%, #103245 0%, transparent 52%),
+      var(--bg);
+    color: var(--text);
+    font: 14px/1.5 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .wrap {
+    max-width: 1220px;
+    margin: 0 auto;
+    padding: 28px 20px 64px;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+
+  /* 文档页头 */
+  .doc-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 22px 24px;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #162348 0%, #0f1733 100%);
+    border: 1px solid var(--line-strong);
+    box-shadow: var(--frame-shadow);
+  }
+  .brand-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 6px;
+  }
+  .voxel-logo {
+    width: 30px;
+    height: 30px;
+    flex: none;
+    border: 2px solid #090e21;
+    border-radius: 4px;
+    background: linear-gradient(#7bec8d 0 18%, #3fa76a 18% 40%, #663e36 40% 52%, #c6874a 52% 76%, #965331 76%);
+    box-shadow: inset 0 3px #aff699, 2px 3px #070c1e;
+  }
+  .doc-header h1 {
+    margin: 0;
+    font-size: 24px;
+    color: var(--honey);
+    letter-spacing: 0.5px;
+    text-shadow: 0 2px #7e4410;
+  }
+  .doc-header p {
+    margin: 4px 0 0;
+    color: var(--muted);
+    max-width: 68ch;
+  }
+  .token-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .token-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: rgba(11, 17, 40, 0.72);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .swatch {
+    width: 11px;
+    height: 11px;
+    border-radius: 3px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+  }
+
+  /* 区块容器 */
+  .board {
+    background: rgba(15, 23, 51, 0.88);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 20px 22px 24px;
+    box-shadow: var(--shadow);
+  }
+  .board-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 12px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid rgba(110, 146, 206, 0.24);
+  }
+  .board-head h2 {
+    margin: 0;
+    font-size: 18px;
+    color: #fff;
+  }
+  .board-head .sub {
+    margin: 3px 0 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .id-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .id-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(109, 236, 190, 0.14);
+    border: 1px solid rgba(109, 236, 190, 0.45);
+    color: var(--mint);
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  /* 总览对比表 */
+  .compare-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 12px;
+  }
+  .cmp-card {
+    background: var(--panel-bg);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .cmp-card h3 {
+    margin: 0;
+    font-size: 15px;
+    color: var(--honey);
+  }
+  .cmp-row {
+    display: grid;
+    grid-template-columns: 44px 1fr;
+    gap: 8px;
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  .cmp-badge-old, .cmp-badge-new {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 22px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .cmp-badge-old {
+    background: rgba(251, 113, 133, 0.16);
+    border: 1px solid rgba(251, 113, 133, 0.4);
+    color: #fecdd3;
+  }
+  .cmp-badge-new {
+    background: rgba(109, 236, 190, 0.16);
+    border: 1px solid rgba(109, 236, 190, 0.45);
+    color: var(--mint);
+  }
+
+  /* 通用小部件 */
+  .kbd {
+    display: inline-block;
+    padding: 0 5px;
+    min-width: 18px;
+    text-align: center;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 17px;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 11px;
+    border-radius: 9px;
+    background: var(--hud-bg);
+    border: 1px solid var(--line);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .pill.honey {
+    background: var(--honey);
+    border-color: #ffe899;
+    color: #19223a;
+    font-weight: 800;
+    box-shadow: 0 2px 0 var(--honey-dark);
+  }
+  .pill.mint {
+    background: rgba(19, 69, 63, 0.9);
+    border-color: rgba(109, 236, 190, 0.55);
+    color: var(--mint);
+  }
+  .pill.sky {
+    background: rgba(18, 43, 76, 0.88);
+    border-color: rgba(125, 211, 252, 0.45);
+    color: #e0f2fe;
+  }
+  .pill.ghost {
+    background: rgba(27, 42, 80, 0.72);
+    border-color: var(--line);
+    color: var(--muted);
+  }
+  .callout-row {
+    margin-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .callout {
+    padding: 6px 11px;
+    border-radius: 8px;
+    background: rgba(19, 30, 59, 0.9);
+    border: 1px dashed rgba(125, 211, 252, 0.35);
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .callout strong { color: var(--honey); }
+
+  /* 风格化 3D 体素背景视口（纯 CSS + 内联 SVG，零外链） */
+  .viewport-desktop {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    min-height: 460px;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 2px solid var(--line-strong);
+    box-shadow: var(--frame-shadow);
+    background:
+      linear-gradient(180deg, #4b8fe2 0%, #86c5f8 46%, #d9f1ff 62%, #4a8f49 62%, #3a753a 100%);
+  }
+  .voxel-scene {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  /* 画面 1：PC 桌面 HUD */
+  .d-top-left {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: var(--hud-bg);
+    border: 1px solid rgba(191, 219, 254, 0.35);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  }
+  .status-pill .sep { opacity: 0.35; }
+  .weather-tag {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    color: #bae6fd;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .cond-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(69, 10, 10, 0.78);
+    border: 1px solid rgba(251, 113, 133, 0.55);
+    color: #fecdd3;
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+
+  .d-compass {
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 240px;
+    height: 22px;
+    border-radius: 999px;
+    background: rgba(11, 17, 40, 0.62);
+    border: 1px solid rgba(191, 219, 254, 0.25);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .d-compass::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 2px;
+    height: 6px;
+    transform: translateX(-50%);
+    background: var(--honey);
+  }
+  .d-compass .cast { color: #fde68a; }
+  .d-compass .mate { color: var(--sky); }
+
+  .d-top-right {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .world-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 6px 5px 12px;
+    border-radius: 10px;
+    background: var(--hud-bg);
+    border: 1px solid var(--line);
+    font-size: 12px;
+  }
+  .save-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--mint);
+    box-shadow: 0 0 8px rgba(109, 236, 190, 0.7);
+  }
+  .world-chip .btn-invite {
+    padding: 5px 10px;
+    border-radius: 7px;
+    background: var(--honey);
+    color: #19223a;
+    font-weight: 800;
+    font-size: 12px;
+  }
+  .quick-bar-desktop {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .quick-bar-desktop .pill {
+    min-height: 36px;
+    padding: 0 11px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  }
+
+  .crosshair {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: rgba(255, 255, 255, 0.92);
+    font-size: 24px;
+    font-weight: 300;
+    text-shadow: 0 0 5px rgba(0, 0, 0, 0.85);
+  }
+
+  .d-bottom {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: min(690px, calc(100% - 28px));
+  }
+  .hp-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 248px;
+  }
+  .hp-bar {
+    position: relative;
+    flex: 1;
+    height: 20px;
+    border-radius: 999px;
+    background: rgba(11, 17, 40, 0.82);
+    border: 1.5px solid rgba(191, 219, 254, 0.35);
+    overflow: hidden;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  }
+  .hp-fill {
+    width: 82%;
+    height: 100%;
+    background: linear-gradient(90deg, #22c55e, #6decbe);
+    border-radius: 999px;
+  }
+  .hp-text {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #fff;
+    text-shadow: 0 1px 2px #000;
+  }
+
+  .hotbar {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px;
+    border-radius: 12px;
+    background: rgba(11, 17, 40, 0.84);
+    border: 1.5px solid rgba(110, 146, 206, 0.45);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+  }
+  .slot {
+    position: relative;
+    width: 48px;
+    height: 48px;
+    border-radius: 8px;
+    background: rgba(27, 42, 80, 0.78);
+    border: 1px solid rgba(148, 177, 224, 0.28);
+    display: grid;
+    place-items: center;
+    font-size: 20px;
+  }
+  .slot.active {
+    background: rgba(255, 210, 89, 0.18);
+    border: 2px solid var(--honey);
+    box-shadow: 0 0 0 2px rgba(255, 210, 89, 0.22), inset 0 0 10px rgba(255, 210, 89, 0.2);
+  }
+  .slot.empty {
+    background: rgba(15, 23, 51, 0.55);
+    border-style: dashed;
+    border-color: rgba(148, 177, 224, 0.22);
+  }
+  .slot .sk {
+    position: absolute;
+    top: 2px;
+    left: 5px;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .slot.active .sk { color: var(--honey); }
+  .slot .sc {
+    position: absolute;
+    right: 5px;
+    bottom: 2px;
+    font-size: 11px;
+    font-weight: 800;
+    color: #fff;
+    text-shadow: 0 1px 2px #000;
+  }
+  .hotbar-divider {
+    width: 2px;
+    height: 32px;
+    margin: 0 3px;
+    border-radius: 99px;
+    background: rgba(191, 219, 254, 0.32);
+  }
+  .px-block {
+    width: 24px;
+    height: 24px;
+    border-radius: 3px;
+    border: 1px solid rgba(0, 0, 0, 0.45);
+    box-shadow: inset 0 3px rgba(255, 255, 255, 0.25);
+  }
+  .b-dirt { background: #7f5539; }
+  .b-wood { background: linear-gradient(90deg, #6f4518 0 30%, #8c5a2b 30% 70%, #6f4518 70%); }
+  .b-stone { background: linear-gradient(135deg, #94a3b8, #64748b); }
+  .b-sand { background: #e8cf8e; }
+  .b-torch {
+    width: 8px;
+    height: 22px;
+    border: 0;
+    border-radius: 2px;
+    background: linear-gradient(#fef08a 0 28%, #f97316 28% 46%, #7c4d2b 46%);
+    box-shadow: 0 0 8px rgba(250, 204, 21, 0.65);
+  }
+  .b-door {
+    width: 14px;
+    height: 26px;
+    background: linear-gradient(#9c6a3b, #7c4d2b);
+    border: 1px solid #452915;
+    box-shadow: inset 0 6px rgba(15, 23, 42, 0.45);
+  }
+
+  .hint-strip {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 10px 5px 14px;
+    border-radius: 999px;
+    background: rgba(11, 17, 40, 0.72);
+    border: 1px solid rgba(191, 219, 254, 0.22);
+    color: var(--muted);
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+  .hint-strip .dismiss {
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+  }
+
+  /* 画面 2：触屏 HUD + 分组抽屉 */
+  .touch-showcase {
+    display: grid;
+    grid-template-columns: 1.35fr 0.95fr;
+    gap: 18px;
+    align-items: start;
+  }
+  @media (max-width: 960px) {
+    .touch-showcase { grid-template-columns: 1fr; }
+  }
+  .phone-landscape {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 19.5 / 9;
+    min-height: 300px;
+    border-radius: 22px;
+    overflow: hidden;
+    border: 4px solid #26365e;
+    box-shadow: var(--frame-shadow);
+    background: linear-gradient(180deg, #4b8fe2 0%, #86c5f8 48%, #4a8f49 48%, #356e35 100%);
+  }
+  .t-top {
+    position: absolute;
+    top: 10px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .t-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 38px;
+    padding: 0 10px;
+    border-radius: 10px;
+    background: var(--hud-bg);
+    border: 1px solid var(--line);
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+  .t-hp-mini {
+    width: 68px;
+    height: 11px;
+    border-radius: 999px;
+    background: #0f172a;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    overflow: hidden;
+  }
+  .t-hp-mini > i {
+    display: block;
+    width: 78%;
+    height: 100%;
+    background: linear-gradient(90deg, #22c55e, #6decbe);
+  }
+  .t-quick {
+    display: inline-flex;
+    gap: 5px;
+  }
+  .t-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    height: 38px;
+    padding: 0 10px;
+    border-radius: 9px;
+    background: var(--hud-bg);
+    border: 1px solid var(--line);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .t-btn.on {
+    border-color: var(--honey);
+    color: var(--honey);
+  }
+  .t-world-row {
+    position: absolute;
+    top: 54px;
+    right: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 4px 3px 10px;
+    border-radius: 8px;
+    background: rgba(11, 17, 40, 0.78);
+    border: 1px solid var(--line);
+    font-size: 11px;
+  }
+  .t-world-row .mini-cta {
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: var(--honey);
+    color: #19223a;
+    font-weight: 800;
+  }
+  .t-joystick {
+    position: absolute;
+    left: 16px;
+    bottom: 64px;
+    width: 96px;
+    height: 96px;
+    border-radius: 50%;
+    background: rgba(11, 17, 40, 0.44);
+    border: 2px solid rgba(191, 219, 254, 0.4);
+    display: grid;
+    place-items: center;
+  }
+  .t-knob {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.78);
+    border: 2px solid #fff;
+  }
+  .t-actions {
+    position: absolute;
+    right: 16px;
+    bottom: 64px;
+    display: grid;
+    grid-template-columns: repeat(2, 48px);
+    gap: 7px;
+  }
+  .t-act {
+    width: 48px;
+    height: 48px;
+    border-radius: 13px;
+    background: var(--hud-bg);
+    border: 1.5px solid rgba(191, 219, 254, 0.42);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+    text-align: center;
+    line-height: 1.15;
+  }
+  .t-act.main {
+    background: var(--honey);
+    border-color: #fff0b3;
+    color: #17233d;
+    font-weight: 800;
+  }
+  .t-hotbar {
+    position: absolute;
+    left: 50%;
+    bottom: 10px;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 10px;
+    background: rgba(11, 17, 40, 0.85);
+    border: 1px solid var(--line-strong);
+  }
+  .t-hotbar .slot {
+    width: 34px;
+    height: 34px;
+    font-size: 14px;
+    border-radius: 6px;
+  }
+  .t-hotbar .hotbar-divider { height: 22px; margin: 0 2px; }
+
+  /* 分组抽屉 mock */
+  .drawer-mock {
+    background: #101b36;
+    border: 1.5px solid var(--line-strong);
+    border-radius: 14px;
+    padding: 14px;
+    box-shadow: var(--frame-shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 800;
+    color: var(--honey);
+    font-size: 14px;
+  }
+  .drawer-group {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .group-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--dim);
+    letter-spacing: 0.4px;
+  }
+  .drawer-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+  }
+  .d-tile {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 10px;
+    border-radius: 9px;
+    background: var(--panel-elev);
+    border: 1px solid var(--line);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+  .d-tile.wide { grid-column: 1 / -1; }
+  .d-tile.mint {
+    background: #13453f;
+    border-color: rgba(109, 236, 190, 0.55);
+    color: var(--mint);
+  }
+  .drawer-summary {
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(11, 17, 40, 0.65);
+    border: 1px solid rgba(110, 146, 206, 0.25);
+    font-size: 11.5px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .drawer-fold {
+    border: 1px dashed var(--line);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 12px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+  }
+
+  /* 画面 3：暂停 / 功能菜单 */
+  .pause-frame {
+    background: rgba(6, 10, 24, 0.8);
+    border-radius: 14px;
+    padding: 24px 18px;
+    border: 1px solid var(--line);
+    display: grid;
+    place-items: center;
+  }
+  .pause-card {
+    width: min(740px, 100%);
+    background: linear-gradient(165deg, #162346 0%, #101933 100%);
+    border: 2px solid var(--line-strong);
+    border-radius: 16px;
+    padding: 20px;
+    box-shadow: var(--frame-shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .pause-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid rgba(110, 146, 206, 0.26);
+  }
+  .pause-title h3 {
+    margin: 0;
+    font-size: 20px;
+    color: var(--honey);
+  }
+  .pause-meta {
+    margin-top: 5px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .pause-meta .saved { color: var(--mint); font-weight: 700; }
+  .resume-btn {
+    min-height: 46px;
+    padding: 0 24px;
+    border-radius: 10px;
+    background: var(--honey);
+    border: 1.5px solid #fff0b3;
+    color: #17233d;
+    font-size: 15px;
+    font-weight: 800;
+    box-shadow: 0 3px 0 var(--honey-dark);
+  }
+
+  .menu-sec-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--dim);
+    margin-bottom: 8px;
+  }
+  .feature-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+  }
+  @media (max-width: 720px) {
+    .feature-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+  .feat-card {
+    background: var(--panel-elev);
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    padding: 12px 8px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .feat-card.workshop {
+    background: linear-gradient(145deg, #13453f, #10323a);
+    border-color: rgba(109, 236, 190, 0.55);
+  }
+  .feat-card .fi { font-size: 20px; }
+  .feat-card strong { font-size: 13px; }
+  .feat-card small { font-size: 11px; color: var(--dim); }
+
+  .online-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(25, 42, 79, 0.72);
+    border: 1px solid rgba(110, 146, 206, 0.35);
+    font-size: 12.5px;
+  }
+  .online-bar .btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .pref-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(11, 17, 40, 0.5);
+    border: 1px solid rgba(110, 146, 206, 0.24);
+  }
+  .util-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .toggle-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .switch-mock {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sw-track {
+    width: 34px;
+    height: 19px;
+    border-radius: 999px;
+    background: #2b3c64;
+    padding: 2px;
+    display: flex;
+    align-items: center;
+  }
+  .sw-track.on {
+    background: var(--mint-dark);
+    border: 1px solid var(--mint);
+    justify-content: flex-end;
+  }
+  .sw-dot {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #fff;
+  }
+
+  .accordion {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: rgba(11, 17, 40, 0.45);
+    overflow: hidden;
+  }
+  .acc-head {
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 700;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .acc-body {
+    padding: 10px 14px 12px;
+    border-top: 1px solid rgba(110, 146, 206, 0.2);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 12px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  @media (max-width: 720px) {
+    .acc-body { grid-template-columns: 1fr; }
+  }
+  .pause-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(110, 146, 206, 0.24);
+  }
+
+  /* 画面 4：背包 & 工作台双栏 */
+  .dialogs-grid {
+    display: grid;
+    grid-template-columns: 1fr 1.05fr;
+    gap: 18px;
+    align-items: start;
+  }
+  @media (max-width: 980px) {
+    .dialogs-grid { grid-template-columns: 1fr; }
+  }
+  .dialog-mock {
+    background: linear-gradient(155deg, #162448 0%, #0f1833 100%);
+    border: 2px solid var(--line-strong);
+    border-top: 3px solid var(--honey);
+    border-radius: 14px;
+    padding: 16px;
+    box-shadow: var(--frame-shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .dlg-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(110, 146, 206, 0.26);
+  }
+  .dlg-head h3 {
+    margin: 0;
+    font-size: 16px;
+    color: var(--honey);
+    margin-right: auto;
+  }
+  .dlg-close {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.08);
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    font-weight: 700;
+  }
+
+  .bp-top-summary {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+  }
+  .bp-stat-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: rgba(19, 69, 63, 0.36);
+    border: 1px solid rgba(109, 236, 190, 0.42);
+    font-size: 12px;
+  }
+  .bp-items {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .bp-tile {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 8px;
+    background: var(--panel-elev);
+    border: 1px solid var(--line);
+    font-size: 12px;
+  }
+  .bp-tile.sel {
+    border-color: var(--honey);
+    background: rgba(255, 210, 89, 0.16);
+  }
+  .bp-tile strong { margin-left: auto; color: var(--honey); }
+  .bp-badge {
+    position: absolute;
+    top: -5px;
+    right: 6px;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: var(--honey);
+    color: #17233d;
+    font-size: 9.5px;
+    font-weight: 800;
+  }
+  .bp-res-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .bp-chip {
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(11, 17, 40, 0.72);
+    border: 1px solid rgba(110, 146, 206, 0.25);
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .bp-chip b { color: var(--honey); }
+  .bp-hotbar-row {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 5px;
+  }
+  .bp-slot {
+    position: relative;
+    height: 46px;
+    border-radius: 7px;
+    background: rgba(11, 17, 40, 0.75);
+    border: 1px solid var(--line);
+    display: grid;
+    place-items: center;
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+  .bp-slot.target {
+    border: 1.5px dashed var(--honey);
+    color: var(--honey);
+  }
+  .bp-slot span {
+    position: absolute;
+    top: 2px;
+    left: 4px;
+    font-size: 9px;
+    color: var(--dim);
+  }
+
+  /* 工作台 */
+  .res-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    background: rgba(11, 17, 40, 0.65);
+    border: 1px solid rgba(110, 146, 206, 0.25);
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .res-strip b { color: var(--honey); }
+  .seg-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding: 4px;
+    border-radius: 10px;
+    background: rgba(11, 17, 40, 0.78);
+    border: 1px solid var(--line);
+  }
+  .seg-tab {
+    text-align: center;
+    padding: 8px 6px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .seg-tab.active {
+    background: var(--panel-elev);
+    color: var(--honey);
+    box-shadow: inset 0 0 0 1px rgba(255, 210, 89, 0.5);
+  }
+  .wb-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .wb-f {
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: rgba(27, 42, 80, 0.68);
+    border: 1px solid var(--line);
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .wb-f.on {
+    background: rgba(109, 236, 190, 0.16);
+    border-color: var(--mint);
+    color: var(--mint);
+    font-weight: 700;
+  }
+  .wb-split {
+    display: grid;
+    grid-template-columns: 44% 1fr;
+    gap: 10px;
+  }
+  @media (max-width: 560px) {
+    .wb-split { grid-template-columns: 1fr; }
+  }
+  .wb-list {
+    display: grid;
+    gap: 6px;
+  }
+  .wb-item {
+    padding: 9px 10px;
+    border-radius: 9px;
+    background: rgba(11, 17, 40, 0.62);
+    border: 1px solid rgba(110, 146, 206, 0.28);
+    font-size: 12px;
+  }
+  .wb-item.sel {
+    background: rgba(255, 210, 89, 0.14);
+    border-color: var(--honey);
+  }
+  .wb-item strong { display: block; font-size: 13px; margin-bottom: 2px; }
+  .wb-item small { color: var(--mint); }
+  .wb-item small.short { color: var(--danger); }
+  .wb-detail {
+    padding: 12px;
+    border-radius: 10px;
+    background: rgba(11, 17, 40, 0.72);
+    border: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    font-size: 12.5px;
+  }
+  .wb-cost-ok { color: var(--mint); font-weight: 700; }
+  .wb-cost-bad { color: var(--danger); font-weight: 700; }
+  .stepper {
+    display: grid;
+    grid-template-columns: 34px 1fr 34px 54px;
+    gap: 5px;
+  }
+  .stepper > span {
+    display: grid;
+    place-items: center;
+    height: 34px;
+    border-radius: 7px;
+    background: var(--panel-elev);
+    border: 1px solid var(--line);
+    font-weight: 700;
+    font-size: 12.5px;
+  }
+  .cta-full {
+    text-align: center;
+    padding: 10px;
+    border-radius: 9px;
+    background: var(--honey);
+    color: #17233d;
+    font-weight: 800;
+    font-size: 14px;
+    box-shadow: 0 3px 0 var(--honey-dark);
+  }
+  .wb-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--mint);
+  }
+
+  .foot-note {
+    text-align: center;
+    color: var(--dim);
+    font-size: 12px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- 页头 -->
+  <header class="doc-header">
+    <div>
+      <div class="brand-row">
+        <span class="voxel-logo" aria-hidden="true"></span>
+        <h1>虫子的世界 · 局内界面极简重设计视觉稿</h1>
+      </div>
+      <p>与新版多世界首页完全统一的视觉语言（暮蓝磨砂 × 暖蜜金 × 薄荷绿），覆盖局内双端 HUD、分层暂停菜单、背包与制作工作台，做到一眼看懂、低门槛上手、3D 视野无遮挡。</p>
+    </div>
+    <div class="token-strip" aria-label="设计色板">
+      <span class="token-chip"><i class="swatch" style="background:#0b1128"></i>暮蓝底</span>
+      <span class="token-chip"><i class="swatch" style="background:#1b2a50"></i>浮层面板</span>
+      <span class="token-chip"><i class="swatch" style="background:#ffd259"></i>暖蜜金主操作</span>
+      <span class="token-chip"><i class="swatch" style="background:#6decbe"></i>薄荷绿状态</span>
+      <span class="token-chip"><i class="swatch" style="background:#fb7185"></i>缺料/警告</span>
+    </div>
+  </header>
+
+  <!-- 对比总览 -->
+  <section class="board">
+    <div class="board-head">
+      <div>
+        <h2>改版前 vs 改版后减负总览</h2>
+        <p class="sub">把多期叠加的「仪表盘」收敛为分层清楚的「沉浸式游玩界面」，不删任何已有玩法能力。</p>
+      </div>
+      <div class="id-tags">
+        <span class="id-tag">UI-1 ~ UI-7</span>
+      </div>
+    </div>
+    <div class="compare-grid">
+      <div class="cmp-card">
+        <h3>PC 局内顶栏</h3>
+        <div class="cmp-row"><span class="cmp-badge-old">旧版</span><span>单胶囊堆叠 11+ 项（昼夜、倒计时、天气、怪物、在线状态、找队友、召唤肥鱼、<b>! 背包</b>、静音、攻击队友）</span></div>
+        <div class="cmp-row"><span class="cmp-badge-new">新版</span><span>左上精简为昼夜/天气，右上紧凑世界状态 + 4 颗直白图标按钮（背包 I、制作 C、菜单 Esc、静音）</span></div>
+      </div>
+      <div class="cmp-card">
+        <h3>底部 HUD 与工具栏</h3>
+        <div class="cmp-row"><span class="cmp-badge-old">旧版</span><span>血条 + 击杀/队伍积分/个人积分 + 煤/铁 + 制作按钮 + 灰框快捷栏 + 右下坐标，遮挡下半屏</span></div>
+        <div class="cmp-row"><span class="cmp-badge-new">新版</span><span>仅留现代血条 + 暮蓝磨砂工具栏（1–8 与 0/9/V 分组分隔）+ 单行可关闭新手操作提示条</span></div>
+      </div>
+      <div class="cmp-card">
+        <h3>暂停 / 功能菜单</h3>
+        <div class="cmp-row"><span class="cmp-badge-old">旧版</span><span>15+ 颗等权按钮平铺一行多折，下面堆叠 7 行密集说明文字，新手找不到核心入口</span></div>
+        <div class="cmp-row"><span class="cmp-badge-new">新版</span><span>三层结构：顶栏摘要 + 「继续游戏」 → 5 大核心玩法卡片与联机条 → 偏好开关 + 默认折叠的速查/高级项</span></div>
+      </div>
+      <div class="cmp-card">
+        <h3>触屏 / 背包 / 工作台</h3>
+        <div class="cmp-row"><span class="cmp-badge-old">旧版</span><span>触屏顶栏挤压、更多抽屉 12 颗按钮无分组；背包/工作台配色各异、来回跳转不便</span></div>
+        <div class="cmp-row"><span class="cmp-badge-new">新版</span><span>触屏顶栏不挤压，抽屉分 3 组带标题；背包与工作台统一暮蓝风格并支持一键互跳</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 画面 1：PC 桌面端 HUD -->
+  <section class="board">
+    <div class="board-head">
+      <div>
+        <h2>画面 1 · PC 桌面端局内 HUD（极简沉浸 + 可关新手提示）</h2>
+        <p class="sub">超过 75% 视野完全留给 3D 体素世界；击杀、积分、矿石和坐标移入菜单摘要（坐标可在菜单按需开启显示）。</p>
+      </div>
+      <div class="id-tags">
+        <span class="id-tag">UI-1</span>
+        <span class="id-tag">UI-2</span>
+        <span class="id-tag">UI-3</span>
+      </div>
+    </div>
+
+    <div class="viewport-desktop" aria-label="桌面端局内 HUD 示意图">
+      <!-- 纯 SVG 风格化体素场景 -->
+      <svg class="voxel-scene" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <rect x="930" y="92" width="64" height="64" rx="6" fill="#fff6c2" opacity="0.92"/>
+        <rect x="180" y="120" width="150" height="28" rx="6" fill="#ffffff" opacity="0.55"/>
+        <rect x="640" y="90" width="180" height="24" rx="6" fill="#ffffff" opacity="0.48"/>
+        <!-- 远山与城堡剪影 -->
+        <polygon points="0,440 160,340 310,440" fill="#639a76"/>
+        <polygon points="240,440 420,300 590,440" fill="#558c68"/>
+        <polygon points="880,440 1060,320 1280,440" fill="#558c68"/>
+        <rect x="780" y="348" width="90" height="92" fill="#8292a8"/>
+        <rect x="772" y="328" width="24" height="28" fill="#697990"/>
+        <rect x="854" y="328" width="24" height="28" fill="#697990"/>
+        <rect x="814" y="394" width="24" height="46" fill="#324155"/>
+        <!-- 地面格网 -->
+        <rect x="0" y="440" width="1280" height="280" fill="#4f964e"/>
+        <rect x="0" y="440" width="1280" height="16" fill="#69b864"/>
+        <!-- 前景小木屋与树 -->
+        <rect x="148" y="365" width="26" height="105" fill="#784f2b"/>
+        <rect x="108" y="305" width="106" height="72" rx="4" fill="#3b8c42"/>
+        <rect x="128" y="275" width="66" height="40" rx="4" fill="#4aa450"/>
+        <rect x="980" y="405" width="140" height="82" fill="#b47b47"/>
+        <polygon points="966,408 1050,356 1134,408" fill="#8f4a2e"/>
+        <rect x="1032" y="441" width="32" height="46" fill="#59371e"/>
+        <rect x="996" y="424" width="24" height="22" fill="#fde68a" opacity="0.85"/>
+      </svg>
+
+      <!-- 左上状态胶囊 -->
+      <div class="d-top-left">
+        <div class="status-pill">
+          <span>☀️ 第 1 天 · 白天</span>
+          <span class="sep">|</span>
+          <span>1:42</span>
+          <span class="weather-tag">晴天</span>
+        </div>
+        <div class="cond-chip">⚠️ 附近怪物: 2（仅出现时显示）</div>
+      </div>
+
+      <!-- 居中轻罗盘 -->
+      <div class="d-compass">
+        <span>N</span>
+        <span class="cast">🏰 城堡 68m</span>
+        <span class="mate">★HB 24m</span>
+      </div>
+
+      <!-- 右上世界状态 + 核心 4 入口 -->
+      <div class="d-top-right">
+        <div class="world-chip">
+          <i class="save-dot" aria-hidden="true"></i>
+          <span>我的世界 · 已保存</span>
+          <span class="btn-invite">邀请好友</span>
+        </div>
+        <div class="quick-bar-desktop">
+          <span class="pill">🎒 背包 <span class="kbd">I</span></span>
+          <span class="pill">🔨 制作 <span class="kbd">C</span></span>
+          <span class="pill">☰ 菜单 <span class="kbd">Esc</span></span>
+          <span class="pill" aria-label="音效">🔊</span>
+        </div>
+      </div>
+
+      <!-- 中心准星 -->
+      <div class="crosshair">+</div>
+
+      <!-- 底部血条 + 分组工具栏 + 可关新手提示 -->
+      <div class="d-bottom">
+        <div class="hp-row">
+          <span aria-hidden="true" style="font-size:16px">❤️</span>
+          <div class="hp-bar">
+            <div class="hp-fill"></div>
+            <div class="hp-text">82 / 100</div>
+          </div>
+        </div>
+
+        <div class="hotbar" aria-label="分组快捷工具栏">
+          <div class="slot"><span class="sk">1</span><i class="px-block b-dirt"></i><span class="sc">24</span></div>
+          <div class="slot"><span class="sk">2</span><i class="px-block b-wood"></i><span class="sc">12</span></div>
+          <div class="slot"><span class="sk">3</span><i class="px-block b-stone"></i><span class="sc">18</span></div>
+          <div class="slot"><span class="sk">4</span><i class="px-block b-sand"></i><span class="sc">6</span></div>
+          <div class="slot"><span class="sk">5</span><i class="px-block b-torch"></i><span class="sc">8</span></div>
+          <div class="slot"><span class="sk">6</span><i class="px-block b-door"></i><span class="sc">1</span></div>
+          <div class="slot empty"><span class="sk">7</span></div>
+          <div class="slot empty"><span class="sk">8</span></div>
+          <div class="hotbar-divider" aria-hidden="true"></div>
+          <div class="slot active"><span class="sk">0</span><span aria-hidden="true">⛏️</span></div>
+          <div class="slot"><span class="sk">9</span><span aria-hidden="true">⚔️</span></div>
+          <div class="slot"><span class="sk">V</span><span aria-hidden="true">🏹</span><span class="sc">9</span></div>
+        </div>
+
+        <div class="hint-strip">
+          <span>左键 挖/打 · 右键 放置/交互 · <span class="kbd">I</span> 背包 · <span class="kbd">C</span> 制作 · <span class="kbd">Esc</span> 菜单</span>
+          <span class="dismiss" title="关闭提示（可在菜单重新打开）">✕</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="callout-row">
+      <div class="callout"><strong>已移出顶栏：</strong>「我可攻击队友」「召唤肥鱼」「找队友(T)」与正常在线态「已连接」统一收入菜单，仅断线/异常时浮现提示。</div>
+      <div class="callout"><strong>已彻底移除：</strong>晦涩的 <code>! 背包</code> 文案改为直白 <code>背包 I</code>；底部不再堆叠击杀/积分/矿石/坐标。</div>
+      <div class="callout"><strong>可关闭提示条：</strong>点击 <code>✕</code> 后记入 <code>localStorage</code>，在暂停菜单可随时开关恢复。</div>
+    </div>
+  </section>
+
+  <!-- 画面 2：触屏 HUD + 分组抽屉 -->
+  <section class="board">
+    <div class="board-head">
+      <div>
+        <h2>画面 2 · 手机 / iPad 触屏局内 HUD 与分组「更多」抽屉</h2>
+        <p class="sub">解决顶栏挤压与元素重叠，所有触控按钮 ≥ 44×44px，低频按钮按功能归为 3 组。</p>
+      </div>
+      <div class="id-tags">
+        <span class="id-tag">UI-4</span>
+      </div>
+    </div>
+
+    <div class="touch-showcase">
+      <!-- 横屏手机模拟 -->
+      <div>
+        <div class="phone-landscape" aria-label="手机横屏 HUD 示意图">
+          <div class="t-top">
+            <div class="t-stat">
+              <div class="t-hp-mini"><i></i></div>
+              <span>82</span>
+              <span style="opacity:.4">|</span>
+              <span>☀️ 1:42</span>
+            </div>
+            <div class="t-quick">
+              <span class="t-btn">制作</span>
+              <span class="t-btn">背包</span>
+              <span class="t-btn on">更多</span>
+              <span class="t-btn">菜单</span>
+            </div>
+          </div>
+
+          <div class="t-world-row">
+            <i class="save-dot" style="width:7px;height:7px"></i>
+            <span>已保存</span>
+            <span class="mini-cta">邀请</span>
+          </div>
+
+          <div class="crosshair" style="font-size:20px">+</div>
+
+          <div class="t-joystick"><div class="t-knob"></div></div>
+
+          <div class="t-actions">
+            <div class="t-act main">⛏️<br>挖矿</div>
+            <div class="t-act">🧱<br>放置</div>
+            <div class="t-act">⬆️<br>跳跃</div>
+            <div class="t-act">下蹲</div>
+          </div>
+
+          <div class="t-hotbar">
+            <div class="slot"><i class="px-block b-dirt" style="width:18px;height:18px"></i></div>
+            <div class="slot"><i class="px-block b-wood" style="width:18px;height:18px"></i></div>
+            <div class="slot"><i class="px-block b-stone" style="width:18px;height:18px"></i></div>
+            <div class="slot"><i class="px-block b-torch" style="width:6px;height:16px"></i></div>
+            <div class="slot empty"></div>
+            <div class="hotbar-divider"></div>
+            <div class="slot active">⛏️</div>
+            <div class="slot">⚔️</div>
+            <div class="slot">🏹</div>
+          </div>
+        </div>
+        <div class="callout-row">
+          <div class="callout"><strong>零挤压对齐：</strong>血条与昼夜计时合为独立左胶囊，右胶囊固定 4 颗操作按钮，<code>#guest-hud</code> 独立避开指南针与 Boss 血条。</div>
+        </div>
+      </div>
+
+      <!-- 打开的分组「更多」抽屉 -->
+      <div class="drawer-mock" aria-label="分组更多抽屉示意图">
+        <div class="drawer-head">
+          <span>更多操作（已分组）</span>
+          <span style="font-size:11.5px;color:var(--dim);font-weight:600">点击空白收起</span>
+        </div>
+
+        <div class="drawer-group">
+          <div class="group-label">常用玩法</div>
+          <div class="drawer-grid">
+            <div class="d-tile wide mint">✦ AI 创造工坊</div>
+            <div class="d-tile">连续建造</div>
+            <div class="d-tile">标记</div>
+          </div>
+        </div>
+
+        <div class="drawer-group">
+          <div class="group-label">伙伴与视野</div>
+          <div class="drawer-grid">
+            <div class="d-tile">📷 视角</div>
+            <div class="d-tile">📍 找队友</div>
+            <div class="d-tile">🐟 召唤肥鱼</div>
+            <div class="d-tile">🏠 回出生点</div>
+          </div>
+        </div>
+
+        <div class="drawer-group">
+          <div class="group-label">世界状态与规则</div>
+          <div class="drawer-summary">晴天 · 击杀 4 · 积分 80 · 煤炭 6 · 铁矿 5 · X 12 / Z -3</div>
+          <div class="d-tile wide">我可攻击队友 · 已关闭</div>
+          <div class="drawer-fold">
+            <span>自由试玩控制（入夜 / 白天 / 刷怪 / 刷动物）</span>
+            <span>▾</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 画面 3：分层暂停 / 功能菜单 -->
+  <section class="board">
+    <div class="board-head">
+      <div>
+        <h2>画面 3 · 分层暂停 / 功能菜单（#overlay · #instructions）</h2>
+        <p class="sub">把 15+ 个平铺按钮和 7 行密集说明文字重组为清晰三层结构；保留「首次进入」极简黄按钮态。</p>
+      </div>
+      <div class="id-tags">
+        <span class="id-tag">UI-5</span>
+      </div>
+    </div>
+
+    <div class="pause-frame">
+      <div class="pause-card" aria-label="暂停菜单示意图">
+        <!-- 层级 1：顶栏摘要 + 继续游戏 -->
+        <div class="pause-head">
+          <div class="pause-title">
+            <h3>虫子的世界</h3>
+            <div class="pause-meta">
+              <span>房主 · 我的世界</span>
+              <span class="saved">● 已自动保存</span>
+              <span>击杀 4 · 积分 80</span>
+              <span>煤 6 · 铁 5</span>
+              <span>坐标 12, 4, -3</span>
+            </div>
+          </div>
+          <div class="resume-btn">▶ 继续游戏</div>
+        </div>
+
+        <!-- 层级 2：核心功能卡片 -->
+        <div>
+          <div class="menu-sec-label">核心功能</div>
+          <div class="feature-grid">
+            <div class="feat-card"><span class="fi">🎒</span><strong>背包</strong><small>装备 · 快捷栏</small></div>
+            <div class="feat-card"><span class="fi">🔨</span><strong>制作工作台</strong><small>合成 · 强化</small></div>
+            <div class="feat-card workshop"><span class="fi">✦</span><strong>AI 创造工坊</strong><small>改规则与玩法</small></div>
+            <div class="feat-card"><span class="fi">⚑</span><strong>任务</strong><small>活动 · 战报</small></div>
+            <div class="feat-card"><span class="fi">☁</span><strong>小游戏</strong><small>联机大厅</small></div>
+          </div>
+        </div>
+
+        <div class="online-bar">
+          <div>
+            <strong>联机协作</strong>
+            <span style="color:var(--muted);margin-left:8px">当前在线 2/8 · 邀请链接可随时撤销</span>
+          </div>
+          <div class="btns">
+            <span class="pill honey">🔗 邀请好友一起玩</span>
+            <span class="pill ghost">管理成员</span>
+          </div>
+        </div>
+
+        <!-- 快捷与偏好 -->
+        <div class="pref-row">
+          <div class="util-chips">
+            <span class="pill sky">🏠 回到出生点</span>
+            <span class="pill ghost">📍 找队友</span>
+            <span class="pill ghost">🐟 召唤肥鱼</span>
+            <span class="pill ghost">🔊 音量 80%</span>
+          </div>
+          <div class="toggle-group">
+            <span class="switch-mock"><i class="sw-track on"><i class="sw-dot"></i></i>操作提示</span>
+            <span class="switch-mock"><i class="sw-track"><i class="sw-dot"></i></i>显示坐标</span>
+          </div>
+        </div>
+
+        <!-- 层级 3：默认折叠 -->
+        <div class="accordion">
+          <div class="acc-head">
+            <span>⌨️ 按键与玩法速查（默认收起，此处展示展开态）</span>
+            <span>▴</span>
+          </div>
+          <div class="acc-body">
+            <div><span class="kbd">WASD</span> 移动 · <span class="kbd">Shift</span> 冲刺</div>
+            <div><span class="kbd">I</span> 背包 · <span class="kbd">C</span> 制作工作台</div>
+            <div><span class="kbd">E</span> 交互/开门/商店 · <span class="kbd">F5</span> 视角</div>
+            <div><span class="kbd">Space</span> 跳跃/爬梯 · <span class="kbd">X</span> 下蹲</div>
+            <div><span class="kbd">1–8</span> 材料 · <span class="kbd">0</span> 铁镐 · <span class="kbd">9</span> 神兵 · <span class="kbd">V</span> 弓</div>
+            <div><span class="kbd">T</span> 找队友 · <span class="kbd">H/F</span> 肥鱼 · <span class="kbd">回车</span> 回出生点</div>
+          </div>
+        </div>
+
+        <div class="accordion">
+          <div class="acc-head">
+            <span>⚙️ 世界设置与高级项（角色改名 · 我可攻击队友 · 引导 · 调试 · 重置）</span>
+            <span>▾</span>
+          </div>
+        </div>
+
+        <div class="pause-foot">
+          <span class="pill ghost">← 保存并返回首页</span>
+          <span style="font-size:12px;color:var(--dim)">其他空间导航与危险操作「重置角色」均收进高级项</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 画面 4：背包 & 制作工作台 -->
+  <section class="board">
+    <div class="board-head">
+      <div>
+        <h2>画面 4 · 统一升级后的背包弹窗 &amp; 制作工作台弹窗</h2>
+        <p class="sub">统一配色、清晰步骤引导与高对比缺料提示，支持一键「去制作工作台 ↔ 去背包装备」无缝切换。</p>
+      </div>
+      <div class="id-tags">
+        <span class="id-tag">UI-6</span>
+        <span class="id-tag">UI-7</span>
+      </div>
+    </div>
+
+    <div class="dialogs-grid">
+      <!-- 背包 -->
+      <div class="dialog-mock" aria-label="背包弹窗示意图">
+        <div class="dlg-head">
+          <h3>🎒 背包</h3>
+          <span class="pill mint" style="min-height:32px;font-size:12px">去制作工作台 →</span>
+          <span class="dlg-close">✕</span>
+        </div>
+
+        <div class="bp-top-summary">
+          <div class="bp-stat-card">
+            <div><strong style="color:#fff">永久生命 100 → 120</strong><div style="color:var(--muted);font-size:11px">消耗 1 钻石（持有 2）</div></div>
+            <span class="pill mint" style="min-height:30px;padding:0 9px;font-size:11.5px">强化生命</span>
+          </div>
+          <div class="pill ghost" style="min-height:34px;font-size:12px">🛡️ 总减伤 20% ▾</div>
+        </div>
+
+        <div style="font-size:12px;color:var(--muted)">点一下物品，再点下方 <strong>1–8 号格</strong> 装备（双击快装）。0 铁镐、9 神兵固定。</div>
+
+        <div class="bp-items">
+          <div class="bp-tile sel"><span class="bp-badge">1号格</span><i class="px-block b-dirt" style="width:16px;height:16px"></i><span>泥土</span><strong>24</strong></div>
+          <div class="bp-tile"><span class="bp-badge">2号格</span><i class="px-block b-wood" style="width:16px;height:16px"></i><span>原木</span><strong>12</strong></div>
+          <div class="bp-tile"><span class="bp-badge">3号格</span><i class="px-block b-stone" style="width:16px;height:16px"></i><span>石头</span><strong>18</strong></div>
+          <div class="bp-tile"><i class="px-block b-torch" style="width:6px;height:16px;margin-inline:5px"></i><span>火把</span><strong>8</strong></div>
+          <div class="bp-tile"><i class="px-block b-door" style="width:11px;height:18px;margin-inline:2px"></i><span>木门</span><strong>1</strong></div>
+          <div class="bp-tile" style="border-style:dashed;color:var(--dim)"><span>− 清空格子</span></div>
+        </div>
+
+        <div class="bp-res-chips">
+          <span class="bp-chip">煤炭 <b>6</b></span>
+          <span class="bp-chip">铁矿 <b>5</b></span>
+          <span class="bp-chip">钻石 <b>2</b></span>
+          <span class="bp-chip">仙桃 <b>1</b></span>
+        </div>
+
+        <div class="bp-hotbar-row">
+          <div class="bp-slot target"><span>1</span>泥土</div>
+          <div class="bp-slot"><span>2</span>原木</div>
+          <div class="bp-slot"><span>3</span>石头</div>
+          <div class="bp-slot"><span>4</span>沙子</div>
+          <div class="bp-slot"><span>5</span>火把</div>
+          <div class="bp-slot"><span>6</span>木门</div>
+          <div class="bp-slot"><span>7</span>空</div>
+          <div class="bp-slot"><span>8</span>空</div>
+        </div>
+      </div>
+
+      <!-- 制作工作台 -->
+      <div class="dialog-mock" aria-label="制作工作台弹窗示意图">
+        <div class="dlg-head">
+          <h3>🔨 制作工作台</h3>
+          <span style="color:var(--sky);font-size:12.5px;font-weight:700">◆ 钻石 × 2</span>
+          <span class="dlg-close">✕</span>
+        </div>
+
+        <div class="res-strip">
+          <span>原木 <b>12</b></span>
+          <span>石头 <b>18</b></span>
+          <span>泥土 <b>24</b></span>
+          <span>煤炭 <b>6</b></span>
+          <span>铁矿 <b>5</b></span>
+        </div>
+
+        <div class="seg-tabs">
+          <div class="seg-tab active">制作</div>
+          <div class="seg-tab">分解</div>
+          <div class="seg-tab">强化</div>
+        </div>
+
+        <div class="wb-filters">
+          <span class="wb-f on">全部 23</span>
+          <span class="wb-f">建筑</span>
+          <span class="wb-f">战斗</span>
+          <span class="wb-f">药水</span>
+          <span class="wb-f">盔甲</span>
+          <span class="wb-f on" style="margin-left:auto">能制作</span>
+        </div>
+
+        <div class="wb-split">
+          <div class="wb-list">
+            <div class="wb-item sel">
+              <strong>🚪 木门 ×1</strong>
+              <small>可制作 · 原木 3</small>
+            </div>
+            <div class="wb-item">
+              <strong>🔥 火把 ×4</strong>
+              <small>可制作 · 煤 1 · 原木 1</small>
+            </div>
+            <div class="wb-item">
+              <strong>⚔️ 一阶神兵</strong>
+              <small class="short">缺 1 铁矿（5/6）</small>
+            </div>
+          </div>
+          <div class="wb-detail">
+            <strong style="font-size:15px;color:var(--honey)">木门 ×1</strong>
+            <div style="color:var(--muted);font-size:12px">两格高木门，按 E 或右键开关，阻挡怪物进屋。</div>
+            <div class="stepper">
+              <span>−</span>
+              <span>1</span>
+              <span>＋</span>
+              <span>最大</span>
+            </div>
+            <div>消耗：<span class="wb-cost-ok">原木 3 / 12（充足）</span></div>
+            <div class="cta-full">确认制作 · 获得 1 扇木门</div>
+          </div>
+        </div>
+
+        <div class="wb-foot">
+          <span>已制作 1 扇木门</span>
+          <span class="pill mint" style="min-height:30px;padding:0 10px;font-size:12px">去背包装备 →</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <p class="foot-note">静态离线设计稿（无脚本、无外部请求） · 确认后将按 dev-orchestrator 流程交由 GPT-6.3 Astra (xhigh) 实现、评审与测试验收。</p>
+</div>
+</body>
+</html>

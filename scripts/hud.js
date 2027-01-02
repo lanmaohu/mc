@@ -215,7 +215,7 @@ export class SurvivalHUD {
     if (this.hpBarFill && this.hpText) {
       const ratio = Math.max(0, Math.min(1, player.health / player.maxHealth));
       const nextWidth = `${Math.round(ratio * 100)}%`;
-      const nextColor = ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#eab308' : '#ef4444';
+      const nextColor = ratio > 0.5 ? '#6decbe' : ratio > 0.25 ? '#f59e0b' : '#fb7185';
       const nextText = `${Math.ceil(player.health)} / ${player.maxHealth}`;
       if (nextWidth !== this.#lastHpWidth) {
         this.#lastHpWidth = nextWidth;

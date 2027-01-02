@@ -3119,6 +3119,9 @@ export class MultiplayerClient {
     }
     if (!el) return;
 
+    el.toggleAttribute('data-hud-warning', !this.connected && !this.solo);
+    el.dataset.state = this.connected ? 'connected' : this.solo ? 'solo' : this.#kickedDuplicate ? 'duplicate' : 'offline';
+
     let nextText = this.solo ? '本机单机' : this.#kickedDuplicate ? '🟠 同名别处登录（点菜单重连或改名）' : '🟡 离线/重连中';
     if (this.connected) {
       const parts = [this.player.displayName ?? this.player.playerName];

@@ -35,6 +35,7 @@ import { createVoxelSword } from './swordModel';
 import { DayNightCycle } from './dayNightCycle';
 import { MobManager } from './mobs/mobManager';
 import { SurvivalHUD } from './hud';
+import { initGameUiPrefs } from './gameUiPrefs.js';
 import { TouchControls, isTouchDevice } from './touchControls';
 import { MultiplayerClient } from './multiplayer/mpClient';
 import { DropManager } from './dropManager';
@@ -154,9 +155,26 @@ const toolEffects = new ToolEffectsManager(scene, world, sound, mobManager, drop
 player.toolEffects = toolEffects;
 
 const touchControls = new TouchControls(player, dayNight, hud);
+let guideStorage;
+try { guideStorage = window.localStorage; } catch { /* private browsing */ }
+const uiPrefs = initGameUiPrefs({ storage: guideStorage, document });
 const mpClient = new MultiplayerClient(scene, world, player, dayNight, mobManager, hud, weather);
 const snowPark = new SnowPark(scene, player, touchControls, mpClient);
 touchControls.onTeleportTeammate = () => mpClient.teleportToTeammate();
+
+const hudMenuButton = document.getElementById('btn-hud-menu');
+hudMenuButton?.addEventListener('mousedown', event => event.stopPropagation());
+hudMenuButton?.addEventListener('click', event => {
+  event.stopPropagation();
+  if (player.isDead || player.interactionModalOpen) return;
+  player.pauseGame();
+  uiPrefs.syncPauseSummary();
+});
+
+const desktopActions = document.getElementById('hud-desktop-actions');
+for (const eventName of ['pointerdown', 'mousedown', 'click']) {
+  desktopActions?.addEventListener(eventName, event => event.stopPropagation());
+}
 
 const weatherTestControls = document.getElementById('weather-test-controls');
 const weatherTestButtons = weatherTestControls?.querySelectorAll('[data-test-weather]') ?? [];
@@ -205,6 +223,26 @@ const backpack = new BackpackUI(player);
 const backpackButton = document.getElementById('btn-backpack-open');
 const pauseBackpackButton = document.getElementById('btn-pause-backpack');
 
+document.getElementById('btn-pause-forge')?.addEventListener('click', event => {
+  event.stopPropagation();
+  if (player.isDead || player.arenaRestricted || player.interactionModalOpen) return;
+  forgeUI.open();
+});
+
+document.getElementById('btn-pause-tp')?.addEventListener('click', event => {
+  event.stopPropagation();
+  if (player.isDead || player.arenaRestricted || player.interactionModalOpen) return;
+  player.startPlaying(false);
+  mpClient.teleportToTeammate();
+});
+
+document.getElementById('btn-pause-feiyu')?.addEventListener('click', event => {
+  event.stopPropagation();
+  if (player.isDead || player.arenaRestricted || player.interactionModalOpen) return;
+  player.startPlaying(false);
+  summonFeiyu();
+});
+
 function openBackpack() {
   if (mpClient.salvageController?.actionPending) return hud.showToast('正在确认工作台操作', 1500);
   if (player.isDead || player.interactionModalOpen) return;
@@ -212,13 +250,14 @@ function openBackpack() {
 }
 
 forgeUI.onOpenBackpack = openBackpack;
+backpack.onOpenForge = () => {
+  if (!player.isDead && !player.arenaRestricted && !player.interactionModalOpen) forgeUI.open();
+};
 
 touchControls.onOpenBackpack = openBackpack;
 backpackButton.addEventListener('mousedown', (event) => event.stopPropagation());
 backpackButton.addEventListener('click', openBackpack);
 pauseBackpackButton.addEventListener('click', openBackpack);
-let guideStorage;
-try { guideStorage = window.localStorage; } catch { /* private browsing */ }
 const firstNightGuide = new FirstNightGuide({ storage: guideStorage });
 const replayGuide = document.getElementById('btn-replay-guide');
 const castleGuidance = new CastleGuidance();
@@ -376,8 +415,8 @@ player.onFeiyuInteract = () => {
   if (feiyu.canOpenFrom(player.camera, 5.0)) return feiyuShop.open();
   return false;
 };
-feiyuSummonButton.addEventListener('mousedown', (event) => event.stopPropagation());
-feiyuSummonButton.addEventListener('click', summonFeiyu);
+feiyuSummonButton?.addEventListener('mousedown', (event) => event.stopPropagation());
+feiyuSummonButton?.addEventListener('click', summonFeiyu);
 
 function canGreetFeiyu() {
   if (player.arenaRestricted) return false;
@@ -618,6 +657,7 @@ window.__GAME__ = {
 
 // 主循环
 let previousTime = performance.now();
+let nextPauseSummaryAt = 0;
 let initialGrounded = false;
 function updateFeiyuCompanions(dt) {
   if (!mpClient.canSimulateFeiyu() || !feiyu.ownerKey) return;
@@ -634,6 +674,15 @@ function updateFeiyuCompanions(dt) {
 
 function animate() {
   requestAnimationFrame(animate);
+  if (!player.isActive) {
+    const now = performance.now();
+    if (now >= nextPauseSummaryAt) {
+      uiPrefs.syncPauseSummary();
+      nextPauseSummaryAt = now + 250;
+    }
+  } else {
+    nextPauseSummaryAt = 0;
+  }
   if (mpClient.partyPaused) {
     previousTime = performance.now();
     return;
@@ -764,7 +813,7 @@ function animate() {
   beds.update(dt);
   feiyu.update(dt);
   feiyuShop.update();
-  feiyuSummonButton.toggleAttribute('disabled', !player.isActive);
+  feiyuSummonButton?.toggleAttribute('disabled', !player.isActive);
   const canGreet = canGreetFeiyu();
   feiyuGreetHint.toggleAttribute('hidden', !canGreet || touchControls.enabled);
   feiyuGreetButton.toggleAttribute('hidden', !canGreet || !touchControls.enabled);

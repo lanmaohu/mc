@@ -6,9 +6,10 @@ const shortcuts = new Set([
 ]);
 const controls = [
   'btn-backpack-open', 'btn-pause-backpack', 'btn-touch-backpack', 'btn-forge-open', 'btn-touch-forge',
-  'btn-tp-teammate', 'btn-touch-tp', 'btn-return-spawn', 'btn-touch-return-spawn',
+  'btn-pause-forge', 'btn-backpack-go-forge',
+  'btn-tp-teammate', 'btn-touch-tp', 'btn-pause-tp', 'btn-return-spawn', 'btn-touch-return-spawn',
   'btn-touch-night', 'btn-touch-day', 'btn-touch-spawn', 'btn-touch-animals',
-  'btn-feiyu-greet', 'btn-feiyu-shop', 'btn-feiyu-summon', 'btn-touch-feiyu',
+  'btn-feiyu-greet', 'btn-feiyu-shop', 'btn-feiyu-summon', 'btn-touch-feiyu', 'btn-pause-feiyu',
   'btn-load-now', 'btn-reset-save', 'btn-toggle-debug', 'btn-replay-guide', 'btn-arcade',
   'btn-world-workshop', 'btn-touch-workshop',
   'weather-test-controls', 'btn-quests', 'quest-shortcut', 'notice-quests', 'team-ping', 'line-toggle', 'ca-near'

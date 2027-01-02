@@ -211,20 +211,97 @@
 #account-screen .w-dialog .g-link::selection {color:#241302; background:var(--honey)}
 .g-menu button.g-btn[hidden] {display:none}
 
-/* Fit between the survival bar and the compass even on a narrow phone. */
-#guest-hud.w-hud {flex-wrap:nowrap; border-color:#486392; border-radius:6px}
+/* The survival-header grid owns placement. World information may shrink;
+   save state and invitation actions keep their own readable hit areas. */
+#guest-hud.w-hud {
+  --mint:var(--ui-mint,#6decbe);
+  --honey:var(--ui-honey,#ffd259);
+  --muted:var(--ui-muted,#c1cdea);
+  flex-wrap:nowrap;
+  min-width:0;
+  max-width:100%;
+  border-color:var(--ui-line,rgba(110,146,206,.36));
+  border-radius:18px;
+  background:var(--ui-hud-bg,rgba(11,17,40,.78));
+}
 .w-game-info {min-width:0; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:2px 6px}
 .w-game-info > div {grid-column:1/-1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:22em}
 .w-game-info b {color:var(--mint)}
-#guest-hud.w-hud .g-save {padding:0 3px; border:0; font-size:12px; min-width:0; white-space:nowrap; overflow:hidden}
-#guest-hud.w-hud .g-btn {min-height:48px; flex:none; border-radius:4px; padding-block:4px}
-#guest-hud.w-hud [data-bind] {display:flex; flex-direction:column; line-height:1.2; gap:2px}
-#guest-hud.w-hud [data-bind] small {font-size:12px; color:#bafbe4}
-@media (max-width:580px), (max-height:540px) {
-  #guest-hud.w-hud {width:min(100%,320px); gap:4px}
-  #guest-hud.w-hud .w-game-info {flex:1; gap:1px; grid-template-columns:minmax(0,1fr)}
+#guest-hud.w-hud .w-game-info {
+  min-width:0;
+  flex:1 1 auto;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:2px 6px;
+  text-align:left;
+  line-height:1.3;
+}
+#guest-hud.w-hud .w-game-info > div {
+  grid-column:1/-1;
+  min-width:0;
+  max-width:22em;
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+}
+#guest-hud.w-hud .w-game-info b {color:var(--mint); font-weight:700}
+#guest-hud.w-hud [data-title] {color:#f4f7ff}
+#guest-hud.w-hud .g-save {
+  justify-self:start;
+  min-width:0;
+  max-width:100%;
+  padding:1px 5px;
+  border:0;
+  border-radius:6px;
+  font-size:12px;
+  line-height:1.35;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+#guest-hud.w-hud .g-btn {
+  min-width:44px;
+  min-height:44px;
+  flex:none;
+  border-radius:12px;
+  padding:4px 10px;
+}
+#guest-hud.w-hud [data-bind] {
+  display:flex;
+  flex-direction:column;
+  gap:1px;
+  line-height:1.2;
+}
+#guest-hud.w-hud [data-bind] small {font-size:11px; color:#bafbe4}
+#guest-hud.w-hud [data-share] {
+  background:var(--honey);
+  border-color:var(--honey);
+  color:#291c07;
+  box-shadow:inset 0 -3px var(--ui-honey-dark,#9f6a16);
+}
+@media (max-width:1100px), (max-height:540px) {
+  #guest-hud.w-hud .w-game-info {
+    gap:1px;
+    grid-template-columns:minmax(0,1fr);
+  }
   #guest-hud.w-hud [data-count] {display:none}
-  #guest-hud.w-hud .g-btn {font-size:13px; padding-inline:6px; box-shadow:inset 0 -2px #0003}
-  #guest-hud.w-hud .g-save {gap:0; padding:0; justify-content:start}
+  #guest-hud.w-hud .g-btn {font-size:12px; padding-inline:7px}
+  #guest-hud.w-hud .g-save {gap:3px; padding-inline:4px}
   #guest-hud.w-hud .g-save::before {display:none}
+}
+@media (max-width:900px), (max-height:540px) {
+  #survival-header #guest-hud.w-hud [data-bind] {display:none}
+}
+@media (max-width:699px) {
+  body.touch-mode #survival-header #guest-hud.w-hud {
+    width:100%;
+    justify-content:space-between;
+    gap:5px;
+  }
+  body.touch-mode #guest-hud.w-hud .w-game-info {
+    grid-template-columns:minmax(0,1fr) auto;
+    gap:1px 6px;
+  }
+  body.touch-mode #guest-hud.w-hud [data-count]:not([hidden]) {display:inline}
 }

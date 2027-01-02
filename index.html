@@ -40,22 +40,25 @@
     </div>
 
     <div id="survival-top">
-      <span id="phase-badge">☀️ 第 1 天 · 白天 · 挖矿建掩体</span>
-      <span class="divider" aria-hidden="true">|</span>
+      <span id="phase-badge">☀️ 第 1 天 · 白天</span>
       <span id="phase-timer">2:00</span>
       <span id="weather-badge" data-phase="clear">晴天</span>
       <span id="crouch-status" role="status" hidden>下蹲中</span>
-      <span id="nearby-mobs" hidden>
-        <span class="divider" aria-hidden="true">|</span>
-        <span id="mob-counter"></span>
-      </span>
-      <span class="divider" aria-hidden="true">|</span>
+      <span id="nearby-mobs" hidden><span id="mob-counter"></span></span>
       <span id="castle-key-badge" hidden>🗝️ 城堡钥匙 ×1</span>
-      <span id="mp-status">🟡 连接中...</span>
+    </div>
+
+    <div id="hud-desktop-actions" role="group" aria-label="游戏快捷操作">
+      <button type="button" class="touch-pill" id="btn-backpack-open" aria-label="打开背包 (I)" aria-keyshortcuts="I Shift+1" aria-haspopup="dialog" title="打开背包 (I)">🎒 背包 <kbd>I</kbd></button>
+      <button type="button" id="btn-forge-open" class="btn-forge-quick touch-pill" aria-label="打开制作工作台 (C)" aria-keyshortcuts="C" aria-haspopup="dialog" title="制作工作台 / 神兵强化 (C)">🔨 制作 <kbd>C</kbd></button>
+      <button type="button" class="touch-pill" id="btn-hud-menu" aria-label="打开菜单 (Esc)" aria-keyshortcuts="Escape" aria-controls="overlay">☰ 菜单 <kbd>Esc</kbd></button>
+      <button type="button" class="touch-pill" id="btn-hud-mute" aria-label="静音或取消静音 (M)" aria-keyshortcuts="M" title="按 M 键静音/取消静音" aria-pressed="false">🔊</button>
+    </div>
+
+    <span id="mp-status" role="status" data-hud-warning>🟡 连接中...</span>
+    <div id="hud-service-controls" hidden>
       <button type="button" id="btn-tp-teammate" title="按 T 键或点击立即传送到队友身边">📍 找队友(T)</button>
       <button type="button" class="touch-pill" id="btn-feiyu-summon">召唤肥鱼 (H)</button>
-      <button type="button" class="touch-pill" id="btn-backpack-open" aria-keyshortcuts="I Shift+1" aria-haspopup="dialog" title="按 I 或 ! 打开材料背包">! 背包</button>
-      <button type="button" class="touch-pill" id="btn-hud-mute" title="按 M 键静音/取消静音" aria-pressed="false">🔊</button>
       <button type="button" class="touch-pill" id="btn-team-damage" data-team-damage aria-pressed="false" disabled>我可攻击队友 · 同步中</button>
       <span id="feiyu-status" hidden></span>
     </div>
@@ -90,20 +93,34 @@
         <button type="button" class="touch-pill" id="btn-touch-pause">菜单</button>
       </div>
       <div id="touch-more-drawer" role="group" aria-label="更多操作" hidden>
-        <div id="touch-detail"></div>
-        <button type="button" class="touch-pill" id="btn-touch-workshop" aria-haspopup="dialog">✦ AI 创造工坊</button>
-        <button type="button" class="touch-pill" id="line-toggle">连续建造</button>
-        <button type="button" class="touch-pill" id="team-ping">标记</button>
-        <button type="button" class="touch-pill" id="btn-touch-cam">📷 视角</button>
-        <button type="button" class="touch-pill" id="btn-touch-feiyu">召唤肥鱼</button>
-        <button type="button" class="touch-pill" id="btn-touch-tp">📍 找队友</button>
-        <button type="button" class="touch-pill" id="btn-touch-return-spawn"><span aria-hidden="true">🏠</span> 回到出生点</button>
-        <button type="button" class="touch-pill" data-team-damage aria-pressed="false" disabled>我可攻击队友 · 同步中</button>
-        <div class="room-hints"><div data-team-hint></div><div data-world-mode></div></div>
-        <button type="button" class="touch-pill" id="btn-touch-night">🌙 入夜</button>
-        <button type="button" class="touch-pill" id="btn-touch-day">☀️ 白天</button>
-        <button type="button" class="touch-pill" id="btn-touch-spawn">👾 刷怪</button>
-        <button type="button" class="touch-pill" id="btn-touch-animals">🐷 刷动物</button>
+        <section class="touch-drawer-group" aria-labelledby="touch-group-play">
+          <h3 id="touch-group-play">常用玩法</h3>
+          <button type="button" class="touch-pill" id="btn-touch-workshop" aria-haspopup="dialog">✦ AI 创造工坊</button>
+          <button type="button" class="touch-pill" id="line-toggle">连续建造</button>
+          <button type="button" class="touch-pill" id="team-ping">标记</button>
+        </section>
+        <section class="touch-drawer-group" aria-labelledby="touch-group-team">
+          <h3 id="touch-group-team">伙伴与视野</h3>
+          <button type="button" class="touch-pill" id="btn-touch-cam">📷 视角</button>
+          <button type="button" class="touch-pill" id="btn-touch-tp">📍 找队友</button>
+          <button type="button" class="touch-pill" id="btn-touch-feiyu">召唤肥鱼</button>
+          <button type="button" class="touch-pill" id="btn-touch-return-spawn"><span aria-hidden="true">🏠</span> 回到出生点</button>
+        </section>
+        <section class="touch-drawer-group" aria-labelledby="touch-group-world">
+          <h3 id="touch-group-world">世界状态与规则</h3>
+          <div id="touch-detail"></div>
+          <button type="button" class="touch-pill" data-team-damage aria-pressed="false" disabled>我可攻击队友 · 同步中</button>
+          <div class="room-hints"><div data-team-hint></div><div data-world-mode></div></div>
+          <details class="touch-drawer-fold">
+            <summary>自由试玩控制（入夜 / 白天 / 刷怪 / 刷动物）</summary>
+            <div class="touch-drawer-fold-grid">
+              <button type="button" class="touch-pill" id="btn-touch-night">🌙 入夜</button>
+              <button type="button" class="touch-pill" id="btn-touch-day">☀️ 白天</button>
+              <button type="button" class="touch-pill" id="btn-touch-spawn">👾 刷怪</button>
+              <button type="button" class="touch-pill" id="btn-touch-animals">🐷 刷动物</button>
+            </div>
+          </details>
+        </section>
       </div>
 
       <div id="touch-joystick-zone">
@@ -135,6 +152,37 @@
       <div id="event-banner-title"></div>
       <div id="event-banner-sub"></div>
     </div>
+
+    <div id="info">
+      <div id="info-player-position"></div>
+    </div>
+
+    <div id="survival-bottom">
+      <div id="hp-wrap">
+        <span class="hp-heart" aria-hidden="true">❤️</span>
+        <div id="hp-bar-bg">
+          <div id="hp-bar-fill"></div>
+          <span id="hp-text">100 / 100</span>
+        </div>
+      </div>
+      <div id="score-wrap" hidden>
+        <span id="score-kills">击杀: 0</span>
+        <span id="score-points">队伍积分: 0</span>
+        <span id="feiyu-personal-score">个人积分: 0</span>
+      </div>
+      <div id="resource-wrap" hidden>
+        <div class="res-item" title="煤炭（挖煤矿掉落）">
+          <span class="res-icon">⬛</span>
+          <span class="res-label">煤炭:</span>
+          <strong id="res-coal">0</strong>
+        </div>
+        <div class="res-item" title="铁矿（挖铁矿掉落）">
+          <span class="res-icon">⚪</span>
+          <span class="res-label">铁矿:</span>
+          <strong id="res-iron">0</strong>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- 2D 屏幕空间队友方位追踪浮标 -->
@@ -142,42 +190,6 @@
 
   <div id="hud-toast"></div>
   <div id="held-item-label" aria-live="polite"></div>
-
-  <!-- 右下角坐标 -->
-  <div id="info">
-    <div id="info-player-position"></div>
-  </div>
-
-  <!-- 底部血条与战绩 -->
-  <div id="survival-bottom">
-    <div id="hp-wrap">
-      <span class="hp-heart">❤️</span>
-      <div id="hp-bar-bg">
-        <div id="hp-bar-fill"></div>
-        <span id="hp-text">100 / 100</span>
-      </div>
-    </div>
-    <div id="score-wrap">
-      <span id="score-kills">击杀: 0</span>
-      <span id="score-points">队伍积分: 0</span>
-      <span id="feiyu-personal-score">个人积分: 0</span>
-    </div>
-    <div id="resource-wrap">
-      <div class="res-item" title="煤炭（挖煤矿掉落）">
-        <span class="res-icon">⬛</span>
-        <span class="res-label">煤炭:</span>
-        <strong id="res-coal">0</strong>
-      </div>
-      <div class="res-item" title="铁矿（挖铁矿掉落）">
-        <span class="res-icon">⚪</span>
-        <span class="res-label">铁矿:</span>
-        <strong id="res-iron">0</strong>
-      </div>
-      <button type="button" id="btn-forge-open" class="btn-forge-quick" title="制作工作台 / 神兵强化 (快捷键 C)">
-        🔨 制作/强化
-      </button>
-    </div>
-  </div>
 
   <template id="backpack-utility-icons">
     <svg data-item-icon="ladder" viewBox="0 0 16 16" shape-rendering="crispEdges">
@@ -260,6 +272,7 @@
         <span class="slot-key">8</span>
         <span class="slot-count" id="toolbar-count-8">0</span>
       </div>
+      <div class="toolbar-divider" aria-hidden="true"></div>
       <div class="toolbar-slot selected" id="toolbar-0" title="铁镐（挖方块/近战）">
         <img class="toolbar-icon" src="textures/pickaxe.png" alt="铁镐">
         <span class="slot-key">0</span>
@@ -305,9 +318,128 @@
     </div>
   </div>
 
+  <div id="hud-key-hints" role="group" aria-label="操作提示">
+    <span>左键 挖/打 · 右键 放置/交互 · <kbd>I</kbd> 背包 · <kbd>C</kbd> 制作 · <kbd>Esc</kbd> 菜单</span>
+    <button type="button" id="btn-dismiss-hints" aria-label="关闭操作提示">✕</button>
+  </div>
+
   <!-- 暂停 / 开局说明浮层 -->
   <div id="overlay" class="first-entry">
-    <div id="instructions">
+    <div id="instructions" class="pause-section" aria-labelledby="pause-title">
+      <header class="pause-header-bar">
+        <h1 id="pause-title">虫子的世界</h1>
+        <div class="pause-summary" id="pause-summary-meta">击杀: 0 · 队伍积分: 0 · 煤炭: 0 · 铁矿: 0</div>
+        <p class="subtitle">与伙伴一起采集、建造，守住每一个夜晚。</p>
+      </header>
+      <button type="button" id="btn-start-game">点击开始</button>
+
+      <section class="pause-feature-grid" aria-label="游戏功能">
+        <button type="button" class="save-btn pause-feature" id="btn-pause-backpack" aria-haspopup="dialog">
+          <span>🎒 背包</span><small>装备 · 快捷栏</small>
+        </button>
+        <button type="button" class="save-btn pause-feature" id="btn-pause-forge" aria-haspopup="dialog">
+          <span>🔨 制作工作台</span><small>合成 · 强化</small>
+        </button>
+        <button type="button" class="save-btn pause-feature" id="btn-world-workshop" aria-haspopup="dialog">
+          <span>✦ AI 创造工坊</span><small>改规则与玩法</small>
+        </button>
+        <button type="button" class="save-btn pause-feature" id="btn-quests" aria-haspopup="dialog">
+          <span>⚑ 任务</span><small>活动 · 战报</small>
+        </button>
+        <button type="button" class="save-btn pause-feature" id="btn-arcade" aria-keyshortcuts="O" aria-haspopup="dialog">
+          <span>☁ 小游戏</span><small>联机大厅</small>
+        </button>
+      </section>
+
+      <div class="mp-name-bar" role="group" aria-label="联机协作">
+        <label for="player-name-input">角色昵称</label>
+        <input id="player-name-input" type="text" maxlength="16" placeholder="输入昵称" />
+        <div class="mp-presets">
+          <button type="button" class="mp-preset-btn" id="btn-name-hb">🐷 HB 猪八戒<small>九齿钉耙</small></button>
+          <button type="button" class="mp-preset-btn" id="btn-name-hyf">🐒 HYF 孙悟空<small>如意金箍棒</small></button>
+          <button type="button" class="mp-preset-btn" id="btn-name-st">📿 ST 沙僧<small>月牙铲</small></button>
+          <button type="button" class="mp-preset-btn" id="btn-name-ts">🪷 TS 唐僧<small>九环锡杖</small></button>
+        </div>
+      </div>
+
+      <section class="pause-pref-row" aria-label="快捷操作与偏好">
+        <div class="pause-travel">
+          <button type="button" class="save-btn" id="btn-return-spawn" aria-keyshortcuts="Enter" title="按回车键（Enter / Return）回到初始出生点，保留床的重生位置"><span aria-hidden="true">🏠</span> 回到出生点 <kbd aria-hidden="true">回车 ↵</kbd></button>
+          <button type="button" class="save-btn" id="btn-pause-tp">📍 找队友</button>
+          <button type="button" class="save-btn" id="btn-pause-feiyu">🐟 召唤肥鱼</button>
+          <div id="return-spawn-status" role="status"></div>
+        </div>
+        <div class="sound-panel">
+          <button type="button" class="save-btn" id="btn-sound-mute" aria-pressed="false">🔊 音效开启</button>
+          <label class="sound-slider-wrap" for="sound-volume-slider">
+            <span>音量</span>
+            <input type="range" id="sound-volume-slider" min="0" max="100" value="100" />
+            <strong id="sound-volume-label">100%</strong>
+          </label>
+        </div>
+        <div class="pause-switches">
+          <button type="button" class="pause-switch" id="toggle-hud-hints" role="switch" aria-checked="true" aria-controls="hud-key-hints">操作提示</button>
+          <button type="button" class="pause-switch" id="toggle-hud-coords" role="switch" aria-checked="false" aria-controls="info">显示坐标</button>
+        </div>
+      </section>
+
+      <details class="pause-accordion">
+        <summary>⌨️ 按键与玩法速查</summary>
+        <div class="controls-grid">
+          <div>
+            <strong>移动与视野</strong>
+            <p><span>WASD</span> 移动 · <span>SHIFT</span> 冲刺</p>
+            <p><span>SPACE</span> 跳跃 / 爬梯</p>
+            <p><span>X</span> 按住下蹲 · <span>F5</span> 视角</p>
+          </div>
+          <div>
+            <strong>背包与战斗</strong>
+            <p><span>I</span> 背包 · <span>C</span> 制作工作台</p>
+            <p><span>1–8</span> 材料 · <span>0</span> 铁镐</p>
+            <p><span>9</span> 神兵 · <span>V</span> 弓 · <span>Q</span> 快切</p>
+          </div>
+          <div>
+            <strong>互动与协作</strong>
+            <p><span>E / 右键</span> 木门 · TNT · 肥鱼商店</p>
+            <p><span>H / F</span> 召唤 / 问候肥鱼</p>
+            <p><span>T</span> 找队友 · <span>回车 ↵</span> 回到出生点</p>
+          </div>
+          <div>
+            <strong>游戏与设置</strong>
+            <p><span>Esc</span> 菜单 · <span>M</span> 静音</p>
+            <p><span>U</span> 调试 · <span>N / G</span> 入夜 / 白天</p>
+            <p><span>B / P</span> 刷怪 / 刷动物</p>
+          </div>
+          <div>
+            <strong>生存技巧</strong>
+            <p>砍树挖土，收集材料建造掩体。</p>
+            <p>敲树叶有概率掉落 🍎 仙桃回血。</p>
+            <p>持盾怪会格挡正面伤害，试着从侧后方攻击。</p>
+          </div>
+          <div>
+            <strong>触屏与存档</strong>
+            <p>手机 / iPad 使用左下摇杆移动，右侧按钮操作。</p>
+            <p>点「更多」切换视角或寻找队友。</p>
+            <p>切后台会自动存档，也可在世界设置中手动存档。</p>
+          </div>
+        </div>
+      </details>
+
+      <details class="pause-accordion">
+        <summary>⚙️ 世界设置与高级项</summary>
+        <div class="save-panel">
+          <div class="save-status-line" id="save-status-text">📱 自动存档准备中...</div>
+          <div class="save-btn-row">
+            <button type="button" class="save-btn save-btn-primary" id="btn-save-now">💾 立即存档</button>
+            <button type="button" class="save-btn" id="btn-load-now">📂 读取存档</button>
+            <button type="button" class="save-btn" data-team-damage aria-pressed="false" disabled>我可攻击队友 · 同步中</button>
+            <button type="button" class="save-btn" id="btn-pause-skip-first-night" hidden>跳过引导</button>
+            <button type="button" class="save-btn" id="btn-replay-guide" hidden>重看引导</button>
+            <button type="button" class="save-btn" id="btn-toggle-debug">🛠️ 调试面板</button>
+            <button type="button" class="save-btn save-btn-danger" id="btn-reset-save">🔄 重置角色</button>
+          </div>
+          <div class="room-hints"><div data-team-hint></div><div data-world-mode></div></div>
+        </div>
 <!-- yfh-space-nav:start -->
 <style>
 .yfh-space-nav {
@@ -409,12 +541,12 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
-#instructions > .yfh-space-nav {
+#instructions .yfh-space-nav {
   justify-content: center;
   margin-block-end: 12px;
   cursor: default;
 }
-#instructions > .yfh-space-nav ul {
+#instructions .yfh-space-nav ul {
   max-block-size: min(55dvh, 15rem);
   overflow: auto;
   overscroll-behavior: contain;
@@ -423,70 +555,22 @@
 </style>
 <script>
   (() => {
-    const navigation = document.querySelector('#instructions > .yfh-space-nav');
+    const navigation = document.querySelector('#instructions .yfh-space-nav');
     for (const type of ['click', 'mousedown', 'pointerdown', 'touchstart', 'touchend', 'keydown', 'keyup', 'wheel']) {
       navigation.addEventListener(type, event => event.stopPropagation());
     }
   })();
 </script>
 <!-- yfh-space-nav:end -->
-      <h1>虫子的世界</h1>
-      <p class="subtitle">纯合作联机守夜 · 砍树挖土攒材料建造，敲树叶有概率掉 🍎 仙桃回血</p>
-      <div class="mp-name-bar">
-        <label for="player-name-input">角色昵称</label>
-        <input id="player-name-input" type="text" maxlength="16" placeholder="输入昵称" />
-        <div class="mp-presets">
-          <button type="button" class="mp-preset-btn" id="btn-name-hb">🐷 HB 猪八戒<small>九齿钉耙</small></button>
-          <button type="button" class="mp-preset-btn" id="btn-name-hyf">🐒 HYF 孙悟空<small>如意金箍棒</small></button>
-          <button type="button" class="mp-preset-btn" id="btn-name-st">📿 ST 沙僧<small>月牙铲</small></button>
-          <button type="button" class="mp-preset-btn" id="btn-name-ts">🪷 TS 唐僧<small>九环锡杖</small></button>
-        </div>
-      </div>
-      <div class="save-panel">
-        <div class="save-status-line" id="save-status-text">📱 自动存档准备中...</div>
-        <div class="save-btn-row">
-          <button type="button" class="save-btn save-btn-primary" id="btn-save-now">💾 立即存档</button>
-          <button type="button" class="save-btn" id="btn-load-now">📂 读取存档</button>
-          <button type="button" class="save-btn" data-team-damage aria-pressed="false" disabled>我可攻击队友 · 同步中</button>
-          <button type="button" class="save-btn" id="btn-world-workshop" aria-haspopup="dialog">✦ AI 创造工坊</button>
-          <button type="button" class="save-btn" id="btn-arcade" aria-keyshortcuts="O" aria-haspopup="dialog">☁ 小游戏</button>
-          <button type="button" class="save-btn" id="btn-quests" aria-haspopup="dialog">⚑ 任务</button>
-          <button type="button" class="save-btn" id="btn-pause-backpack" aria-haspopup="dialog">! 背包</button>
-          <button type="button" class="save-btn" id="btn-return-spawn" aria-keyshortcuts="Enter" title="按回车键（Enter / Return）回到初始出生点，保留床的重生位置"><span aria-hidden="true">🏠</span> 回到出生点 <kbd aria-hidden="true">回车 ↵</kbd></button>
-          <button type="button" class="save-btn" id="btn-pause-skip-first-night" hidden>跳过引导</button>
-          <button type="button" class="save-btn" id="btn-replay-guide" hidden>重看引导</button>
-          <button type="button" class="save-btn" id="btn-toggle-debug">🛠️ 调试面板</button>
-          <button type="button" class="save-btn save-btn-danger" id="btn-reset-save">🔄 重置角色</button>
-        </div>
-        <div id="return-spawn-status" role="status"></div>
-        <div class="room-hints"><div data-team-hint></div><div data-world-mode></div></div>
-        <div class="sound-panel">
-          <button type="button" class="save-btn" id="btn-sound-mute" aria-pressed="false">🔊 音效开启</button>
-          <label class="sound-slider-wrap" for="sound-volume-slider">
-            <span>音量</span>
-            <input type="range" id="sound-volume-slider" min="0" max="100" value="100" />
-            <strong id="sound-volume-label">100%</strong>
-          </label>
-        </div>
-      </div>
-      <div class="controls-grid">
-        <div><span>WASD</span> 移动 &nbsp;|&nbsp; <span>SHIFT</span> 冲刺 &nbsp;|&nbsp; <span>SPACE</span> 跳跃 / 爬梯 &nbsp;|&nbsp; <span>X</span> 按住下蹲</div>
-        <div><span>I / !</span> 背包 &nbsp;|&nbsp; <span>1–8</span> 自选材料 &nbsp;|&nbsp; <span>0</span> 铁镐 &nbsp;|&nbsp; <span>9</span> 神兵 &nbsp;|&nbsp; <span>V</span> 弓 &nbsp;|&nbsp; <span>Q</span> 快切</div>
-        <div><span>C</span> 制作工作台 &nbsp;|&nbsp; <span>E / 右键</span> 木门 · TNT · 肥鱼商店 &nbsp;|&nbsp; <span>F5</span> 视角</div>
-        <div><span>H / F</span> 召唤/问候肥鱼 &nbsp;|&nbsp; <span>T</span> 找队友 &nbsp;|&nbsp; <span>M</span> 静音 &nbsp;|&nbsp; <span>U</span> 调试</div>
-        <div><span>回车 ↵</span> 回到出生点 &nbsp;|&nbsp; <span>N / G</span> 入夜/白天 &nbsp;|&nbsp; <span>自动存档</span> 切后台或点菜单存/读档</div>
-        <div><span>持盾怪</span> 正面会格挡部分近战伤害，从侧面或背后攻击。</div>
-        <div><span>iPad / 手机</span> 支持左下摇杆、更多 → 视角 / 菜单 与跨设备云端同步</div>
-      </div>
-      <button type="button" id="btn-start-game">点击开始</button>
-      <fieldset id="weather-test-controls" hidden>
-        <legend>本地天气测试</legend>
-        <div class="weather-test-buttons">
-          <button type="button" class="save-btn" data-test-weather="rain" aria-pressed="false">小雨</button>
-          <button type="button" class="save-btn" data-test-weather="storm" aria-pressed="false">雷暴</button>
-          <button type="button" class="save-btn" data-test-weather="auto" aria-pressed="true">自动</button>
-        </div>
-      </fieldset>
+        <fieldset id="weather-test-controls" hidden>
+          <legend>本地天气测试</legend>
+          <div class="weather-test-buttons">
+            <button type="button" class="save-btn" data-test-weather="rain" aria-pressed="false">小雨</button>
+            <button type="button" class="save-btn" data-test-weather="storm" aria-pressed="false">雷暴</button>
+            <button type="button" class="save-btn" data-test-weather="auto" aria-pressed="true">自动</button>
+          </div>
+        </fieldset>
+      </details>
     </div>
   </div>
 
@@ -532,7 +616,7 @@
   <div id="forge-modal" role="dialog" aria-modal="true" aria-label="制作工作台" class="forge-modal-hidden">
     <div class="forge-modal-content">
       <div class="forge-header">
-        <h2>制作工作台 · 西游神兵炉</h2>
+        <h2>🔨 制作工作台</h2>
         <span class="forge-gems">◆ 钻石 × <strong id="forge-diamond">0</strong></span>
         <button type="button" aria-label="关闭" class="forge-close-btn" id="btn-forge-close">✕</button>
       </div>
@@ -680,7 +764,8 @@
 
   <dialog id="backpack-dialog" aria-labelledby="backpack-title" aria-describedby="backpack-instructions">
     <header class="backpack-header">
-      <h2 id="backpack-title">背包</h2>
+      <h2 id="backpack-title">🎒 背包</h2>
+      <button type="button" class="touch-pill backpack-go-forge" id="btn-backpack-go-forge">去制作工作台 →</button>
       <form method="dialog"><button type="submit" class="touch-pill" autofocus>关闭</button></form>
     </header>
     <section class="backpack-health" aria-label="钻石强化生命">
@@ -703,7 +788,7 @@
       <h3>药水 · 饮用需 3 秒</h3>
       <div id="potion-list"></div>
     </section>
-    <p id="backpack-instructions">先选方块或投掷药水，再点 1–8 号格（双击快装）。0 号铁镐、9 号武器固定。</p>
+    <p id="backpack-instructions">点一下物品，再点下方 1–8 号格装备（双击快装）。0 号铁镐、9 号神兵固定。</p>
     <div id="backpack-materials" class="backpack-materials" aria-label="方块和投掷药水"></div>
     <p id="backpack-item-desc" class="backpack-item-desc"></p>
     <dl id="backpack-resources" class="backpack-resources" aria-label="制作材料和钥匙"></dl>
