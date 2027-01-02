@@ -16,11 +16,70 @@ function cover(friend = false) {
     (friend ? '<use href="#player" x="235" y="151" color="#ff9155"/>' : '') + '</svg></div>';
 }
 
-function page(ui, user, contents) {
+function page(ui, user, contents, menuOptions = {}) {
+  const account = !user ? '<button type="button" class="w-top-login" data-login>登录</button>' :
+    '<div class="w-menu-wrap">' +
+    '<button type="button" class="w-identity" data-menu aria-haspopup="menu" aria-expanded="false">' +
+    portrait + '<span data-user></span><span class="w-caret" aria-hidden="true">▾</span></button>' +
+    '<div class="w-menu" role="menu" hidden>' +
+    (user.guest ?
+      (menuOptions.bindEnabled ? '<button type="button" role="menuitem" data-menu-bind class="w-menu-hl">绑定账号保存进度</button>' : '') +
+      '<button type="button" role="menuitem" data-menu-login>切换 / 登录已有账号</button>' +
+      '<button type="button" role="menuitem" data-forget class="w-menu-dim">忘记此设备的游客身份</button>' :
+      '<button type="button" role="menuitem" data-exit>' +
+      (menuOptions.guestAvailable ? '退出账号，继续游客进度' : '退出账号') + '</button>') +
+    '</div></div>';
   ui.display('<div class="guest-view w-page">' + sprite +
-    '<header class="g-row spread w-heading"><h1>小虫子的世界</h1><div class="w-identity">' +
-    portrait + '<span data-user></span></div></header>' + contents + '</div>');
-  ui.find('[data-user]').textContent = user?.nickname || (user?.guest ? '游客' : '新玩家');
+    '<header class="g-row spread w-heading"><h1>虫子的世界</h1>' + account + '</header>' + contents + '</div>');
+  const root = ui.find('.w-page');
+  for (const button of root.querySelectorAll('[data-login]')) button.onclick = () => ui.login();
+  on(root, 'bind', () => ui.bind());
+  if (!user) return root;
+
+  ui.find('[data-user]').textContent = user.nickname || (user.guest ? '游客' : '新玩家');
+  const menuWrap = root.querySelector('.w-menu-wrap');
+  const toggle = menuWrap.querySelector('[data-menu]');
+  const menu = menuWrap.querySelector('.w-menu');
+  const doc = root.ownerDocument;
+  const Observer = doc.defaultView?.MutationObserver;
+  const removal = Observer && new Observer(() => {
+    if (!root.isConnected) setOpen(false);
+  });
+
+  function outside(e) {
+    if (!root.isConnected || !menuWrap.contains(e.target)) setOpen(false);
+  }
+  function setOpen(open) {
+    menu.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+
+    if (open) {
+      doc.addEventListener('click', outside, true);
+      doc.addEventListener('focusin', outside, true);
+      removal?.observe(doc, { childList:true, subtree:true });
+      menu.querySelector('[role="menuitem"]')?.focus();
+    } else {
+      doc.removeEventListener('click', outside, true);
+      doc.removeEventListener('focusin', outside, true);
+      removal?.disconnect();
+    }
+  }
+  toggle.onclick = () => setOpen(menu.hidden);
+  menuWrap.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || menu.hidden) return;
+    e.stopPropagation();
+    setOpen(false);
+    toggle.focus();
+  });
+  const select = handler => () => {
+    setOpen(false);
+    return handler();
+  };
+  on(root, 'menu-bind', select(() => ui.bind()));
+  on(root, 'menu-login', select(() => ui.login()));
+  on(root, 'forget', select(() => ui.forget()));
+  on(root, 'exit', select(() => ui.logout()));
+  return root;
 }
 
 function on(root, key, handler) {
@@ -51,10 +110,9 @@ async function load(ui, key, data, done, retry) {
 }
 
 const loading = '<div class="w-empty" data-loading role="status">正在读取…</div>';
-const visitButton = action('lobby', '大厅参观');
-const pasteButton = action('paste', '使用邀请链接');
+const visitButton = action('lobby', '大厅逛逛');
+const pasteButton = action('paste', '粘贴邀请链接');
 const shareButton = action('share', '邀请好友一起玩');
-const localButton = action('solo', '本机单机', 'quiet');
 
 function showPaste(ui, back) {
   ui.display(panel('<h2>使用邀请链接</h2><form class="g-stack" autocomplete="off">' +
@@ -120,11 +178,11 @@ function card(world, type, features, ui, back) {
 }
 
 export function showWorldLobby(features, ui, info, restore) {
-  page(ui, features.user, '<div class="g-row spread"><h2>参观大厅</h2>' + action('back', '回到首页') +
+  const root = page(ui, features.user, '<div class="g-row spread"><h2>参观大厅</h2>' + action('back', '回到首页') +
     '</div><p>看看大家的世界。想一起建造？请房主发一条邀请链接。</p>' +
     '<div class="w-list" data-public>' + loading + '</div>' +
-    (features.inviteEnabled ? pasteButton : ''));
-  const root = ui.find('.w-page');
+    (features.inviteEnabled ? pasteButton : ''),
+    { bindEnabled: features.bindEnabled, guestAvailable: features.guestAvailable });
   const list = ui.find('[data-public]');
   on(root, 'back', () => showWorldHome(features, ui, '', '[data-lobby]'));
   on(root, 'paste', () => showPaste(ui, () => showWorldLobby(features, ui, '', '[data-paste]')));
@@ -139,37 +197,28 @@ export function showWorldLobby(features, ui, info, restore) {
 export function showWorldHome(features, ui, info, restore) {
   const { user, guestEnabled, guestAvailable, inviteEnabled, bindEnabled } = features;
   const create = !user?.hasHome;
-  const login = action('login', user ? '已有账号登录' : '登录', 'quiet');
   const createButton = action('start', '创建世界', 'primary go');
-  const guestNote = '<p>换设备前注册保留进度。清除浏览器数据或换浏览器后，可能找不回游客身份。</p>';
+  const links = visitButton + (inviteEnabled ? pasteButton : '');
+  let contents;
   if (!user) {
     const canStart = guestEnabled || guestAvailable;
-    page(ui, user, '<div class="w-card w-start">' + cover(true) + '<div class="w-body">' +
-      '<h2>从这里开始</h2><p>' + (canStart ? '一个人先盖间小屋，再叫朋友来搭桥。' : '请登录后开始游戏。') + '</p>' +
-      (canStart ? action('start', guestAvailable ? '继续游客进度' : '开始游戏', 'primary go') :
-        action('login', '登录', 'primary')) +
-      '<div class="w-actions">' + (canStart && inviteEnabled ? action('create', '创建并邀请') : '') +
-      (inviteEnabled ? pasteButton : '') + '</div>' + visitButton +
-      '<div class="w-links">' + (canStart ? login : '') + (bindEnabled ? action('register', '注册', 'quiet') : '') +
-      localButton + '</div><p>' + (canStart ? '游客也能玩，联机进度会自动保存。' : '') +
-      '本机单机只保存在这台设备。</p></div></div>');
+    contents = '<div class="w-hero-card"><div class="w-hero-art">' + cover(true) + '</div>' +
+      '<div class="w-hero-body"><h2>虫子的世界</h2>' +
+      '<p class="w-slogan">' + (canStart ? '点一下立刻开玩，发条链接就和朋友一起造' : '请登录后开始游戏。') + '</p>' +
+      (canStart ? action('start', guestAvailable ? '继续游玩' : '开始游戏', 'primary go w-hero-go') :
+        action('login', '登录', 'primary w-hero-go')) +
+      '<div class="w-hero-links">' + links + '</div>' +
+      '<p class="w-foot-note">免注册自动云端保存 · 随时可发链接拉朋友一起建</p></div></div>';
   } else {
-    page(ui, user, '<div data-lists>' + loading + '</div><div class="w-links">' +
-      visitButton + (inviteEnabled ? pasteButton : '') + localButton + '</div>' +
-      (user.guest ? '<div class="w-account">' + guestNote + '<div class="w-links">' +
-        (bindEnabled ? action('bind', '注册保留进度', 'mint') : '') + login +
-        action('forget', '忘记此设备的游客身份', 'quiet') + '</div></div>' :
-        '<div class="w-links">' + action('exit', guestAvailable ? '退出账号，继续游客进度' : '退出账号', 'quiet') + '</div>'));
+    contents = (user.guest && bindEnabled ? '<div class="w-bind-bar">' +
+      '<span>换设备或清缓存前<span class="w-bind-detail">请先绑定账号</span></span>' +
+      '<button type="button" class="g-btn mint" data-bind>注册保留进度 →</button></div>' : '') +
+      '<div data-lists>' + loading + '</div><div class="w-links">' + links + '</div>';
   }
-  const root = ui.find('.w-page');
-  on(root, 'create', () => ui.submit(async () => {
-    const world = await ui.create();
-    if (root.isConnected && world) showWorldOwner(world, features, ui, () => ui.home());
-  }));
+  const root = page(ui, user, contents, { bindEnabled, guestAvailable });
   on(root, 'lobby', () => showWorldLobby(features, ui));
   on(root, 'paste', () => showPaste(ui, () => showWorldHome(features, ui, '', '[data-paste]')));
-  for (const key of ['solo', 'login', 'register', 'bind', 'forget', 'start']) on(root, key, () => ui[key]());
-  on(root, 'exit', () => ui.logout());
+  on(root, 'start', () => ui.start());
   if (info) ui.report(info);
   focus(root, restore);
   if (!user) return;

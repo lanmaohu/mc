@@ -113,7 +113,22 @@
 #account-screen .art {min-height:355px}
 #account-screen .land {pointer-events:none}
 #account-screen .tabs b {align-self:end}
-#account-screen .nick {overflow-wrap:anywhere}
+#account-screen .pick form > label {
+  display:flex; align-items:center; gap:12px; width:min(100%,380px);
+  margin:12px 0 4px; font-weight:600; white-space:nowrap;
+}
+#account-screen .pick input[name=nickname] {flex:1; min-width:0; margin:0}
+#account-screen .role-preview-link {
+  display:inline-flex; align-items:center; min-height:44px; padding:0;
+  color:var(--s); font-size:13px; text-underline-offset:3px;
+}
+#account-screen .role-preview-link:is(:hover,:focus-visible) {color:var(--t)}
+#account-screen .role-preview-link:focus-visible {outline:2px solid var(--t); outline-offset:2px}
+@media (max-width:360px) {
+  #account-screen .pick form > label {gap:8px; margin:6px 0 2px; font-size:13px}
+  #account-screen .pick input[name=nickname] {padding-inline:8px}
+  #account-screen .pick .bar>div:last-child {gap:4px; font-size:13px}
+}
 #account-screen .wrap [aria-busy=true] {cursor:wait}
 #account-screen .form {padding-bottom:10px}
 @media(max-width:740px) {
@@ -315,6 +330,44 @@
 @media (max-height:460px) {
   #account-screen .g-panel form:focus-within [type=submit] {position:sticky; bottom:5px; z-index:1}
   #account-screen input {scroll-margin:8px 0 64px}
+}
+
+#account-screen {
+  --honey:var(--a);
+  --mint:var(--t);
+  --line:var(--l);
+  --muted:var(--s);
+}
+
+#account-screen .g-dialog,
+#account-screen .g-panel:has(> .g-auth-tabs),
+#account-screen .w-dialog:has(> .g-auth-tabs) {
+  width:100%; max-width:440px; margin:auto; gap:10px;
+}
+#account-screen .g-auth-tabs {display:flex; gap:8px; align-items:stretch}
+#account-screen .g-auth-tabs .g-btn {flex:1; min-width:0; padding-inline:6px}
+#account-screen .g-auth-tabs .g-btn[aria-selected="true"] {
+  color:var(--honey); border-color:var(--honey); background:#131833;
+}
+#account-screen .guest-view .auth-hint {
+  padding:8px 10px; background:#131833; border-left:3px solid var(--line);
+  color:var(--muted); font-size:13px; line-height:1.6;
+}
+#account-screen .auth-help {
+  color:var(--muted); font-size:13px; line-height:1.5; text-align:center;
+}
+#account-screen .auth-help button {
+  display:inline-flex; align-items:center; justify-content:center; vertical-align:middle;
+  min-height:44px; padding-inline:4px; color:var(--muted); font-size:inherit;
+  text-decoration:underline; text-underline-offset:3px;
+}
+#account-screen .auth-help button:is(:hover,:focus-visible) {color:var(--mint)}
+#account-screen .g-panel button.minor[hidden] {display:none}
+@media (max-width:360px) {
+  #account-screen .g-auth-tabs {gap:6px}
+  #account-screen .g-auth-tabs .g-btn {padding-inline:4px; font-size:13px}
+  #account-screen .auth-help {font-size:12px}
+  #account-screen .auth-help button {padding-inline:2px}
 }
 
 /* Play HUD lives in the survival header. The pause menu always has all actions. */

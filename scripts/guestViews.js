@@ -7,20 +7,18 @@ export const action = (key, label, kind = '', type = 'button') =>
   '<button type="' + type + '" class="g-btn ' + kind + '" data-' + key + '>' + label + '</button>';
 export const panel = (html, extra = '') => '<article class="guest-view g-panel ' + extra + '">' + html + '</article>';
 const startArrow = '<svg width="18" height="18" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M2 0h2v2h2v2h3v1h2v2H9v1H6v2H4v2H2z"/></svg>';
-const solo = action('solo', '本机单机');
 const login = action('login', '老玩家登录');
 const note = '清除浏览器数据、换浏览器或长期不来，可能找不回进度。换设备前请先绑定。';
 
 export function firstVisit(connected) {
-  return '<section class="guest-view g-hero" aria-label="小虫子的世界启动页">' +
+  return '<section class="guest-view g-hero" aria-label="虫子的世界启动页">' +
     '<div class="g-art">' + house + '<div class="g-caption"><span>和朋友一起盖房子</span><span>私人世界　·　持链接可加入</span></div></div>' +
     '<div class="g-entry"><div><strong class="g-online"><span class="g-dot"></span>' +
-    (connected ? '在线私人世界' : '暂时无法连接服务器') + '</strong>' +
-    '<h1>小虫子的世界</h1><p class="g-sub">一个人先盖间小屋，再叫朋友来搭桥。</p></div>' +
-    '<div class="g-stack">' + (connected ? action('start', startArrow + '直接开玩', 'primary') +
-      '<p>不用注册，进度自动保存。清除浏览器数据或换设备前，记得先绑定账号。</p>' :
-      action('retry', '重试', 'primary') + '<p>请检查网络后重试。联机进度与本机单机分开保存。</p>') +
-    '<div class="g-duo">' + login + solo + '</div><p class="g-small">本机单机只存在这台设备，不能邀请好友。</p>' +
+    (connected ? '在线私人世界' : '暂时连不上游戏服务器') + '</strong>' +
+    '<h1>虫子的世界</h1>' + (connected ? '<p class="g-sub">一个人先盖间小屋，再叫朋友来搭桥。</p>' : '') + '</div>' +
+    '<div class="g-stack">' + (connected ?
+      action('start', startArrow + '开始游戏', 'primary') + action('login', '登录') :
+      action('retry', '重新连接', 'primary') + '<p>请检查网络后重试，你的云端进度不会丢失。</p>') +
     '</div></div></section>';
 }
 
@@ -44,7 +42,7 @@ export function returning({ user, bindEnabled, guestAvailable }) {
       '<div class="g-row">' + (bindEnabled ? action('bind', '绑定账号', 'primary') : '') + login + '</div></div>' +
       '<p class="g-small">公共设备会保留游客身份。微信与系统浏览器的进度可能不同。</p>' :
       guestAvailable ? '<p>游客进度在这台设备上单独保留，退出账号后可继续。</p>' : '') +
-    '<div class="g-row spread">' + solo + (guest ? action('forget', '忘记此设备的游客身份', 'quiet') :
+    '<div class="g-row spread">' + (guest ? action('forget', '忘记此设备的游客身份', 'quiet') :
       action('exit', guestAvailable ? '退出账号，继续游客进度' : '退出账号', 'quiet')) + '</div>');
 }
 
@@ -60,7 +58,7 @@ export function invitationCard(status) {
     offline: ['房主暂时离线', '房主还没回来', '等房主上线后再试。重试只会查看邀请。'],
     lost: ['请重新打开', '请重新打开原邀请链接', '为保护朋友的世界，邀请链接不会保留在这里。'],
     disabled: ['暂时关闭', '现在不能接受邀请', '可以先回首页，稍后再打开原链接。'],
-    network: ['连接失败', '暂时无法查看邀请', '请检查网络后重试，也可以回首页玩本机单机。'],
+    network: ['连接失败', '暂时无法查看邀请', '请检查网络后重试。'],
     invalid: ['链接已失效', '这张邀请已失效，请朋友发个新的', '旧链接已过期，或房主更换、停止了邀请。']
   }[status] || ['链接已失效', '这张邀请已失效，请朋友发个新的', '请重新打开原邀请链接。'];
   return panel('<div class="g-row"><span class="g-tag warn" data-seats>' + tag + '</span></div>' +
@@ -74,19 +72,28 @@ export function confirmView(label, cancel = '取消', danger = false) {
     action('confirm', label, danger ? 'danger' : 'primary') + action('back', cancel) + '</div>');
 }
 
-export function bindingView(fields, worldsEnabled = false) {
-  if (worldsEnabled) return panel('<h2>注册保留进度</h2>' +
+export function authTabs(active, showRegister = true) {
+  const register = showRegister && active === 'register';
+  return '<div class="g-auth-tabs" role="tablist" aria-label="账号操作">' +
+    '<button type="button" class="g-btn" role="tab" data-login data-tab-login aria-selected="' + !register + '">登录</button>' +
+    (showRegister ? '<button type="button" class="g-btn" role="tab" data-tab-register aria-selected="' + register + '">注册保留进度</button>' : '') +
+    '</div>';
+}
+
+export function bindingView(fields, worldsEnabled = false, inWorld = true) {
+  const tabs = inWorld ? '' : authTabs('register');
+  if (worldsEnabled) return panel((tabs || '<h2>注册保留进度</h2>') +
     '<p>不用邀请码。换设备登录后，创建和加入的世界、角色与背包都能找回来。</p>' +
     '<form class="g-stack">' + fields + action('create', '注册保留进度', 'primary', 'submit') +
     action('back', '暂不注册') + '</form>' +
     '<div class="w-account"><p>已有账号？想保留本次游客进度，请先注册。登录其他账号不会合并进度或转移编辑权。</p>' +
-    action('login', '已有账号登录') + '</div>', 'w-dialog');
-  return panel('<div class="g-row spread"><h2>绑定账号</h2><span class="g-tag sky">自愿开启 · 可随时跳过</span></div>' +
+    (inWorld ? action('login', '已有账号登录') : '') + '</div>', 'w-dialog');
+  return panel(tabs + '<div class="g-row spread"><h2>绑定账号</h2><span class="g-tag sky">自愿开启 · 可随时跳过</span></div>' +
     '<p>不用邀请码。保留你的私人世界、角色和在朋友家的背包。再去朋友家仍需要邀请。</p>' +
     '<form class="g-stack">' + fields +
     action('create', '创建账号并保留进度', 'primary', 'submit') + action('back', '暂不绑定') + '</form>' +
     '<div class="g-card"><strong>已有账号？</strong><p>登录原账号，两份进度分开保留，不会合并进度。退出账号后，还能在这个浏览器继续游客进度。</p>' +
-    action('login', '使用已有账号登录') + '</div>');
+    (inWorld ? action('login', '使用已有账号登录') : '') + '</div>');
 }
 
 export function boundView(playing, worldsEnabled = false) {

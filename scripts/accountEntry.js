@@ -13,7 +13,7 @@ import {
   bindGuest, clearInvitation, clearStartId, clock, entryError, flushPrivate,
   readOnce, rememberDestination, startGuest, takeDestination, takeInvitation, takeWorldLink
 } from './guestSession.js';
-import { action, bindingView, boundView, confirmView, firstVisit, invitationCard, panel, returning } from './guestViews.js';
+import { action, authTabs, bindingView, boundView, confirmView, firstVisit, invitationCard, panel, returning } from './guestViews.js';
 import { attachPrivatePanel, expiry } from './guestPanel.js';
 
 import { showWorldHome, showWorldLobby } from './worldViews.js';
@@ -66,7 +66,7 @@ function display(content) {
   if (heading) {
     heading.id ||= 'account-dialog-title';
     wrap.setAttribute('aria-labelledby', heading.id);
-  } else wrap.setAttribute('aria-label', '小虫子的世界');
+  } else wrap.setAttribute('aria-label', '虫子的世界');
   wrap.focus({ preventScroll: true });
   screen.scrollTop = 0;
 }
@@ -215,7 +215,7 @@ const credentials = (fresh, reset = false, binding = false) =>
   (fresh ? '<p id="password-error" role="alert"></p><p id="password-hint">4 位数字也可以，长密码更安全。</p>' : '');
 const submitButton = text => '<button type="submit" class="btn">' + text + '</button>';
 const back = text => '<button type="button" class="minor" data-back>' + text + '</button>';
-const art = '<div class="art">' + landscape + '<h1>小虫子的世界</h1><div class="tag">和伙伴一起冒险</div><div class="team">' +
+const art = '<div class="art">' + landscape + '<h1>虫子的世界</h1><div class="tag">和伙伴一起冒险</div><div class="team">' +
   bajie + wukong + tangseng + shaseng + '</div></div>';
 
 function confirmAction(title, description, label, run, cancel, cancelText, danger) {
@@ -227,26 +227,22 @@ function confirmAction(title, description, label, run, cancel, cancelText, dange
   find('[data-back]').focus({ preventScroll: true });
 }
 
-function solo() {
-  if (working || currentGame) return;
-  try {
-    localStorage.setItem('mc_solo_probe', '1');
-    localStorage.removeItem('mc_solo_probe');
-  } catch {
-    return report('浏览器无法保存本机进度，请允许本站使用本机存储后重试。');
-  }
-  launch({offline:true});
+function startRegistration() {
+  if (!features.bindEnabled) return;
+  if (user?.guest) return bindAccount();
+  if (!features.guestEnabled && !features.guestAvailable) return;
+  return submit(async () => {
+    await ensureIdentity();
+    if (user?.guest) bindAccount();
+    else home();
+  });
 }
 
 function worldUI() {
   return {
-    api, display, find, report, submit, confirm:confirmAction, home, solo, logout,
+    api, display, find, report, submit, confirm:confirmAction, home, logout,
     login:() => login(), bind:() => bindAccount(),
-    register:() => submit(async () => {
-      await ensureIdentity();
-      if (user.guest) bindAccount();
-      else home();
-    }),
+    register:startRegistration,
     start:() => submit(() => play('home')),
     create:async () => {
       await ensureIdentity();
@@ -386,7 +382,6 @@ function home(info, restored = false) {
     submit(() => play('home'));
   };
   if (find('[data-login]')) find('[data-login]').onclick = () => login();
-  find('[data-solo]').onclick = solo;
   report(info);
 }
 
@@ -400,9 +395,10 @@ function logout() {
 
 function bindAccount(game) {
   const back = game ? closePanel : () => home();
-  display(bindingView(credentials(true, false, true),features.worldsEnabled));
+  display(bindingView(credentials(true, false, true), features.worldsEnabled, false));
   find('[data-back]').onclick = back;
-  find('[data-login]').onclick = () => game ? leave('login', () => bindAccount(game)) : login();
+  const loginBtn = find('[data-login]');
+  if (loginBtn) loginBtn.onclick = () => game ? leave('login', () => bindAccount(game)) : login();
   bind(async values => {
     const expected = game?.identityTag || user?.identityTag;
     let checked = false;
@@ -461,18 +457,25 @@ async function preview() {
 }
 
 function login(info) {
-  display('<section class="hero">' + art + '<form class="form"><div class="tabs"><b>登录</b>' +
-    '<button type="button" data-invite>' + (features.worldsEnabled ? '接回原存档' : '邀请码注册') + '</button></div>' +
-    (user?.guest ? '<p>登录其他账号不会合并进度。想保留本次游客进度，请先注册。</p>' : '') + credentials(false) +
-    '<div class="row"><label><input type="checkbox" name="remember">记住我 30 天</label>' +
-    '<button type="button" data-reset>忘记密码？</button></div>' + submitButton('登录') +
-    '<div class="single"><button type="button" data-solo>本机单机 →</button><small>仅存在这台设备上，共用设备的人也能玩。</small></div>' +
-    '<div class="row"><button type="button" data-back>返回首页</button><a href="./preview.html">查看角色展台 ↗</a></div></form></section>');
+  const canRegister = !!(features.bindEnabled &&
+    (user?.guest || features.guestEnabled || features.guestAvailable));
+  display(panel(authTabs('login', canRegister) +
+    '<form class="g-stack">' +
+    (user?.guest ? '<p class="auth-hint">登录其他账号不会合并当前游客进度，退出后本机游客档仍保留。</p>' : '') +
+    credentials(false) +
+    '<div class="row"><label><input type="checkbox" name="remember">记住我 30 天</label></div>' +
+    submitButton('登录') + '</form>' +
+    `<div class="auth-help">遇到问题？<button type="button" data-reset>忘记密码</button> · <button type="button" data-invite>${features.worldsEnabled ? '老玩家原档找回' : '邀请码注册'}</button></div>` +
+    back('返回首页'), features.worldsEnabled ? 'w-dialog' : 'g-dialog'));
+  const registerTab = find('[data-tab-register]');
+  if (registerTab) registerTab.onclick = startRegistration;
   find('[data-invite]').onclick = () => codeForm(false);
   find('[data-reset]').onclick = () => codeForm(true);
-  find('[data-solo]').onclick = solo;
   find('[data-back]').onclick = () => home();
-  if (!user && csrf && !features.guestEnabled && !features.guestAvailable) find('[data-back]').hidden = true;
+  if (!features.worldsEnabled && !user && csrf &&
+      !features.guestEnabled && !features.guestAvailable) {
+    find('[data-back]').hidden = true;
+  }
   bind(async values => {
     await changeIdentity('login', {...values,remember: !!values.remember});
     if (!user || user.guest) throw entryError('浏览器无法保留登录状态，请允许使用 Cookie。');
@@ -524,16 +527,14 @@ function select(first = false) {
   let role = user.role;
   display('<section class="pick"><form><div class="bar"><div><h2>今天想用谁？</h2>' +
     '<p>可以和朋友选同一角色，背包、盔甲和强化都保留。</p></div>' +
-    '<div><b class="nick"></b><button type="button" data-edit>修改昵称</button>' +
+    '<div><a class="role-preview-link" href="./preview.html">查看角色展台 ↗</a>' +
     (currentGame?.selecting ? '<button type="button" data-back>沿用原角色</button>' :
       user.hasOriginal ? '<button type="button" data-back>返回首页</button>' : '') +
     '<button type="button" data-exit>退出账号</button></div></div>' +
-    '<label hidden>游戏昵称<input name="nickname" maxlength="16" required></label><div class="cards"></div>' +
+    '<label>游戏昵称<input name="nickname" maxlength="16" required></label><div class="cards"></div>' +
     '<div class="foot"><div><i></i><small></small></div>' + submitButton('进入世界　→') + '</div></form></section>');
-  find('.nick').textContent = '昵称　' + user.nickname;
   const input = find('[name=nickname]');
   input.value = user.nickname;
-  find('[data-edit]').onclick = () => { input.parentNode.hidden = false; input.select(); };
   if (find('[data-back]')) find('[data-back]').onclick = () =>
     currentGame?.selecting ? submit(() => enter({ role:currentGame.role })) : home();
   if (currentGame?.privateWorld || currentGame?.worldId) {
@@ -897,7 +898,7 @@ async function boot() {
   if (initialWorldLink) await foreground();
   if (invitation && !initialWorldLink) return preview();
   try { await state(); }
-  catch { return home('暂时无法连接服务器。可以重试或进入本机单机。'); }
+  catch { return home('暂时连不上游戏服务器，请检查网络后重试。'); }
   if (initialWorldLink) return followWorldLink(initialWorldLink);
   if (invitation) return;
   if (invitation === '') return preview();

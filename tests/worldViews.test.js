@@ -112,6 +112,9 @@ interaction('two groups keep membership distinct from public visits and preserve
 interaction('fresh visits require explicit actions and only a full local invite may start the join flow', async () => {
   const page = await setup({identity:null});
   assert.equal(page.log.length, 0);
+  assert.equal(page.find('.w-heading h1').textContent, '虫子的世界');
+  assert.doesNotMatch(page.root.textContent, /小虫子的世界|本机单机/);
+  assert.equal(page.find('[data-solo]'), null);
   await page.click('paste');
   const form = page.find('form');
   const input = page.find('input');

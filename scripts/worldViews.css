@@ -4,17 +4,28 @@
     radial-gradient(ellipse at 88% 66%,#11334580,transparent 60%),#0b1128;
 }
 #account-screen .wrap:has(.w-page) {
-  width:min(100%,1040px);
+  box-sizing:border-box; min-width:0; width:min(100%,1040px);
   padding-inline:max(14px,env(safe-area-inset-left),3vw) max(14px,env(safe-area-inset-right),3vw);
 }
 .w-page, .w-dialog {
   --mint:#6decbe; --honey:#ffd259; --muted:#c1cdea; --line:#516596;
   --frame:0 0 0 3px #090e21,0 6px 0 2px #080f23,0 20px 36px #0001;
+  min-width:0; overflow-wrap:anywhere;
+}
+.w-page, .w-page *, .w-dialog, .w-dialog * {box-sizing:border-box}
+#account-screen .w-page {width:100%; max-width:100%}
+#account-screen .guest-view button {
+  box-sizing:border-box; min-width:0; max-width:100%; min-height:44px;
+  white-space:normal; overflow-wrap:anywhere;
 }
 .w-sprite {position:absolute; width:0; height:0; overflow:hidden}
-.w-heading {border-bottom:1px solid #405885; padding-bottom:14px; margin-bottom:20px}
+.w-heading {
+  position:relative; z-index:2; gap:10px;
+  border-bottom:1px solid #405885; padding-bottom:14px; margin-bottom:20px;
+}
+#account-screen .w-heading {display:flex; align-items:center; justify-content:space-between; flex-wrap:nowrap}
 #account-screen .w-heading h1 {
-  display:flex; align-items:center; gap:12px; font-size:25px; margin:0;
+  display:flex; align-items:center; flex:none; white-space:nowrap; gap:12px; font-size:25px; margin:0;
   color:#ffdc79; letter-spacing:1px; text-shadow:0 3px #883f17,0 5px #080e20;
 }
 .w-heading h1::before {
@@ -22,23 +33,60 @@
   background:linear-gradient(#7bec8d 0 17%,#3fa76a 17% 39%,#663e36 39% 50%,#c6874a 50% 74%,#965331 74%);
   box-shadow:inset 0 3px #aff699,2px 3px #070c1e;
 }
-.w-identity {
-  display:flex; align-items:center; gap:8px; background:#111d39;
+#account-screen .w-heading button {font-family:inherit; font-weight:700; cursor:pointer}
+.w-top-login, .w-identity {
+  display:flex; align-items:center; justify-content:center; gap:8px; background:#15213f; color:#fff;
   border:2px solid #35508a; padding:4px 10px 4px 4px; border-radius:5px;
-  font-size:14px; font-weight:700; max-width:100%;
+  font-size:14px; font-weight:700; max-width:100%; min-height:44px;
 }
+#account-screen .w-heading .w-top-login {width:auto; padding:4px 18px; color:var(--honey)}
+.w-menu-wrap {position:relative; min-width:0; max-width:min(48%,290px)}
+.w-identity [data-user] {min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.w-caret {flex:none; font-size:14px; color:var(--honey)}
+.w-identity[aria-expanded="true"] .w-caret {transform:rotate(180deg)}
 .w-player {width:32px; height:32px; flex:none; color:#81a1ff; background:#354e80; border-radius:4px}
-.w-page .w-card, #account-screen .w-dialog.g-panel {
+.w-menu {
+  position:absolute; z-index:10; top:calc(100% + 8px); right:0; width:min(248px,80vw);
+  padding:5px; background:#15213f; border:2px solid var(--line); border-radius:6px;
+  box-shadow:var(--frame); max-height:70vh; overflow-y:auto;
+}
+.w-menu[hidden] {display:none}
+#account-screen .w-menu [role="menuitem"] {
+  display:block; width:100%; min-height:44px; padding:9px 12px; border:0; border-radius:3px;
+  background:transparent; color:#fff; text-align:left; font-size:14px;
+}
+#account-screen .w-menu .w-menu-hl {color:var(--mint)}
+#account-screen .w-menu .w-menu-dim {color:var(--muted); font-weight:500}
+#account-screen .w-heading button:is(:hover,:focus-visible,[aria-expanded="true"]) {background:#23365f}
+#account-screen .w-heading button:focus-visible {outline:2px solid var(--honey); outline-offset:-2px}
+.w-page .w-card, .w-page .w-hero-card, #account-screen .w-dialog.g-panel {
   background:linear-gradient(130deg,#23365f,#15213f); border:2px solid var(--line);
   box-shadow:var(--frame); border-radius:7px; min-width:0;
 }
 .w-card {display:grid; grid-template-columns:42% minmax(0,1fr); overflow:hidden}
-.w-start {grid-template-columns:minmax(0,1.3fr) minmax(315px,1fr)}
 .w-art {position:relative; background:#19254b; overflow:hidden}
 .w-art svg {position:absolute; inset:0; width:100%; height:100%; display:block}
+.w-hero-card {width:min(100%,600px); margin:0 auto; overflow:hidden}
+.w-hero-art {min-width:0; overflow:hidden; background:#19254b}
+.w-hero-art .w-art {width:100%; aspect-ratio:320/185; max-height:min(38vh,310px)}
+.w-hero-body {
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:12px; min-width:0; padding:clamp(16px,3vw,26px); text-align:center;
+}
+#account-screen .w-hero-card h2 {
+  margin:0; font-size:clamp(26px,3.4vw,36px); font-weight:900; line-height:1.25;
+  color:var(--honey); letter-spacing:1px; text-shadow:0 3px #883f17,0 5px #0b1128;
+}
+#account-screen .w-hero-card :is(.w-slogan,.w-foot-note) {margin:0; line-height:1.5; text-wrap:balance}
+#account-screen .w-hero-card .w-slogan {color:#edf4ff; font-size:clamp(14px,1.6vw,17px)}
+#account-screen .w-hero-card .w-foot-note {color:var(--muted); font-size:13px}
+.w-hero-links, .g-auth-tabs {
+  display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:10px; min-width:0;
+}
+.w-hero-links {width:min(100%,360px)}
+.w-hero-links .g-btn, .g-auth-tabs .g-btn {width:100%}
 .w-body {display:flex; flex-direction:column; justify-content:center; gap:14px; padding:clamp(16px,2.4vw,24px)}
-.w-start .w-body {gap:12px}
-#account-screen .w-start h2, #account-screen .w-body h3, #account-screen .w-dialog h2 {
+#account-screen .w-body h3, #account-screen .w-dialog h2 {
   font-size:clamp(22px,3vw,28px); font-weight:900; letter-spacing:.4px;
 }
 #account-screen .w-page p, #account-screen .w-dialog p {font-size:15px}
@@ -58,13 +106,26 @@
 .w-actions .g-btn {flex:1 0 auto}
 .w-actions .g-btn.go {flex-grow:1.5}
 .w-group > .g-btn {justify-self:start}
-#account-screen :is(.w-page,.w-dialog) .g-btn {min-height:48px; border-radius:5px; padding:8px 12px}
+#account-screen :is(.w-page,.w-dialog) .g-btn {
+  min-height:48px; min-width:0; max-width:100%; border-radius:5px; padding:8px 12px;
+  white-space:normal; overflow-wrap:anywhere;
+}
 #account-screen :is(.w-page,.w-dialog) .g-btn:not(.primary,.mint,.danger,.quiet) {
-  color:white; background:#243868; border-color:var(--ink);
+  color:white; background:#23365f; border-color:var(--ink);
   box-shadow:inset 0 2px #4866a8,3px 3px var(--ink);
 }
 #account-screen :is(.w-page,.w-dialog) .g-btn.quiet {text-decoration:underline; text-underline-offset:4px}
-#account-screen :is(.w-page,.w-dialog) .g-btn.primary {font-size:17px; color:#241302}
+#account-screen :is(.w-page,.w-dialog) .g-btn.primary {font-size:17px; color:#241302; background:var(--honey)}
+#account-screen :is(.w-page,.w-dialog) .g-btn.mint {color:#092b27; background:var(--mint)}
+#account-screen .w-hero-card .g-btn.w-hero-go {
+  width:min(100%,360px); min-height:56px; font-size:20px; font-weight:900;
+  border-color:#0b1128; box-shadow:inset 0 3px #ffebaa,inset 0 -4px #e6a433,3px 4px #0b1128;
+}
+#account-screen .guest-view .g-auth-tabs .g-btn[aria-selected="true"] {
+  background:#6decbe; color:#0b1128; border-color:#0b1128;
+  box-shadow:inset 0 2px #bafbe4,3px 3px #0b1128;
+}
+#account-screen :is(.w-page,.w-dialog) .g-btn:focus-visible {outline:3px solid #fff; outline-offset:3px}
 .w-page .go::before {
   content:""; width:10px; height:14px; background:currentColor;
   clip-path:polygon(0 0,30% 0,30% 16%,60% 16%,60% 32%,90% 32%,90% 65%,60% 65%,60% 83%,30% 83%,30% 100%,0 100%);
@@ -78,7 +139,13 @@
 #account-screen .w-dialog.g-panel {padding:20px; gap:14px}
 #account-screen .w-manage.g-panel {max-width:640px}
 .w-account {display:grid; gap:10px; border-top:1px solid #405885; padding-top:14px; margin-top:10px}
-.w-page .w-account {text-align:center}
+.w-bind-bar {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:nowrap; gap:8px;
+  padding:6px 12px; border:1px solid #387866; border-radius:5px;
+  background:#102e38; color:#cffbed; font-size:14px; line-height:1.5;
+}
+.w-bind-bar span {min-width:0}
+#account-screen .w-bind-bar .g-btn.mint {width:auto; min-height:44px; padding:6px 12px; font-size:14px}
 .w-member {border:1px solid #39538c; padding:10px 14px; color:#fff}
 .w-member > div {flex:1 1 175px; min-width:0}
 .w-member button {flex:none}
@@ -96,8 +163,26 @@
   .w-world .w-actions .go {flex-basis:100%}
   #account-screen .w-page p, #account-screen .w-dialog p {font-size:14px}
   .w-page .w-group > .g-btn {justify-self:stretch}
+  .w-hero-body {padding:16px; gap:10px}
+  .w-hero-links, .g-auth-tabs {gap:8px}
+  #account-screen .w-hero-links .g-btn {font-size:14px}
+}
+@media (max-width:500px) {
+  .w-bind-bar {
+    justify-content:center; gap:6px; padding:6px;
+    font-size:13px; white-space:nowrap;
+  }
+  .w-bind-bar .w-bind-detail {display:none}
+  #account-screen .w-bind-bar .g-btn.mint {
+    flex:none; padding-inline:6px; font-size:13px; white-space:nowrap;
+  }
+  .w-hero-art .w-art {max-height:226px}
+  #account-screen .w-hero-card .g-btn.w-hero-go {min-height:52px; font-size:19px}
 }
 @media (max-width:360px), (max-height:480px) {
+  .w-hero-body {padding:14px 12px; gap:9px}
+  #account-screen .w-hero-card .w-foot-note {font-size:12px}
+  #account-screen .w-heading .w-top-login {padding-inline:14px}
   #account-screen .w-dialog.g-panel, .w-card .w-body {padding:12px; gap:8px}
   .w-share {margin:-12px -12px 3px}
   .w-actions, .w-links {gap:8px}
@@ -108,10 +193,13 @@
 @media (max-height:480px) and (min-width:640px) {
   .w-card {grid-template-columns:39% minmax(0,1fr); max-width:none}
   .w-art {aspect-ratio:auto; max-height:none}
-  .w-start .w-body {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch}
-  .w-start .w-body > :is(p,h2,.w-actions) {grid-column:1/-1}
-  .w-start .w-body [data-lobby] {grid-column:2; grid-row:3}
-  .w-start .w-links {grid-column:1/-1}
+  .w-hero-card {display:grid; grid-template-columns:40% minmax(0,1fr); width:min(100%,820px)}
+  .w-hero-art .w-art {height:100%; aspect-ratio:auto; max-height:none}
+  .w-hero-body {padding:10px 14px; gap:7px}
+  #account-screen .w-hero-card h2 {font-size:24px}
+  #account-screen .w-hero-card .w-slogan {font-size:14px}
+  #account-screen .w-hero-card .g-btn.w-hero-go {min-height:46px; font-size:17px}
+  #account-screen .w-hero-links .g-btn {min-height:44px}
   #account-screen .w-dialog.g-panel:has(.w-share) {display:grid; max-width:800px; grid-template-columns:34% minmax(0,1fr)}
   .w-dialog:has(.w-share) > :not(.w-share) {grid-column:2}
   .w-share {grid-column:1; grid-row:1 / span 7; margin:-12px 8px -12px -12px; border-radius:5px 0 0 5px}

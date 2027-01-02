@@ -282,12 +282,11 @@ interaction('old login, role picker and logout retain separate guest progress, d
   assert.equal(page.methods().includes('forget-guest'),false);
 });
 
-interaction('network failure offers explicit retry and independent solo, never starts automatically', async () => {
+interaction('network failure offers explicit retry without solo or automatic launch', async () => {
   const page = await setup({handlers:{state() {throw Error('offline');}}});
+  assert.equal(page.query('[data-solo]'), null);
   assert.ok(page.query('[data-retry]'));
   assert.equal(page.context.mcGame,undefined);
-  await page.click('[data-solo]');
-  assert.equal(page.context.mcGame.offline, true);
   assert.deepEqual(page.methods(),['state']);
 });
 

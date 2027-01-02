@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>《虫子的世界》首页重设计 · 去单机 · 非游戏流程 视觉稿</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px 18px 40px;
+    background: #060b18;
+    color: #f4f6ff;
+    font: 14px/1.5 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  }
+  .board { max-width: 1180px; margin: 0 auto; display: grid; gap: 28px; }
+  .board-head h1 {
+    margin: 0; font-size: 22px; color: #ffd259; letter-spacing: .5px;
+    text-shadow: 0 2px #000;
+  }
+  .board-head p { margin: 6px 0 0; color: #b7c6e4; font-size: 13px; }
+  .section-label {
+    margin: 0 0 8px; font-size: 12px; font-weight: 700; color: #6decbe; letter-spacing: .04em;
+  }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; align-items: start; }
+  .grid-mix { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, 390px); gap: 20px; align-items: start; }
+  @media (max-width: 860px) { .grid-mix { grid-template-columns: 1fr; } }
+
+  /* Shared dark-sky pixel frame */
+  .frame {
+    --mint: #6decbe;
+    --honey: #ffd259;
+    --muted: #b8c7e4;
+    --line: #496090;
+    border: 2px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    background: radial-gradient(ellipse at 30% 0%, #24386c, transparent 58%),
+                radial-gradient(ellipse at 85% 90%, #123648a6, transparent 55%), #0b1128;
+    box-shadow: 0 0 0 3px #050914, 0 8px 0 1px #050914, 0 20px 44px #0007;
+  }
+  .frame.mobile { max-width: 390px; }
+
+  /* Topbar */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 12px 18px;
+    border-bottom: 1px solid #3c5382;
+    background: #0d1633b8;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 18px; font-weight: 900; color: #ffdc79;
+    text-shadow: 0 2px #7c3b16, 0 4px #060b18;
+    white-space: nowrap;
+  }
+  .brand-cube {
+    width: 24px; height: 24px; flex: none; border: 2px solid #090e21;
+    background: linear-gradient(#7bec8d 0 22%, #3fa76a 22% 42%, #663e36 42% 54%, #c6874a 54% 78%, #965331 78%);
+    box-shadow: inset 0 2px #b6ffa2, 2px 2px #070c1e;
+  }
+  .top-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    min-height: 40px; padding: 6px 14px; border-radius: 6px;
+    border: 2px solid #456199; background: #18274b; color: #edf4ff;
+    font-size: 13px; font-weight: 700; white-space: nowrap;
+  }
+  .top-btn .ava {
+    width: 22px; height: 22px; border-radius: 4px; background: #3f609e;
+    display: inline-grid; place-items: center; font-size: 12px;
+  }
+  .popover-wrap { position: relative; }
+  .popover {
+    position: absolute; top: 46px; right: 0; width: 196px; z-index: 2;
+    background: #142244; border: 2px solid #5872a8; border-radius: 7px;
+    padding: 6px; box-shadow: 0 8px 24px #000a; display: grid; gap: 3px;
+  }
+  .popover div {
+    padding: 7px 9px; border-radius: 4px; font-size: 12px; color: #e6efff;
+  }
+  .popover div.hl { background: #1f3564; color: #ffd259; font-weight: 700; }
+  .popover div.dim { color: #9db0d4; border-top: 1px solid #304570; padding-top: 8px; margin-top: 2px; }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    min-height: 44px; padding: 8px 16px; border-radius: 7px;
+    font-size: 14px; font-weight: 800; white-space: nowrap;
+    border: 2px solid #090e21;
+    background: #233766; color: #f4f6ff;
+    box-shadow: inset 0 2px #4c6aa8, 0 3px #070d1f;
+  }
+  .btn.primary {
+    background: #ffd259; color: #241302;
+    box-shadow: inset 0 3px #fff3ba, inset 0 -4px #c78620, 0 4px #070d1f;
+  }
+  .btn.big { min-height: 52px; padding: 10px 30px; font-size: 17px; letter-spacing: .5px; }
+  .btn.mint {
+    background: #6decbe; color: #05261d;
+    box-shadow: inset 0 2px #caffed, inset 0 -3px #2cae84, 0 3px #070d1f;
+  }
+  .btn.ghost {
+    background: #101b36cc; border: 1px solid #486396; box-shadow: none;
+    color: #d6e4ff; font-weight: 600; font-size: 13px;
+  }
+  .btn.link {
+    background: transparent; border: 0; box-shadow: none; min-height: 36px; padding: 4px 8px;
+    color: #a8badd; font-weight: 500; font-size: 12px; text-decoration: underline; text-underline-offset: 3px;
+  }
+
+  /* Hero */
+  .hero-body {
+    position: relative; padding: 24px 20px 26px; text-align: center;
+    display: grid; gap: 14px; justify-items: center;
+  }
+  .scene-box {
+    width: 100%; max-width: 720px; border-radius: 9px; overflow: hidden;
+    border: 2px solid #3f588a; background: #132248;
+    box-shadow: inset 0 0 0 1px #ffffff14;
+  }
+  .scene-box svg { display: block; width: 100%; height: auto; }
+  .hero-title {
+    margin: 2px 0 0; font-size: clamp(28px, 4vw, 40px); font-weight: 1000;
+    letter-spacing: 3px; color: #ffdc79;
+    text-shadow: 0 4px #883f17, 0 6px #070c1e;
+  }
+  .hero-sub { margin: -8px 0 2px; color: #d1def7; font-size: 15px; }
+  .hero-cta-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+  .hero-foot { margin: 2px 0 0; font-size: 12px; color: #9db0d4; }
+
+  /* Returning home */
+  .content { padding: 16px 18px 20px; display: grid; gap: 14px; }
+  .bind-banner {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 9px 12px; border-radius: 7px;
+    background: #103235; border: 1px solid #388d7c; color: #d9fff1; font-size: 13px;
+  }
+  .bind-banner .b-act { color: #6decbe; font-weight: 800; white-space: nowrap; }
+  .group-head {
+    display: flex; align-items: center; gap: 8px; margin: 2px 0 0;
+    font-size: 15px; font-weight: 800; color: #f4f6ff;
+  }
+  .group-head i { width: 10px; height: 10px; background: #ffd259; display: inline-block; box-shadow: 2px 2px #090e21; }
+  .group-head i.m { background: #6decbe; }
+  .w-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+  .w-card {
+    background: linear-gradient(135deg, #21345c, #14203d);
+    border: 2px solid #4c6496; border-radius: 8px; overflow: hidden;
+    box-shadow: 0 4px #070d1f;
+  }
+  .w-thumb { height: 74px; background: linear-gradient(#2d5c9a 0 58%, #3c8c4b 58% 72%, #6b472b 72%); position: relative; }
+  .w-thumb::after {
+    content: ''; position: absolute; left: 22px; bottom: 18px; width: 42px; height: 28px;
+    background: #a4683b; border: 2px solid #3b2312; box-shadow: inset 0 7px #744423, 18px 8px 0 -4px #f3c870;
+  }
+  .w-card-body { padding: 10px 12px; display: grid; gap: 8px; }
+  .w-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .w-card-top strong { font-size: 15px; }
+  .w-meta { font-size: 12px; color: #adbee0; }
+  .tag {
+    font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px; white-space: nowrap;
+    border: 1px solid #2b836c; color: #6decbe; background: #0c2b29;
+  }
+  .tag.sky { border-color: #467eb0; color: #9cd4ff; background: #102642; }
+  .tag.gold { border-color: #a17f21; color: #ffd259; background: #2c240f; }
+  .w-btns { display: flex; gap: 8px; }
+  .w-btns .btn { min-height: 40px; padding: 6px 10px; font-size: 13px; flex: 1; }
+  .w-btns .btn.primary { flex: 1.4; }
+  .foot-bar {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;
+    border-top: 1px dashed #39507d; padding-top: 12px;
+  }
+
+  /* Unified 2-tab auth dialog */
+  .dialog {
+    background: linear-gradient(155deg, #1b2d53, #111c37);
+    border: 2px solid #526b9f; border-radius: 10px;
+    box-shadow: 0 0 0 3px #050914, 0 8px #050914;
+    padding: 18px; display: grid; gap: 12px;
+  }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 2px solid #354c79; }
+  .tab {
+    text-align: center; padding: 10px 6px; font-size: 14px; font-weight: 700; color: #a9bade;
+    border-bottom: 3px solid transparent; margin-bottom: -2px;
+  }
+  .tab.active { color: #ffd259; border-bottom-color: #ffd259; }
+  .field-lbl { font-size: 12px; color: #cfe0fc; display: grid; gap: 4px; }
+  .input-mock {
+    height: 44px; border: 2px solid #415887; border-radius: 6px; background: #091224;
+    padding: 0 12px; display: flex; align-items: center; justify-content: space-between;
+    color: #9bb0d3; font-size: 13px;
+  }
+  .inline-hint {
+    padding: 7px 9px; border-radius: 5px; font-size: 12px; color: #d6e4ff;
+    background: #0e1e3d; border-left: 3px solid #6decbe;
+  }
+  .inline-hint.warn { border-left-color: #ffd259; color: #ffeab0; }
+  .help-links { text-align: center; font-size: 12px; color: #9ab0d4; padding-top: 2px; }
+  .help-links span { text-decoration: underline; text-underline-offset: 3px; }
+
+  /* Roles */
+  .role-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .role {
+    border: 2px solid #3b5383; border-radius: 6px; background: #0d1832; padding: 8px 4px;
+    text-align: center; font-size: 11px; color: #d6e4ff;
+  }
+  .role.sel { border-color: #ffd259; background: #2d2614; color: #ffd259; font-weight: 700; }
+  .role i { display: block; width: 28px; height: 28px; margin: 0 auto 4px; border-radius: 4px; background: #4768a8; }
+</style>
+</head>
+<body>
+<div class="board">
+  <header class="board-head">
+    <h1>《虫子的世界》首页重设计 · 去「本机单机」· 非游戏流程视觉稿</h1>
+    <p>默认多世界 + 参观大厅（worldsEnabled）｜ 方案 A：移除前端全部「本机单机」入口与文案 ｜ 保留「黄金小虫子」收藏品原名 ｜ 纯静态设计稿（BW-1 ~ BW-6）</p>
+  </header>
+
+  <!-- Row 1: First-visit desktop + Mobile 390px -->
+  <div class="grid-mix">
+    <section>
+      <p class="section-label">1. 首访首页 · 桌面端（BW-1 / BW-2 / BW-3）—— 1 个主角动作，3 秒开玩</p>
+      <div class="frame">
+        <div class="topbar">
+          <div class="brand"><span class="brand-cube"></span>虫子的世界</div>
+          <div class="top-btn">登录</div>
+        </div>
+        <div class="hero-body">
+          <div class="scene-box">
+            <svg viewBox="0 0 640 200" shape-rendering="crispEdges" aria-hidden="true">
+              <rect width="640" height="200" fill="#1b3a6d"/>
+              <rect y="50" width="640" height="60" fill="#2c609e"/>
+              <rect y="110" width="640" height="45" fill="#4f91c9"/>
+              <rect x="74" y="28" width="68" height="14" fill="#d9efff"/>
+              <rect x="460" y="38" width="90" height="16" fill="#d9efff"/>
+              <rect x="520" y="22" width="32" height="32" fill="#ffe072"/>
+              <rect y="136" width="640" height="14" fill="#52b859"/>
+              <rect y="150" width="640" height="50" fill="#7c4f31"/>
+              <rect x="240" y="148" width="160" height="52" fill="#2679c6"/>
+              <rect x="234" y="140" width="172" height="10" fill="#f0b65a"/>
+              <rect x="244" y="134" width="6" height="20" fill="#81412c"/>
+              <rect x="390" y="134" width="6" height="20" fill="#81412c"/>
+              <!-- house -->
+              <rect x="116" y="92" width="96" height="44" fill="#b47441"/>
+              <rect x="108" y="80" width="112" height="14" fill="#d84f3d"/>
+              <rect x="122" y="68" width="84" height="12" fill="#b3392b"/>
+              <rect x="156" y="112" width="16" height="24" fill="#5c3317"/>
+              <rect x="130" y="102" width="16" height="14" fill="#ffe899"/>
+              <rect x="182" y="102" width="16" height="14" fill="#ffe899"/>
+              <!-- tree -->
+              <rect x="486" y="104" width="14" height="32" fill="#6b3e22"/>
+              <rect x="464" y="68" width="58" height="36" fill="#2f8f47"/>
+              <rect x="474" y="56" width="38" height="12" fill="#52b859"/>
+              <!-- players -->
+              <rect x="292" y="122" width="14" height="18" fill="#55a8ff"/>
+              <rect x="293" y="110" width="12" height="12" fill="#ffd2b0"/>
+              <rect x="342" y="122" width="14" height="18" fill="#ff9155"/>
+              <rect x="343" y="110" width="12" height="12" fill="#ffd2b0"/>
+            </svg>
+          </div>
+          <h2 class="hero-title">虫子的世界</h2>
+          <p class="hero-sub">点一下立刻开玩，发条链接就和朋友一起造</p>
+          <div class="btn primary big">▶ 开始游戏</div>
+          <div class="hero-cta-row">
+            <div class="btn ghost">大厅逛逛</div>
+            <div class="btn ghost">粘贴邀请链接</div>
+          </div>
+          <p class="hero-foot">免注册自动云端保存 · 随时可邀请好友联机（已彻底移除本机单机入口）</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="section-label">6. 首访首页 · 手机 390px 竖屏（BW-6）</p>
+      <div class="frame mobile">
+        <div class="topbar" style="padding:10px 12px;">
+          <div class="brand" style="font-size:16px;"><span class="brand-cube" style="width:20px;height:20px;"></span>虫子的世界</div>
+          <div class="top-btn" style="min-height:44px;padding:6px 12px;">登录</div>
+        </div>
+        <div class="hero-body" style="padding:16px 14px 18px;gap:12px;">
+          <div class="scene-box">
+            <svg viewBox="0 0 360 150" shape-rendering="crispEdges" aria-hidden="true">
+              <rect width="360" height="150" fill="#1e447d"/>
+              <rect y="98" width="360" height="12" fill="#52b859"/>
+              <rect y="110" width="360" height="40" fill="#7c4f31"/>
+              <rect x="130" y="108" width="100" height="42" fill="#2679c6"/>
+              <rect x="126" y="101" width="108" height="8" fill="#f0b65a"/>
+              <rect x="44" y="66" width="66" height="32" fill="#b47441"/>
+              <rect x="38" y="56" width="78" height="10" fill="#d84f3d"/>
+              <rect x="280" y="72" width="12" height="26" fill="#6b3e22"/>
+              <rect x="262" y="46" width="48" height="26" fill="#2f8f47"/>
+            </svg>
+          </div>
+          <h2 class="hero-title" style="font-size:28px;">虫子的世界</h2>
+          <p class="hero-sub" style="font-size:14px;">点一下立刻开玩，发条链接就和朋友一起造</p>
+          <div class="btn primary big" style="width:100%;">▶ 开始游戏</div>
+          <div class="hero-cta-row" style="width:100%;">
+            <div class="btn ghost" style="flex:1;">大厅逛逛</div>
+            <div class="btn ghost" style="flex:1;">粘贴邀请链接</div>
+          </div>
+          <p class="hero-foot">免注册自动云端保存 · 触控热区均 ≥ 44px</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Row 2: Returning multi-world home -->
+  <section>
+    <p class="section-label">2. 回访首页 · 多世界列表 + 顶栏账号轻菜单（BW-3）</p>
+    <div class="frame">
+      <div class="topbar">
+        <div class="brand"><span class="brand-cube"></span>虫子的世界</div>
+        <div class="popover-wrap">
+          <div class="top-btn"><span class="ava">猴</span>阿果 · 游客 ▾</div>
+          <div class="popover">
+            <div>换角色 / 改昵称</div>
+            <div class="hl">绑定账号保存进度</div>
+            <div>切换 / 登录已有账号</div>
+            <div class="dim">忘记此设备的游客身份</div>
+          </div>
+        </div>
+      </div>
+      <div class="content">
+        <div class="bind-banner">
+          <span>换设备或清缓存前绑定账号，进度永不丢失</span>
+          <span class="b-act">注册保留进度 →</span>
+        </div>
+        <h3 class="group-head"><i></i>我创建的世界</h3>
+        <div class="w-grid" style="max-width:740px;">
+          <div class="w-card">
+            <div class="w-thumb"></div>
+            <div class="w-card-body">
+              <div class="w-card-top"><strong>桥边的家</strong><span class="tag">你是房主</span></div>
+              <div class="w-meta">大厅展示中 · 路人只能参观 · 上次保存 14:32</div>
+              <div class="w-btns">
+                <span class="btn primary">▶ 进入世界</span>
+                <span class="btn">邀请好友</span>
+                <span class="btn">管理</span>
+              </div>
+            </div>
+          </div>
+          <div class="w-card" style="opacity:.95;">
+            <div class="w-thumb" style="background:linear-gradient(#244b7d 0 58%,#4c9e64 58% 72%,#5c422c 72%);"></div>
+            <div class="w-card-body">
+              <div class="w-card-top"><strong>小禾的树屋</strong><span class="tag sky">可编辑</span></div>
+              <div class="w-meta">房主不在线，你也能回来接着玩</div>
+              <div class="w-btns">
+                <span class="btn primary">▶ 进入世界</span>
+                <span class="btn">成员信息</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="foot-bar">
+          <span class="btn ghost">大厅逛逛</span>
+          <span class="btn ghost">粘贴邀请链接</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Row 3: Unified 2-tab dialog -->
+  <section>
+    <p class="section-label">3. 统一账号弹窗：1 弹窗 2 标签，隐藏低频运维入口（BW-4）</p>
+    <div class="grid-2">
+      <div class="dialog">
+        <div class="tabs">
+          <div class="tab active">登录</div>
+          <div class="tab">注册保留进度</div>
+        </div>
+        <div class="inline-hint warn">登录其他账号不会合并当前游客进度，退出后本机游客档仍保留。</div>
+        <label class="field-lbl">用户名<div class="input-mock">输入用户名</div></label>
+        <label class="field-lbl">密码<div class="input-mock"><span>输入密码</span><span style="color:#6decbe;font-weight:700;">显示</span></div></label>
+        <div style="font-size:12px;color:#b8c7e4;">☑ 记住我 30 天</div>
+        <div class="btn primary">登录</div>
+        <div class="help-links">遇到问题？<span>忘记密码</span> · <span>老玩家原档找回</span></div>
+      </div>
+
+      <div class="dialog">
+        <div class="tabs">
+          <div class="tab">登录</div>
+          <div class="tab active">注册保留进度</div>
+        </div>
+        <div class="inline-hint">免邀请码！保留你创建和加入的世界、角色与背包，换设备登录就能继续。</div>
+        <label class="field-lbl">新用户名（不用真实姓名）<div class="input-mock">2–16 个汉字、字母、数字或下划线</div></label>
+        <label class="field-lbl">设置新密码<div class="input-mock"><span>4–128 位，建议用长密码</span><span style="color:#6decbe;font-weight:700;">显示</span></div></label>
+        <div class="btn mint">创建账号并保留进度</div>
+        <div class="help-links">遇到问题？<span>忘记密码</span> · <span>老玩家原档找回</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Row 4: Invite + Lobby + Offline + Role picker -->
+  <div class="grid-2">
+    <section>
+      <p class="section-label">4. 好友邀请落地卡 &amp; 参观大厅（BW-5）</p>
+      <div class="dialog">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span class="tag sky">房主在线 · 2/8 人</span>
+          <span style="font-size:12px;color:#adbee0;">24 小时内有效</span>
+        </div>
+        <h3 style="margin:0;font-size:20px;">小禾邀请你一起建造</h3>
+        <div class="w-thumb" style="border-radius:6px;border:1px solid #496090;height:86px;"></div>
+        <div class="inline-hint">不用注册，点「立即加入一起玩」。在这里有独立背包，回家后原装备都在。</div>
+        <div class="btn primary">▶ 立即加入一起玩</div>
+        <div class="btn ghost">回首页</div>
+      </div>
+    </section>
+
+    <section>
+      <p class="section-label">5. 断网兜底（去单机）&amp; 选角/改昵称（BW-2 / BW-5）</p>
+      <div style="display:grid;gap:14px;">
+        <div class="dialog" style="text-align:center;gap:10px;">
+          <strong style="font-size:17px;color:#ffd259;">暂时连不上游戏服务器</strong>
+          <p style="margin:0;font-size:13px;color:#b8c7e4;">请检查网络后重试，你的云端进度不会丢失。</p>
+          <div class="btn primary">↻ 重新连接</div>
+        </div>
+        <div class="dialog" style="gap:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:16px;">换角色 / 改昵称</strong>
+            <span class="btn link">查看角色展台 ↗</span>
+          </div>
+          <div class="input-mock" style="color:#f4f6ff;">阿果</div>
+          <div class="role-grid">
+            <div class="role"><i></i>普通</div>
+            <div class="role sel"><i style="background:#d98b2b;"></i>孙悟空</div>
+            <div class="role"><i style="background:#d47ea2;"></i>猪八戒</div>
+            <div class="role"><i style="background:#469b93;"></i>沙僧</div>
+            <div class="role"><i style="background:#c44f3b;"></i>唐僧</div>
+          </div>
+          <div class="btn primary">保存并继续</div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+</body>
+</html>
