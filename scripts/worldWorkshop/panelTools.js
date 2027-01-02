@@ -32,8 +32,8 @@ export function createPanelTools({ root, studio, scope, mode, dismiss, load, not
     const { signal } = listeners;
     const owner = scope();
     const { snapshot, revision } = studio.view();
-    const title = node('h3', kind === 'works' ? '本机作品' : kind === 'save' ? '保存到本机'
-      : index === -1 ? '添加规则' : '编辑第 ' + (index + 1) + ' 条');
+    const title = node('h3', kind === 'works' ? '我的作品（本机保存）' : kind === 'save' ? '存到作品库（仅存草稿）'
+      : index === -1 ? '手动搭一条规则' : '调参数（第 ' + (index + 1) + ' 条）');
     const message = node('p', '', 'warning');
     message.setAttribute('role', 'status');
     root.append(title);
@@ -142,7 +142,7 @@ export function createPanelTools({ root, studio, scope, mode, dismiss, load, not
       const list = node('div', '', 'stack');
       list.id = 'ww-works';
       root.append(message, list);
-      if (!library.works.length) list.append(node('p', '还没有保存的作品。'));
+      if (!library.works.length) list.append(node('p', '还没有保存的作品，编辑好点「存到作品库」即可存下来。'));
       for (const work of library.works) {
         const row = node('div', '', 'row tool-work');
         const summary = node('div');

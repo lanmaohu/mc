@@ -1,6 +1,7 @@
 import { WorldRules } from './runtime.js';
 import { blockEvent, killEvent } from './events.js';
 import { createDrops, inPickupRange, saveSoloDrop } from './drops.js';
+import { triggerHints } from './panelStatus.js';
 import { readSalvageLedger, reconcileSalvageInventory } from '../salvageLedger.js';
 
 const forms = {
@@ -147,10 +148,12 @@ export class WorldWorkshop {
       if (msg.ownRun?.runId !== this.runId) {
         this.clearRun();
         if (msg.ownRun && this.allowed()) {
+          const isNewRun = Boolean(msg.ownRun.runId);
           this.running = this.scope();
           this.runId = msg.ownRun.runId;
           this.cards = msg.ownRun.cards;
           this.apply({...idle(),running:true});
+          if (isNewRun) this.announceStart(msg.ownRun.name || (msg.shared?.runId === msg.ownRun.runId ? msg.shared.name : ''),this.cards);
         }
       }
       return;
@@ -169,6 +172,13 @@ export class WorldWorkshop {
 
   sample() {
     return { night: this.dayNight.isNight, health: this.player.health, maxHealth: this.player.maxHealth };
+  }
+
+  announceStart(name,cards) {
+    const hints = triggerHints(cards,2);
+    const msg = '已开启' + (name ? '「' + name + '」' : '玩法') +
+      (hints.length ? '：' + hints.join(' · ') : '，按 F8 查看或关闭');
+    this.player.hud?.showToast?.(msg,3200);
   }
 
   start(cards,name) {
@@ -200,6 +210,7 @@ export class WorldWorkshop {
     Object.assign(this,{running:this.editing,runId,rules,loot,cards:structuredClone(cards)});
     this.encounters?.beginPowers?.(runId,this.cards);
     this.apply(rules.state());
+    this.announceStart(name,this.cards);
     return true;
   }
 

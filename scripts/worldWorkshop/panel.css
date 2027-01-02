@@ -83,23 +83,57 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
   flex: none; padding: 5px var(--pad); border-bottom: 1px solid #35537b; background: #142949;
   box-shadow: inset 0 2px #254263;
 }
+#world-workshop header.row { flex-wrap: nowrap; white-space: nowrap; }
+#world-workshop header h2 { flex: 0 1 auto; overflow: hidden; }
+#world-workshop header button { flex: none; white-space: nowrap; }
 #world-workshop h2::before {
-  content: ''; width: 20px; height: 20px; background: var(--sun);
+  content: ''; flex: none; width: 20px; height: 20px; background: var(--sun);
   box-shadow: inset 0 0 0 3px var(--mint), inset 0 0 0 7px #142949;
   transform: rotate(45deg) scale(.78);
 }
-#world-workshop #ww-mode { margin-right: auto; }
-#world-workshop [data-act=close] { padding: 0; font-size: 20px; outline-offset: -3px; }
+#world-workshop #ww-mode { flex: none; margin-right: auto; }
+#world-workshop header.row [data-act=close] {
+  flex: none; padding: 0; font-size: 20px; outline-offset: -3px;
+}
 #world-workshop [data-act=status] { color: var(--sun); }
 #world-workshop #ww-body {
   min-height: 0; padding: var(--pad); overflow: auto; scroll-padding-block: 8px;
   overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #3e5d86 #101c30;
 }
+
+/* First-run guidance remains visible until the viewport becomes too short. */
+#world-workshop #ww-guide {
+  display: grid; gap: 7px; padding: 10px 12px;
+  background: #102440; border: 1px solid #34577e; border-left: 3px solid var(--mint);
+}
+#world-workshop #ww-guide .promise {
+  color: var(--ink); font-size: 14px; font-weight: 700;
+}
+#world-workshop #ww-guide .steps {
+  display: grid; grid-template-columns: 1.25fr 1fr 1.2fr; gap: 5px;
+}
+#world-workshop #ww-guide .steps b {
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  padding: 5px 3px; min-height: 32px; color: #aec4e3; font-size: 13px;
+  background: #0b1a32; border: 1px solid #2a466a; line-height: 1.4;
+}
+#world-workshop #ww-guide[data-step=compose] .steps b:nth-child(1),
+#world-workshop #ww-guide[data-step=review] .steps b:nth-child(2),
+#world-workshop #ww-guide[data-step=running] .steps b:nth-child(3) {
+  color: var(--mint); background: #103b37; border-color: #42a68d;
+  box-shadow: inset 0 -2px #42a68d;
+}
+#world-workshop #ww-mode-hint { color: #c1d7f4; font-size: 12px; line-height: 1.5; }
+
 #world-workshop :is(textarea,input[type=text],input[type=number],input[type=color],select) {
   width: 100%; min-height: 44px; padding: 8px; font: inherit; font-size: 16px;
   color: var(--ink); background: #060f20; border: 2px solid var(--line); border-radius: 0;
   user-select: text; -webkit-user-select: text; touch-action: pan-y;
 }
+#world-workshop #ww-compose { border-top: 1px solid var(--line); padding-top: 10px; }
+#world-workshop #ww-compose-title { color: var(--ink); font-size: 16px; }
+#world-workshop #ww-compose-hint { margin: 3px 0 7px; color: #b8cde8; line-height: 1.5; }
+#world-workshop #ww-prompt-controls { scroll-margin-block: 4px; }
 #world-workshop .prompt-box {
   background: #060f20; border: 1px solid #496790; padding: 8px 11px 5px; box-shadow: inset 2px 2px #020912;
 }
@@ -112,19 +146,27 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 #world-workshop .prompt-box .row { margin-top: 4px; min-height: 18px; }
 #world-workshop .prompt-box span { font-size: 12px; }
 #world-workshop #ww-prompt[aria-invalid=true] + .row #ww-count { color: #ffb4bc; }
-#world-workshop .prompt-actions { margin-top: 8px; flex-wrap: wrap; }
+#world-workshop .row.prompt-actions {
+  margin-top: 8px; flex-wrap: wrap; justify-content: flex-start;
+}
+#world-workshop .prompt-actions > button { flex: none; white-space: nowrap; }
 #world-workshop [data-act=more] { margin-left: -4px; }
 #world-workshop [data-act=more]::after { content: ' ▾'; color: var(--mint); }
 #world-workshop[data-slot=examples] [data-act=more]::after { content: ' ▴'; }
-#world-workshop [data-act=local], #world-workshop [data-act=local][hidden] + button { margin-left: auto; }
+#world-workshop .submit-actions { margin-left: auto; max-width: 100%; }
+#world-workshop .submit-actions button { white-space: nowrap; }
 #world-workshop [data-act=generate] { min-width: 142px; }
 #world-workshop #ww-feedback { margin-top: 6px; }
+
+#world-workshop #ww-featured-wrap { gap: 6px; }
+#world-workshop #ww-featured-wrap h3 { color: var(--ink); }
 #world-workshop #ww-featured {
   display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px; padding-top: 4px;
 }
 #world-workshop #ww-featured button {
-  display: grid; gap: 7px; background: #172d4f; border: 1px solid #385d8b;
-  padding: 4px 4px 7px; font-size: 14px;
+  display: grid; grid-template-rows: auto auto 1fr; align-items: start;
+  gap: 5px; background: #172d4f; border: 1px solid #385d8b;
+  padding: 4px 4px 7px; font-size: 14px; text-align: center;
 }
 #world-workshop .scene {
   width: 100%; aspect-ratio: 16 / 10; background: #091627 center / cover no-repeat;
@@ -135,10 +177,19 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 #world-workshop [data-play=storm] .scene { background-image: url('./storm.svg'); }
 #world-workshop [data-play=heal] .scene { background-image: url('./heal.svg'); }
 #world-workshop [data-play=mine] .scene { background-image: url('./mine.svg'); }
-#world-workshop .short-name { display: none; }
-#world-workshop #ww-current { border-top: 1px solid var(--line); }
-#world-workshop #ww-name { flex: 1; font-size: 17px; }
-#world-workshop #ww-cards { gap: 5px; margin-top: -6px; }
+#world-workshop .card-summary, #world-workshop .short-summary {
+  display: block; color: #c1d6f2; font-size: 12px; font-weight: 500; line-height: 1.45;
+}
+#world-workshop .short-name, #world-workshop .short-summary { display: none; }
+
+#world-workshop #ww-current { border-top: 1px solid var(--line); padding-top: 4px; }
+#world-workshop .work-heading { flex-wrap: nowrap; }
+#world-workshop .work-heading > button { flex: none; white-space: nowrap; }
+#world-workshop .work-title { display: flex; align-items: center; flex: 1; flex-wrap: wrap; gap: 5px 8px; }
+#world-workshop #ww-name { font-size: 17px; overflow-wrap: anywhere; }
+#world-workshop #ww-draft-tag { display: inline-block; max-width: 100%; white-space: normal; }
+#world-workshop .rules-hint { color: #b8cde8; font-size: 13px; line-height: 1.5; }
+#world-workshop #ww-cards { gap: 5px; margin-top: -4px; }
 #world-workshop .card {
   display: flex; align-items: center; gap: 8px; padding: 9px;
   background: #11223e; border: 1px solid var(--line);
@@ -161,8 +212,10 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 #world-workshop .rule-text .details { border-top: 1px solid var(--line); padding: 6px 0; }
 #world-workshop .rule-text .warning { font-size: 12px; }
 #world-workshop .rule .pixel-art { width: 27px; height: 27px; }
+#world-workshop .rule button { flex: none; white-space: nowrap; }
 #world-workshop .play-actions button { flex: 1; }
-#world-workshop .play-actions [data-act=start] { flex: 2; font-size: 16px; }
+#world-workshop .play-actions [data-act=start] { flex: 2; min-height: 48px; font-size: 16px; }
+
 #world-workshop #ww-slots {
   position: relative; padding: 8px 12px 12px; background: #102444;
   border: 1px solid #42678c; box-shadow: inset 0 2px #254063;
@@ -181,10 +234,33 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 #world-workshop #ww-examples summary { line-height: 32px; }
 #world-workshop .note { padding: 8px; background: #0d1b35; border-left: 3px solid var(--sun); }
 #world-workshop summary { padding-block: 6px; cursor: pointer; color: var(--mint); }
+
+#world-workshop #ww-manual { gap: 10px; }
+#world-workshop #ww-manual > h3 { color: var(--mint); }
+#world-workshop .manual-grid {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px;
+}
+#world-workshop .mcard {
+  padding: 10px 12px; background: #0b1c35; border: 1px solid #34577e;
+}
+#world-workshop .mcard h4 { margin-bottom: 4px; color: var(--sun); font-size: 14px; }
+#world-workshop .mcard p { color: #c9daf0; line-height: 1.65; }
+#world-workshop .mcard kbd {
+  display: inline-block; padding: 0 4px; color: var(--ink);
+  background: #1a3151; border: 1px solid #52749d; border-bottom-width: 2px;
+  font: 700 12px/1.5 ui-monospace, monospace; white-space: nowrap;
+}
+#world-workshop #ww-manual details {
+  padding: 0 9px; border: 1px solid var(--line); background: #0d1c35;
+}
+#world-workshop #ww-manual summary { padding-block: 10px; }
+#world-workshop #ww-manual details p { margin-bottom: 8px; }
+#world-workshop #ww-manual [data-act=try-demo] { align-self: flex-start; min-width: 190px; }
+
 #world-workshop .examples { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
 #world-workshop .examples button { padding-inline: 2px; }
 #world-workshop .invent button { display: flex; align-items: center; justify-content: center; gap: 6px; text-align: left; }
-#world-workshop .invent small { display: block; color: #c5d7f4; font-weight: 500; font-size: 12px; }
+#world-workshop .invent small { display: block; margin-top: 3px; color: #c5d7f4; font-weight: 500; font-size: 12px; }
 #world-workshop .pixel-art, #world-workshop-hud .pixel-art {
   flex: none; width: 38px; height: 38px; display: block;
   filter: drop-shadow(0 2px 0 #061327) drop-shadow(0 0 1px #d1edff);
@@ -220,6 +296,10 @@ html:has(#world-workshop[open]), body:has(#world-workshop[open]) { touch-action:
 #world-workshop .category { grid-column: 1/-1; display: flex; align-items: end; gap: 12px; }
 #world-workshop .category label { flex: 1; }
 #world-workshop .category .pixel-art { width: 48px; height: 48px; }
+#world-workshop #ww-category-tip {
+  grid-column: 1/-1; padding: 7px 9px; color: #c5dcf5; background: #102b46;
+  border-left: 3px solid var(--mint); line-height: 1.55;
+}
 #world-workshop .design-fields, #world-workshop .power-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
 #world-workshop .power-fields { grid-template-columns: 1.15fr 1fr 1fr; }
 #world-workshop #ww-power-tip { margin-top: 8px; }
@@ -314,59 +394,121 @@ body.touch-mode #world-workshop-hud .bottles em { font-size: 10px; }
   #world-workshop h2::before { width: 17px; height: 17px; }
   #world-workshop button { font-size: 13px; padding-inline: 7px; }
   #world-workshop :is(.row,.actions) { gap: 5px; }
-  #world-workshop [data-act=generate] { min-width: 98px; }
+  #world-workshop header.row { gap: 3px; padding-inline: 6px; }
+  #world-workshop header.row button { font-size: 12px; padding-inline: 4px; min-width: 40px; }
+  #world-workshop header.row [data-act=close] { min-width: 34px; width: 34px; padding-inline: 0; }
+  #world-workshop #ww-mode { font-size: 11px; padding-inline: 3px; }
+  #world-workshop #ww-guide { gap: 5px; padding: 8px; }
+  #world-workshop #ww-guide .promise { font-size: 13px; }
+  #world-workshop #ww-guide .steps { gap: 3px; }
+  #world-workshop #ww-guide .steps b { font-size: 12px; padding: 5px 2px; }
+  #world-workshop #ww-mode-hint { font-size: 12px; }
+  #world-workshop #ww-compose { padding-top: 8px; }
+  #world-workshop #ww-compose-title, #world-workshop #ww-featured-wrap h3 { font-size: 15px; }
+  #world-workshop #ww-compose-hint, #world-workshop .rules-hint { font-size: 12px; }
+  #world-workshop #ww-draft-tag { font-size: 11px; padding-inline: 4px; }
+  #world-workshop .work-title { gap: 3px 5px; }
+  #world-workshop .work-heading > button { padding-inline: 4px; }
+  #world-workshop .row.prompt-actions { margin-top: 6px; }
+  #world-workshop .prompt-actions button { padding-inline: 6px; }
+  #world-workshop [data-act=generate] { min-width: 100px; }
+  #world-workshop #ww-featured-wrap { gap: 4px; }
   #world-workshop #ww-featured { gap: 5px; }
-  #world-workshop #ww-featured button { gap: 5px; padding: 3px 3px 6px; font-size: 13px; }
+  #world-workshop #ww-featured button { gap: 4px; padding: 3px 3px 6px; font-size: 13px; }
   #world-workshop .scene { aspect-ratio: 1.15; }
-  #world-workshop .short-name { display: block; }
-  #world-workshop .full-name { display: none; }
+  #world-workshop .short-name, #world-workshop .short-summary { display: block; }
+  #world-workshop .short-summary { font-size: 11px; line-height: 1.35; color: #c1d6f2; }
+  #world-workshop .full-name, #world-workshop .card-summary { display: none; }
+  #world-workshop .play-actions button { flex: 0 0 auto; padding-inline: 6px; white-space: nowrap; }
+  #world-workshop .play-actions [data-act=start] { flex: 1; font-size: 14px; white-space: normal; }
   #world-workshop #ww-slots { padding: 4px 8px 8px; }
   #world-workshop [data-act=dismiss] { top: 4px; right: 8px; }
+  #world-workshop .manual-grid { grid-template-columns: 1fr; gap: 6px; }
+  #world-workshop .mcard { padding: 8px 10px; }
+  #world-workshop .mcard p { line-height: 1.55; }
+  #world-workshop #ww-manual [data-act=try-demo] { align-self: stretch; min-width: 0; }
   #world-workshop .card { gap: 5px; padding: 6px; font-size: 13px; }
   #world-workshop .card.rule { padding-inline: 0; gap: 3px; }
   #world-workshop .card:not(.rule) { flex-wrap: wrap; }
   #world-workshop .card:not(.rule) .details { flex: 1 0 65%; }
   #world-workshop .pixel-art { width: 26px; height: 26px; }
-  #world-workshop .invent button { gap: 4px; }
+  #world-workshop .examples.invent { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #world-workshop .invent button { gap: 4px; padding: 7px 4px; }
+  #world-workshop .invent small { font-size: 11px; }
   #world-workshop .power-fields label { font-size: 12px; }
   #world-workshop .power-fields select { padding-inline: 3px; }
 }
-@media (max-width: 400px) {
+@media (max-width: 440px) {
   #world-workshop header:has([data-act=status]:not([hidden])) h2::before { display: none; }
+  #world-workshop .prompt-actions .submit-actions:has([data-act=local]:not([hidden])) {
+    flex: 1 0 100%;
+  }
+  #world-workshop .submit-actions:has([data-act=local]:not([hidden])) button { flex: 1; }
+}
+@media (max-width: 400px) {
+  #world-workshop h2::before { display: none; }
+  #world-workshop h2 { font-size: 15px; }
+  #world-workshop header.row { padding-inline: 4px; gap: 2px; }
+  #world-workshop header.row button { font-size: 12px; padding-inline: 3px; min-width: 38px; }
+  #world-workshop header.row [data-act=close] { min-width: 32px; width: 32px; }
   #world-workshop .tag { padding-inline: 3px; }
+  #world-workshop #ww-guide .steps b { font-size: 11px; }
   #world-workshop .rule .icon { display: none; }
+  #world-workshop .play-actions button { padding-inline: 4px; }
+  #world-workshop .play-actions [data-act=start] { font-size: 13px; }
+  #world-workshop .work-heading > button { font-size: 12px; padding-inline: 3px; }
 }
 @media (max-width: 365px) {
   #world-workshop { --pad: 7px; }
-  #world-workshop h2 { font-size: 15px; }
+  #world-workshop h2 { font-size: 14px; }
   #world-workshop button { font-size: 12px; padding-inline: 4px; }
+  #world-workshop header.row { gap: 2px; padding-inline: 3px; }
+  #world-workshop header.row button { font-size: 11px; padding-inline: 3px; min-width: 35px; }
+  #world-workshop header.row [data-act=close] { min-width: 32px; width: 32px; font-size: 20px; }
   #world-workshop header:has([data-act=status]:not([hidden])) #ww-mode { display: none; }
-  #world-workshop h2 { margin-right: auto; }
+  #world-workshop header:has([data-act=status]:not([hidden])) h2 { margin-right: auto; }
+  #world-workshop #ww-guide { padding: 6px; }
+  #world-workshop #ww-guide .steps { gap: 2px; }
+  #world-workshop #ww-guide .steps b { padding-inline: 1px; }
   #world-workshop #ww-featured { gap: 4px; }
-  #world-workshop .prompt-actions { gap: 3px; }
+  #world-workshop #ww-featured button { padding-inline: 2px; }
+  #world-workshop .short-summary { font-size: 10px; }
+  #world-workshop .row.prompt-actions { gap: 3px; }
   #world-workshop .prompt-actions button { padding-inline: 3px; }
   #world-workshop [data-act=generate] { min-width: 84px; }
+  #world-workshop .play-actions [data-act=start] { font-size: 12px; }
   #world-workshop .invent .pixel-art { width: 20px; height: 20px; }
   #world-workshop .power-fields { grid-template-columns: 1fr 1fr; }
   #world-workshop .power-fields label:first-child { grid-column: 1/-1; }
 }
+
+/* A visual viewport shortened by the IME must still fit the complete composer. */
 #world-workshop.short { --pad: 8px; --gap: 6px; }
 #world-workshop.short header { padding-block: 0; }
-#world-workshop.short .prompt-box { padding-block: 4px; }
-#world-workshop.short .prompt-actions { margin-top: 4px; }
+#world-workshop.short #ww-guide { display: none; }
+#world-workshop.short #ww-compose { padding-top: 5px; }
+#world-workshop.short #ww-compose-title { font-size: 14px; }
+#world-workshop.short #ww-compose-hint { margin: 2px 0 4px; font-size: 12px; }
+#world-workshop.short #ww-prompt-controls { scroll-margin-block: 2px; }
+#world-workshop.short .prompt-box { padding: 4px 7px; }
+#world-workshop.short #ww-prompt { min-height: 40px; height: 42px; line-height: 1.3; }
+#world-workshop.short .prompt-box .row { margin-top: 0; min-height: 16px; }
+#world-workshop.short .prompt-box:has(#ww-quota:empty):has(#ww-count:empty) .row { display: none; }
+#world-workshop.short .row.prompt-actions { margin-top: 4px; gap: 4px; }
+#world-workshop.short .prompt-actions button { min-height: 36px; padding-block: 4px; }
 #world-workshop.short .scene { max-height: 52px; }
 #world-workshop.short #ww-featured { padding-top: 0; }
+#world-workshop.short #ww-feedback { margin-top: 3px; }
 @media (min-width: 560px) {
   #world-workshop.short #ww-body { padding-block: 4px; gap: 4px; }
-  #world-workshop.short #ww-compose {
-    display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: center;
+  #world-workshop.short #ww-prompt-controls {
+    display: grid; grid-template-columns: minmax(0,1fr) minmax(230px,46%);
+    gap: 4px 8px; align-items: center;
   }
-  #world-workshop.short .prompt-box:has(#ww-quota:empty):has(#ww-count:empty) .row { display: none; }
-  #world-workshop.short .prompt-box .row { margin-top: 0; }
-  #world-workshop.short .prompt-actions { margin: 0; gap: 4px; }
-  #world-workshop.short .prompt-actions button { padding-inline: 6px; }
-  #world-workshop.short [data-act=generate] { min-width: 110px; }
-  #world-workshop.short #ww-feedback { grid-column: 1/-1; margin-top: 0; }
+  #world-workshop.short .row.prompt-actions { margin: 0; gap: 4px; }
+  #world-workshop.short .prompt-actions button { padding-inline: 5px; font-size: 12px; }
+  #world-workshop.short .submit-actions { margin-left: auto; gap: 4px; }
+  #world-workshop.short [data-act=generate] { min-width: 100px; }
   #world-workshop.short #ww-cards { gap: 2px; }
   #world-workshop.short :is(.card.rule,.rule-text) { padding-block: 0; }
 }

@@ -22,14 +22,14 @@ export const inventionFields = `
     <legend>1. 设计你的作品</legend>
     <div class="design-fields">
       <label class="name-field">名字（1–16 字）<input name="creationName" type="text" autocomplete="off" placeholder="给它起个名字"></label>
-      ${select('base','放什么作为底座',baseNames)}
+      ${select('base','用哪种方块生成它',baseNames)}
       ${select('radius','触发范围',ranges(1,4,1,' 格'))}
       ${select('shape','造型',{})}
       <label>颜色<input name="color" type="color"></label>
       ${number('delay','等待几秒',0,60)}
-      ${select('cycle','激活方式',{always:'常开',loop:'循环激活'})}
-      ${number('active','激活几秒',1,120)}
-      ${number('rest','休眠几秒',1,60)}
+      ${select('cycle','生效方式',{always:'常开',loop:'循环生效'})}
+      ${number('active','生效几秒',1,120)}
+      ${number('rest','休息几秒',1,60)}
       ${number('cooldown','冷却几秒',5,60)}
       ${select('event','什么时候',{...triggers,drink:'喝工坊药水'})}
       ${select('subject','指定目标',{})}
@@ -110,7 +110,7 @@ export function readInvention(form) {
     if (cycle) visible.push('active','rest');
     Object.assign(effect,{delay:numberAt('delay'),radius:numberAt('radius'),
       duration:cycle ? numberAt('active') : 0,rest:cycle ? numberAt('rest') : 0});
-    tip.textContent = '放下底座，上方留空一格。进入范围的人都会触发效果。';
+    tip.textContent = '放下所选方块，上方留空一格。进入范围的人都会触发效果。';
   } else if (kind === 'potion') {
     card.trigger = {kind:'use'};
     visible.push('cooldown');

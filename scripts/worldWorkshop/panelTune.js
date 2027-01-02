@@ -6,7 +6,8 @@ const items = { coal:'煤炭', iron:'铁矿', tree:'原木', stone:'石头' };
 
 export const tunerMarkup =
   '<div class="category">' + select('category','想添加什么？',{rule:'普通规则',block:'新方块',potion:'新药水',combo:'组合玩法'}) +
-  '<span class="pixel-art" id="ww-art" hidden></span></div>' + inventionFields +
+  '<span class="pixel-art" id="ww-art" hidden></span></div>' +
+  '<p id="ww-category-tip" class="hint"></p>' + inventionFields +
   '<fieldset data-rule><legend>1. 什么时候？</legend>' +
   select('when','选择时机',triggers) +
   select('interval','每隔多久',ranges(5,120,5,' 秒')) +
@@ -26,6 +27,13 @@ export const tunerMarkup =
   select('phase','天气类型',{ clear:'晴天', rain:'下雨', storm:'雷暴' }) +
   select('weather','天气时长',ranges(10,25,5,' 秒')) +
   '<p id="ww-effect-tip"></p></fieldset>';
+
+const categoryTips = {
+  rule:'普通规则：满足时机自动触发（如放方块加速、天黑夜视、打怪回血）。',
+  block:'新方块：放指定方块就会变出带特效的机关（靠近的人都会触发）。',
+  potion:'新药水：开始后点屏幕药瓶或按 F7 饮用，只对自己生效。',
+  combo:'组合玩法：同时触发 1–3 种效果，还可以搭配「喝工坊药水」。',
+};
 
 const triggerTips = {
   kill:'以本人击杀为准，助攻、玩家、动物、首领不计。掉落和天气只计自然敌怪。',
@@ -89,6 +97,8 @@ export function allowedEffects(when, target) {
 // Keep invalid selections visible after a trigger change. Only the player changes a value.
 export function readTuner(form, mode) {
   const f = form.elements;
+  const catTip = form.querySelector('#ww-category-tip');
+  if (catTip) catTip.textContent = categoryTips[f.category.value] || '';
   const invented = f.category.value !== 'rule';
   for (const field of form.querySelectorAll('[data-rule]')) field.hidden = invented;
   for (const field of form.querySelectorAll('[data-invention]')) field.hidden = !invented;

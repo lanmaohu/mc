@@ -106,7 +106,7 @@ test('guest studio keeps five examples, local edits and room-specific libraries 
   assert.equal(controller.panel.online(),false);
   assert.equal(featured.length,5);
   studio.setInput('天黑时夜视 20 秒');
-  assert.equal(composeAction(studio.view()).label,'免费生成');
+  assert.equal(composeAction(studio.view()).label,'免费生成规则');
   assert.ok(studio.generate(true));
   assert.equal(studio.view().snapshot.cards.length,1);
   assert.equal(studio.view().canRevise,false);

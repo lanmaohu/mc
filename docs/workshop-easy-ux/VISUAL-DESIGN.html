@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 创造工坊 · 低门槛体验与按钮自解释 视觉稿</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 20px;
+    background: #060e1d;
+    color: #edf5ff;
+    font: 14px/1.5 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  }
+  .board { max-width: 1180px; margin: 0 auto; display: grid; gap: 22px; }
+  .board > h1 { font-size: 20px; margin: 0; color: #ffdc72; }
+  .board > p { margin: -14px 0 0; color: #adbfdb; font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px; align-items: start; }
+  .label { margin: 0 0 8px; font-size: 12px; color: #79efcf; font-weight: 700; letter-spacing: .03em; }
+  .panel {
+    border: 2px solid #6294bd;
+    background: #0b182d;
+    box-shadow: inset 0 0 0 2px #193457, 0 4px #07101f;
+  }
+  .panel.narrow { max-width: 360px; }
+  .hdr {
+    display: flex; align-items: center; gap: 5px; padding: 6px 12px;
+    background: #142949; border-bottom: 1px solid #35537b;
+  }
+  .hdr strong { font-size: 15px; white-space: nowrap; }
+  .hdr .tag { margin-right: auto; }
+  .hdr span.btn { padding: 4px 6px; font-size: 12px; color: #b8d9ff; font-weight: 700; white-space: nowrap; }
+  .hdr span.btn.active { color: #ffdc72; border-bottom: 2px solid #ffdc72; }
+  .hdr span.btn.status { color: #ffdc72; }
+  .tag {
+    font-size: 11px; font-weight: 700; padding: 2px 5px; white-space: nowrap;
+    border: 1px solid #287e6b; color: #79efcf; background: #0c2c2a;
+  }
+  .tag.gold { color: #ffdc72; background: #29230f; border-color: #9a7d23; }
+  .body { padding: 12px; display: grid; gap: 10px; }
+  .guide {
+    display: grid; gap: 5px; padding: 8px 10px;
+    background: #0d1f3a; border: 1px solid #2e4d78;
+  }
+  .guide .sub { margin: 0; font-size: 12px; color: #edf5ff; }
+  .guide .mode-hint { margin: 0; font-size: 11px; color: #adbfdb; }
+  .steps { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 11px; color: #9eb4d4; }
+  .steps b { padding: 2px 6px; border: 1px solid #304970; background: #10203a; color: #c4d6f1; font-weight: 600; }
+  .steps b.on { border-color: #287e6b; background: #0c2c2a; color: #79efcf; }
+  .sec-title { margin: 0; font-size: 13px; color: #ffdc72; font-weight: 700; }
+  .covers { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .cover {
+    background: #172d4f; border: 1px solid #385d8b; padding: 4px; text-align: center; display: grid; gap: 3px;
+  }
+  .cover .thumb { height: 34px; background: linear-gradient(135deg,#214d7c,#14304f); border: 1px solid #091627; }
+  .cover b { font-size: 11px; color: #edf5ff; }
+  .cover small { font-size: 10px; color: #b8d0ee; line-height: 1.25; }
+  .compose-box {
+    display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid #304970;
+  }
+  .composer {
+    background: #060f20; border: 1px solid #496790; padding: 8px 10px; color: #99aecb; font-size: 12px;
+  }
+  .hint { margin: 0; font-size: 11px; color: #adbfdb; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .actions.between { justify-content: space-between; }
+  .btn-box {
+    display: inline-block; padding: 5px 10px; font-size: 12px; font-weight: 700;
+    border: 2px solid #3d5c8b; background: #162845; color: #edf5ff; white-space: nowrap;
+  }
+  .btn-box.primary { background: #79efcf; color: #06291f; border-color: #36ad91; }
+  .btn-box.danger { background: #3c1925; color: #ffd1d8; border-color: #9b4050; }
+  .btn-box.quiet { background: transparent; border-color: transparent; color: #b8d9ff; padding-inline: 4px; }
+  .rule {
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+    background: #132b4b; border: 1px solid #416f9f; font-size: 12px;
+  }
+  .chk { width: 14px; height: 14px; background: #79efcf; border: 1px solid #06291f; flex: none; }
+  .rule span { flex: 1; }
+  .rule em { font-style: normal; color: #b8d9ff; font-weight: 700; }
+  .slot {
+    position: relative; background: #102444; border: 1px solid #42678c; padding: 10px 12px; display: grid; gap: 8px;
+  }
+  .slot h3 { margin: 0; font-size: 15px; color: #ffdc72; }
+  .slot .close { position: absolute; top: 8px; right: 10px; font-size: 12px; color: #b8d9ff; font-weight: 700; }
+  .mcard {
+    background: #0b182d; border: 1px solid #304970; padding: 7px 9px; font-size: 12px; color: #d6e6ff;
+  }
+  .mcard strong { display: block; color: #79efcf; margin-bottom: 2px; }
+  .mcard kbd {
+    background: #162845; border: 1px solid #496790; padding: 0 4px; color: #ffdc72; font-size: 11px;
+  }
+  .hud-mock {
+    display: flex; align-items: center; gap: 6px; padding: 8px;
+    background: #091324; border: 2px solid #249e84; font-size: 12px;
+  }
+  .hud-mock .info { flex: 1; }
+  .hud-mock .info strong { color: #79efcf; display: block; }
+  .hud-mock .info span { color: #edf5ff; font-size: 11px; }
+  .toast-mock {
+    background: #102444; border-left: 3px solid #ffdc72; padding: 6px 8px; font-size: 12px; color: #ffdc72;
+  }
+  .short-box {
+    border: 1px dashed #6294bd; padding: 8px; background: #0d1f3a; font-size: 12px; color: #adbfdb;
+  }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1>AI 创造工坊 · 低门槛体验与按钮自解释 视觉稿（UX-1 ~ UX-6）</h1>
+  <p>深蓝像素风单面板（#0b182d / #6294bd / #79efcf / #ffdc72），零跳转、零二层弹窗；首屏先选玩、后写句，每个按钮直接说清结果与是否扣次数。</p>
+
+  <div class="grid">
+    <!-- Panel 1: Blank State -->
+    <section>
+      <p class="label">1. 空白态（UX-1 / UX-2：现成玩法置顶 + 按钮全自解释）</p>
+      <div class="panel">
+        <div class="hdr">
+          <strong>AI 创造工坊</strong>
+          <span class="tag">单机</span>
+          <span class="btn">我的作品</span>
+          <span class="btn">怎么玩</span>
+          <span class="btn">×</span>
+        </div>
+        <div class="body">
+          <div class="guide">
+            <p class="sub">给当前世界加临时规则、新方块或魔法药水——随时可关，不改原存档。</p>
+            <div class="steps">
+              <b class="on">① 选玩法或写一句</b><span>→</span>
+              <b>② 勾选/微调</b><span>→</span>
+              <b>③ 点开始玩生效</b>
+            </div>
+            <p class="mode-hint">单机：全部玩法立即生效</p>
+          </div>
+          <h3 class="sec-title">① 选一个现成玩法（点开就能玩）</h3>
+          <div class="covers">
+            <div class="cover"><div class="thumb"></div><b>超级跑酷</b><small>放原木加速·放石头跳高</small></div>
+            <div class="cover"><div class="thumb"></div><b>矿洞</b><small>挖铁多掉矿·引来弓手</small></div>
+            <div class="cover"><div class="thumb"></div><b>雷暴</b><small>入夜雷暴·打巡逻兵</small></div>
+            <div class="cover"><div class="thumb"></div><b>战神</b><small>残血加速·打怪回血</small></div>
+            <div class="cover"><div class="thumb"></div><b>矿工</b><small>挖煤矿获夜视</small></div>
+          </div>
+          <div class="compose-box">
+            <h3 class="sec-title">② 或者自己写一句新规则</h3>
+            <div class="composer">想玩什么？试试「天黑时夜视 20 秒」（只生成草稿，不会立刻改动世界）</div>
+            <p class="hint">按例句格式写不限次数；登录后可用 AI 自由理解想法。</p>
+            <div class="actions between">
+              <div>
+                <span class="btn-box quiet">参考例句 ▾</span>
+                <span class="btn-box">手动搭规则</span>
+              </div>
+              <span class="btn-box primary">免费生成规则</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel 2: Active Draft State -->
+    <section>
+      <p class="label">2. 作品草稿态（UX-1 / UX-2：规则与开始置顶 + 状态与动态按钮）</p>
+      <div class="panel">
+        <div class="hdr">
+          <strong>AI 创造工坊</strong>
+          <span class="tag">自由试玩</span>
+          <span class="btn">我的作品</span>
+          <span class="btn">怎么玩</span>
+          <span class="btn">×</span>
+        </div>
+        <div class="body">
+          <div class="guide">
+            <div class="steps">
+              <b>① 选玩法或写一句</b><span>→</span>
+              <b class="on">② 勾选/微调</b><span>→</span>
+              <b class="on">③ 点开始玩生效</b>
+            </div>
+            <p class="mode-hint">自由试玩：个人增益立即生效，共享/自创需 20 秒全房投票</p>
+          </div>
+          <div class="actions between">
+            <strong style="color:#ffdc72;font-size:15px;">超级跑酷</strong>
+            <span class="tag gold">草稿 · 点「开始玩」生效</span>
+            <span class="btn-box quiet">撤销上一步</span>
+            <span class="btn-box quiet">换个玩法</span>
+          </div>
+          <p class="hint">勾选的规则才会生效，最多 5 条；点「调参数」可改数值</p>
+          <div class="rule"><span class="chk"></span><span>每放 1 块原木，加速 40% 持续 6 秒。</span><em>调参数</em></div>
+          <div class="rule"><span class="chk"></span><span>每放 1 块石头，跳跃高度提升 50% 持续 6 秒。</span><em>调参数</em></div>
+          <div class="actions">
+            <span class="btn-box">一键微调</span>
+            <span class="btn-box">存到作品库</span>
+            <span class="btn-box primary" style="flex:1;text-align:center;">开始玩（立即生效）</span>
+          </div>
+          <div class="compose-box">
+            <h3 class="sec-title">继续对话改这套玩法</h3>
+            <div class="composer">想怎么改？改完点上方「开始玩」才会更新生效</div>
+            <div class="actions between">
+              <div>
+                <span class="btn-box quiet">参考例句 ▾</span>
+                <span class="btn-box">手动搭规则</span>
+              </div>
+              <span class="btn-box primary">AI 修改（1 次）</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel 3: Inline Manual -->
+    <section>
+      <p class="label">3. 「怎么玩」轻速查内联槽位（UX-3：互斥展开 · 不丢草稿）</p>
+      <div class="panel">
+        <div class="hdr">
+          <strong>AI 创造工坊</strong>
+          <span class="tag">单机</span>
+          <span class="btn">我的作品</span>
+          <span class="btn active">怎么玩</span>
+          <span class="btn">×</span>
+        </div>
+        <div class="body">
+          <div class="slot">
+            <h3>30 秒看懂 AI 创造工坊</h3>
+            <span class="close">收起</span>
+            <div class="mcard"><strong>它是什么？</strong>给当前世界加临时规则、新方块或魔法药水。不会改原存档或永久背包，随时可关。</div>
+            <div class="mcard"><strong>3 步怎么玩？</strong>① 选现成玩法或写一句；② 勾选规则，用「一键微调 / 调参数 / 撤销上一步」免费调整；③ 点「开始玩」才会生效。</div>
+            <div class="mcard"><strong>房间模式区别</strong>单机立即生效；自由试玩共享/自创需 20 秒全房投票；生存房自创物件仅预览保存。</div>
+            <div class="mcard"><strong>局内快捷键</strong><kbd>F8</kbd> 查看/关闭 · 自创方块上方留空 1 格 · <kbd>F7</kbd>/<kbd>Shift+F7</kbd> 喝药 · <kbd>F5</kbd> 看变身。</div>
+            <div class="hint">▸ 进阶说明：AI 次数与按格式免费生成区别、传送/变身/倒流边界</div>
+            <div class="actions between">
+              <span class="btn-box primary">试试「超级跑酷」</span>
+              <span class="hint">data-act="try-demo"（仅空白态显示）</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel 4: Narrow 360px + In-Game Hint HUD -->
+    <section>
+      <p class="label">4. 窄屏 360px 顶栏 &amp; 局内首步触发提示（UX-4 / UX-5）</p>
+      <div class="panel narrow">
+        <div class="hdr" style="padding-inline:7px;gap:3px;">
+          <strong style="font-size:13px;margin-right:auto;">AI 创造工坊</strong>
+          <span class="btn" style="padding-inline:3px;">我的作品</span>
+          <span class="btn" style="padding-inline:3px;">怎么玩</span>
+          <span class="btn status" style="padding-inline:3px;">运行状态</span>
+          <span class="btn" style="padding-inline:3px;">×</span>
+        </div>
+        <div class="body" style="padding:8px;">
+          <div class="short-box">
+            <strong>短屏 / 软键盘（.short）规则：</strong><br>
+            隐藏 <code>#ww-guide</code>，优先确保输入框与生成按钮不被键盘遮挡；≤ 365px 隐藏模式标签与图标，保证顶栏 4 项单行可点。
+          </div>
+          <div class="toast-mock">已开启「超级跑酷」：放原木加速 · 放石头跳高</div>
+          <div class="hud-mock">
+            <div class="info">
+              <strong>工坊运行中 · F8</strong>
+              <span>放原木加速 · 放石头跳高</span>
+            </div>
+            <span class="btn-box danger">关闭玩法</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+</body>
+</html>

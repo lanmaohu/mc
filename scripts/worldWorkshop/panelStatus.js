@@ -1,6 +1,66 @@
 import { cardNode, effectLabel } from './panelView.js';
 import { paintShape } from './panelArt.js';
 import { baseNames } from './inventions.js';
+import { toRule } from './rules.js';
+
+const buildNames = {any:'基础建材',stone:'石头',sand:'沙子',tree:'原木',dirt:'泥土'};
+const oreNames = {any:'天然矿',coalOre:'煤矿',ironOre:'铁矿',diamondOre:'钻石矿'};
+const mobNames = {any:'怪',patrolZombie:'巡逻兵',boneArcher:'骨弓手',ironWarden:'铁甲亡灵'};
+const effectPhrases = {
+  speed:'加速',jump:'跳高',vision:'夜视',heal:'回血',
+  drop:'额外掉落',spawn:'刷怪',weather:'改天气'
+};
+
+export function describeTriggerHint(card) {
+  if (!card || typeof card !== 'object') return '';
+  const rule = toRule(card);
+  if (!rule?.trigger || !rule.effect) return '';
+
+  const {trigger,effect,condition} = rule;
+  const {kind,target,count,interval} = trigger;
+  if (typeof kind !== 'string' || !kind.trim()) return '';
+  if (['build','mine','kill','drink'].includes(kind) && (!Number.isInteger(count) || count <= 0)) return '';
+  if (kind === 'every' && (!Number.isInteger(interval) || interval <= 0)) return '';
+
+  const combo = effect.kind === 'combo';
+  if (effect.kind === 'block' || effect.kind === 'potion' || combo) {
+    if (typeof effect.name !== 'string' || !effect.name.trim()) return '';
+  } else if (typeof effect.kind !== 'string' || !Object.hasOwn(effectPhrases,effect.kind)) {
+    return '';
+  }
+
+  if (effect.kind === 'block') {
+    if (typeof target !== 'string' || !Object.hasOwn(baseNames,target)) return '';
+    return '放' + baseNames[target] + '造' + effect.name;
+  }
+  if (effect.kind === 'potion') return '按 F7 或点药瓶喝' + effect.name;
+
+  const phrase = combo ? effect.name : effectPhrases[effect.kind];
+  const outcome = '触发' + phrase;
+  const afterCount = combo ? outcome : phrase;
+  switch (kind) {
+    case 'build':
+      if (typeof target !== 'string' || !Object.hasOwn(buildNames,target)) return '';
+      return '放 ' + count + ' 块' + buildNames[target] + afterCount;
+    case 'mine':
+      if (typeof target !== 'string' || !Object.hasOwn(oreNames,target)) return '';
+      return '挖 ' + count + ' 块' + oreNames[target] + afterCount;
+    case 'kill':
+      if (typeof target !== 'string' || !Object.hasOwn(mobNames,target)) return '';
+      return '击败 ' + count + ' 只' + mobNames[target] + afterCount;
+    case 'drink': return combo ? '喝 ' + count + ' 瓶工坊药水' + outcome : '';
+    case 'hurt': return '受伤' + outcome + (condition === 'half' ? '(半血以下)' : '');
+    case 'night': return '等天黑' + outcome;
+    case 'dawn': return '等天亮' + outcome;
+    case 'every': return '每 ' + interval + ' 秒' + outcome;
+    default: return '';
+  }
+}
+
+export function triggerHints(cards, max = 2) {
+  if (!Array.isArray(cards) || typeof max !== 'number' || !(max > 0)) return [];
+  return [...new Set(cards.map(describeTriggerHint).filter(Boolean))].slice(0,max);
+}
 
 export function liveSummary(state, room) {
   const {running,next,effects = [],progress = [],notice,encounters} = state;
@@ -11,9 +71,17 @@ export function liveSummary(state, room) {
   const activity = [];
   if (state.form) activity.push(state.form.label + ' · 还剩 ' + state.form.remaining + ' 秒');
   if (running && !notice) {
-    for (const {card,notice:result} of state.details ?? []) {
-      if (card.effect.kind === 'block' && !result)
-        activity.push('放' + baseNames[card.trigger.target] + '造' + card.effect.name);
+    if (state.details?.length) {
+      // Keep custom block recipes visible even when several rules are waiting.
+      const blocks = [], others = [];
+      for (const {card,notice:result} of state.details) {
+        if (result) continue;
+        if (card?.effect?.kind === 'block') blocks.push(card);
+        else others.push(card);
+      }
+      activity.push(...triggerHints([...blocks,...others],3));
+    } else if (state.cards?.length) {
+      activity.push(...triggerHints(state.cards,2));
     }
   }
   if (weather) activity.push(({storm:'雷暴',rain:'下雨',clear:'晴天'})[weather.phase] + '还剩 ' + weather.remaining + ' 秒');
@@ -71,8 +139,8 @@ export function createStatus({ dialog, hud, field, button, mode, onInspect, onSt
     <button data-act="inspect">
       <strong></strong> <kbd>F8</kbd><span></span><span class="result"></span>
     </button>
-    <button data-act="stop-shared" class="danger">停止共享玩法</button>
-    <button data-act="stop" class="danger">停用</button>
+    <button data-act="stop-shared" class="danger">停止全房玩法</button>
+    <button data-act="stop" class="danger">关闭玩法</button>
     <div class="bottles" role="group" aria-label="工坊药水"></div>`;
   const showPotions = potionBar(hud.querySelector('.bottles'),onDrink);
   const inspect = hud.querySelector('[data-act=inspect]');
@@ -144,13 +212,13 @@ export function createStatus({ dialog, hud, field, button, mode, onInspect, onSt
     if (hud.hidden === visible) hud.hidden = !visible;
     const trigger = button('status');
     if (trigger.hidden === visible) trigger.hidden = !visible;
+    setText(trigger,proposal ? '去投票 ' + proposal.remaining + 's' : shared ? '共享中 · 查看' : state.running ? '查看运行中' : '运行状态');
     const viewing = dialog.open && dialog.dataset.slot === 'status';
     if (!visible && !viewing) return;
     const summary = liveSummary(state,room);
     setText(title,summary.title);
     setText(activity,summary.activity);
     setText(result,summary.recent);
-    setText(trigger,proposal ? '投票 ' + proposal.remaining + 's' : shared ? '共享中' : state.running ? '运行中' : '动态');
     if (sharedStop.hidden === !!shared) sharedStop.hidden = !shared;
     const showPersonalStop = !shared && !!state.running;
     if (personalStop.hidden === showPersonalStop) personalStop.hidden = !showPersonalStop;
