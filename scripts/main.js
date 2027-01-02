@@ -51,6 +51,8 @@ import { WeatherVisuals } from './weatherVisuals.js';
 import { FeiyuCompanions } from './feiyuNpc.js';
 import { FeiyuShop } from './feiyuShop.js';
 import { FeiyuAiController } from './feiyuAi/controller.js';
+import { HostGatherRunner } from './feiyuAi/hostGatherRunner.js';
+import { HARVEST_RESOURCE_NAMES } from './feiyuAi/harvestRules.js';
 import './feiyuAi/panel.css';
 import { BackpackUI } from './backpackUI.js';
 import { FistBlocks } from './fistBlocks.js';
@@ -422,6 +424,26 @@ const feiyuAi = mpClient.feiyuAi = new FeiyuAiController({
   player, world, feiyu, mobManager, mpClient, hud, touchControls
 });
 
+const feiyuGatherRunner = mpClient.feiyuGatherRunner = new HostGatherRunner({
+  world,
+  feiyu,
+  mpClient,
+  mobManager,
+  toolEffects,
+  player,
+  getOwners: getFeiyuOwners,
+
+  onExhausted({ ownerKey, resource, earned, target }) {
+    if (ownerKey !== feiyu.ownerKey) return;
+
+    const name = HARVEST_RESOURCE_NAMES[resource] || resource;
+    hud.showToast?.(
+      `肥鱼：附近找不到可采集的${name}，已采集 ${earned}/${target}。可跳过此任务。`,
+      3500
+    );
+  }
+});
+
 touchControls.onSummonFeiyu = summonFeiyu;
 touchControls.onOpenFeiyuAi = () => feiyuAi.open();
 touchControls.onOpenFeiyuShop = () => {
@@ -695,16 +717,51 @@ window.__GAME__ = {
 let previousTime = performance.now();
 let nextPauseSummaryAt = 0;
 let initialGrounded = false;
-function updateFeiyuCompanions(dt) {
-  if (!mpClient.canSimulateFeiyu() || !feiyu.ownerKey) return;
-  const owners = new Map([[feiyu.ownerKey, {
-    id: 'local', name: player.playerName, position: player.position, height: player.height, isDead: player.isDead
-  }]]);
-  for (const remote of mpClient.remotePlayersMap.values()) {
-    owners.set(remote.name.trim().toUpperCase().slice(0, 16), {
-      id: remote.playerId, name: remote.name, position: remote.targetPosition, height: remote.height, isDead: remote.isDead
+function getFeiyuOwners() {
+  const owners = new Map();
+
+  if (feiyu.ownerKey) {
+    owners.set(feiyu.ownerKey, {
+      id: 'local',
+      name: player.playerName,
+      position: player.position,
+      height: player.height,
+      isDead: player.isDead,
+      arenaRestricted: player.arenaRestricted,
+      snowRide: player.snowRide
     });
   }
+
+  for (const remote of mpClient.remotePlayersMap.values()) {
+    if (!remote.name) continue;
+
+    const key = remote.name.trim().toUpperCase().slice(0, 16);
+
+    if (!key || key === feiyu.ownerKey) continue;
+
+    owners.set(key, {
+      id: remote.playerId,
+      name: remote.name,
+      position: remote.targetPosition ?? remote.position,
+      height: remote.height,
+      isDead: remote.isDead,
+      arenaRestricted: Boolean(remote.arenaRestricted || remote.inArena || remote.duel),
+      snowRide: Boolean(remote.snowRide)
+    });
+  }
+
+  return owners;
+}
+
+function updateFeiyuCompanions(dt) {
+  if (!mpClient.canSimulateFeiyu() || !feiyu.ownerKey) return;
+
+  if (mpClient.connected) {
+    feiyuGatherRunner.update(dt);
+  }
+
+  const owners = getFeiyuOwners();
+
   mpClient.submitFeiyuMotion(feiyu.simulate(dt, owners, mobManager, player));
 }
 

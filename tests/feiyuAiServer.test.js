@@ -590,7 +590,7 @@ test('parser rejects unknown actions, invalid fields and invalid attacks', () =>
     assert.equal(parse([step]), null, JSON.stringify(step));
   }
 
-  assert.equal(parse(Array.from({ length: 4 }, () => ({
+  assert.equal(parse(Array.from({ length: 6 }, () => ({
     action: 'follow'
   }))), null);
 });

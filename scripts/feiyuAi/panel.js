@@ -1,7 +1,48 @@
 import { chatLength } from '../chatRules.js';
 import { FEIYU_QUICK_COMMANDS, MAX_INPUT_LENGTH } from './planner.js';
+import { HARVEST_RESOURCE_NAMES } from './harvestRules.js';
 
 const MAX_LOG_MESSAGES = 20;
+
+const GATHER_QUICK_COMMANDS = Object.freeze([
+  '采 20 原木',
+  '挖 20 石头',
+  '挖 10 煤矿',
+  '挖 10 铁矿',
+  '暂停',
+  '继续',
+  '跳过'
+]);
+
+const QUEUE_ACTION_NAMES = Object.freeze({
+  follow: '跟随主人',
+  stay: '原地待命',
+  guard: '守卫主人',
+  attack: '攻击目标',
+  build: '建造',
+  undo_build: '撤回建筑',
+  chat: '对话'
+});
+
+function resourceName(resource) {
+  return typeof resource === 'string' &&
+    Object.hasOwn(HARVEST_RESOURCE_NAMES, resource)
+    ? HARVEST_RESOURCE_NAMES[resource]
+    : String(resource ?? '');
+}
+
+function queueTaskText(task) {
+  if (task?.action === 'gather') {
+    const name = resourceName(task.resource);
+    const count = task.target ?? task.count;
+
+    return `采集${name}${Number.isSafeInteger(count) ? ` × ${count}` : ''}`;
+  }
+
+  return Object.hasOwn(QUEUE_ACTION_NAMES, task?.action)
+    ? QUEUE_ACTION_NAMES[task.action]
+    : '待执行任务';
+}
 
 const ACTIVATION_KEYS = new Set([
   'Enter', 'NumpadEnter', ' ', 'Space', 'Spacebar'
@@ -74,6 +115,10 @@ function statusText(state, pending, label, done, total) {
   if (pending) return '正在听你的指令…';
 
   switch (state) {
+    case 'gathering':
+      return `正在${label || '采集'}${total ? ` ${done}/${total}` : ''}`;
+    case 'paused':
+      return `已暂停 · ${label || '采集'}${total ? ` ${done}/${total}` : ''}`;
     case 'building':
       return `正在盖${label || '建筑'}${total ? ` (${done}/${total})` : ''}`;
     case 'attacking':
@@ -92,6 +137,8 @@ function statusText(state, pending, label, done, total) {
 export function createFeiyuAiPanel({
   onSend,
   onStop,
+  onPause,
+  onResume,
   onUndo,
   onSummon,
   onClose
@@ -132,6 +179,7 @@ export function createFeiyuAiPanel({
 
   const chips = element('div', {
     id: 'fa-chips',
+    className: 'fa-chips',
     attrs: {
       role: 'group',
       'aria-label': '快捷指令'
@@ -147,6 +195,49 @@ export function createFeiyuAiPanel({
     );
   }
 
+  const gatherChips = element('div', {
+    id: 'fa-gather-chips',
+    className: 'fa-gather-chips',
+    attrs: {
+      role: 'group',
+      'aria-label': '采集和队列控制'
+    }
+  });
+
+  for (const command of GATHER_QUICK_COMMANDS) {
+    gatherChips.append(
+      button('gather-quick', command, () => onSend?.(command), {
+        title: command
+      })
+    );
+  }
+
+  const queueRegion = element('section', {
+    id: 'fa-queue',
+    attrs: {
+      'aria-label': '当前任务和等待队列'
+    }
+  });
+
+  const queueText = element('div', {
+    className: 'fa-queue-text'
+  });
+
+  const queueProgress = element('div', {
+    className: 'fa-queue-progress',
+    attrs: {
+      role: 'progressbar',
+      'aria-label': '当前采集进度',
+      'aria-valuemin': '0',
+      'aria-valuemax': '100'
+    }
+  });
+
+  const queueFill = element('i', { className: 'fa-queue-fill' });
+  queueProgress.append(queueFill);
+  queueRegion.append(queueText, queueProgress);
+  queueRegion.hidden = true;
+
   const log = element('div', {
     id: 'fa-log',
     attrs: {
@@ -158,7 +249,7 @@ export function createFeiyuAiPanel({
     }
   });
 
-  body.append(guide, chips, log);
+  body.append(guide, chips, gatherChips, queueRegion, log);
 
   const composer = element('div', { className: 'fa-composer' });
 
@@ -240,18 +331,60 @@ export function createFeiyuAiPanel({
   const fill = element('i');
   bar.append(fill);
 
+  // Keep the V1 build progress element unchanged.
+  const gatherProgress = element('div', {
+    className: 'fa-bubble-progress',
+    attrs: {
+      role: 'progressbar',
+      'aria-label': '采集进度',
+      'aria-valuemin': '0',
+      'aria-valuemax': '100'
+    }
+  });
+
+  const gatherFill = element('i', {
+    className: 'fa-bubble-fill'
+  });
+
+  gatherProgress.append(gatherFill);
+  gatherProgress.hidden = true;
+
+  const bubbleCredit = element('p', {
+    id: 'fa-bubble-credit',
+    className: 'fa-bubble-credit'
+  });
+
+  bubbleCredit.hidden = true;
+
   const bubbleActions = element('div', {
     className: 'fa-bubble-actions'
   });
 
   const bubbleUndo = button('bubble-undo', '撤回', onUndo);
   const bubbleStop = button('bubble-stop', '停止', onStop);
+  const bubblePause = button('bubble-pause', '暂停', onPause);
+  const bubbleResume = button('bubble-resume', '继续', onResume);
 
   bubbleUndo.hidden = true;
   bubbleStop.hidden = true;
+  bubblePause.hidden = true;
+  bubbleResume.hidden = true;
 
-  bubbleActions.append(bubbleUndo, bubbleStop);
-  bubble.append(bubbleHeader, bubbleReply, bar, bubbleActions);
+  bubbleActions.append(
+    bubbleUndo,
+    bubblePause,
+    bubbleResume,
+    bubbleStop
+  );
+
+  bubble.append(
+    bubbleHeader,
+    bubbleReply,
+    bar,
+    gatherProgress,
+    bubbleCredit,
+    bubbleActions
+  );
 
   isolate(dialog);
 
@@ -271,6 +404,7 @@ export function createFeiyuAiPanel({
   let composing = false;
   let imeKey = false;
   let previousProgress = -1;
+  let previousGatherProgress = -1;
   let previousFeedback = '';
 
   function isOpen() {
@@ -461,8 +595,16 @@ export function createFeiyuAiPanel({
 
     setText(feedback, '');
     setText(bubbleReply, '');
+    setText(bubbleCredit, '');
+    setText(queueText, '');
+    setHidden(bubbleCredit, true);
+    setHidden(queueRegion, true);
+    setHidden(gatherProgress, true);
+    setHidden(bubblePause, true);
+    setHidden(bubbleResume, true);
     setHidden(bubble, true);
 
+    previousGatherProgress = -1;
     updateCount();
   }
 
@@ -474,6 +616,11 @@ export function createFeiyuAiPanel({
     state = 'idle',
     label = '',
     progress = {},
+    resource = null,
+    activeTask = null,
+    queue = [],
+    canResume = state === 'paused',
+    lastCreditText = '',
     reply = '',
     canUndo = false,
     pending = false,
@@ -504,16 +651,81 @@ export function createFeiyuAiPanel({
       ? Math.max(0, Math.min(total, progress.done))
       : 0;
 
-    const status = statusText(state, pending, label, done, total);
+    const gathering = state === 'gathering' || state === 'paused';
+    const taskLabel = gathering
+      ? label || `采集${resourceName(resource)}`
+      : label;
+
+    const status = statusText(state, pending, taskLabel, done, total);
 
     setDisabled(stop, !active);
     setDisabled(undo, !canUndo);
 
     setHidden(bubbleStop, !active);
     setHidden(bubbleUndo, !canUndo);
+    setHidden(bubblePause, state !== 'gathering');
+    setHidden(bubbleResume, state !== 'paused' || !canResume);
     setHidden(bubbleActions, !active && !canUndo);
 
     setText(bubbleStatus, status);
+
+    const waiting = Array.isArray(queue)
+      ? queue.filter(task =>
+          task &&
+          (
+            activeTask?.taskId == null ||
+            task.taskId !== activeTask.taskId
+          )
+        ).slice(0, 5)
+      : [];
+
+    const showQueue = gathering || waiting.length > 0;
+    const queueParts = [];
+
+    if (gathering) {
+      queueParts.push(
+        `${taskLabel}${total ? ` ${done}/${total}` : ''}`
+      );
+    }
+
+    for (const task of waiting) {
+      queueParts.push(queueTaskText(task));
+    }
+
+    const queueCount = waiting.length + (gathering ? 1 : 0);
+
+    setText(
+      queueText,
+      showQueue
+        ? `队列 ${gathering ? 1 : 0}/${queueCount} · ${queueParts.join(' → ')}`
+        : ''
+    );
+
+    setHidden(queueRegion, !showQueue);
+
+    const showGatherProgress = gathering && total > 0;
+    const gatherPercent = showGatherProgress
+      ? Math.round(done / total * 100)
+      : 0;
+
+    setHidden(gatherProgress, !showGatherProgress);
+    setHidden(queueProgress, !showGatherProgress);
+
+    if (previousGatherProgress !== gatherPercent) {
+      previousGatherProgress = gatherPercent;
+      gatherFill.style.width = `${gatherPercent}%`;
+      queueFill.style.width = `${gatherPercent}%`;
+
+      gatherProgress.setAttribute('aria-valuenow', String(gatherPercent));
+      queueProgress.setAttribute('aria-valuenow', String(gatherPercent));
+    }
+
+    const credit = typeof lastCreditText === 'string'
+      ? Array.from(lastCreditText).slice(0, 100).join('')
+      : '';
+
+    setText(bubbleCredit, credit);
+    setHidden(bubbleCredit, !credit);
 
     const characters = Array.from(String(reply ?? ''));
     const snippet = characters.length > 70
@@ -543,7 +755,9 @@ export function createFeiyuAiPanel({
 
     setHidden(
       bubble,
-      !available || !summoned || (!active && !canUndo && !snippet)
+      !available ||
+      !summoned ||
+      (!active && !canUndo && !snippet && !credit)
     );
   }
 

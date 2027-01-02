@@ -1,4 +1,8 @@
 import { terrainBlocks, isSolidBlockId } from '../voxelTerrain.js';
+import { TaskManager } from './taskManager.js';
+import { GatherSkill } from './gatherSkill.js';
+import { HARVEST_RESOURCE_NAMES } from './harvestRules.js';
+import { stepGatherSkill } from './hostGatherRunner.js';
 import {
   FEIYU_MATERIAL_NAMES,
   MAX_BUILD_BLOCKS,
@@ -62,6 +66,10 @@ const TARGET_LABELS = Object.freeze({
   animal: '动物',
   player: '玩家'
 });
+
+const QUEUE_CONTROLS = new Set([
+  'pause', 'resume', 'skip', 'status'
+]);
 
 function gameMode(env, fallback = 'solo') {
   return ['solo', 'freeplay', 'survival'].includes(env?.mode)
@@ -635,6 +643,8 @@ export class FeiyuTaskExecutor {
     this.attackCooldown = 0;
     this._undoGeneration = 0;
     this._updating = false;
+    this.taskManager = new TaskManager();
+    this.gatherSkill = null;
     this.stop();
   }
 
@@ -642,6 +652,8 @@ export class FeiyuTaskExecutor {
     // Replacing the array also invalidates synchronous queue-processing
     // operations which currently have no active finite task.
     this._undoGeneration++;
+    this.taskManager.stop();
+    this.gatherSkill = null;
     this.queue = [];
     this.active = null;
     this.state = 'idle';
@@ -653,6 +665,8 @@ export class FeiyuTaskExecutor {
 
   getStatus() {
     const attack = this.active?.action === 'attack' ? this.active : null;
+    const gathering = this.active?.action === 'gather';
+    const snapshot = gathering ? this.taskManager.getSnapshot() : null;
 
     return {
       state: this.state,
@@ -663,7 +677,17 @@ export class FeiyuTaskExecutor {
       targetKind: attack?.targetKind ?? null,
       canUndo: this.history.length > 0,
       undoCount: this.history.length,
-      mode: this.mode
+      mode: this.mode,
+      // Preserve the original V1 status shape outside V2 work.
+      ...(snapshot ? {
+        resource: snapshot.activeTask?.resource ?? null,
+        activeTask: snapshot.activeTask,
+        queue: snapshot.queue,
+        queueLength: snapshot.queueLength,
+        canResume: snapshot.state === 'paused' ||
+          snapshot.state === 'interrupted',
+        pauseReason: snapshot.pauseReason ?? snapshot.interruptReason
+      } : {})
     };
   }
 
@@ -672,6 +696,10 @@ export class FeiyuTaskExecutor {
 
     if (directive.position) {
       directive.position = copyPosition(directive.position);
+    }
+
+    if (directive.targetPos) {
+      directive.targetPos = copyPosition(directive.targetPos);
     }
 
     return directive;
@@ -732,17 +760,60 @@ export class FeiyuTaskExecutor {
     const accepted = tasks.length;
     const rejected = refusals.length;
     const reply = refusals[0] ?? request.reply;
+    let planQueue = null;
+    let announced = false;
 
-    if (tasks.some(task => task.action !== 'chat')) {
-      this.stop();
-      this.queue = tasks;
+    if (!tasks.length) this._say(env, reply);
 
-      if (this._say(env, reply)) {
-        this._advance(env);
+    // A control observes only work preceding it. Batch adjacent work to
+    // preserve V1 execution and let TaskManager own a gather's queued tail.
+    for (let i = 0; i < tasks.length;) {
+      const step = tasks[i++];
+
+      if (QUEUE_CONTROLS.has(step.action)) {
+        if (!this._queueControl(step, env)) break;
+        continue;
       }
-    } else if (this._say(env, reply)) {
-      for (const task of tasks) {
-        if (!this._say(env, task.text)) break;
+
+      const work = [step];
+
+      while (i < tasks.length && !QUEUE_CONTROLS.has(tasks[i].action)) {
+        work.push(tasks[i++]);
+      }
+
+      // Replace prior work only when the first new non-chat step is
+      // reached, never before leading controls or between later batches.
+      if (!planQueue && work.some(task => task.action !== 'chat')) {
+        this.stop();
+        planQueue = this.queue;
+      }
+
+      if (planQueue && this.active?.action === 'gather') {
+        const result = this.taskManager.enqueue(work, { replace: false });
+
+        if (!result.ok && !this._say(env, '这条采集任务暂时无法执行。')) {
+          break;
+        }
+
+        continue;
+      }
+
+      if (planQueue) planQueue.push(...work);
+
+      if (!announced) {
+        if (!this._say(env, reply)) break;
+        announced = true;
+      }
+
+      if (!planQueue) {
+        // Chat-only batches do not interrupt existing work.
+        if (!work.every(task => this._say(env, task.text))) break;
+      } else if (!this.active) {
+        this._advance(env);
+
+        // A synchronous speech or execution callback may have stopped
+        // or replaced the plan. Never execute its remaining controls.
+        if (this.queue !== planQueue) break;
       }
     }
 
@@ -752,6 +823,364 @@ export class FeiyuTaskExecutor {
       accepted,
       rejected
     };
+  }
+
+  _removeQueuedGathers(resource) {
+    let removed = false;
+
+    // Preserve queue identity: enqueuePlan and _advance use it to
+    // detect synchronous cancellation or replacement of the plan.
+    for (let i = this.queue.length - 1; i >= 0; i--) {
+      const task = this.queue[i];
+
+      if (
+        task.action !== 'gather' ||
+        (resource !== undefined && task.resource !== resource)
+      ) continue;
+
+      this.queue.splice(i, 1);
+      removed = true;
+    }
+
+    return removed;
+  }
+
+  _restoreGatherQueue(remaining) {
+    // Return V1 steps without TaskManager's scheduler metadata.
+    const steps = remaining.map(({ taskId, ...step }) => step);
+
+    this.taskManager.stop();
+    this.gatherSkill = null;
+    this.queue.unshift(...steps);
+  }
+
+  cancelGathering(env = {}) {
+    const gathering = this.active?.action === 'gather';
+
+    if (gathering) {
+      // Discard the active gather, but recover any V1 work in its tail.
+      this._restoreGatherQueue(this.taskManager.getQueue());
+    }
+
+    const removed = this._removeQueuedGathers();
+
+    // A build or attack may still own the executor and its motion.
+    if (!gathering) return removed;
+
+    this.reply = '';
+    this.label = '';
+    this.progress = { done: 0, total: 0 };
+    this._advance(env);
+
+    return true;
+  }
+
+  _queueControl(step, env) {
+    const manager = this.taskManager;
+
+    if (step.action === 'status') {
+      return this._say(env, manager.formatStatusText());
+    }
+
+    // Before _advance reaches the first gather, pending gathers still
+    // belong to the V1 queue rather than TaskManager.
+    const removed = step.action === 'skip' &&
+      step.resource !== undefined &&
+      this._removeQueuedGathers(step.resource);
+
+    const result = step.action === 'pause'
+      ? manager.pause()
+      : step.action === 'resume'
+        ? manager.resume()
+        : manager.skip(step.resource);
+
+    if (result.ok && this.active?.action === 'gather') {
+      const queue = this.queue;
+      this._selectGatherTask(env);
+
+      if (this.queue !== queue) return false;
+    }
+
+    return this._say(env, removed && !result.ok
+      ? `已跳过${HARVEST_RESOURCE_NAMES[step.resource]}的采集任务。`
+      : result.message);
+  }
+
+  _selectGatherTask(env) {
+    const manager = this.taskManager;
+    const next = manager.getActiveTask();
+
+    if (next?.action !== 'gather') {
+      const remaining = next ? [next, ...manager.getQueue()] : [];
+
+      this._restoreGatherQueue(remaining);
+      this._advance(env);
+      return;
+    }
+
+    if (
+      this.active?.action !== 'gather' ||
+      this.active.taskId !== next.taskId ||
+      !this.gatherSkill
+    ) {
+      this.active = next;
+      this.gatherSkill = new GatherSkill();
+
+      this.gatherSkill.startTask(
+        next,
+        validPosition(env.feiyuPos) ? env.feiyuPos : null
+      );
+
+      this.motion = { type: 'none' };
+    } else {
+      this.active.earned = next.earned;
+    }
+
+    const paused = manager.state === 'paused' ||
+      manager.state === 'interrupted';
+
+    this.state = paused ? 'paused' : 'gathering';
+    this.label = `采集${HARVEST_RESOURCE_NAMES[next.resource]}`;
+    this.progress = { done: next.earned, total: next.target };
+
+    if (paused) this.motion = { type: 'none' };
+  }
+
+  _settleGather(task, skill, cell, requestId, env) {
+    const { x, y, z, blockId, resource } = cell;
+    const { world } = env;
+    const manager = this.taskManager;
+
+    const current = () =>
+      this.active === task &&
+      this.gatherSkill === skill &&
+      manager.state === 'running' &&
+      skill.pending?.requestId === requestId;
+
+    const confirmFailure = reason => {
+      skill.confirmHarvest(task.taskId, {
+        requestId,
+        ok: false,
+        resource,
+        reason
+      });
+    };
+
+    if (!current()) return;
+
+    if (
+      resource !== task.resource ||
+      !editable(world, x, y, z) ||
+      overlaps(env, x, y, z) ||
+      world.getTerrainBlockId(x, y, z) !== blockId ||
+      !current()
+    ) {
+      confirmFailure('changed');
+      return;
+    }
+
+    const creditProvider = typeof env.onGatherCredit === 'function';
+    const inventory = env.inventory;
+
+    if (!creditProvider) {
+      const count = inventory?.[resource] ?? 0;
+      const descriptor = inventory &&
+        Object.getOwnPropertyDescriptor(inventory, resource);
+
+      if (
+        !inventory ||
+        typeof inventory !== 'object' ||
+        !Number.isSafeInteger(count) ||
+        count < 0 ||
+        count >= Number.MAX_SAFE_INTEGER ||
+        (descriptor && descriptor.writable !== true) ||
+        (!descriptor && !Object.isExtensible(inventory))
+      ) {
+        confirmFailure('inventory');
+        return;
+      }
+    }
+
+    if (!current()) return;
+
+    let removed = false;
+    let usedEditProvider = false;
+
+    try {
+      if (
+        typeof env.onRemoveBlock === 'function' ||
+        typeof world.removeBlock === 'function' ||
+        typeof world.setTerrainBlockId === 'function' ||
+        typeof world.setBlockId === 'function'
+      ) {
+        removed = writeTerrain(env, cell, true);
+      } else if (typeof env.onBlockEdit === 'function') {
+        usedEditProvider = true;
+        removed = env.onBlockEdit(x, y, z, terrainBlocks.empty.id) !== false;
+      }
+
+      // A void/no-op provider is not a successful harvest.
+      removed = removed &&
+        world.getTerrainBlockId(x, y, z) === terrainBlocks.empty.id;
+    } catch {
+      removed = false;
+    }
+
+    if (!removed) {
+      confirmFailure('changed');
+      return;
+    }
+
+    let credited = false;
+
+    try {
+      if (creditProvider) {
+        credited = env.onGatherCredit(resource, 1, { ...cell }) !== false;
+      } else {
+        const before = inventory[resource] ?? 0;
+
+        credited = env.inventory === inventory &&
+          Number.isSafeInteger(before) &&
+          before >= 0 &&
+          before < Number.MAX_SAFE_INTEGER &&
+          Reflect.set(inventory, resource, before + 1);
+      }
+    } catch {
+      credited = false;
+    }
+
+    if (!credited) {
+      // A rejected credit must not silently consume a resource block.
+      // Never overwrite terrain that changed during a callback.
+      try {
+        if (
+          world === env.world &&
+          editable(world, x, y, z) &&
+          world.getTerrainBlockId(x, y, z) === terrainBlocks.empty.id
+        ) {
+          if (usedEditProvider) {
+            env.onBlockEdit(x, y, z, blockId);
+          } else {
+            writeTerrain(env, cell);
+          }
+        }
+      } catch {
+        // Do not manufacture inventory credit after a failed write.
+      }
+
+      confirmFailure('inventory');
+      return;
+    }
+
+    // Inventory may already have been spent by an inventory listener.
+    // Only committed harvest receipts advance task progress.
+    if (this.active === task && this.gatherSkill === skill) {
+      const credit = manager.recordGatherCredit(task.taskId, 1);
+
+      skill.confirmHarvest(task.taskId, {
+        requestId,
+        ok: credit.credited,
+        resource,
+        earned: credit.earned,
+        completed: credit.completed,
+        reason: credit.credited ? undefined : 'cancelled'
+      });
+
+      if (credit.credited) {
+        task.earned = credit.earned;
+        this.progress = {
+          done: credit.earned,
+          total: credit.target
+        };
+      }
+    }
+
+    if (!usedEditProvider) {
+      env.onBlockEdit?.(x, y, z, terrainBlocks.empty.id);
+    }
+  }
+
+  _updateGather(task, dt, env) {
+    const manager = this.taskManager;
+    const skill = this.gatherSkill;
+
+    if (!skill || manager.state === 'paused') return;
+
+    const ownerPos = env.ownerPos ?? env.playerPos;
+    const players = [...targetList(env, 'player')];
+
+    if (validPosition(ownerPos)) {
+      players.unshift({
+        position: ownerPos,
+        height: env.playerHeight,
+        isDead: false
+      });
+    }
+
+    const { result, motion } = stepGatherSkill(skill, dt, {
+      world: env.world,
+      feiyuPos: env.feiyuPos,
+      ownerPos,
+      players,
+      mobs: targetList(env, 'mob'),
+      mode: env.feiyuMode ?? env.companionMode ??
+        (env.mode === 'battle' ? 'battle' : 'peaceful'),
+      canEdit: env.canEdit,
+      isProtectedCell: env.isProtectedCell,
+
+      canHarvest: (x, y, z, blockId, resource) => {
+        if (
+          this.active !== task ||
+          this.gatherSkill !== skill ||
+          manager.state !== 'running'
+        ) return 'cancelled';
+
+        if (overlaps(env, x, y, z)) return 'occupied';
+
+        return env.canHarvest?.(x, y, z, blockId, resource) ?? true;
+      },
+
+      onHarvest: (cell, dispatchedTask, requestId) => {
+        if (dispatchedTask.taskId !== task.taskId) return;
+        this._settleGather(task, skill, cell, requestId, env);
+      },
+
+      onSay: text => {
+        if (this.active === task && this.gatherSkill === skill) {
+          this._say(env, text);
+        }
+      }
+    });
+
+    if (this.active !== task || this.gatherSkill !== skill) return;
+
+    if (manager.state === 'paused') {
+      this.motion = { type: 'none' };
+      return;
+    }
+
+    if (result.state === 'threat') {
+      if (manager.state === 'running') manager.interruptForThreat();
+
+      this.state = 'paused';
+      this.motion = motion;
+      return;
+    }
+
+    if (manager.state === 'interrupted') {
+      manager.recoverFromThreat();
+      this.state = 'gathering';
+    }
+
+    this.motion = motion;
+
+    if (
+      result.state === 'completed' ||
+      result.state === 'exhausted'
+    ) {
+      manager.advance();
+      this._selectGatherTask(env);
+    }
   }
 
   undoLastBuild(env = {}) {
@@ -864,6 +1293,21 @@ export class FeiyuTaskExecutor {
       }
 
       this.progress = { done: 0, total: 0 };
+
+      if (task.action === 'gather') {
+        // Once a gather step becomes active, TaskManager owns the
+        // remaining plan, including a possible final posture.
+        const batch = [task, ...queue.splice(0)];
+        const result = this.taskManager.enqueue(batch, { replace: true });
+
+        if (!result.ok) {
+          if (!this._say(env, '这条采集任务暂时无法执行。')) return;
+          continue;
+        }
+
+        this._selectGatherTask(env);
+        return;
+      }
 
       if (Object.hasOwn(POSTURES, task.action)) {
         const posture = POSTURES[task.action];
@@ -1597,6 +2041,8 @@ export class FeiyuTaskExecutor {
         this._updateBuild(task, elapsed, env);
       } else if (task.action === 'attack') {
         this._updateAttack(task, elapsed, env);
+      } else if (task.action === 'gather') {
+        this._updateGather(task, elapsed, env);
       }
     } finally {
       this._updating = false;

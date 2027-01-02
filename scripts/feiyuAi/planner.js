@@ -1,5 +1,11 @@
 import { chatLength } from '../chatRules.js';
 import { ANIMAL_RULES } from '../animalDefinitions.js';
+import {
+  HARVEST_RESOURCES,
+  HARVEST_RESOURCE_NAMES,
+  HARVEST_DEFAULT_COUNT,
+  HARVEST_MAX_COUNT
+} from './harvestRules.js';
 
 export const FEIYU_MATERIALS = Object.freeze([
   'tree', 'stone', 'dirt', 'sand', 'snow', 'glowstone'
@@ -31,7 +37,7 @@ export const FEIYU_SPECIES = Object.freeze([
   'pig', 'cow', 'chicken', 'sheep'
 ]);
 
-export const FEIYU_MAX_PLAN_STEPS = 3;
+export const FEIYU_MAX_PLAN_STEPS = 5;
 export const MAX_BUILD_BLOCKS = 180;
 export const MAX_INPUT_LENGTH = 160;
 
@@ -51,7 +57,10 @@ export const FEIYU_QUICK_COMMANDS = Object.freeze([
 const MODES = ['solo', 'freeplay', 'survival'];
 const ANCHORS = ['player_front', 'feiyu_front'];
 const TARGET_KINDS = ['mob', 'animal', 'player'];
-const SIMPLE_ACTIONS = ['follow', 'stay', 'guard', 'undo_build'];
+const SIMPLE_ACTIONS = [
+  'follow', 'stay', 'guard', 'undo_build', 'pause', 'resume', 'status'
+];
+const REPEATABLE_ACTIONS = new Set(['attack', 'build', 'gather', 'skip']);
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const TARGET_ID_PATTERN = /^[\w:-]{1,64}$/;
 
@@ -116,7 +125,7 @@ const SENTENCE_BOUNDARY = /[。！？；;\n]+/u;
 const CORRECTION_PREFIX = /^(?:而是|改为|改去|换成)\s*/u;
 const INDEPENDENT_SEPARATOR = /[，,、]/u;
 const COMMAND_SEPARATOR =
-  /(?:然后|接下来|接着|之后|最后|并且|再|[，,、]+)/u;
+  /(?:然后|接下来|接着(?!\s*[采干]\s*吧?\s*(?:$|[，,、?!~～]))|之后|最后|并且|再|[，,、]+)/u;
 
 // Only complete target phrases may omit the combat verb.
 const SHORT_ATTACK_TARGET =
@@ -486,6 +495,29 @@ function normalizeAction(raw) {
     return onlyKeys(record, ['action']) ? { action } : null;
   }
 
+  if (action === 'gather') {
+    if (!onlyKeys(record, ['action', 'resource', 'count'])) return null;
+    if (!HARVEST_RESOURCES.includes(record.resource)) return null;
+
+    const count = Object.hasOwn(record, 'count')
+      ? record.count
+      : HARVEST_DEFAULT_COUNT;
+
+    if (!Number.isSafeInteger(count) || count < 1 || count > HARVEST_MAX_COUNT) {
+      return null;
+    }
+
+    return { action, resource: record.resource, count };
+  }
+
+  if (action === 'skip') {
+    if (!onlyKeys(record, ['action', 'resource'])) return null;
+    if (!Object.hasOwn(record, 'resource')) return { action };
+    if (!HARVEST_RESOURCES.includes(record.resource)) return null;
+
+    return { action, resource: record.resource };
+  }
+
   if (action === 'chat') {
     if (!onlyKeys(record, ['action', 'text'])) return null;
     if (!validSpeech(record.text, false)) return null;
@@ -539,7 +571,9 @@ export function validateFeiyuPlan(raw) {
 
       if (!action || seen.has(action.action)) return null;
 
-      seen.add(action.action);
+      // Attacks, builds, gathers and skips may repeat within a plan.
+      // All other actions, including pause, resume and status, are singletons.
+      if (!REPEATABLE_ACTIONS.has(action.action)) seen.add(action.action);
       plan.push(action);
     }
 
@@ -624,6 +658,109 @@ function detectSize(text) {
   return 5;
 }
 
+const HARVEST_WORDS = new Map(
+  Object.entries({
+    tree: ['原木', '木头', '木材', '树', '木'],
+    stone: ['石头', '石块', '岩石', '石'],
+    dirt: ['泥土', '土块', '土'],
+    sand: ['沙子', '细沙', '砂', '沙'],
+    coal: ['煤炭', '煤矿', '煤块', '煤'],
+    iron: ['铁矿', '铁矿石', '铁块', '铁']
+  }).flatMap(([resource, words]) => words.map(word => [word, resource]))
+);
+
+const GATHER_VERB = /^(?:采集?|砍伐?|伐|收集|挖掘?|找|弄|搞|来|要)/u;
+const RARE_HARVEST = /钻石|紫水晶|幸运方块|雷击木|萤石/u;
+const GLOWSTONE_BUILD_MATERIAL = /(?:使用|用|拿)萤石(?=来?[建造盖搭铺做砌])/gu;
+const HARVEST_AMOUNT = /([0-9零〇一二两三四五六七八九十百]+)[个块棵根颗份组]?/u;
+
+function taskCommand(text) {
+  return text
+    .replace(/\s+/gu, '')
+    .replace(/^(?:大?肥鱼|请你?|麻烦你?|先|帮我|给我|快点?|去|我想|我)+/u, '')
+    .replace(/[吧呀啊~～?!.]+$/u, '');
+}
+
+function harvestCount(raw) {
+  if (!raw) return HARVEST_DEFAULT_COUNT;
+  if (/^\d+$/u.test(raw)) return Math.min(Number(raw), HARVEST_MAX_COUNT);
+
+  // A single digit directly after 百 denotes tens in colloquial speech:
+  // 一百五 means 一百五十, whereas 一百零五 explicitly denotes 105.
+  const text = raw
+    .replace(/两/gu, '二')
+    .replace(/〇/gu, '零')
+    .replace(/百([一二三四五六七八九])$/u, '百$1十');
+  const parts =
+    /^(?:([一二三四五六七八九])百)?(?:([一二三四五六七八九])?十|零)?([一二三四五六七八九])?$/u.exec(text);
+
+  if (!parts) return null;
+
+  const digit = value => value ? '零一二三四五六七八九'.indexOf(value) : 0;
+  const hundreds = digit(parts[1]) * 100;
+  const tens = text.includes('十') ? digit(parts[2] ?? '一') * 10 : 0;
+  const units = digit(parts[3]);
+
+  return Math.min(hundreds + tens + units, HARVEST_MAX_COUNT);
+}
+
+function parseSkipCommand(command) {
+  const match =
+    /^(?:跳过(?:采集?)?|(?:不要|别|不)采集?)(.*?)(?:了)?$/u.exec(command);
+
+  if (!match) return null;
+  if (!match[1]) return { action: 'skip' };
+
+  const resource = HARVEST_WORDS.get(match[1]);
+  return resource ? { action: 'skip', resource } : null;
+}
+
+function parseQueueCommand(text) {
+  const command = taskCommand(text);
+
+  if (/^(?:停一下|暂停(?:任务)?|歇会儿?|等一下)$/u.test(command)) {
+    return { action: 'pause' };
+  }
+
+  if (/^(?:继续(?:任务)?|接着采|接着干|恢复任务)$/u.test(command)) {
+    return { action: 'resume' };
+  }
+
+  if (/^(?:(?:你)?(?:现在)?采了多少|进度怎么样|任务进度|采完了吗|干到哪了)$/u.test(command)) {
+    return { action: 'status' };
+  }
+
+  const skip = parseSkipCommand(command);
+  if (skip) return skip;
+
+  const verb = GATHER_VERB.exec(command);
+  if (!verb) return null;
+
+  const object = command.slice(verb[0].length)
+    .replace(/^(?:一下|一些|一点儿?|些|点)/u, '');
+
+  const amount = HARVEST_AMOUNT.exec(object);
+
+  // Permit both 采集30个原木 and 采集原木30个, but do not extract
+  // numbers from arbitrary prose or silently turn fractions into integers.
+  if (amount && amount.index !== 0 &&
+      amount.index + amount[0].length !== object.length) {
+    return null;
+  }
+
+  const word = amount
+    ? object.slice(0, amount.index) + object.slice(amount.index + amount[0].length)
+    : object;
+
+  const resource = HARVEST_WORDS.get(word);
+  if (!resource) return null;
+
+  const count = harvestCount(amount?.[1]);
+  if (!Number.isSafeInteger(count) || count < 1) return null;
+
+  return { action: 'gather', resource, count };
+}
+
 const COMMAND_PREFIX =
   /^(?:大?肥鱼\s*)?(?:请你?\s*)?(?:帮我\s*)?(?:快\s*)?(?:去\s*)?/u;
 const OBJECT_PREFIX =
@@ -706,6 +843,7 @@ function startsNextCommand(suffix) {
 
   return ATTACK_INTENT.test(next) ||
     SHORT_ATTACK_TARGET.test(next) ||
+    parseQueueCommand(next) !== null ||
     /^(?:[把将盖建造搭铺]|用|拿|使用|在|跟我走|跟着我|过来|集合|保护我|守卫|护卫|挡着|停下|别动|原地|待命|等我|撤回|撤销|拆掉刚才)/u.test(next);
 }
 
@@ -819,10 +957,12 @@ function* commandClauses(input, players) {
           negated = true;
           suppressed = true;
 
-          // 别动 is itself a supported affirmative stay command.
-          if (/^(?:原地\s*)?(?:待命\s*)?别动[吧呀啊]?$/u.test(
-            clause.replace(COMMAND_PREFIX, '')
-          )) {
+          // These are affirmative controls expressed as prohibitions.
+          // Keep the combat prohibition in effect for subsequent clauses.
+          if (parseSkipCommand(taskCommand(clause)) ||
+              /^(?:原地\s*)?(?:待命\s*)?别动[吧呀啊]?$/u.test(
+                clause.replace(COMMAND_PREFIX, '')
+              )) {
             yield clause;
           }
 
@@ -875,6 +1015,11 @@ function parseClause(text, nearby) {
       ? { action: 'attack', targetKind: 'player', targetId }
       : null;
   }
+
+  // Resolve an exact collection command before interpreting 砍 as combat.
+  // Qualified player operands above always retain their V1 semantics.
+  const queueAction = parseQueueCommand(text);
+  if (queueAction) return queueAction;
 
   if (/撤回|撤销|拆掉刚才/u.test(text)) {
     return { action: 'undo_build' };
@@ -951,6 +1096,18 @@ function actionDescription(action) {
       return '保护你';
     case 'undo_build':
       return '撤回上次的建筑';
+    case 'gather':
+      return `采集${action.count}个${HARVEST_RESOURCE_NAMES[action.resource]}`;
+    case 'pause':
+      return '暂停任务';
+    case 'resume':
+      return '继续任务';
+    case 'skip':
+      return action.resource
+        ? `跳过${HARVEST_RESOURCE_NAMES[action.resource]}采集`
+        : '跳过当前任务';
+    case 'status':
+      return '查看采集进度';
     case 'build':
       return `用${FEIYU_MATERIAL_NAMES[action.material]}造${FEIYU_TEMPLATE_NAMES[action.template]}`;
     case 'attack':
@@ -981,22 +1138,37 @@ export function parseFeiyuLocal(text, context = {}) {
     return localResult('咕噜～肥鱼看懂啦，这是文字记录，不是要我执行的命令哦！');
   }
 
+  const nearby = context?.nearby ?? {};
+  const clauses = [...commandClauses(input, nearby.players)];
+
+  // Reject the whole collection request, even if the rare material occurs
+  // after the fifth step. In 我要用萤石造个爱心, 要 introduces a build,
+  // not acquisition. Mask only the construction-material phrase so other
+  // rare-resource acquisition requests are still detected.
+  if (clauses.some(clause => {
+    const command = taskCommand(clause).replace(GLOWSTONE_BUILD_MATERIAL, '');
+    return RARE_HARVEST.test(command) &&
+      (GATHER_VERB.test(command) ||
+        /^(?:钻石|紫水晶|幸运方块|雷击木|萤石)$/u.test(command));
+  })) {
+    return localResult('咕噜～稀有矿物和特殊方块要留给你亲自发现哦！肥鱼可以帮你采原木、石头、泥土、沙子、煤炭和铁矿～');
+  }
+
   if (UNSUPPORTED_REQUEST.test(input)) {
     return localResult('咕噜？！这可超出肥鱼的本事啦！我会盖房、搭桥、打怪，可不会把世界折腾坏哦～');
   }
 
-  const nearby = context?.nearby ?? {};
   const plan = [];
   const seen = new Set();
 
-  for (const clause of commandClauses(input, nearby.players)) {
+  for (const clause of clauses) {
     if (plan.length >= FEIYU_MAX_PLAN_STEPS) break;
 
     const action = parseClause(clause, nearby);
 
     if (!action || seen.has(action.action)) continue;
 
-    seen.add(action.action);
+    if (!REPEATABLE_ACTIONS.has(action.action)) seen.add(action.action);
     plan.push(action);
   }
 

@@ -27,6 +27,8 @@ import { createRoomEncounters } from './worldEncounters.js';
 import { isWorkshopMob } from '../worldWorkshop/encounters.js';
 import { createWorldWorkshop } from './worldWorkshop.js';
 import { createFeiyuAiService } from './feiyuAiModel.js';
+import { createFeiyuGatherServer } from './feiyuGatherServer.js';
+import { FEIYU_LANDMARK_SITES } from '../feiyuLandmarkLayout.js';
 import { validWorkshopId } from './worldRemixModel.js';
 import { roomQuests } from './roomQuests.js';
 import { createRoomSleds } from './roomSleds.js';
@@ -40,7 +42,7 @@ import { ARENA_LEAF_ID, arenaInReach, arenaBlockId, arenaCanAffect, arenaCanEdit
 import { CARPET_BLOCK_ID, carpetHealing, isCarpetSupport, isStandingOnCarpet } from '../carpetRules.js';
 import { isSolidBlockId } from '../voxelTerrain.js';
 import { createSalvageActions } from './salvageActions.js';
-import { readSalvageLedger, reconcileSalvageInventory } from '../salvageLedger.js';
+import { appendSalvageLedger, readSalvageLedger, reconcileSalvageInventory } from '../salvageLedger.js';
 import crypto from 'node:crypto';
 import { reserveNightVanguard } from '../nightPacing.js';
 import fs from 'node:fs';
@@ -1297,9 +1299,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const simulationNow = (clock = () => performance.now()) => () =>
       clock() - room.frozenMs - (room.frozenAt == null ? 0 : performance.now() - room.frozenAt);
     const worldRuleNow = simulationNow(options.worldRuleNow ?? Date.now);
-    const broadcast = (payload, excludeId = null) => {
+    const broadcast = (payload, excludeId = null, joinedOnly = false) => {
       for (const [pid, client] of room.players.entries()) {
-        if (pid !== excludeId) {
+        if (pid !== excludeId && (!joinedOnly || client.joined)) {
           if (payload.type === 'bed_state' && !client.bedsSupported) {
             for (const block of payload.edits ?? []) sendJson(client.socket, { type: 'block_change', ...visibleBed(block, client) });
           } else sendJson(client.socket, payload);
@@ -1353,6 +1355,13 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const canAffect = (cell, origin) => cell.y > BEDROCK_Y && !landAt(room,cell) && !protectedSnowCell(cell.x, cell.y, cell.z) && arenaCanAffect(room.arena?.site, origin, cell);
     const beds = room.bedRuntime ??= createBedActions({ room, sendJson, broadcast, saveRoom, ownsProfileWrite,
       readProfileForSave, canEdit, isProtected:cell=>!!landAt(room,cell) });
+    const feiyuGather = room.feiyuGather ??= createFeiyuGatherServer({
+      room, sendJson, saveRoom, activeOwners, getActiveOwnerKey, ownsProfile, readProfileForSave,
+      broadcast: payload => broadcast(payload, null, true),
+      naturalBlockId, naturalWonders, landAt, inPark, protectedSnowCell, arenaProtects,
+      isCastleSite, FEIYU_LANDMARK_SITES, appendSalvageLedger, blockEditKey, publishFeiyu,
+      isRestricted: player => arena.inArena(player) || team.duelPlayer(player)
+    });
     const doors = createDoorActions({ room, sendJson, saveRoom, readProfileForSave, ownsProfile, ownsProfileWrite, canEdit });
     const pollution = createRoomPollution({ room, sendJson, broadcast, saveRoom, ownsProfileWrite, readProfileForSave,
       canEdit, canSpread: canAffect });
@@ -1805,6 +1814,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       worldRules.leave(player);
       worldWorkshop.remove(player);
       feiyuAi.remove(player);
+      feiyuGather.removePlayer(player, getActiveOwnerKey(room, player));
       if (!forMatch) {
         player.removed = true;
         room.arcade?.remove(player);
@@ -1836,6 +1846,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           broadcast({ type: 'host_change', worldMode: room.worldMode, capabilities: room.capabilities,
             dayNight: room.dayNight, hostId: room.hostId, wildlife: room.wildlife, castle: room.castle,
             largeCastleKingHealth: room.largeCastle?.kingHealth });
+          const nextHost = room.players.get(room.hostId);
+          if (nextHost) feiyuGather.syncAllToHost(nextHost);
         }
       }
 
@@ -1895,6 +1907,10 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         }
       }
 
+      // A profile switch is also a departure from the previous owner's
+      // task queue, even when the underlying socket remains connected.
+      if (releasesOldProfile) feiyuGather.removePlayer(player, oldSession.profileKey);
+
       player.name = name;
       player.color = pickColorForName(name, player.seq);
       const profile = room.profiles.get(profileKey);
@@ -1906,6 +1922,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       player.saveSessionToken = token;
       for (const other of [...room.players.values()]) {
         if (other !== player && other.joined && normalizeProfileKey(other.name) === profileKey) {
+          // The session has already been reassigned, so getActiveOwnerKey
+          // may no longer resolve the displaced connection during removal.
+          feiyuGather.removePlayer(other, profileKey);
           disconnectPlayer(other, { type: 'kicked_duplicate', name: other.name });
         }
       }
@@ -2026,6 +2045,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           case 'request_spawn_mob':
           case 'wildlife_spawn':
           case 'reset_profile':
+          case 'feiyu_task':
+          case 'feiyu_harvest':
             return;
           case 'time_sync':
             if (msg.action !== 'heartbeat') return;
@@ -2228,6 +2249,8 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (match?.resume && room.arcade.attach(player)) break;
           broadcast({ type: 'player_join', player: serializePlayer(room, player) }, player.id);
           publishFeiyu(room);
+          // A public-room socket can be elected host before completing join.
+          if (room.hostId === player.id) feiyuGather.syncAllToHost(player);
           console.log(`[MP-JOIN] ${player.id} -> ${formatRoomSummary(room)}`);
           break;
         }
@@ -2957,6 +2980,14 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           purchaseCompanionMode(player, msg);
           break;
         }
+
+        case 'feiyu_task':
+          feiyuGather.handleTask(player, msg);
+          break;
+
+        case 'feiyu_harvest':
+          feiyuGather.handleHarvest(player, msg);
+          break;
 
         case 'feiyu_motion': {
           if (!player.joined || player.id !== room.hostId || !Array.isArray(msg.companions)) break;

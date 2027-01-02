@@ -209,6 +209,96 @@
   border-color: #408c83;
 }
 
+#feiyu-ai-panel .fa-gather-chips {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+#feiyu-ai-panel .fa-gather-chips button {
+  flex: 1 0 auto;
+  min-height: 38px;
+  padding: 5px 9px;
+  border-color: #398679;
+  border-radius: 18px;
+  background: #103c3e;
+  color: var(--fa-mint);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#feiyu-ai-panel .fa-gather-chips button:nth-last-child(-n + 3) {
+  border-color: #577fa4;
+  background: var(--fa-raised);
+  color: var(--fa-text);
+}
+
+#fa-queue {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid #397a81;
+  border-radius: 5px;
+  background: #0c2c39;
+  color: var(--fa-mint);
+}
+
+#fa-queue .fa-queue-text {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+#fa-queue .fa-queue-progress,
+#feiyu-ai-bubble .fa-bubble-progress {
+  display: block;
+  overflow: hidden;
+  height: 8px;
+  border: 1px solid #397a81;
+  border-radius: 4px;
+  background: #06111f;
+}
+
+#feiyu-ai-bubble .fa-bubble-progress {
+  margin-top: 9px;
+}
+
+#fa-queue .fa-queue-fill,
+#feiyu-ai-bubble .fa-bubble-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--fa-mint);
+  transition: width 120ms linear;
+}
+
+#feiyu-ai-bubble .fa-bubble-credit {
+  margin: 6px 0 0;
+  color: var(--fa-mint);
+  font-size: 12px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+#feiyu-ai-bubble [data-act="bubble-pause"] {
+  border-color: #aa8b3f;
+  color: var(--fa-gold);
+}
+
+#feiyu-ai-bubble [data-act="bubble-resume"] {
+  border-color: #408c83;
+  background: #176354;
+  color: var(--fa-mint);
+}
+
 #fa-log {
   display: flex;
   flex: 1 1 200px;
@@ -418,6 +508,7 @@
 
 #feiyu-ai-bubble .fa-bubble-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 9px;
@@ -445,6 +536,18 @@ body.touch-mode #feiyu-ai-bubble {
   bottom: auto;
   right: max(10px, env(safe-area-inset-right));
   width: min(260px, calc(100vw - 28px));
+}
+
+body.touch-mode #feiyu-ai-panel .fa-gather-chips button {
+  min-height: 44px;
+}
+
+body.touch-mode #feiyu-ai-bubble .fa-bubble-actions {
+  gap: 5px;
+}
+
+body.touch-mode #feiyu-ai-bubble .fa-bubble-actions button {
+  padding-inline: 9px;
 }
 
 @media (max-width: 600px) {
@@ -476,6 +579,23 @@ body.touch-mode #feiyu-ai-bubble {
   #fa-chips {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
+  }
+
+  #feiyu-ai-panel .fa-gather-chips {
+    gap: 5px;
+  }
+
+  #feiyu-ai-panel .fa-gather-chips button {
+    padding-inline: 8px;
+  }
+
+  #fa-queue {
+    gap: 5px;
+    padding: 7px 9px;
+  }
+
+  #fa-queue .fa-queue-text {
+    font-size: 12px;
   }
 
   #fa-unsummoned {
@@ -576,6 +696,17 @@ body.touch-mode #feiyu-ai-bubble {
   padding-inline: 10px;
 }
 
+#feiyu-ai-panel.short .fa-gather-chips {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 3px;
+  overscroll-behavior-x: contain;
+}
+
+#feiyu-ai-panel.short .fa-gather-chips button {
+  flex: 0 0 auto;
+}
+
 #feiyu-ai-panel.short #fa-log {
   min-height: 70px;
 }
@@ -590,7 +721,9 @@ body.touch-mode #feiyu-ai-bubble {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #feiyu-ai-bubble .fa-bar > i {
+  #feiyu-ai-bubble .fa-bar > i,
+  #feiyu-ai-bubble .fa-bubble-fill,
+  #fa-queue .fa-queue-fill {
     transition: none;
   }
 }

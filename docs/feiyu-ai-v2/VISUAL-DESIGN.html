@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 大肥鱼跟班 V2 — 自主劳动视觉稿</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #101828;
+      color: #f3f6fc;
+      line-height: 1.5;
+      padding: 28px 20px 48px;
+    }
+    .page { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+    header {
+      background: #18233a;
+      border: 1px solid #304166;
+      border-radius: 16px;
+      padding: 20px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    header h1 { font-size: 22px; color: #ffe39a; }
+    header p { font-size: 13px; color: #b9c7e4; margin-top: 4px; }
+    .tag {
+      background: #24385c;
+      border: 1px solid #4c6ba0;
+      color: #dbeafe;
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; }
+    .card {
+      background: #151f33;
+      border: 1px solid #2b3c5e;
+      border-radius: 16px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .card-title { font-size: 14px; font-weight: 700; color: #8ad8ff; letter-spacing: 0.02em; }
+    .panel-mock {
+      background: #1c2740;
+      border: 1px solid #455983;
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .panel-head strong { font-size: 15px; color: #fff1c4; }
+    .badge {
+      font-size: 11px;
+      background: #1d4d3e;
+      border: 1px solid #35a07a;
+      color: #b7f7dc;
+      border-radius: 999px;
+      padding: 2px 8px;
+    }
+    .queue-box {
+      background: #141c2e;
+      border: 1px solid #314366;
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+    }
+    .queue-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .queue-row.active { color: #ffe39a; font-weight: 600; }
+    .queue-row.pending { color: #9eb0d1; }
+    .progress-bar {
+      height: 10px;
+      background: #273552;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid #3c527a;
+    }
+    .progress-fill { height: 100%; width: 84%; background: linear-gradient(90deg, #43d19e, #f5c962); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid #415985;
+      background: #253454;
+      color: #e6eefc;
+    }
+    .chip.gather { border-color: #3f9c7e; background: #1d4039; color: #c8f7e4; }
+    .input-mock {
+      background: #101727;
+      border: 1px solid #4c628e;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 12px;
+      color: #d6e2fa;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .send-btn { background: #d4a13d; color: #191206; font-weight: 700; padding: 4px 10px; border-radius: 8px; font-size: 12px; }
+    .bubble-mock {
+      background: rgba(20, 29, 48, 0.94);
+      border: 1px solid #5972a6;
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .bubble-top { display: flex; justify-content: space-between; align-items: center; font-size: 13px; gap: 10px; }
+    .bubble-actions { display: flex; gap: 8px; }
+    .btn {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid #516896;
+      background: #273759;
+      color: #f3f6fc;
+      font-weight: 600;
+    }
+    .btn.warn { border-color: #a85662; background: #4a2630; color: #ffd4da; }
+    .toast-note { font-size: 12px; color: #8af0c4; }
+    .layers { display: flex; flex-direction: column; gap: 8px; }
+    .layer {
+      border-radius: 10px;
+      padding: 10px 12px;
+      border: 1px solid #394f79;
+      background: #1a263e;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      font-size: 12px;
+    }
+    .layer strong { color: #ffe39a; min-width: 112px; }
+    .layer span { color: #c7d5ef; flex: 1; }
+    .flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+    .flow-step {
+      background: #1a2742;
+      border: 1px solid #3b5380;
+      border-radius: 10px;
+      padding: 10px;
+      font-size: 12px;
+    }
+    .flow-step b { display: block; color: #8ad8ff; margin-bottom: 4px; }
+    .rules { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; }
+    .ok { background: #183d33; border: 1px solid #2e8f70; color: #bdf6df; padding: 4px 9px; border-radius: 8px; }
+    .no { background: #42242d; border: 1px solid #a04d5c; color: #ffd0d8; padding: 4px 9px; border-radius: 8px; }
+    .res-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; font-size: 12px; }
+    .res-item {
+      background: #1b2842;
+      border: 1px solid #364c75;
+      border-radius: 9px;
+      padding: 8px 10px;
+    }
+    .res-item b { display: block; color: #fff1c4; }
+    .res-item small { color: #a7badc; }
+    footer { font-size: 12px; color: #8ea3c9; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <div>
+        <h1>AI 大肥鱼跟班 V2 — 自主劳动与服务端权威结算</h1>
+        <p>对应验收标准：V2-1 ~ V2-8 · 统一六种资源采集 · 自主探索 · 防误拆保护 · 简单任务队列 · 多人联机房主模拟与服务端结算</p>
+      </div>
+      <span class="tag">静态设计稿 · 无脚本</span>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <div class="card-title">1. 指挥面板（#feiyu-ai-panel）· V2-1 / V2-4 / V2-6 / V2-7</div>
+        <div class="panel-mock">
+          <div class="panel-head">
+            <strong>🐟 指挥大肥鱼 (F6)</strong>
+            <span class="badge">AI · 今日余 8 次</span>
+          </div>
+          <div class="queue-box">
+            <div class="queue-row active">
+              <span>进行中 1/3 · 采集原木</span>
+              <span>42 / 50</span>
+            </div>
+            <div class="progress-bar"><div class="progress-fill"></div></div>
+            <div class="queue-row pending">
+              <span>排队 2/3 · 采集石头 × 100</span>
+              <span>等待中</span>
+            </div>
+            <div class="queue-row pending">
+              <span>排队 3/3 · 回到主人身边守卫</span>
+              <span>等待中</span>
+            </div>
+          </div>
+          <div class="chips">
+            <span class="chip gather">采 20 原木</span>
+            <span class="chip gather">挖 20 石头</span>
+            <span class="chip gather">挖 10 煤矿</span>
+            <span class="chip gather">挖 10 铁矿</span>
+            <span class="chip">暂停</span>
+            <span class="chip">继续</span>
+            <span class="chip">跳过</span>
+            <span class="chip">盖个小木屋</span>
+            <span class="chip">跟我走</span>
+            <span class="chip">撤回建筑</span>
+          </div>
+          <div class="input-mock">
+            <span>先帮我采 30 个原木，再挖 50 个石头，然后保护我</span>
+            <span class="send-btn">发送</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">2. 局内进度气泡（#feiyu-ai-bubble）· V2-1 / V2-4 / V2-7</div>
+        <div class="bubble-mock">
+          <div class="bubble-top">
+            <strong>🐟 大肥鱼正在采集原木</strong>
+            <span>42 / 50</span>
+          </div>
+          <div class="progress-bar"><div class="progress-fill"></div></div>
+          <div class="bubble-top">
+            <span class="toast-note">原木 +1，已放入你的背包 · 队列 1/3</span>
+            <div class="bubble-actions">
+              <span class="btn">暂停</span>
+              <span class="btn warn">停止</span>
+            </div>
+          </div>
+        </div>
+        <div class="bubble-mock">
+          <div class="bubble-top">
+            <strong>⏸️ 任务已暂停 · 采集原木</strong>
+            <span>42 / 50</span>
+          </div>
+          <div class="bubble-top">
+            <span class="toast-note">遇到僵尸，先自卫或等待主人说“继续”</span>
+            <div class="bubble-actions">
+              <span class="btn">继续</span>
+              <span class="btn warn">停止</span>
+            </div>
+          </div>
+        </div>
+        <div class="card-title">首批开放资源（6 种）· V2-1</div>
+        <div class="res-grid">
+          <div class="res-item"><b>🪵 原木</b><small>P0 · block 6/11</small></div>
+          <div class="res-item"><b>🪨 石头</b><small>P0 · block 3</small></div>
+          <div class="res-item"><b>🟫 泥土</b><small>P0 · block 2</small></div>
+          <div class="res-item"><b>🟨 沙子</b><small>P0 · block 8</small></div>
+          <div class="res-item"><b>⚫ 煤炭</b><small>P1 · block 4</small></div>
+          <div class="res-item"><b>⚙️ 铁矿</b><small>P1 · block 5</small></div>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-title">3. 五层架构与统一防误拆保护 · V2-2 / V2-3 / V2-4</div>
+      <div class="layers">
+        <div class="layer"><strong>第一层 · 规划</strong><span>DeepSeek/OpenAI 与本地中文解析（gather / pause / resume / skip / status + V1 动作，最多 5 步）</span></div>
+        <div class="layer"><strong>第二层 · 任务管理</strong><span>taskManager.js：简单任务队列、优先级中断、暂停/恢复、跳过、状态汇报、重试</span></div>
+        <div class="layer"><strong>第三层 · 通用技能</strong><span>gatherSkill.js：24→40→64→96 渐进感知、96 格螺旋探索、矿脉连续开采、黑名单冷却、危险避让</span></div>
+        <div class="layer"><strong>第四层 · 原子动作</strong><span>observe / 2.5D A* 寻路移动 / harvest / place / attack / say</span></div>
+        <div class="layer"><strong>第五层 · 世界与服务</strong><span>harvestRules.js + feiyuGatherServer.js：保护区裁决、blockChanges + salvageLedger 原子结算、断线保护</span></div>
+      </div>
+      <div class="rules">
+        <span class="ok">✓ 野外天然树木 (6/11)</span>
+        <span class="ok">✓ 天然露天/邻接石头、泥土、沙子、煤炭、铁矿</span>
+        <span class="no">✗ 玩家放置/修改方块 (blockChanges)</span>
+        <span class="no">✗ 玩家住宅与领地 (landAt)</span>
+        <span class="no">✗ 千年神树与自然奇观 (landmarks / wonders)</span>
+        <span class="no">✗ 大小城堡与肥鱼地标</span>
+        <span class="no">✗ 冰雪大世界 / 竞技场 / 出生点保护区</span>
+        <span class="no">✗ 支撑玩家脚下的方块 / 稀有矿 (钻石/紫水晶/幸运/雷击木/萤石)</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title">4. 多人联机分工与服务器权威结算链路 · V2-5</div>
+      <div class="flow">
+        <div class="flow-step"><b>1. 主人下达指令</b>非房主或房主客户端发送 <code>feiyu_task</code>（enqueue/pause/resume/skip/stop）</div>
+        <div class="flow-step"><b>2. 服务端托管队列</b>按 <code>ownerKey</code> 记录任务、目标数、<code>earned</code> 实得数，同步 <code>feiyu_task_sync</code></div>
+        <div class="flow-step"><b>3. 房间主机模拟</b><code>hostGatherRunner</code> 读取全房活跃任务，驱动肥鱼寻路、探索与挖掘</div>
+        <div class="flow-step"><b>4. 服务端原子结算</b>校验主机、距离、速率、保护区与自然方块；更新 <code>blockChanges</code> + <code>salvageLedger</code> + 落盘</div>
+        <div class="flow-step"><b>5. 广播与防覆盖</b>全房广播 <code>block_change</code>，向主人推送 <code>feiyu_harvest_result</code> 并更新进度条</div>
+        <div class="flow-step"><b>6. 异常与迁移</b>双肥鱼抢同一块仅结算一次；主机迁移自动续做；主人断线保留资源并安全中止</div>
+      </div>
+    </section>
+
+    <footer>AI 大肥鱼跟班 V2 · 静态自包含视觉稿 · 遵循虫子的世界深空琥珀视觉规范</footer>
+  </div>
+</body>
+</html>

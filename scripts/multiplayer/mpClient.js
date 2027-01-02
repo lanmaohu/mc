@@ -59,6 +59,11 @@ import {
 import { BlockEditOutbox, blockBatchKey, blockEditKey } from './blockEdits.js';
 import { RemotePlayer } from './remotePlayer';
 import { LargeCastleClient } from './largeCastleClient.js';
+import {
+  HARVEST_RESOURCES,
+  HARVEST_RESOURCE_NAMES,
+  HARVEST_MAX_COUNT
+} from '../feiyuAi/harvestRules.js';
 
 const OFFLINE_WILDLIFE_KEY = 'minecraft_offline_wildlife';
 const PROFILE_SESSION_PREFIX = 'mc_profile_session_';
@@ -112,7 +117,9 @@ export class MultiplayerClient {
   initialSavedPlayerName = null;
   feiyu = null;
   feiyuAi = null;
+  feiyuGatherRunner = null;
   onFeiyuResult = null;
+  #feiyuHarvestReceipts = new Set();
 
   remotePlayersMap = new Map();
 
@@ -1165,6 +1172,216 @@ export class MultiplayerClient {
     return this.connected ? this.#feiyuJoined && this.isHost : this.#canUseOfflineFeiyu();
   }
 
+  sendFeiyuTask(payload) {
+    if (
+      !this.connected ||
+      this.accountGame?.ended ||
+      this.partyPaused ||
+      !payload ||
+      typeof payload !== 'object' ||
+      Array.isArray(payload)
+    ) return false;
+
+    const { action, requestId, tasks, replace, resource, taskId } = payload;
+
+    if (
+      !['enqueue', 'pause', 'resume', 'skip', 'stop', 'status'].includes(action) ||
+      typeof requestId !== 'string' ||
+      !/^[\w:-]{1,64}$/.test(requestId)
+    ) return false;
+
+    const message = {
+      type: 'feiyu_task',
+      action,
+      requestId
+    };
+
+    if (action === 'enqueue') {
+      if (
+        !Array.isArray(tasks) ||
+        tasks.length < 1 ||
+        tasks.length > 5 ||
+        (replace !== undefined && typeof replace !== 'boolean')
+      ) return false;
+
+      message.tasks = [];
+
+      for (const task of tasks) {
+        if (!task || typeof task !== 'object' || Array.isArray(task)) {
+          return false;
+        }
+
+        if (task.action === 'gather') {
+          if (
+            !HARVEST_RESOURCES.includes(task.resource) ||
+            !Number.isSafeInteger(task.count) ||
+            task.count < 1 ||
+            task.count > HARVEST_MAX_COUNT
+          ) return false;
+
+          message.tasks.push({
+            action: 'gather',
+            resource: task.resource,
+            count: task.count
+          });
+        } else if (['follow', 'stay', 'guard'].includes(task.action)) {
+          message.tasks.push({ action: task.action });
+        } else {
+          return false;
+        }
+      }
+
+      if (replace !== undefined) message.replace = replace;
+    } else {
+      if (action === 'skip' && resource !== undefined) {
+        if (!HARVEST_RESOURCES.includes(resource)) return false;
+        message.resource = resource;
+      }
+
+      if (taskId !== undefined) {
+        const validId = (Number.isSafeInteger(taskId) && taskId > 0) ||
+          (typeof taskId === 'string' && /^[\w:-]{1,64}$/.test(taskId));
+
+        if (!validId) return false;
+        message.taskId = taskId;
+      }
+    }
+
+    // Task transport is independent of AI quotas and workshop routing.
+    // In particular, guests never need an AI credential to control
+    // their own server-authoritative gather queue.
+    return !!this.#send(message);
+  }
+
+  sendFeiyuHarvest(payload) {
+    if (
+      !this.connected ||
+      this.accountGame?.ended ||
+      this.partyPaused ||
+      !this.canSimulateFeiyu() ||
+      !payload ||
+      typeof payload !== 'object' ||
+      Array.isArray(payload)
+    ) return false;
+
+    const { requestId, ownerKey, taskId, x, y, z, resource } = payload;
+
+    const validId = (Number.isSafeInteger(taskId) && taskId > 0) ||
+      (typeof taskId === 'string' && /^[\w:-]{1,64}$/.test(taskId));
+
+    if (
+      typeof requestId !== 'string' ||
+      !/^[\w:-]{1,64}$/.test(requestId) ||
+      typeof ownerKey !== 'string' ||
+      !ownerKey.trim() ||
+      ownerKey.length > 16 ||
+      ownerKey !== ownerKey.trim() ||
+      /[\u0000-\u001f\u007f]/.test(ownerKey) ||
+      !validId ||
+      ![x, y, z].every(Number.isSafeInteger) ||
+      !HARVEST_RESOURCES.includes(resource)
+    ) return false;
+
+    return !!this.#send({
+      type: 'feiyu_harvest',
+      requestId,
+      ownerKey,
+      taskId,
+      x,
+      y,
+      z,
+      resource
+    });
+  }
+
+  #applyFeiyuHarvestCredit(msg) {
+    if (!this.player?.inventory) return false;
+
+    const ownerKey = this.feiyu?.ownerKey ??
+      normalizeProfileKey(this.player.playerName);
+
+    const validTaskId = (Number.isSafeInteger(msg.taskId) && msg.taskId > 0) ||
+      (typeof msg.taskId === 'string' && /^[\w:-]{1,64}$/.test(msg.taskId));
+
+    if (
+      msg.ok !== true ||
+      msg.ownerKey !== ownerKey ||
+      !validTaskId ||
+      !HARVEST_RESOURCES.includes(msg.resource) ||
+      !msg.salvageLedger ||
+      typeof msg.salvageLedger !== 'object' ||
+      Array.isArray(msg.salvageLedger) ||
+      typeof msg.requestId !== 'string' ||
+      !/^[\w:-]{1,64}$/.test(msg.requestId) ||
+      (msg.inventoryCount !== undefined &&
+        (!Number.isSafeInteger(msg.inventoryCount) || msg.inventoryCount < 0))
+    ) return false;
+
+    // Progress is mutable; it is not part of a dispatch's identity.
+    const receipt = JSON.stringify([
+      msg.ownerKey,
+      msg.taskId,
+      msg.requestId
+    ]);
+
+    if (this.#feiyuHarvestReceipts.has(receipt)) return false;
+
+    if (typeof this.salvageController?.reconcile !== 'function') {
+      // Do not guess at a ledger delta or overwrite a concurrent spend.
+      // The installed SalvageController is the profile reconciliation
+      // adapter used for profile_data and sync_snapshot as well.
+      return false;
+    }
+
+    const inventory = { ...this.player.inventory };
+    const before = inventory[msg.resource] ?? 0;
+
+    if (!Number.isSafeInteger(before) || before < 0) return false;
+
+    if (msg.inventoryCount !== undefined) {
+      inventory[msg.resource] = msg.inventoryCount;
+    }
+
+    // Reuse the existing readSalvageLedger /
+    // reconcileSalvageInventory / applyInventoryChange(patch) path.
+    // Do not additionally call addResource or increment inventory here.
+    let reconciled;
+
+    try {
+      reconciled = this.salvageController.reconcile({
+        name: this.player.playerName,
+        inventory,
+        salvageLedger: msg.salvageLedger
+      });
+    } catch {
+      return false;
+    }
+
+    // Some reconciliation adapters return void. A rejected or no-op
+    // reconciliation must not claim that an item entered the backpack.
+    const after = this.player.inventory?.[msg.resource];
+
+    if (
+      reconciled === false ||
+      !Number.isSafeInteger(after) ||
+      after <= before
+    ) return false;
+
+    this.#feiyuHarvestReceipts.add(receipt);
+
+    if (this.#feiyuHarvestReceipts.size > 256) {
+      this.#feiyuHarvestReceipts.delete(
+        this.#feiyuHarvestReceipts.values().next().value
+      );
+    }
+
+    const name = HARVEST_RESOURCE_NAMES[msg.resource] || msg.resource;
+
+    this.hud?.showToast?.(`${name} +1，已放入你的背包`, 1800);
+
+    return true;
+  }
+
   #applyFeiyuSnapshot(snapshot) {
     if (!snapshot) return;
     const ownerKey = normalizeProfileKey(this.player.playerName);
@@ -1174,6 +1391,9 @@ export class MultiplayerClient {
   }
 
   #clearFeiyu() {
+    this.feiyuGatherRunner?.clear?.();
+    this.#feiyuHarvestReceipts.clear();
+
     if (this.#pendingFeiyuPurchase) {
       this.onFeiyuResult?.({ action: 'purchase', ok: false, reason: 'not_ready' });
       this.#pendingFeiyuPurchase = null;
@@ -1849,6 +2069,9 @@ export class MultiplayerClient {
       disconnected = true;
       const resetWorkshop = this.connected && !this.accountGame?.ended;
       this.connected = false;
+      this.feiyuGatherRunner?.clear?.();
+      this.#feiyuHarvestReceipts.clear();
+
       if ((this.accountGame?.privateWorld || this.accountGame?.worldId) && !this.accountGame.ended) {
         this.accountGame.paused = true;
         this.player.clearHeldInputs?.();
@@ -2252,6 +2475,8 @@ export class MultiplayerClient {
       case 'account_left':
       case 'account_end':
         clearTimeout(this.#reconnectTimer);
+        this.feiyuGatherRunner?.clear?.();
+        this.#feiyuHarvestReceipts.clear();
         if (this.accountGame) {
           this.accountGame.ended = true;
           this.accountGame.paused = true;
@@ -2685,6 +2910,11 @@ export class MultiplayerClient {
         this.isHost = this.selfId === this.hostId;
         this.mobManager.isHost = this.isHost;
         this.mobManager.animalsAuthoritative = this.#wildlifeJoined && this.isHost;
+
+        if (!this.canSimulateFeiyu()) {
+          this.feiyuGatherRunner?.clear?.();
+        }
+
         if (this.isHost) {
           this.hud.showBanner('👑 你已成为当前世界房主', '继续同步昼夜与怪物刷怪', 'info', 2500);
         }
@@ -2920,6 +3150,25 @@ export class MultiplayerClient {
           const failure = msg.reason === 'busy' ? '刷动物请求过多，请稍后再试' : FEIYU_RESULT_MESSAGES[msg.reason];
           this.hud?.showToast?.(failure ?? '刷动物失败，请重试', 2200);
         }
+        break;
+      }
+
+      case 'feiyu_task_sync': {
+        if (!this.connected || this.accountGame?.ended) break;
+
+        this.feiyuAi?.receiveTaskSync?.(msg);
+        this.feiyuGatherRunner?.receiveSync?.(msg);
+        break;
+      }
+
+      case 'feiyu_harvest_result': {
+        if (!this.connected || this.accountGame?.ended) break;
+
+        this.feiyuGatherRunner?.receiveHarvestResult?.(msg);
+
+        const credited = this.#applyFeiyuHarvestCredit(msg);
+        this.feiyuAi?.receiveHarvestResult?.(msg, { credited });
+
         break;
       }
 

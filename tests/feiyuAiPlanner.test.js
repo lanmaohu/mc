@@ -59,7 +59,7 @@ test('schema constants expose the exact frozen MVP vocabulary', () => {
   assert.equal(FEIYU_MATERIAL_NAMES.glowstone, '萤石');
   assert.equal(FEIYU_TEMPLATE_NAMES.heart, '爱心');
 
-  assert.equal(FEIYU_MAX_PLAN_STEPS, 3);
+  assert.equal(FEIYU_MAX_PLAN_STEPS, 5);
   assert.equal(MAX_BUILD_BLOCKS, 180);
   assert.equal(MAX_INPUT_LENGTH, 160);
 
@@ -109,7 +109,7 @@ test('all ten quick commands are immutable, distinct and executable', () => {
   });
 });
 
-test('compound commands preserve order, deduplicate actions and stop at three', () => {
+test('compound commands preserve order, deduplicate actions and stop at five', () => {
   const result = parse('先打最近的怪，再盖个小木屋');
 
   assert.deepEqual(result.plan.map(step => step.action), ['attack', 'build']);
@@ -117,11 +117,11 @@ test('compound commands preserve order, deduplicate actions and stop at three', 
   assert.equal(result.plan[1].template, 'house');
   assert.equal(result.plan[1].material, 'tree');
 
-  const three = parse('先跟着我，然后保护我，最后造一座塔，再去打怪');
+  const five = parse('先跟着我，然后保护我，最后造一座塔，再去打怪，再原地待命，再撤回');
 
   assert.deepEqual(
-    three.plan.map(step => step.action),
-    ['follow', 'guard', 'build']
+    five.plan.map(step => step.action),
+    ['follow', 'guard', 'build', 'attack', 'stay']
   );
 
   const repeated = parse('跟着我，过来，再跟我走，然后原地待命');
@@ -1030,7 +1030,9 @@ test('rejects malformed roots, extra fields, repeated actions and oversized repl
         { action: 'follow' },
         { action: 'stay' },
         { action: 'guard' },
-        { action: 'undo_build' }
+        { action: 'undo_build' },
+        { action: 'attack', targetKind: 'mob' },
+        { action: 'chat', text: '收到！' }
       ]
     }
   ];
