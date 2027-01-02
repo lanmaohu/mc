@@ -124,7 +124,7 @@ export class World extends THREE.Group {
   /**
    * Regenerate the world data model and the meshes
    */
-  generate(clearCache = false) {
+  generate(clearCache = false, preparedSpawn = null) {
     this.#terrainRevision++;
     if (clearCache) {
       this.strikes.clear();
@@ -134,7 +134,9 @@ export class World extends THREE.Group {
     this.params.wildPreserve = clearCache ? [] : preserveLayout(this.params, this.dataStore.data, true);
     this.params.wildVersion = 2;
     this.#terrainBlockIds.clear();
+    if (preparedSpawn) this.remove(preparedSpawn);
     this.disposeChunks();
+    if (preparedSpawn) this.add(preparedSpawn);
 
     const coords = [];
     for (let x = -this.drawDistance; x <= this.drawDistance; x++) {

@@ -1,4 +1,5 @@
 import { action, panel } from './guestViews.js';
+import { showWorldOwner } from './worldViews.js';
 import { clock, copyInvitation, flushPrivate, remaining, saveText } from './guestSession.js';
 
 const seats = party => Number.isFinite(party.count) && Number.isFinite(party.capacity)
@@ -21,6 +22,8 @@ export function attachPrivatePanel(game, menu, features, ui) {
   controls.className = 'guest-view g-menu';
   menu.append(controls);
   const host = game.host;
+  const worlds = features.worldsEnabled;
+  if (worlds) hud.classList.add('w-hud');
   let party = game.party || {};
   let progress = { state: game.savedAt ? 'saved' : 'saving', savedAt: game.savedAt };
   let ticker, link, copyState, waiting = false;
@@ -28,9 +31,12 @@ export function attachPrivatePanel(game, menu, features, ui) {
   function update() {
     for (const root of [hud, controls]) {
       const save = root.querySelector('[data-progress]');
-      save.textContent = saveText(progress);
+      const status = saveText(progress);
+      save.textContent = (worlds && game.guest ? '游客·' : '') + status;
       save.dataset.state = progress.state;
-      root.querySelector('[data-count]').textContent = seats(party) + ' 人';
+      const count = root.querySelector('[data-count]');
+      count.hidden = !!worlds && !game.privateWorld;
+      count.textContent = count.hidden ? '' : seats(party) + ' 人';
     }
     const last = controls.querySelector('[data-last]');
     last.textContent = progress.state !== 'saved' && clock(progress.savedAt)
@@ -47,16 +53,33 @@ export function attachPrivatePanel(game, menu, features, ui) {
     const bind = host && game.guest && features.bindEnabled ? action('bind', '绑定账号') : '';
     const home = !host ? action('home', '回我的世界') : '';
     const row = '<span class="g-save" data-progress role="status"></span><span data-count></span>';
-    hud.innerHTML = (host ? row : '<div class="g-host"><strong></strong>' + row + '</div>') + bind + invite + home;
-    if (!host) hud.querySelector('strong').textContent = (game.hostNickname || '朋友') + '的世界';
-    controls.innerHTML = '<strong data-room></strong>' + row + '<span data-last></span>' +
-      action('retry', '重试保存') + invite + bind + home +
-      (game.hasOriginal ? action('original', '回原来的世界') : '') + action('leave', '保存并返回首页');
-    controls.querySelector('[data-room]').textContent = host ? '我的私人世界' :
-      (game.hostNickname || '朋友') + '的世界 · 我的独立背包';
+    if (worlds) {
+      const guest = game.guest && features.bindEnabled;
+      const registration = guest ? action('bind', '注册保留进度') : '';
+      const management = host ? action('manage', '管理成员') : '';
+      const role = host ? '房主 · 可编辑' : '可编辑';
+      hud.innerHTML = '<div class="w-game-info"><div><b>' + role +
+        '</b> <span data-title></span></div>' + row + '</div>' +
+        (guest ? action('bind', '<small>换设备前</small>注册保留进度') : '') + invite;
+      hud.querySelector('[data-title]').textContent = game.worldName;
+      controls.innerHTML = '<strong data-room></strong>' + row + '<span data-last></span>' +
+        action('retry', '重试保存') + (host && features.inviteEnabled ? action('share', '邀请好友一起玩', 'primary') : '') +
+        management + (guest ? '<span>换设备前注册保留进度</span>' : '') + registration +
+        action('leave', '保存并返回首页');
+      controls.querySelector('[data-room]').textContent = game.worldName + ' · ' + role;
+      if (host) controls.querySelector('[data-manage]').onclick = () => ownerDialog(true);
+    } else {
+      hud.innerHTML = (host ? row : '<div class="g-host"><strong></strong>' + row + '</div>') + bind + invite + home;
+      if (!host) hud.querySelector('strong').textContent = (game.hostNickname || '朋友') + '的世界';
+      controls.innerHTML = '<strong data-room></strong>' + row + '<span data-last></span>' +
+        action('retry', '重试保存') + invite + bind + home +
+        (game.hasOriginal ? action('original', '回原来的世界') : '') + action('leave', '保存并返回首页');
+      controls.querySelector('[data-room]').textContent = host ? '我的私人世界' :
+        (game.hostNickname || '朋友') + '的世界 · 我的独立背包';
+    }
     for (const root of [hud, controls]) {
       for (const button of root.querySelectorAll('[data-share]')) {
-        button.setAttribute('aria-label', '邀请好友');
+        button.setAttribute('aria-label', worlds ? '邀请好友一起玩' : '邀请好友');
         button.setAttribute('aria-keyshortcuts', 'Alt+I');
         button.title = '邀请好友 (Alt+I)';
         button.onclick = () => showInvite();
@@ -79,8 +102,14 @@ export function attachPrivatePanel(game, menu, features, ui) {
     update();
   }
 
+  function ownerDialog(managing) {
+    if (game.ended || game.paused || game.transferring) return;
+    showWorldOwner({ worldId: game.worldId, name: game.worldName, host }, features, ui, close, managing, '回到游戏');
+  }
+
   function showInvite() {
     if (!host || !features.inviteEnabled || game.ended) return;
+    if (worlds) return ownerDialog(false);
     if (party.expiresAt && party.expiresAt <= Date.now()) {
       party.inviting = false;
       link = copyState = null;
@@ -183,7 +212,7 @@ export function attachPrivatePanel(game, menu, features, ui) {
       if (find('[data-copy]') && !find('[aria-busy="true"]')) showInvite();
     }
     update();
-    if (!host && !game.paused && !game.enterRequested && !game.selecting) {
+    if (!worlds && !host && !game.paused && !game.enterRequested && !game.selecting) {
       if (party.online === false && !waiting && !find('[data-saving]')) waitForHost();
       else if (party.online && waiting) {
         clearInterval(ticker);
@@ -208,6 +237,12 @@ export function attachPrivatePanel(game, menu, features, ui) {
     game.ended = game.paused = true;
     game.saveFailed?.();
     game.transfer?.stop();
+    if (worlds) {
+      display(panel('<h2>已离开这个世界</h2><p data-reason></p>' + action('back', '回到首页', 'primary'), 'w-dialog'));
+      find('[data-reason]').textContent = message || '你已无法继续编辑。个人进度仍会保留。';
+      find('[data-back]').onclick = () => reload();
+      return;
+    }
     display(panel('<h2>已离开朋友的世界</h2><p data-reason></p>' +
       (game.hasHome ? '' : '<p>第一次回家会创建你的私人世界，朋友家的背包会单独保留。</p>') +
       action('home', '回我的世界', 'primary') + (game.hasOriginal ? action('original', '回原来的世界') : '') +
@@ -235,7 +270,7 @@ export function attachPrivatePanel(game, menu, features, ui) {
         progress.state = 'saving';
         update();
       }
-      if (!host && party.online === false) waitForHost();
+      if (!worlds && !host && party.online === false) waitForHost();
     },
     reset() {
       link = copyState = null;

@@ -1786,11 +1786,11 @@ export class MultiplayerClient {
       if (sock !== this.socket || disconnected || this.accountGame?.ended) return;
       // Opening the transport doesn't authorize gameplay. Private saves and
       // simulation must wait for the matching room snapshot.
-      this.connected = !this.accountGame?.privateWorld;
+      this.connected = !(this.accountGame?.privateWorld || this.accountGame?.worldId);
       this.#kickedDuplicate = false;
       if (this.connected) this.onConnectionChange?.(true);
       const { yaw, pitch } = this.#getCameraLookAngles();
-      this.#send({
+      const join = {
         type: 'join', worldRulesV2:true, worldInventions:true, worldPowers:true, community:true, worldModesSupported: true, arcadeV1:true, arcadeV2:true, arcadeP4:true, workshopV1:true, workshopV2:true,
         ticket: this.accountGame?.ticket,
         privateWorldV1: true,
@@ -1820,7 +1820,11 @@ export class MultiplayerClient {
         z: Number(this.player.position.z.toFixed(3)),
         yaw: Number(yaw.toFixed(3)),
         pitch: Number(pitch.toFixed(3))
-      });
+      };
+      if (this.accountGame?.preparing) {
+        this.pendingWorldJoin = join;
+        this.#send({type:'world_prepare',ticket:join.ticket,name:join.name});
+      } else this.#send(join);
       this.#updateStatusBadge();
     });
 
@@ -1844,7 +1848,7 @@ export class MultiplayerClient {
       disconnected = true;
       const resetWorkshop = this.connected && !this.accountGame?.ended;
       this.connected = false;
-      if (this.accountGame?.privateWorld && !this.accountGame.ended) {
+      if ((this.accountGame?.privateWorld || this.accountGame?.worldId) && !this.accountGame.ended) {
         this.accountGame.paused = true;
         this.player.clearHeldInputs?.();
         globalThis.window?.__GAME__?.touchControls?.cancelInput?.();
@@ -1953,7 +1957,7 @@ export class MultiplayerClient {
 
   #send(payload) {
     if (this.accountGame?.ended) return false;
-    if (this.accountGame?.privateWorld && payload.type !== 'join') {
+    if ((this.accountGame?.privateWorld || this.accountGame?.worldId) && !['join','world_prepare'].includes(payload.type)) {
       if (!this.connected || (this.partyPaused && payload.type !== 'save_progress')) return false;
       if (this.accountGame.guest && payload.type === 'arcade' && payload.op === 'workshop' &&
           payload.action === 'suggest') return false;
@@ -2039,7 +2043,7 @@ export class MultiplayerClient {
   }
 
   #replaceRoomWorld(blocks,wildPreserve) {
-    if (!this.#blockEdits.hasSharedWorld) {
+    if (!this.#blockEdits.hasSharedWorld && !this.spawnLoaded) {
       if (this.#offlineCastle || Object.keys(this.world.dataStore.data).length > 0) {
         if (!this.saveLocalCastleWorld()) this.hud?.showToast?.('⚠️ 离线世界保存失败', 2200);
       } else {
@@ -2057,7 +2061,23 @@ export class MultiplayerClient {
       const { chunk, block } = this.world.worldToChunkCoords(edit.x, edit.y, edit.z);
       this.world.dataStore.set(chunk.x * width, chunk.z * width, block.x, block.y, block.z, edit.blockId);
     }
-    this.world.generate(false);
+    const staged = this.preparedSpawn;
+    this.preparedSpawn = null;
+    if (!staged) return this.world.generate(false);
+    const {cx,cz,spawn} = staged;
+    const key = [cx*width,cz*width].join(',');
+    const projection = list => JSON.stringify(list.filter(b =>
+      Math.floor(b.x/width) === cx && Math.floor(b.z/width) === cz).map(b=>[b.x,b.y,b.z,b.blockId]));
+    const preserve = (wildPreserve ?? []).filter(v=>v===key || v==='v1:'+key);
+    const reusable = spawn.parent === this.world && projection(staged.blocks) === projection(edits) &&
+      JSON.stringify(staged.preserve) === JSON.stringify(preserve) &&
+      !edits.some(b=>b.doorBase != null && Math.floor(b.x/width) === cx && Math.floor(b.z/width) === cz);
+    this.world.generate(false,reusable ? spawn : null);
+    if (!reusable) {
+      this.world.generateChunk(cx,cz);
+      const current = this.world.getChunk(cx,cz);
+      if (!current.loaded) current.generate();
+    }
   }
 
   #announceLargeCastle(site) {
@@ -2168,7 +2188,7 @@ export class MultiplayerClient {
         const game = this.accountGame;
         if (!game?.privateWorld || typeof msg.online !== 'boolean') break;
         const resume = this.partyPaused && msg.online;
-        this.partyPaused = !msg.online;
+        this.partyPaused = !game.worldId && !msg.online;
         game.party = msg;
         // Let the waiting dialog remember the input state before applying
         // the network fallback lock. Otherwise closing it relocks the player.
@@ -2217,8 +2237,42 @@ export class MultiplayerClient {
           } else this.accountGame.reload(msg.message);
         }
         break;
+      case 'world_admitted': {
+        if (this.pendingWorldJoin && this.accountGame?.preparing) {
+          this.accountGame.preparing = false;
+          this.#send(this.pendingWorldJoin);
+          this.pendingWorldJoin = null;
+        }
+        break;
+      }
+      case 'world_prepare': {
+        const join = this.pendingWorldJoin;
+        if (!join || !this.accountGame?.preparing) break;
+        this.pendingWorldJoin = null;
+        const socket = this.socket;
+        try {
+          this.#replaceRoomWorld(msg.blocks,msg.wildPreserve);
+          this.spawnLoaded = true;
+          const width = this.world.chunkSize.width;
+          const cx = Math.floor(msg.x / width), cz = Math.floor(msg.z / width);
+          this.world.generateChunk(cx,cz);
+          const spawn = this.world.getChunk(cx,cz);
+          if (!spawn.loaded) spawn.generate();
+          if (!spawn.loaded) throw Error('spawn');
+          this.preparedSpawn = {cx,cz,spawn,blocks:msg.blocks,preserve:msg.wildPreserve};
+          // A hidden/prefetched page must not consume the link. Recheck that
+          // the credential still belongs to this tab's ticket after loading.
+          this.accountGame.confirmEntry().then(ok => {
+            if (socket !== this.socket || this.accountGame.ended) return;
+            if (ok) this.#send({...join,spawnNonce:msg.nonce});
+            else socket.close();
+          }).catch(() => socket.close());
+        } catch { socket.close(); }
+        break;
+      }
       case 'init': {
-        if (this.accountGame?.privateWorld && !this.connected) {
+        if (this.accountGame?.worldId) this.accountGame.preparing = false;
+        if ((this.accountGame?.privateWorld || this.accountGame?.worldId) && !this.connected) {
           this.connected = true;
           this.onConnectionChange?.(true);
         }
@@ -2310,7 +2364,7 @@ export class MultiplayerClient {
 
         // In a private world only the server can identify the owner and
         // validate the landing against terrain, claims and live hazards.
-        if (this.accountGame?.privateWorld && !this.accountGame.host && !msg.savedProfile &&
+        if ((this.accountGame?.privateWorld || this.accountGame?.worldId) && !this.accountGame.host && !msg.savedProfile &&
             !initRes?.restoredPosition && msg.visitorSpawn) {
           const {x,y,z} = msg.visitorSpawn;
           if ([x,y,z].every(Number.isFinite)) {
@@ -2321,7 +2375,7 @@ export class MultiplayerClient {
           }
         }
         if (
-          !this.accountGame?.privateWorld && !isReconnect &&
+          !this.accountGame?.privateWorld && !this.accountGame?.worldId && !isReconnect &&
           !initRes?.restoredPosition &&
           !this.player.isActive &&
           this.remotePlayersMap.size > 0 &&

@@ -147,11 +147,19 @@ function roomStorage(saveDir, key) {
 }
 
 // A registered world is created by the identity layer. Never replace a missing,
-// externally changed or malformed private file with the in-memory defaults.
-function privateFileStamp(file) {
+// externally changed or malformed file with the in-memory defaults.
+function worldFileStamp(file) {
   const stat = fs.lstatSync(file);
-  if (!stat.isFile()) throw new Error('私人世界存档不可用');
+  if (!stat.isFile()) throw new Error('世界存档不可用');
   return [stat.dev,stat.ino,stat.size,stat.mtimeMs].join(':');
+}
+
+function checkWorldFile(room) {
+  if (room && (room.privateWorld || room.guardOriginal)) {
+    const current = room.fileStamp === null && !fs.existsSync(room.file) ? null : worldFileStamp(room.file);
+    if (current !== room.fileStamp) throw new Error('世界存档已变更，暂停读写');
+  }
+  return room;
 }
 
 function readRoomFile({file, privateWorld}) {
@@ -545,8 +553,7 @@ function persistRoomNow(saveDir, room, scores = room) {
   try {
     fs.mkdirSync(saveDir, { recursive: true });
     const filePath = room.file;
-    if (room.privateWorld && privateFileStamp(filePath) !== room.fileStamp)
-      throw new Error('私人世界存档已被替换，已暂停写入');
+    checkWorldFile(room);
     const started = room.saveMetrics && performance.now();
     const prepared = blockCache.prepare(room);
     const savedAt = Date.now();
@@ -590,7 +597,7 @@ function persistRoomNow(saveDir, room, scores = room) {
     const encoded = prepared.encode(payload);
     const serialized = room.saveMetrics && performance.now();
     writeRoomSaveAtomic(filePath, encoded);
-    if (room.privateWorld) room.fileStamp = privateFileStamp(filePath);
+    if (room.privateWorld || room.guardOriginal) room.fileStamp = worldFileStamp(filePath);
     prepared.commit();
     if (room.saveMetrics) {
       // Optional local benchmark observer. A failing observer must not roll back a committed action.
@@ -705,7 +712,11 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     return entries.find(([k]) => normalizeProfileKey(k) === user.owner)?.[1]?.updatedAt ?? null;
   };
   const access = options.accessFactory ? options.accessFactory() :
-    accountAccess(openAccounts(saveDir), sendJson, savedTime, {saveDir});
+    accountAccess(openAccounts(saveDir), sendJson, savedTime, {saveDir,getRoom:key=>{
+      const room = checkWorldFile(rooms.get(key));
+      // Until the write is acknowledged, use the last committed snapshot.
+      return room?.dirty || room?.saveTimer || room?.blockSaveTimer || room?.blockAcks.length ? undefined : room;
+    }});
   const held = room => room.privateWorld && !!access?.held?.(room.key);
   const paused = room => room.privateWorld && !!access?.paused?.(room.key) && (room.players.size > 0 || held(room));
   let closing = false;
@@ -1186,14 +1197,15 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
   const getRoom = (key, { existingOnly = false, storage = roomStorage(saveDir,key) } = {}) => {
     let room = rooms.get(key);
     if (!storage.privateWorld && !fs.existsSync(storage.file)) access?.checkOriginal?.(key);
-    if (room?.privateWorld && privateFileStamp(room.file) !== room.fileStamp)
-      throw new Error('私人世界存档已被替换，已暂停进入');
+    checkWorldFile(room);
     if (!room) {
       if (existingOnly && !fs.existsSync(storage.file)) return null;
-      const fileStamp = storage.privateWorld ? privateFileStamp(storage.file) : null;
+      const guardOriginal = !storage.privateWorld && access?.worldsEnabled;
+      const fileStamp = storage.privateWorld || (guardOriginal && fs.existsSync(storage.file)) ?
+        worldFileStamp(storage.file) : null;
       const loaded = loadRoomFromDisk(storage, modes.get(key) ?? options.defaultMode);
       room = {
-        key, ...storage, fileStamp, frozenMs: 0,
+        key, ...storage, fileStamp, guardOriginal, frozenMs: 0,
         connecting: new Set(), profileAcks: [],
         worldMode: loaded.worldMode,
         capabilities: worldCapabilities(loaded.worldMode),
@@ -1779,6 +1791,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     const removePlayer = (id, forMatch = false, connection) => {
       const player = room.players.get(id) ?? connection;
       if (!player || player.removed) return;
+      access?.cancelPending?.(player);
       if (room.connecting.delete(player)) {
         player.removed = true;
         access?.disconnect(player);
@@ -1862,10 +1875,13 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       const oldSession = player.saveSession;
       const releasesOldProfile = oldSession && ownsProfile(room, player, oldSession.profileKey);
 
-      if (session !== previous || releasesOldProfile || (room.privateWorld && room.dirty)) {
+      if (player.admit || session !== previous || releasesOldProfile || (room.privateWorld && room.dirty)) {
         if (releasesOldProfile) sessions.delete(oldSession.profileKey);
         sessions.set(profileKey, session);
-        if (saveRoom(room) === null) {
+        const persist = () => saveRoom(room) !== null;
+        const admitted = player.admit ? player.admit(persist) : persist();
+        player.admit = null;
+        if (!admitted) {
           if (previous) sessions.set(profileKey, previous);
           else sessions.delete(profileKey);
           if (releasesOldProfile) sessions.set(oldSession.profileKey, oldSession);
@@ -1902,16 +1918,59 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
         !(room.profiles.get(key)?.potionEffects?.invisibilityPotion>Date.now()));
     };
 
+    function nearOwner(player,owner) {
+      const target = [...room.players.values()].find(p => p.joined && p.grant?.user.host && !p.isDead);
+      if (!target) return;
+      const spot = rallySpot({room,source:player,target,
+        read:(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId,
+        blocked:p=>!canBuild(landAt(room,p),owner) || team.blocked(p) ||
+          authoritativeEdit(room,{x:p.x,y:p.y-PLAYER_HEIGHT-.5,z:p.z}).blockId === terrainBlocks.cactus.id});
+      if (spot && !spot.risk.arena && !spot.risk.ids.length) return {x:spot.x,y:spot.y,z:spot.z};
+    }
+
     const handleMessage = (player, msg) => {
       if (!msg || typeof msg.type !== 'string' || player.removed || player.arcReturning ||
         (room.players.get(player.id) !== player && !room.connecting.has(player) && !room.arcade?.owns(player))) return;
+      // Unclaimed invitations load only the spawn terrain. This is not a join:
+      // no profile, clock, membership, broadcasts or simulation privileges.
+      if (room.connecting.has(player) && msg.type === 'world_prepare') {
+        try {
+          if (player.spawnNonce || !access?.prepare?.(player,msg)) return disconnectPlayer(player);
+          const {lease,user} = player.grant;
+          // The last init may have been lost after the transaction committed.
+          if (lease.seated) return sendJson(player.socket,{type:'world_admitted'});
+          if (lease.preparing && lease.preparing !== player) return disconnectPlayer(player);
+          lease.preparing = player;
+          player.spawnNonce = crypto.randomUUID();
+          if (!room.profiles.has(user.owner)) player.preparedSpawn = nearOwner(player,user.owner);
+          const position = room.profiles.get(user.owner)?.position ?? player.preparedSpawn;
+          const x = position?.x ?? 32, z = position?.z ?? 32;
+          const blocks = [];
+          for (const block of room.blockChanges.values()) {
+            if (Math.abs(block.x-x) > 32 || Math.abs(block.z-z) > 32) continue;
+            const {x:bx,y,z:bz,blockId} = block;
+            blocks.push({x:bx,y,z:bz,blockId});
+          }
+          const key = [Math.floor(x/32)*32,Math.floor(z/32)*32].join(',');
+          const wildPreserve = (room.blockChanges.wildPreserve ?? []).filter(v => v === key || v === 'v1:'+key);
+          sendJson(player.socket,{type:'world_prepare',nonce:player.spawnNonce,x,z,blocks,wildPreserve});
+          return;
+        } catch { return disconnectPlayer(player); }
+      }
       if (room.connecting.has(player) && (msg.type !== 'join' || msg.privateWorldV1 !== true ||
           msg.worldModesSupported !== true || msg.profileSaveSessions !== true)) {
         return disconnectPlayer(player, {type:'account_end', message:'私人世界需要新版客户端，请刷新页面后重新加入'});
       }
       if (access) {
         let authorized;
-        try { authorized = access.verify(player, msg); }
+        try {
+          if (access.worldsEnabled) checkWorldFile(room);
+        } catch {
+          return disconnectPlayer(player,{type:'account_end',message:'世界存档已变更，请联系管理员恢复'});
+        }
+        try {
+          authorized = access.verify(player, msg);
+        }
         catch { return disconnectPlayer(player, {type:'account_end', message:'暂时无法验证身份，请稍后再试'}); }
         if (authorized === null) return;
         const user = player.grant.user;
@@ -2019,9 +2078,6 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
             break;
           }
           const owner = normalizeProfileKey(cleanName);
-          if (access && !room.guides.has(owner)) {
-            room.guides.set(owner, room.profiles.has(owner) ? 'skipped' : 'active');
-          }
           let match;
           if (access && player.grant && (msg.arcadeV1 || room.arcade ||
               fs.existsSync(path.join(saveDir,'.arcade','arcade.sqlite')))) {
@@ -2032,7 +2088,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
                 detach:c=>removePlayer(c.id,true)});
               player.workshopV1=msg.workshopV1===true;
               player.workshopV2=player.workshopV1&&msg.workshopV2===true;
-              match = room.arcade.identify(player);
+              match = room.arcade.identify(player,!player.admit);
               // Previous clients cannot render a series interval, a draft or
               // the thunder arena. Keep their world usable until a refresh.
               if ((match.workshopV2 && !player.workshopV2) || (match.workshop && !player.workshopV1) || !msg.arcadeV2 || msg.arcadeP4 !== true || process.env.MC_ARCADE === 'off' && !match.resume) {
@@ -2041,6 +2097,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
                   break;
                 }
                 player.arcId=null;
+                match.deferred=false;
               }
             } catch {
               if (fs.existsSync(path.join(saveDir,'.arcade','arcade.sqlite'))) {
@@ -2051,6 +2108,13 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           }
           const claim = claimProfile(player, cleanName, match?.restore ? undefined : msg.saveSession);
           if (!claim) break;
+          if (match?.deferred) {
+            try { room.arcade.identify(player); }
+            catch { player.arcId=null; } // The world is playable without the optional arcade.
+          }
+          if (access && !room.guides.has(owner)) {
+            room.guides.set(owner, room.profiles.has(owner) ? 'skipped' : 'active');
+          }
           if (match?.restore && !match.resume) room.arcade.restored(player);
           player.atomicCastleGeneration = msg.atomicCastleGeneration === true;
           player.questsSupported = msg.questsSupported === true;
@@ -2085,20 +2149,9 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           largeCastle.upgrade();
           const savedProfile = room.profiles.get(claim.session.profileKey) || null;
           let visitorSpawn;
-          if (room.privateWorld && !player.grant.user.host && !savedProfile && !match?.resume) {
-            // The simulator may be a friend after a host migration.
-            const target = [...room.players.values()].find(p => p.joined && p.grant?.user.host && !p.isDead);
-            if (target) {
-              const spot = rallySpot({ room, source:player, target,
-                read:(x,y,z)=>authoritativeEdit(room,{x,y,z}).blockId,
-                blocked:p=>!canBuild(landAt(room,p),owner) || team.blocked(p) ||
-                  authoritativeEdit(room,{x:p.x,y:p.y-PLAYER_HEIGHT-.5,z:p.z}).blockId === terrainBlocks.cactus.id });
-              if (spot && !spot.risk.arena && !spot.risk.ids.length) {
-                const {x,y,z} = spot;
-                visitorSpawn = {x,y,z};
-                Object.assign(player, visitorSpawn);
-              }
-            }
+          if ((room.privateWorld || player.spawnNonce) && !player.grant.user.host && !savedProfile && !match?.resume) {
+            visitorSpawn = player.spawnNonce ? player.preparedSpawn : nearOwner(player,owner);
+            if (visitorSpawn) Object.assign(player,visitorSpawn);
           }
           combat.loadPlayer(player, savedProfile);
           if (!match?.resume) { arena.ensure(player); arena.updatePresence(player); }
@@ -2451,7 +2504,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
           if (msg.manual || (importsArmor && room.privateWorld)) {
             saveAck(room, player, msg, savedAt);
           } else if (!importsArmor) {
-            if (room.privateWorld) {
+            if (room.privateWorld || player.grant?.user.worldId) {
               room.profileAcks.push({player, saveSession:msg.saveSession, saveSequence:msg.saveSequence});
             }
             scheduleRoomSave(room, room.privateWorld ? 250 : 2500);
@@ -3341,7 +3394,7 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
     catch { return socket.end('HTTP/1.1 503 Unavailable\r\nConnection: close\r\n\r\n'); }
     const user = grant?.user;
     if ((access && (!user || user.room !== roomKey)) || storage.privateWorld !== !!user?.privateWorld ||
-        (!storage.privateWorld && (user?.guest || user?.hasOriginal === false)))
+        (!storage.privateWorld && !user?.worldId && (user?.guest || user?.hasOriginal === false)))
       return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     let room;
     try { room = getRoom(roomKey, {storage}); }
@@ -3392,12 +3445,12 @@ export function attachMultiplayerWebSocket(httpServer, options = {}) {
       placementResults: new Map()
     };
     if (access) {
-      const joinTimeout = setTimeout(() => { if (!player.joined) socket.destroy(); }, 10000);
+      const joinTimeout = setTimeout(() => { if (!player.joined) socket.destroy(); }, grant?.lease?.hold?.claim ? 30000 : 10000);
       joinTimeout.unref();
       socket.once('close', () => clearTimeout(joinTimeout));
     }
     // Never put an unverified private socket in a broadcast or simulation roster.
-    if (room.privateWorld) room.connecting.add(player);
+    if (room.privateWorld || user?.worldId) room.connecting.add(player);
     else {
       room.players.set(id, player);
       if (!room.hostId) room.hostId = id;

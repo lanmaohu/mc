@@ -671,7 +671,7 @@ function animate() {
     saveManager.ensureSafePosition();
     account.showWorld();
     if (!player.isDead && !player.interactionModalOpen) {
-      if (touchControls.enabled || account.privateWorld) player.startPlaying(false);
+      if (touchControls.enabled || account.privateWorld || account.worldId) player.startPlaying(false);
       else {
         const overlay = document.getElementById('overlay');
         overlay.classList.add('first-entry');

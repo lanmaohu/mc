@@ -1,0 +1,142 @@
+/* World directory, owner controls and V5 registration. */
+#account-screen:has(.w-page) {
+  background:radial-gradient(ellipse at 32% 8%,#233465,transparent 52%),
+    radial-gradient(ellipse at 88% 66%,#11334580,transparent 60%),#0b1128;
+}
+#account-screen .wrap:has(.w-page) {
+  width:min(100%,1040px);
+  padding-inline:max(14px,env(safe-area-inset-left),3vw) max(14px,env(safe-area-inset-right),3vw);
+}
+.w-page, .w-dialog {
+  --mint:#6decbe; --honey:#ffd259; --muted:#c1cdea; --line:#516596;
+  --frame:0 0 0 3px #090e21,0 6px 0 2px #080f23,0 20px 36px #0001;
+}
+.w-sprite {position:absolute; width:0; height:0; overflow:hidden}
+.w-heading {border-bottom:1px solid #405885; padding-bottom:14px; margin-bottom:20px}
+#account-screen .w-heading h1 {
+  display:flex; align-items:center; gap:12px; font-size:25px; margin:0;
+  color:#ffdc79; letter-spacing:1px; text-shadow:0 3px #883f17,0 5px #080e20;
+}
+.w-heading h1::before {
+  content:""; width:29px; height:29px; flex:none; border:2px solid var(--ink);
+  background:linear-gradient(#7bec8d 0 17%,#3fa76a 17% 39%,#663e36 39% 50%,#c6874a 50% 74%,#965331 74%);
+  box-shadow:inset 0 3px #aff699,2px 3px #070c1e;
+}
+.w-identity {
+  display:flex; align-items:center; gap:8px; background:#111d39;
+  border:2px solid #35508a; padding:4px 10px 4px 4px; border-radius:5px;
+  font-size:14px; font-weight:700; max-width:100%;
+}
+.w-player {width:32px; height:32px; flex:none; color:#81a1ff; background:#354e80; border-radius:4px}
+.w-page .w-card, #account-screen .w-dialog.g-panel {
+  background:linear-gradient(130deg,#23365f,#15213f); border:2px solid var(--line);
+  box-shadow:var(--frame); border-radius:7px; min-width:0;
+}
+.w-card {display:grid; grid-template-columns:42% minmax(0,1fr); overflow:hidden}
+.w-start {grid-template-columns:minmax(0,1.3fr) minmax(315px,1fr)}
+.w-art {position:relative; background:#19254b; overflow:hidden}
+.w-art svg {position:absolute; inset:0; width:100%; height:100%; display:block}
+.w-body {display:flex; flex-direction:column; justify-content:center; gap:14px; padding:clamp(16px,2.4vw,24px)}
+.w-start .w-body {gap:12px}
+#account-screen .w-start h2, #account-screen .w-body h3, #account-screen .w-dialog h2 {
+  font-size:clamp(22px,3vw,28px); font-weight:900; letter-spacing:.4px;
+}
+#account-screen .w-page p, #account-screen .w-dialog p {font-size:15px}
+#account-screen .w-dialog h3 {font-size:17px}
+.w-visibility {display:flex; align-items:center; gap:9px; font-size:14px; color:#cffbed}
+.w-visibility::before {content:""; width:9px; height:9px; flex:none; background:var(--mint); box-shadow:0 0 0 4px #7efcd81c}
+.w-group, .w-list {display:grid; grid-template-columns:minmax(0,1fr); gap:17px; margin:18px 0 25px}
+#account-screen .w-group h2 {display:flex; align-items:center; gap:11px; font-size:19px; font-weight:800}
+.w-group h2::before {content:""; width:10px; height:10px; background:var(--honey); box-shadow:2px 2px var(--ink)}
+.w-group.w-joined h2::before {background:var(--mint)}
+.w-empty, .w-member {
+  display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;
+  background:#101c36; border:1px dashed #486393; padding:12px 16px; border-radius:4px; font-size:15px; color:var(--muted);
+}
+.w-actions, .w-links {display:flex; flex-wrap:wrap; gap:10px; align-items:center}
+.w-links {justify-content:center; gap:6px 14px}
+.w-actions .g-btn {flex:1 0 auto}
+.w-actions .g-btn.go {flex-grow:1.5}
+.w-group > .g-btn {justify-self:start}
+#account-screen :is(.w-page,.w-dialog) .g-btn {min-height:48px; border-radius:5px; padding:8px 12px}
+#account-screen :is(.w-page,.w-dialog) .g-btn:not(.primary,.mint,.danger,.quiet) {
+  color:white; background:#243868; border-color:var(--ink);
+  box-shadow:inset 0 2px #4866a8,3px 3px var(--ink);
+}
+#account-screen :is(.w-page,.w-dialog) .g-btn.quiet {text-decoration:underline; text-underline-offset:4px}
+#account-screen :is(.w-page,.w-dialog) .g-btn.primary {font-size:17px; color:#241302}
+.w-page .go::before {
+  content:""; width:10px; height:14px; background:currentColor;
+  clip-path:polygon(0 0,30% 0,30% 16%,60% 16%,60% 32%,90% 32%,90% 65%,60% 65%,60% 83%,30% 83%,30% 100%,0 100%);
+}
+.w-share {position:relative; overflow:hidden; margin:-20px -20px 4px; border-radius:5px 5px 0 0}
+.w-share .w-art {aspect-ratio:2.1}
+.w-share strong {
+  position:absolute; top:12px; left:12px; max-width:calc(100% - 24px); background:#0b142eed;
+  padding:5px 10px; border:1px solid #fff3; border-radius:4px; font-size:14px;
+}
+#account-screen .w-dialog.g-panel {padding:20px; gap:14px}
+#account-screen .w-manage.g-panel {max-width:640px}
+.w-account {display:grid; gap:10px; border-top:1px solid #405885; padding-top:14px; margin-top:10px}
+.w-page .w-account {text-align:center}
+.w-member {border:1px solid #39538c; padding:10px 14px; color:#fff}
+.w-member > div {flex:1 1 175px; min-width:0}
+.w-member button {flex:none}
+#account-screen .w-member p {font-size:13px}
+@media (max-width:760px) {
+  .w-card {grid-template-columns:minmax(0,1fr); max-width:540px; margin:auto; width:100%}
+  .w-art {aspect-ratio:2.1; max-height:226px}
+  .w-card .w-body {padding:16px; gap:10px}
+  .w-heading {margin-bottom:15px; padding-bottom:10px; gap:6px}
+  #account-screen .w-heading h1 {font-size:19px; gap:8px}
+  .w-heading h1::before {width:24px; height:24px}
+  .w-identity {font-size:13px; padding:4px 6px; gap:5px}
+  .w-player {width:24px; height:24px}
+  #account-screen :is(.w-page,.w-dialog) .g-btn {padding-inline:9px}
+  .w-world .w-actions .go {flex-basis:100%}
+  #account-screen .w-page p, #account-screen .w-dialog p {font-size:14px}
+  .w-page .w-group > .g-btn {justify-self:stretch}
+}
+@media (max-width:360px), (max-height:480px) {
+  #account-screen .w-dialog.g-panel, .w-card .w-body {padding:12px; gap:8px}
+  .w-share {margin:-12px -12px 3px}
+  .w-actions, .w-links {gap:8px}
+  #account-screen :is(.w-page,.w-dialog) .g-btn {padding-inline:7px; font-size:14px}
+  .w-group {gap:12px; margin-block:14px 19px}
+  .w-heading {padding-bottom:6px; margin-bottom:12px}
+}
+@media (max-height:480px) and (min-width:640px) {
+  .w-card {grid-template-columns:39% minmax(0,1fr); max-width:none}
+  .w-art {aspect-ratio:auto; max-height:none}
+  .w-start .w-body {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch}
+  .w-start .w-body > :is(p,h2,.w-actions) {grid-column:1/-1}
+  .w-start .w-body [data-lobby] {grid-column:2; grid-row:3}
+  .w-start .w-links {grid-column:1/-1}
+  #account-screen .w-dialog.g-panel:has(.w-share) {display:grid; max-width:800px; grid-template-columns:34% minmax(0,1fr)}
+  .w-dialog:has(.w-share) > :not(.w-share) {grid-column:2}
+  .w-share {grid-column:1; grid-row:1 / span 7; margin:-12px 8px -12px -12px; border-radius:5px 0 0 5px}
+  .w-share .w-art {height:100%; aspect-ratio:auto}
+  .w-share .w-art svg {width:150%}
+  #account-screen .w-dialog .g-link {height:72px}
+}
+
+#account-screen .w-dialog .g-link::selection {color:#241302; background:var(--honey)}
+.g-menu button.g-btn[hidden] {display:none}
+
+/* Fit between the survival bar and the compass even on a narrow phone. */
+#guest-hud.w-hud {flex-wrap:nowrap; border-color:#486392; border-radius:6px}
+.w-game-info {min-width:0; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:2px 6px}
+.w-game-info > div {grid-column:1/-1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:22em}
+.w-game-info b {color:var(--mint)}
+#guest-hud.w-hud .g-save {padding:0 3px; border:0; font-size:12px; min-width:0; white-space:nowrap; overflow:hidden}
+#guest-hud.w-hud .g-btn {min-height:48px; flex:none; border-radius:4px; padding-block:4px}
+#guest-hud.w-hud [data-bind] {display:flex; flex-direction:column; line-height:1.2; gap:2px}
+#guest-hud.w-hud [data-bind] small {font-size:12px; color:#bafbe4}
+@media (max-width:580px), (max-height:540px) {
+  #guest-hud.w-hud {width:min(100%,320px); gap:4px}
+  #guest-hud.w-hud .w-game-info {flex:1; gap:1px; grid-template-columns:minmax(0,1fr)}
+  #guest-hud.w-hud [data-count] {display:none}
+  #guest-hud.w-hud .g-btn {font-size:13px; padding-inline:6px; box-shadow:inset 0 -2px #0003}
+  #guest-hud.w-hud .g-save {gap:0; padding:0; justify-content:start}
+  #guest-hud.w-hud .g-save::before {display:none}
+}

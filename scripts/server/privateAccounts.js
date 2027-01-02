@@ -129,7 +129,7 @@ export class PrivateAccounts {
     return this.accounts.one('SELECT generation FROM guest_devices WHERE token=?', current.token).generation;
   }
 
-  async bind(user, { username, password: input }) {
+  async bind(user, { username, password: input }, stillAuthorized = () => true) {
     const a = this.accounts;
     const {token, account, room, owner} = user ?? {};
     const source = {token, account, room, owner};
@@ -138,7 +138,7 @@ export class PrivateAccounts {
     const name = fold(validName(username));
     const encoded = await password(input);
     return a.atomic(() => {
-      check(this.#binding(source) === generation, expired, 401);
+      check(this.#binding(source) === generation && stillAuthorized(), expired, 401);
       check(!a.one('SELECT 1 FROM accounts WHERE username=?', name), '用户名已使用，请换一个', 409);
       // The unique device digest identifies this one upgrade, including retries
       // after a lost receipt. The plaintext replacement token is never replayed.

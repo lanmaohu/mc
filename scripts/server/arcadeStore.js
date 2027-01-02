@@ -152,9 +152,10 @@ export class ArcadeStore {
 
   close() { this.db.close(); }
 
-  seat(room,owner) {
+  seat(room,owner,create=true) {
     const query = this.db.prepare('SELECT id,progress,restore FROM seats WHERE room=? AND owner=?');
     let row = query.get(room,owner);
+    if (!row && !create) return null;
     if (!row) {
       this.db.prepare('INSERT OR IGNORE INTO seats(room,owner,id) VALUES(?,?,?)').run(room,owner,randomUUID());
       row = query.get(room,owner);

@@ -74,7 +74,13 @@ export function confirmView(label, cancel = '取消', danger = false) {
     action('confirm', label, danger ? 'danger' : 'primary') + action('back', cancel) + '</div>');
 }
 
-export function bindingView(fields) {
+export function bindingView(fields, worldsEnabled = false) {
+  if (worldsEnabled) return panel('<h2>注册保留进度</h2>' +
+    '<p>不用邀请码。换设备登录后，创建和加入的世界、角色与背包都能找回来。</p>' +
+    '<form class="g-stack">' + fields + action('create', '注册保留进度', 'primary', 'submit') +
+    action('back', '暂不注册') + '</form>' +
+    '<div class="w-account"><p>已有账号？想保留本次游客进度，请先注册。登录其他账号不会合并进度或转移编辑权。</p>' +
+    action('login', '已有账号登录') + '</div>', 'w-dialog');
   return panel('<div class="g-row spread"><h2>绑定账号</h2><span class="g-tag sky">自愿开启 · 可随时跳过</span></div>' +
     '<p>不用邀请码。保留你的私人世界、角色和在朋友家的背包。再去朋友家仍需要邀请。</p>' +
     '<form class="g-stack">' + fields +
@@ -83,7 +89,10 @@ export function bindingView(fields) {
     action('login', '使用已有账号登录') + '</div>');
 }
 
-export function boundView(playing) {
+export function boundView(playing, worldsEnabled = false) {
+  if (worldsEnabled) return panel('<h2>进度已保留</h2>' +
+    '<div class="g-note good">你的世界和邀请都保留了。换设备后登录这个账号就能继续。</div>' +
+    action('back', playing ? '继续玩' : '返回首页', 'primary'), 'w-dialog');
   return panel('<div class="g-note good"><h2>绑定成功 · 换机也能续玩</h2>' +
     '<p>换设备后点「老玩家登录」，用新账号继续玩。</p></div>' + action('back', playing ? '继续建造' : '返回首页', 'mint'));
 }

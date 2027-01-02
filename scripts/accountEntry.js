@@ -11,11 +11,14 @@ import tangseng from './accountArt/tangseng.svg?raw';
 import { ROLES } from './roles.js';
 import {
   bindGuest, clearInvitation, clearStartId, clock, entryError, flushPrivate,
-  readOnce, rememberDestination, startGuest, takeDestination, takeInvitation
+  readOnce, rememberDestination, startGuest, takeDestination, takeInvitation, takeWorldLink
 } from './guestSession.js';
 import { action, bindingView, boundView, confirmView, firstVisit, invitationCard, panel, returning } from './guestViews.js';
 import { attachPrivatePanel, expiry } from './guestPanel.js';
 
+import { showWorldHome, showWorldLobby } from './worldViews.js';
+
+const initialWorldLink = takeWorldLink(window);
 let invitation = takeInvitation(window);
 const pictures = { steve, wukong, bajie, shaseng, tangseng };
 const names = Object.fromEntries(ROLES.map(({ id, name }) => [id, name]));
@@ -105,6 +108,7 @@ async function state() {
   return result;
 }
 function identityChanged(previous) {
+  if (previous?.identityTag && previous.identityTag !== user?.identityTag) return true;
   return previous ? !user || previous.guest !== user.guest || previous.nickname !== user.nickname :
     !!user && !user.guest;
 }
@@ -230,9 +234,117 @@ function solo() {
   launch({offline:true});
 }
 
+function worldUI() {
+  return {
+    api, display, find, report, submit, confirm:confirmAction, home, solo, logout,
+    login:() => login(), bind:() => bindAccount(),
+    register:() => submit(async () => {
+      await ensureIdentity();
+      if (user.guest) bindAccount();
+      else home();
+    }),
+    start:() => submit(() => play('home')),
+    create:async () => {
+      await ensureIdentity();
+      const card = await api('world-create',{});
+      await state();
+      return card;
+    },
+    enter:worldId => submit(() => playWorld(worldId)),
+    visit:worldId => submit(() => visitWorld(worldId)),
+    invite:token => submit(() => openInvitation(token)),
+    forget:() => confirmAction('忘记此设备的游客身份？',
+      '未注册的进度和编辑权限可能无法找回。先注册就能换设备继续玩。',
+      '确认忘记', async () => {
+        await changeIdentity('forget-guest', {});
+        clearStartId();
+        home('已解除这台设备的游客访问。');
+      }, () => home(), '返回', true)
+  };
+}
+
+async function ensureIdentity() {
+  const before = user;
+  if (!user) await startGuest(state,api);
+  else await state();
+  if (!user || identityChanged(before)) throw entryError('当前账号已改变，请回首页重试。');
+}
+
+async function playWorld(worldId) {
+  await ensureIdentity();
+  await enter({target:'world',worldId});
+}
+
+function lobby(info) {
+  return showWorldLobby({...features,user},worldUI(),info);
+}
+
+async function visitWorld(worldId) {
+  if (!worldId) return lobby('参观地址无效');
+  const {worlds} = await api('world-lobby',{});
+  const world = worlds.find(card => card.worldId === worldId);
+  if (!world) return lobby('房主已关闭大厅参观');
+  const mine = user && await api('world-list',{});
+  const member = mine && [...mine.created,...mine.joined].some(card => card.worldId === worldId);
+  const {openWorldViewer} = await import('./worldViewer.js');
+  return openWorldViewer({world,api,onExit:lobby,onEdit:member ?
+    () => submit(() => playWorld(worldId)) : undefined});
+}
+
+function foreground() {
+  return new Promise(resolve => {
+    const ready = () => {
+      if (document.prerendering || document.hidden) return;
+      document.removeEventListener('prerenderingchange',ready);
+      document.removeEventListener('visibilitychange',ready);
+      resolve();
+    };
+    document.addEventListener('prerenderingchange',ready);
+    document.addEventListener('visibilitychange',ready);
+    ready();
+  });
+}
+
+async function openInvitation(token) {
+  if (!features.inviteEnabled || !token) return home('邀请无法使用，请房主发一条新链接。');
+  await foreground();
+  try {
+    await ensureIdentity();
+    await enter({target:'friend',token});
+  } catch (error) {
+    return failedInvitation(token,error);
+  }
+}
+
+async function failedInvitation(token,error) {
+  const preview = await api('world-preview',{token}).catch(() => null);
+  const retry = !preview || preview.status !== 'invalid';
+  display(panel('<h2></h2><p data-reason></p>' +
+    (retry ? action('retry','再试一次','primary') : '') +
+    (preview?.worldId && !retry ? action('visit','只读参观') : '') +
+    action('login','登录已有账号') + action('back','返回首页')));
+  find('h2').textContent = retry ? '暂时没能进入' : '邀请已使用或失效';
+  find('[data-reason]').textContent = retry ? (error.publicMessage || error.status ? error.message :
+    '请检查网络后重试。') : '每条邀请只能给一位好友。想一起建造，请房主再发一条新链接。';
+  if (find('[data-retry]')) find('[data-retry]').onclick = () => submit(() => openInvitation(token));
+  if (find('[data-visit]')) find('[data-visit]').onclick = () => submit(() => visitWorld(preview.worldId));
+  find('[data-login]').onclick = () => login();
+  find('[data-back]').onclick = () => home();
+}
+
+async function followWorldLink(link) {
+  if (!features.worldsEnabled) return home('请刷新游戏后重新进入。');
+  display(panel('<h2>正在进入世界…</h2>'));
+  try {
+    if ('visit' in link) await visitWorld(link.visit);
+    else await openInvitation(link.invite);
+  } catch (error) { home(error.status || error.publicMessage ? error.message : '连接失败，请重试。'); }
+}
+
 function home(info, restored = false) {
   invitation = null;
   clearInvitation(history);
+  if (features.worldsEnabled) return showWorldHome({...features,user},worldUI(),info);
   if (user && user.hasOriginal == null && !user.guest && !user.privateWorld) {
     select();
     return report(info);
@@ -284,14 +396,22 @@ function logout() {
 
 function bindAccount(game) {
   const back = game ? closePanel : () => home();
-  display(bindingView(credentials(true, false, true)));
+  display(bindingView(credentials(true, false, true),features.worldsEnabled));
   find('[data-back]').onclick = back;
   find('[data-login]').onclick = () => game ? leave('login', () => bindAccount(game)) : login();
   bind(async values => {
-    await bindGuest(values, game, state, api);
+    const expected = game?.identityTag || user?.identityTag;
+    let checked = false;
+    await bindGuest(values, game, async () => {
+      const current = await state();
+      if (expected && !checked && expected !== current.user?.identityTag)
+        throw entryError('游客身份已变化，请返回首页确认当前身份。');
+      checked = true;
+      return current;
+    }, api);
     if (!find('[data-create]')) return;
     privatePanel?.render();
-    display(boundView(!!game));
+    display(boundView(!!game,features.worldsEnabled));
     find('[data-back]').onclick = back;
   });
 }
@@ -338,8 +458,8 @@ async function preview() {
 
 function login(info) {
   display('<section class="hero">' + art + '<form class="form"><div class="tabs"><b>登录</b>' +
-    '<button type="button" data-invite>邀请码注册</button></div>' +
-    (user?.guest ? '<p>登录原账号，不会合并进度。退出账号后可在这里继续游客进度。</p>' : '') + credentials(false) +
+    '<button type="button" data-invite>' + (features.worldsEnabled ? '接回原存档' : '邀请码注册') + '</button></div>' +
+    (user?.guest ? '<p>登录其他账号不会合并进度。想保留游客进度，请先注册。</p>' : '') + credentials(false) +
     '<div class="row"><label><input type="checkbox" name="remember">记住我 30 天</label>' +
     '<button type="button" data-reset>忘记密码？</button></div>' + submitButton('登录') +
     '<div class="single"><button type="button" data-solo>本机单机 →</button><small>仅存在这台设备上，共用设备的人也能玩。</small></div>' +
@@ -358,9 +478,10 @@ function login(info) {
 }
 
 function codeForm(reset) {
-  const label = reset ? '重置码' : '邀请码';
-  display('<article><form><h2>' + (reset ? '忘记密码？' : '邀请码注册') + '</h2><p>' +
+  const label = reset ? '重置码' : features.worldsEnabled ? '原档专属码' : '邀请码';
+  display('<article><form><h2>' + (reset ? '忘记密码？' : features.worldsEnabled ? '接回原存档' : '邀请码注册') + '</h2><p>' +
     (reset ? '请找管理员核实身份，领取 15 分钟内有效的重置码。重置后，所有设备需要重新登录。' :
+    features.worldsEnabled ? '已有旧存档的玩家可用管理员提供的专属码接回进度。新玩家可以直接从首页注册。' :
     '第一次玩请用普通邀请码。以前玩过的朋友，请找管理员领取专属码，接回原存档。') +
     '</p><label>' + label + '<input name="code" autocomplete="off" required maxlength="100" placeholder="输入或粘贴' +
     label + '"></label>' + (reset ? credentials(true,true) : '') +
@@ -411,7 +532,7 @@ function select(first = false) {
   find('[data-edit]').onclick = () => { input.parentNode.hidden = false; input.select(); };
   if (find('[data-back]')) find('[data-back]').onclick = () =>
     currentGame?.selecting ? submit(() => enter({ role:currentGame.role })) : home();
-  if (currentGame?.privateWorld) {
+  if (currentGame?.privateWorld || currentGame?.worldId) {
     find('[data-exit]').textContent = '返回首页';
     find('[data-exit]').onclick = () => leave(undefined, () => select());
   } else find('[data-exit]').onclick = logout;
@@ -443,7 +564,7 @@ async function enter(values) {
   }
   const {confirm, fallback, ...selection} = values;
   const friend = selection.target === 'friend';
-  const cancel = () => friend ? preview() : selection.target ? home() : select();
+  const cancel = () => features.worldsEnabled ? home() : friend ? preview() : selection.target ? home() : select();
   const prompt = (title, description, label, next) =>
     confirmAction(title, description, label, () => enter(next), cancel);
   if (confirm) display('<article role="status"><h2>正在同步原设备进度…</h2><p>等待操作完成并保存，请稍候。</p></article>');
@@ -451,6 +572,7 @@ async function enter(values) {
   try {
     result = await api('enter', values);
   } catch (error) {
+    if (features.worldsEnabled && friend) return failedInvitation(selection.token,error);
     if (error.status === 401 || error.status === 403) {
       csrf = null;
       await state().catch(() => {});
@@ -487,6 +609,8 @@ async function enter(values) {
       '。之后未保存的操作可能会丢失。你也可以取消，等原设备恢复。',
       '从上次保存继续', {...next, fallback:true});
   }
+  if (features.worldsEnabled) return prompt('保存后在这里继续？',
+    '先保存另一台设备的进度。好友可以继续玩，取消会保留原来的游戏。','保存并继续',next);
   if (friend) return prompt('你已经在另一个世界玩了',
     '先保存，再去朋友的世界。原局会退出。如果你是房主，在场的朋友也会保存进度并离开。取消就留在原处。',
     '保存后去朋友家', next);
@@ -504,7 +628,7 @@ function leave(target, cancel = closePanel) {
   const game = currentGame;
   const title = { home: '回我的世界？', original: '回原来的世界？', login: '保存后登录已有账号？' };
   let description = '先保存当前进度。';
-  if (game.host) description += '在场的朋友会保存进度并离开。';
+  if (game.host && !game.worldId) description += '在场的朋友会保存进度并离开。';
   if (target === 'home') description += (game.hasHome ? '回家后恢复自己的背包。' :
     '第一次回家将创建独立的私人世界，原来的建筑、装备和进度留在原世界。');
   if (target === 'login') description += '两份进度分开保留，不会合并进度。';
@@ -543,8 +667,19 @@ async function launch(game) {
   document.body.classList.toggle('online-game', !game.offline);
   function loading() {
     display('<article><h2>正在进入世界…</h2><button class="minor sp">返回入口</button></article>');
-    find('button').onclick = () => reload();
+    find('button').onclick = async () => {
+      if (game.worldId) {
+        game.ended = true;
+        await api('cancel-entry',{ticket:game.ticket}).catch(() => {});
+      }
+      reload();
+    };
   }
+  if (game.worldId) game.confirmEntry = async () => {
+    if (game.ended || document.hidden || document.prerendering) return false;
+    const result = await api('check',{ticket:game.ticket});
+    return !!result.ok && !document.hidden && !game.ended;
+  };
   loading();
   const menu = document.querySelector('.mp-name-bar');
   const button = document.createElement('button');
@@ -573,7 +708,7 @@ async function launch(game) {
       select();
     };
     menu.replaceChildren(title,button);
-    if (game.privateWorld) {
+    if (game.privateWorld || game.worldId) {
       privatePanel = attachPrivatePanel(game, menu, features, {
         api, display, find, confirm: confirmAction, submit, report, close: closePanel, bindAccount, leave, reload
       });
@@ -635,7 +770,7 @@ async function launch(game) {
     privatePanel?.resume();
     // Loading outlasts the browser's pointer-lock gesture. Use the player's
     // keyboard/drag mode until the next deliberate click in the world.
-    if (entering && game.privateWorld) queueMicrotask(() => {
+    if (entering && (game.privateWorld || game.worldId)) queueMicrotask(() => {
       const player = window.__GAME__?.player;
       if (screen.hidden && !game.paused && !game.ended && player && !player.isActive &&
           !player.isDead && !player.interactionModalOpen) player.startPlaying(false);
@@ -656,7 +791,8 @@ async function launch(game) {
     if (game.ended || game.offline) return;
     game.wait('连接断了，正在重连');
     try {
-      const {ok} = await api('check',{ticket:game.ticket});
+      const {ok,preparing} = await api('check',{ticket:game.ticket});
+      if (ok && preparing === false) game.preparing = false;
       if (!ok && !game.ended) reload('游戏已在别处继续，请重新选择角色');
     } catch (error) {
       if (!game.ended && (error.status === 401 || error.status === 403)) reload('登录已失效，请重新登录');
@@ -720,6 +856,21 @@ fitKeyboard();
 // Pasting a fragment into an already open tab need not reload the document.
 // Keep a running game intact. Its normal lease handoff happens in the new tab.
 window.addEventListener('hashchange', () => {
+  const link = takeWorldLink(window);
+  if (link) {
+    if (!currentGame && !working) return followWorldLink(link);
+    if (currentGame && screen.hidden && !currentGame.transferring && !currentGame.ended) {
+      const fragment = link.invite ? '#invite=' + link.invite : '#visit=' + (link.visit || '');
+      display(panel('<h2>去另一个世界？</h2><p>新窗口打开后，可以保存并交接当前进度。</p>' +
+        action('open','在新窗口打开','primary') + action('back','先不去')));
+      find('[data-open]').onclick = () => {
+        window.open(location.origin + '/' + fragment,'_blank','noopener,noreferrer');
+        closePanel();
+      };
+      find('[data-back]').onclick = closePanel;
+    }
+    return;
+  }
   if (!location.hash.startsWith('#join=')) return;
   const token = takeInvitation(window);
   if (!currentGame && !working) {
@@ -739,9 +890,11 @@ window.addEventListener('hashchange', () => {
 });
 
 async function boot() {
-  if (invitation) return preview();
+  if (initialWorldLink) await foreground();
+  if (invitation && !initialWorldLink) return preview();
   try { await state(); }
   catch { return home('暂时无法连接服务器。可以重试或进入本机单机。'); }
+  if (initialWorldLink) return followWorldLink(initialWorldLink);
   if (invitation) return;
   if (invitation === '') return preview();
   if (destination === 'login') return login();

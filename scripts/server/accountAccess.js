@@ -1,3 +1,6 @@
+import { createWorldCatalog } from './worldCatalog.js';
+import { createWorldViewer } from './worldViewer.js';
+import { worldParties } from './worldParties.js';
 import { privateParties } from './privatePartyAccess.js';
 import { AccountError, check, secret, digest, fold } from './accounts.js';
 
@@ -31,11 +34,22 @@ async function parse(req) {
 }
 
 // One live game lease per identity, with an explicit authorized world per lease.
-export function accountAccess(accounts, send, savedTime, {saveDir} = {}) {
+export function accountAccess(accounts, send, savedTime, {saveDir,getRoom} = {}) {
   const leases = new Map(), limits = new Map();
   const csrfSalt = secret();
   let busy = 0;
-  const parties = privateParties({accounts, saveDir, leases, send, finishGuests});
+  // Once a relationship has been recorded the legacy login path must
+  // never become an independent grant by omitting a rollout flag.
+  const migrated = accounts.private && saveDir &&
+    accounts.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='world_directory'");
+  const worlds = accounts.private && saveDir && (migrated ||
+    process.env.MC_GUEST_ENABLED === '1' && process.env.MC_WORLDS_ENABLED === '1') ?
+    createWorldCatalog(accounts, saveDir) : null;
+  const scene = worlds && createWorldViewer({saveDir,getRoom:getRoom ?? (()=>undefined)});
+  const parties = worlds ? worldParties({catalog:worlds,leases,send,flags:{
+    worldsEnabled:true, guestEnabled:process.env.MC_GUEST_ENABLED === '1', inviteEnabled:process.env.MC_GUEST_INVITES === '1',
+    bindEnabled:process.env.MC_GUEST_ENABLED === '1' && process.env.MC_GUEST_BIND === '1'
+  }}) : privateParties({accounts, saveDir, leases, send, finishGuests});
   const {guestEnabled, bindEnabled} = parties.flags;
   const session = req => digest(cookie(req,'mc_sid') || (guestEnabled && cookie(req,'mc_guest')) || '');
   const csrf = req => digest(csrfSalt + cookie(req, 'mc_nonce') + session(req));
@@ -51,7 +65,9 @@ export function accountAccess(accounts, send, savedTime, {saveDir} = {}) {
     nickname: user.nickname, role: user.role, legacy: !!user.legacy,
     guest: !!user.guest, hasOriginal: user.hasOriginal ?? !user.privateWorld,
     hasHome: !!user.hasHome, privateWorld: !!user.privateWorld, host: !!user.host,
-    savedAt: user.room ? savedTime(user) : null
+    ...(user.worldId ? {worldId:user.worldId,worldName:user.worldName,listed:user.listed} : {}),
+    ...(worlds ? {identityTag:digest(csrfSalt + user.token)} : {}),
+    savedAt: user.room && (!worlds || user.worldId) ? savedTime(user) : null
   } : null;
   function limit(key, maximum) {
     let item = limits.get(key);
@@ -147,9 +163,10 @@ export function accountAccess(accounts, send, savedTime, {saveDir} = {}) {
   async function enter(user, data) {
     const old = leases.get(user.account);
     const home = data.target === 'home', friend = data.target === 'friend';
-    if (home || friend) check(guestEnabled,'私人世界暂时不可用',409);
+    if (worlds) check(guestEnabled || !user.guest,'游客入口暂时关闭',409);
+    else if (home || friend) check(guestEnabled,'私人世界暂时不可用',409);
     else check(user.hasOriginal ?? !user.privateWorld, '请选择自己的世界', 409);
-    const challenge = () => digest(old.ticket + user.token + old.generation + JSON.stringify([data.target,data.token]));
+    const challenge = () => digest(old.ticket + user.token + old.generation + JSON.stringify([data.target,data.token,data.worldId]));
     const conflict = kind => ({ conflict:kind, challenge:challenge(), savedAt:old.user.room ? savedTime(old.user) : null,
       hosting: old.user.host && parties.status(old.user.room).count > 1 });
     if (old) {
@@ -160,7 +177,8 @@ export function accountAccess(accounts, send, savedTime, {saveDir} = {}) {
     }
     let hold;
     try {
-      if (friend) hold = parties.reserve(user,data.token);
+      if (worlds) hold = parties.reserve(user,data);
+      else if (friend) hold = parties.reserve(user,data.token);
       if (old) {
         old.generation = secret();
         if (old.player) {
@@ -173,10 +191,10 @@ export function accountAccess(accounts, send, savedTime, {saveDir} = {}) {
       }
       check(get(user.token)?.account === user.account, '请重新登录',401);
       if (hold) parties.checkReservation(hold);
-      const chosen = home ? accounts.private.home(user) :
+      const chosen = worlds ? hold.user : home ? accounts.private.home(user) :
         hold ? accounts.private.member(user,hold.room) : accounts.choose(user.token, data);
       const info = profile(chosen);
-      const sameSeat = !!(old?.seated && old.user.room === chosen.room && parties.active(old));
+      const sameSeat = !worlds && !!(old?.seated && old.user.room === chosen.room && parties.active(old));
       const ticket = secret();
       const lease = {account:user.account, ticket:digest(ticket), key:user.token, generation:secret(),
         user:chosen, hold, seated:sameSeat, deadline:Date.now()+30000};
@@ -193,13 +211,14 @@ export function accountAccess(accounts, send, savedTime, {saveDir} = {}) {
       if (old && lease.hold) {
         old.next = lease;
         old.ending = true;
-        lease.deadline = Date.now() + 8000;
+        if (!worlds) lease.deadline = Date.now() + 8000;
       } else {
         if (old) retire(old,undefined,sameSeat);
         leases.set(user.account,lease);
       }
       hold = null;
       return { ...info, ticket, room:chosen.room, owner:chosen.owner, party,
+        ...(worlds ? {worldsEnabled:true, preparing:!!lease.hold?.claim} : {}),
         hostNickname:chosen.host ? chosen.nickname : lease.hold?.nickname };
     } finally {
       if (hold) parties.cancel(hold,user.account);
@@ -237,18 +256,50 @@ export function accountAccess(accounts, send, savedTime, {saveDir} = {}) {
         req.headers['x-mc-csrf'] === csrf(req), '请刷新页面后再试', 403);
       const ip = req.socket.remoteAddress;
       const source = ['127.0.0.1','::ffff:127.0.0.1','::1'].includes(ip) ? req.headers['x-real-ip'] || ip : ip;
-      limit('ip:' + source, 160);
+      if (!worlds || action !== 'world-scene') limit('ip:' + source, 160);
       req.setEncoding('utf8');
       const data = await parse(req);
       check(data && typeof data === 'object' && !Array.isArray(data), '请求格式错误');
+      if (worlds && action.startsWith('world-')) {
+        if (action === 'world-lobby') return sendBody({worlds:worlds.lobby()});
+        if (action === 'world-scene') {
+          limit('scene:' + source,900);
+          const world = worlds.resolve(data.worldId);
+          check(world?.listed,'房主已关闭大厅参观',404);
+          return sendBody(scene(world,data,source));
+        }
+        if (action === 'world-preview') {
+          limit('card:' + source,45);
+          return sendBody(worlds.preview(data.token));
+        }
+        check(user && get(key), '请重新进入游戏',401);
+        if (action === 'world-list') return sendBody(worlds.list(user));
+        if (action === 'world-create') {
+          limit('create:' + user.account,8);
+          const hold = worlds.home(user);
+          try {
+            return sendBody(worlds.list(user).created.find(card => card.worldId === hold.worldId));
+          } finally { worlds.cancel(hold); }
+        }
+        if (action === 'world-invite') {
+          check(parties.flags.inviteEnabled,'邀请暂不可用',409);
+          limit('invite:' + user.account,20);
+        }
+        const result = worlds.control(user,action.slice(6),data);
+        // Stop pending admissions and old sockets before reporting success.
+        if (action === 'world-remove' || action === 'world-leave' || action === 'world-revoke') sweep();
+        return sendBody(result);
+      }
       if (action === 'preview') {
         limit('preview:' + source, 20);
-        return sendBody(accounts.preview(data.code));
+        const preview = accounts.preview(data.code);
+        check(!worlds || preview.kind === 'legacy','新玩家请从首页直接注册。接回原档需要专属码。',409);
+        return sendBody(preview);
       }
       if (action === 'invite-preview') {
         limit('card:' + source, 45);
         limit('cards', 1800);
-        return sendBody(parties.preview(data.token,user?.account));
+        return sendBody(worlds ? {status:'invalid'} : parties.preview(data.token,user?.account));
       }
       if (action === 'guest-start') {
         check(guestEnabled,'游客入口暂时关闭',409);
@@ -286,11 +337,13 @@ export function accountAccess(accounts, send, savedTime, {saveDir} = {}) {
           limit('binds',90);
           const lease = leases.get(user.account);
           if (lease) {
-            check(lease.user.host && activeLease(user,key,data.ticket) === lease, '请回自己的世界绑定',409);
+            check((worlds ? lease.seated && parties.active(lease) : lease.user.host) &&
+              activeLease(user,key,data.ticket) === lease, worlds ? '请在当前游戏中注册' : '请回自己的世界绑定',409);
             lease.binding = true;
           }
           try {
-            const login = await accounts.private.bind(user,data);
+            const login = await accounts.private.bind(user,data, () => !worlds || !lease ||
+              (leases.get(user.account) === lease && lease.seated && parties.active(lease)));
             if (lease && leases.get(user.account) === lease) {
               lease.user.guest = false;
               lease.key = lease.user.token = digest(login.token);
@@ -304,6 +357,9 @@ export function accountAccess(accounts, send, savedTime, {saveDir} = {}) {
         }
         const old = user && leases.get(user.account);
         check(!old?.player || old.key !== key, '请先在游戏中保存并退出',409);
+        if (worlds && action === 'register') {
+          check(accounts.code(data.code).kind === 'legacy','普通注册码不能授予世界权限，请从首页注册。',409);
+        }
         const login = await accounts[action](data);
         accounts.logout(key);
         if (old?.key === key) retire(old);
@@ -351,22 +407,33 @@ export function accountAccess(accounts, send, savedTime, {saveDir} = {}) {
       }
       if (['invite-copy','invite-rotate','invite-stop'].includes(action)) {
         limit('invite:' + user.account,20);
+        check(!worlds,'旧版邀请已停用，请刷新后重新邀请',409);
         return sendBody(parties.manage(action,activeLease(user,key,data.ticket)));
       }
       if (action === 'appearance') {
         const lease = activeLease(user,key,data.ticket);
         limit('appearance:' + user.account, 20);
-        const chosen = lease.user.privateWorld ? accounts.private.choose(lease.user, data) : accounts.choose(key, data);
+        const chosen = worlds ? worlds.choose(lease.user,data) : lease.user.privateWorld ? accounts.private.choose(lease.user, data) : accounts.choose(key, data);
         Object.assign(lease.user, chosen);
         parties.renamed(lease);
         lease.player.displayName = chosen.nickname;
         lease.player.publishAppearance();
         return sendBody(profile(chosen));
       }
+      if (worlds && action === 'cancel-entry') {
+        const source = leases.get(user.account);
+        const lease = source?.next?.ticket === digest(data.ticket) ? source.next : source;
+        if (lease?.key === key && !lease.seated && lease.ticket === digest(data.ticket)) {
+          if (source.next === lease) cancelMove(source);
+          else retire(lease);
+        }
+        return sendBody({ok:true});
+      }
       if (action === 'check') {
         const source = leases.get(user.account);
         const lease = source?.next?.ticket === digest(data.ticket) ? source.next : source;
-        return sendBody({ok: lease?.key === key && lease.ticket === digest(data.ticket) && !lease.closing && parties.active(lease)});
+        const ok = lease?.key === key && lease.ticket === digest(data.ticket) && !lease.closing && parties.active(lease);
+        return sendBody(worlds && ok ? {ok,preparing:!!lease.hold?.claim} : {ok});
       }
       throw new AccountError('没有该操作', 404);
     } catch (e) {
@@ -388,23 +455,67 @@ export function accountAccess(accounts, send, savedTime, {saveDir} = {}) {
   }
   return {
     http, allow, held:parties.held, paused:parties.paused,
-    requireBuildProfiles:true,
+    requireBuildProfiles:true, worldsEnabled:!!worlds,
     checkOriginal(room) { accounts.originalCatalog(room); },
     recordOriginal(room) {
       accounts.run('INSERT OR IGNORE INTO original_rooms VALUES(?)',room);
+    },
+    // A bootstrap socket is outside the player and simulation rosters. It can
+    // read spawn blocks only. No invitation is consumed by this request.
+    prepare(player,msg) {
+      const {lease,user} = player.grant;
+      const source = leases.get(user.account);
+      return !!worlds && (source === lease || source?.next === lease) && !lease.closing &&
+        !lease.ending && (lease.hold?.claim || lease.seated) && get(lease.key)?.account === user.account &&
+        msg.name === user.owner && digest(msg.ticket) === lease.ticket && parties.active(lease);
+    },
+    cancelPending(player) {
+      const lease = player.grant?.lease;
+      if (!worlds || !lease?.hold || lease.preparing !== player) return;
+      const source = leases.get(lease.account);
+      if (source?.next === lease) cancelMove(source);
+      else if (source === lease) retire(lease);
     },
     joined(player) { parties.joined(player.grant.lease); },
     close() { clearInterval(timer); accounts.db.close(); },
     beacon(req, data) {
       const grant = allow(req, data.room);
-      return grant && csrf(req) === data.csrf && data.name === grant.user.owner &&
+      return grant && (!worlds || grant.lease.seated && parties.active(grant.lease)) && csrf(req) === data.csrf && data.name === grant.user.owner &&
         grant.lease.ticket === digest(data.ticket) && !grant.lease.finish && !grant.lease.ending &&
         (!grant.user.privateWorld || !parties.paused(data.room));
     },
     verify(player, msg) {
       const {user, lease} = player.grant;
       const source = leases.get(user.account);
-      if (!get(lease.key)) return false;
+      if (!get(lease.key) || (worlds && !parties.active(lease))) return false;
+      if (worlds && lease.hold?.claim && (lease.preparing !== player || !player.spawnNonce ||
+          msg.type !== 'join' || msg.spawnNonce !== player.spawnNonce)) return false;
+      if (worlds && lease.hold) {
+        if (player.joined || msg.type !== 'join' || msg.profileSaveSessions !== true ||
+            msg.name !== user.owner || digest(msg.ticket) !== lease.ticket ||
+            lease.closing || lease.ending || lease.finish || lease.next ||
+            (lease.preparing && lease.preparing !== player)) return false;
+        if (source !== lease && (source?.next !== lease || source.closing || !get(source.key))) return false;
+        // The server checks world mode, legacy profile, arcade and resume
+        // eligibility before invoking this synchronous, single-use commit.
+        lease.preparing = player;
+        player.admit = persist => {
+          if (leases.get(user.account) !== source || !lease.hold || lease.preparing !== player ||
+              (source !== lease && source.next !== lease)) return false;
+          try { parties.join(lease,persist); }
+          catch { return false; }
+          if (source !== lease) {
+            source.next = null;
+            retire(source);
+            leases.set(user.account,lease);
+          }
+          lease.preparing = null;
+          lease.player = player;
+          lease.generation = secret();
+          return true;
+        };
+        return true;
+      }
       if (source !== lease) {
         if (source?.next !== lease || player.joined || msg.type !== 'join' ||
             digest(msg.ticket) !== lease.ticket || msg.name !== user.owner || msg.profileSaveSessions !== true) return false;

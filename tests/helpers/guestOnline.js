@@ -42,11 +42,11 @@ export function createLab(t) {
     // Same trusted loopback proxy convention as accountAccess. Each browser is a
     // distinct simulated source. All requests from one browser keep the same IP.
     browser() { return browser(lab, '192.0.2.' + ++serial); },
-    async start({ enabled = true, invites = true, bind = true, unsetSwitches = false, saveMetrics, testModel = false } = {}) {
+    async start({ enabled = true, invites = true, bind = true, worlds = false, unsetSwitches = false, saveMetrics, testModel = false } = {}) {
       assert.ok(!server && !previous);
       const env = {
         MC_SAVE_DIR: dir, MC_ORIGIN: '', MC_GUEST_ENABLED: +enabled, MC_GUEST_INVITES: +invites,
-        MC_GUEST_BIND: +bind, WORKSHOP_AI_ENABLED: '0', WORKSHOP_API_KEY: '',
+        MC_GUEST_BIND: +bind, MC_WORLDS_ENABLED: +worlds, WORKSHOP_AI_ENABLED: '0', WORKSHOP_API_KEY: '',
         ...(testModel ? { WORKSHOP_AI_ENABLED: '1', WORKSHOP_MODEL: 'gpt-test',
           WORKSHOP_PROVIDER: 'openai', WORKSHOP_API_KEY: 'isolated-test', WORKSHOP_AI_DAILY_LIMIT: '10' } : {})
       };
@@ -193,7 +193,7 @@ function browser(lab, ip, cookies = new Map()) {
 
 // Same Node HTTP/WS path as authenticatedRoom.js. Keep only active waiters,
 // latest party state and the initial snapshot, never a history of all frames.
-async function connect(client, origin, headers, game, { resume, reject = false, observe } = {}) {
+async function connect(client, origin, headers, game, { resume, reject = false, observe, prepared } = {}) {
   const socket = new WebSocket(origin.replace('http:', 'ws:') + '/mp-ws?room=' + encodeURIComponent(game.room),
     { headers });
   const pending = new Set();
@@ -213,7 +213,8 @@ async function connect(client, origin, headers, game, { resume, reject = false, 
         else resolve(msg);
       };
       const listener = msg => {
-        if (msg.type === type && check(msg)) finish(null, msg);
+        const matches = Array.isArray(type) ? type.includes(msg.type) : msg.type === type;
+        if (matches && check(msg)) finish(null, msg);
         else if (msg.type === 'closed') finish(new Error('closed before ' + type));
       };
       const timer = setTimeout(() => finish(new Error('timeout waiting for ' + type)), timeout);
@@ -298,8 +299,19 @@ async function connect(client, origin, headers, game, { resume, reject = false, 
     if (reject && ended) return;
     throw error;
   }
+  let spawnNonce;
+  if (game.preparing) {
+    const region = await exchange({ type: 'world_prepare', name: game.owner, ticket: game.ticket },
+      ['world_prepare', 'world_admitted']);
+    if (region.type === 'world_prepare') {
+      assert.ok(region.nonce && Array.isArray(region.blocks));
+      await prepared?.(peer, region);
+      if (ended) return;
+      spawnNonce = region.nonce;
+    }
+  }
   send({
-    type: 'join', privateWorldV1: true, ticket: game.ticket, name: game.owner, saveSession: resume,
+    type: 'join', privateWorldV1: true, ticket: game.ticket, name: game.owner, saveSession: resume, spawnNonce,
     profileSaveSessions: true, retrySafeSaveSessions: true, worldModesSupported: true,
     worldRulesV2: true, worldInventions: true, worldPowers: true, combatSupported: true,
     roomDoorActions: true, durableDoorDrops: true, armorSupported: true, ...peer.position
@@ -310,6 +322,7 @@ async function connect(client, origin, headers, game, { resume, reject = false, 
     throw error;
   }
   assert.ok(!reject, 'unauthorized join received init');
+  if (game.preparing) game.preparing = false;
   assert.equal(peer.init.profileName, game.owner);
   assert.ok(peer.init.saveSession);
   sequence = peer.init.saveSessionSequence;

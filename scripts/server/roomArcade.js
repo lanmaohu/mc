@@ -363,8 +363,9 @@ export function openArcade({room,saveDir,sendJson,saveRoom,detach,allow,now=Date
     owns:c=>!!sessionFor(c.arcId)?.owns(c),
     blocks:owner=>db.seat(key,owner).restore,
     handover:c=>!!sessionFor(c.arcId)?.handover(c),
-    identify(c){
-      const s=seat(c);
+    identify(c, create=true){
+      const s=db.seat(key,c.grant.user.owner,create);
+      if (!s) return {deferred:true};
       c.arcId=s.id;c.arcJoin=now();c.arcSynced=false;
       const session=sessionFor(s.id);
       return {resume:!!session,restore:s.restore,...(session?.match.workshop?{workshop:true}:{}),...(session?.match.workshop?.format===2?{workshopV2:true}:{})};

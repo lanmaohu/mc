@@ -10,6 +10,17 @@ export function entryError(message) {
 }
 
 // Neither the invitation nor a game ticket belongs in history or session storage.
+export function takeWorldLink({location,history}) {
+  const match = /^#(invite|visit)=(.*)$/.exec(location.hash);
+  if (!match) return null;
+  // Use fragments only for transport. Never leave a bearer link on the page,
+  // in the referrer, or in a reloadable history entry.
+  history.replaceState(history.state,'',location.pathname + location.search);
+  const token = match[2];
+  return match[1] === 'visit' ? {visit:/^[a-f0-9]{32}$/.test(token) ? token : ''} :
+    {invite:/^v5_[\w-]{32}$/.test(token) ? token : ''};
+}
+
 export function takeInvitation({ location, history }) {
   if (!location.hash.startsWith('#join=')) return history.state?.mcPreview ? '' : null;
   const token = location.hash.slice(6);

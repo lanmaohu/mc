@@ -142,6 +142,26 @@ export class SaveManager {
         if (!sent) hud?.showToast?.('正在同步操作，请稍后再试', 2200);
         return sent;
       };
+      if (account.worldId && !privateGame) {
+        // Original worlds use the normal manual save acknowledgment. Wait
+        // for this request's sequence before upgrading an editor's guest ID.
+        account.flushPrivate = () => new Promise(resolve => {
+          if (account.bindSave) return resolve(false);
+          const timer = setTimeout(() => finish(false),12000);
+          const finish = ok => {
+            clearTimeout(timer);
+            account.bindSave = null;
+            resolve(ok);
+          };
+          const request = mpClient.prepareProfileSave({name:player.playerName});
+          if (!request.saveSession) return finish(false);
+          account.bindSave = msg => {
+            if (msg.saveSequence === request.saveSequence && msg.saveSession === request.saveSession)
+              finish(msg.ok === true && savedTimestamp(msg.savedAt) !== null);
+          };
+          if (!save(request)) finish(false);
+        });
+      }
       account.transfer = transferSave({
         send: handover => save({handover}),
         lock: () => account.lockInput(true),
@@ -606,6 +626,10 @@ export class SaveManager {
       if (this.#privateProgress) return this.#privateProgress.acknowledge(msg);
       if (msg.profileName && !belongsToProfile(msg.profileName, this.player.playerName)) return;
       const savedAt = savedTimestamp(msg.savedAt);
+      if (msg.manual) this.account?.bindSave?.(msg);
+      if (this.account?.worldId && msg.saveSession === this.mpClient.getProfileSaveSessionToken(this.player.playerName)) {
+        this.account.saveStatus?.({state:msg.ok && savedAt ? 'saved' : 'failed', savedAt});
+      }
       if (msg.ok === true && savedAt !== null) {
         this.#lastCloudSavedAt = savedAt;
         this.#updateStatusText();
