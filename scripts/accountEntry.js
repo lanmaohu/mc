@@ -62,7 +62,11 @@ function display(content) {
   wrap.tabIndex = -1;
   wrap.setAttribute('role', 'dialog');
   wrap.setAttribute('aria-modal', 'true');
-  wrap.setAttribute('aria-label', find('h2,h1')?.textContent || '小虫子的世界');
+  const heading = find('h2,h1');
+  if (heading) {
+    heading.id ||= 'account-dialog-title';
+    wrap.setAttribute('aria-labelledby', heading.id);
+  } else wrap.setAttribute('aria-label', '小虫子的世界');
   wrap.focus({ preventScroll: true });
   screen.scrollTop = 0;
 }
@@ -459,7 +463,7 @@ async function preview() {
 function login(info) {
   display('<section class="hero">' + art + '<form class="form"><div class="tabs"><b>登录</b>' +
     '<button type="button" data-invite>' + (features.worldsEnabled ? '接回原存档' : '邀请码注册') + '</button></div>' +
-    (user?.guest ? '<p>登录其他账号不会合并进度。想保留游客进度，请先注册。</p>' : '') + credentials(false) +
+    (user?.guest ? '<p>登录其他账号不会合并进度。想保留本次游客进度，请先注册。</p>' : '') + credentials(false) +
     '<div class="row"><label><input type="checkbox" name="remember">记住我 30 天</label>' +
     '<button type="button" data-reset>忘记密码？</button></div>' + submitButton('登录') +
     '<div class="single"><button type="button" data-solo>本机单机 →</button><small>仅存在这台设备上，共用设备的人也能玩。</small></div>' +
